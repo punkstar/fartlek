@@ -258,6 +258,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 - **Result:** the model holds, and it added RUN-25, RUN-44, RUN-45 and RUN-67 to RUN-69.
   [runners/lifecycle.md](runners/lifecycle.md) says what it found. CI checks the model
   whenever it changes.
+- **PR:** #5
 
 ### P-3 The plan amended for one stack
 - **Goal:** The plan and [CLAUDE.md](../CLAUDE.md) say how the MVP is built as one stack
