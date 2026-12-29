@@ -1,6 +1,7 @@
 //! Runners (DMN-73).
 
 use fartlek_core::account::AccountName;
+use fartlek_core::operation::Operation;
 use fartlek_core::runner::{
     GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
 };
@@ -8,7 +9,7 @@ use fartlek_core::{Host, Organisation, Repository, Target};
 use rusqlite::{Row, Transaction, params};
 
 use crate::values::{milliseconds, time, unknown, wrong};
-use crate::{Result, Store, accounts};
+use crate::{Result, Store, accounts, operations};
 
 /// What became of a runner that was to be kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +30,20 @@ impl Store {
 
     /// Keeps a new runner.
     pub async fn add_runner(&self, runner: &Runner) -> Result<RunnerAdded> {
+        self.add(runner, None).await
+    }
+
+    /// Keeps a new runner together with the operation that adds it, or neither. So there is
+    /// never a runner that is being added by nothing.
+    pub async fn start_adding_runner(
+        &self,
+        runner: &Runner,
+        operation: &Operation,
+    ) -> Result<RunnerAdded> {
+        self.add(runner, Some(operation.clone())).await
+    }
+
+    async fn add(&self, runner: &Runner, operation: Option<Operation>) -> Result<RunnerAdded> {
         let runner = runner.clone();
         self.write("record a runner in Fartlek's database", move |t| {
             if !accounts::exists(t, runner.identity().account())? {
@@ -38,6 +53,9 @@ impl Store {
                 return Ok(RunnerAdded::NameTaken);
             }
             insert_settings(t, &runner)?;
+            if let Some(operation) = &operation {
+                operations::save(t, operation)?;
+            }
             Ok(RunnerAdded::Added)
         })
         .await
@@ -188,6 +206,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use fartlek_core::account::{Account, AccountKind, UserName};
+    use fartlek_core::operation::{Plan, RequestedBy, StepPlan, Subject, SubjectKind};
     use fartlek_core::runner::{Blocked, Failed};
     use tempfile::TempDir;
 
@@ -323,6 +342,48 @@ mod tests {
         let second = runner("web", "acme/api", State::Stopped);
         assert_eq!(store.add_runner(&second).await, Ok(RunnerAdded::NameTaken));
         assert_eq!(store.runners().await.unwrap(), [first]);
+    }
+
+    #[tokio::test]
+    async fn dmn_42_a_runner_and_the_operation_that_adds_it_are_kept_together_or_not_at_all() {
+        let dir = TempDir::new().unwrap();
+        let store = store_with_account(&dir).await;
+        let operation = |id, name: &str| {
+            let plan = Plan {
+                kind: "test",
+                request: String::new(),
+                what: "test".to_owned(),
+                subject: Subject {
+                    kind: SubjectKind::Runner,
+                    name: name.to_owned(),
+                },
+                steps: vec![StepPlan {
+                    name: "only",
+                    title: "Only".to_owned(),
+                    needs_secret: true,
+                    can_undo: true,
+                }],
+            };
+            let nick = RequestedBy {
+                uid: 501,
+                name: "nick".to_owned(),
+            };
+            Operation::start(id, plan, nick, SystemTime::UNIX_EPOCH)
+        };
+        let web = runner("web", "acme/web", State::Installing);
+        let first = operation(1, "web");
+        let added = store.start_adding_runner(&web, &first).await;
+        assert_eq!(added, Ok(RunnerAdded::Added));
+        // The name is taken, so the operation is not kept either.
+        let added = store.start_adding_runner(&web, &operation(2, "x")).await;
+        assert_eq!(added, Ok(RunnerAdded::NameTaken));
+        // The operation is refused, so the runner is not kept either.
+        let api = runner("api", "acme/web", State::Installing);
+        let added = store.start_adding_runner(&api, &operation(3, "web")).await;
+        added.unwrap_err();
+
+        assert_eq!(store.runners().await.unwrap(), [web]);
+        assert_eq!(store.operations().await.unwrap(), [first]);
     }
 
     #[tokio::test]

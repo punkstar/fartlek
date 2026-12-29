@@ -1,0 +1,178 @@
+//! What there is to know about a runner before it exists: a name for it (CLI-50), and what
+//! GitHub's runner is told when it is registered (RUN-21).
+
+use std::time::SystemTime;
+
+use super::{GroupName, Runner, RunnerName, State};
+use crate::Target;
+use crate::name::LONGEST;
+
+/// The directory for its jobs, inside the runner's own.
+const WORK: &str = "_work";
+
+/// The name for a runner that nobody named: the repository's or the organisation's, with a
+/// number if that is taken (CLI-50). `taken` are the names that others have. GitHub does not
+/// tell capital letters apart, and neither does this.
+pub fn default_name<'a>(target: &Target, taken: impl IntoIterator<Item = &'a str>) -> RunnerName {
+    let base = match target {
+        Target::Repository(repository) => repository.name(),
+        Target::Organisation(organisation) => organisation.login(),
+    };
+    // Targets have no other characters than names do, but for capital letters, and they may
+    // start with a dot.
+    let base = base.to_ascii_lowercase();
+    let base = match base.trim_start_matches(|c: char| !c.is_ascii_alphanumeric()) {
+        "" => "runner",
+        base => base,
+    };
+    let taken: Vec<_> = taken.into_iter().map(str::to_ascii_lowercase).collect();
+    let mut number = 1_u64;
+    loop {
+        let suffix = match number {
+            1 => String::new(),
+            number => format!("-{number}"),
+        };
+        let length = base.len().min(LONGEST - suffix.len());
+        let name = format!("{}{suffix}", &base[..length]);
+        if !taken.contains(&name) {
+            return RunnerName(name);
+        }
+        number += 1;
+    }
+}
+
+/// Every input that GitHub's runner is configured with but the token, as environment variables
+/// (RUN-21). `specs/runners/upstream.md` says how it reads them.
+///
+/// It is told nothing about updating itself, which it then does (RUN-24).
+pub fn registration_inputs(runner: &Runner, replace: bool) -> Vec<(&'static str, String)> {
+    let identity = runner.identity();
+    let labels: Vec<_> = runner.settings.labels.iter().map(|l| l.as_str()).collect();
+    let mut inputs = vec![
+        // Without this it would ask, and wait for an answer.
+        ("ACTIONS_RUNNER_INPUT_UNATTENDED", "true".to_owned()),
+        ("ACTIONS_RUNNER_INPUT_URL", identity.target().page()),
+        ("ACTIONS_RUNNER_INPUT_NAME", identity.name().to_string()),
+        ("ACTIONS_RUNNER_INPUT_WORK", WORK.to_owned()),
+    ];
+    if !labels.is_empty() {
+        inputs.push(("ACTIONS_RUNNER_INPUT_LABELS", labels.join(",")));
+    }
+    if let Some(group) = identity.group().map(GroupName::as_str) {
+        inputs.push(("ACTIONS_RUNNER_INPUT_RUNNERGROUP", group.to_owned()));
+    }
+    if replace {
+        inputs.push(("ACTIONS_RUNNER_INPUT_REPLACE", "true".to_owned()));
+    }
+    inputs
+}
+
+impl Runner {
+    /// Counts one more registration with GitHub (RUN-68). This has to be stored before GitHub
+    /// hears of it, so that no registration is ever left out. Doing it again before the
+    /// registration has ended changes nothing.
+    pub fn start_registering(&mut self, now: SystemTime) {
+        if self.state != State::Registering {
+            self.registrations = self.registrations.saturating_add(1);
+            self.enter(State::Registering, now);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::account::AccountName;
+    use crate::runner::{Identity, Run, Settings};
+
+    fn name(target: &str, taken: &[&str]) -> String {
+        let name = default_name(&Target::parse(target).unwrap(), taken.iter().copied());
+        assert_eq!(RunnerName::parse(name.as_str()), Ok(name.clone()));
+        name.to_string()
+    }
+
+    #[test]
+    fn cli_50_a_runner_is_named_after_its_target() {
+        assert_eq!(name("acme/ios-app", &[]), "ios-app");
+        assert_eq!(name("acme/iOS_App.2", &["acme"]), "ios_app.2");
+        assert_eq!(name("Acme", &[]), "acme");
+        assert_eq!(name("acme/.github", &[]), "github");
+        assert_eq!(name("acme/-._", &[]), "runner");
+    }
+
+    #[test]
+    fn cli_50_a_number_is_added_when_the_name_is_taken() {
+        assert_eq!(name("acme/app", &["app"]), "app-2");
+        assert_eq!(name("acme/app", &["App", "app-2", "app-4"]), "app-3");
+        let long = format!("acme/{}", "a".repeat(100));
+        let longest = "a".repeat(63);
+        assert_eq!(name(&long, &[]), longest);
+        assert_eq!(name(&long, &[&longest]), format!("{}-2", "a".repeat(61)));
+    }
+
+    fn runner(target: &str, group: Option<&str>, labels: &[&str]) -> Runner {
+        let identity = Identity::new(
+            RunnerName::parse("web").unwrap(),
+            Target::parse(target).unwrap(),
+            AccountName::parse("ci").unwrap(),
+            group.map(|group| GroupName::parse(group).unwrap()),
+            None,
+        );
+        let settings = Settings::new(labels.iter().copied(), [("A", "1")], Run::Stopped);
+        let now = SystemTime::UNIX_EPOCH;
+        Runner::new(
+            identity.unwrap(),
+            settings.unwrap(),
+            State::Installing,
+            now,
+            0,
+        )
+    }
+
+    #[test]
+    fn run_21_run_22_github_s_runner_is_told_what_it_would_ask() {
+        let plain = registration_inputs(&runner("acme/web", None, &[]), false);
+        assert_eq!(
+            plain,
+            [
+                ("ACTIONS_RUNNER_INPUT_UNATTENDED", "true".to_owned()),
+                (
+                    "ACTIONS_RUNNER_INPUT_URL",
+                    "https://github.com/acme/web".to_owned()
+                ),
+                ("ACTIONS_RUNNER_INPUT_NAME", "web".to_owned()),
+                ("ACTIONS_RUNNER_INPUT_WORK", "_work".to_owned()),
+            ]
+        );
+        let shared = runner("acme", Some("Mac minis"), &["xcode", "gpu"]);
+        let all = registration_inputs(&shared, true);
+        assert_eq!(
+            all[4..],
+            [
+                ("ACTIONS_RUNNER_INPUT_LABELS", "gpu,xcode".to_owned()),
+                ("ACTIONS_RUNNER_INPUT_RUNNERGROUP", "Mac minis".to_owned()),
+                ("ACTIONS_RUNNER_INPUT_REPLACE", "true".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn run_24_the_runner_goes_on_updating_itself() {
+        let shared = runner("acme", Some("Mac minis"), &["xcode"]);
+        for (name, _) in registration_inputs(&shared, true) {
+            assert_ne!(name, "ACTIONS_RUNNER_INPUT_DISABLEUPDATE");
+        }
+    }
+
+    #[test]
+    fn run_68_a_registration_counts_as_soon_as_it_starts_and_only_once() {
+        let mut web = runner("acme/web", None, &[]);
+        for _ in 0..2 {
+            web.start_registering(SystemTime::UNIX_EPOCH);
+            assert_eq!((web.state(), web.registrations), (&State::Registering, 1));
+        }
+        web.enter(State::Stopped, SystemTime::UNIX_EPOCH);
+        web.start_registering(SystemTime::UNIX_EPOCH);
+        assert_eq!(web.registrations, 2);
+    }
+}

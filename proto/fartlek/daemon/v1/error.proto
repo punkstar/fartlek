@@ -82,4 +82,8 @@ enum Reason {
 
   // The user may use the daemon, so its jobs could too. Nothing overrides this.
   REASON_USER_CONTROLS_DAEMON = 16;
+
+  // A step of the operation ended in a way that does not say whether it did its work, such as
+  // a registration that GitHub may or may not have made.
+  REASON_OUTCOME_UNKNOWN = 17;
 }

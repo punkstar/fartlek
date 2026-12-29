@@ -70,6 +70,9 @@ pub enum Reason {
     UserIsAdministrator = 15,
     /// The user may use the daemon, so its jobs could too. Nothing overrides this.
     UserControlsDaemon = 16,
+    /// A step of the operation ended in a way that does not say whether it did its work, such as
+    /// a registration that GitHub may or may not have made.
+    OutcomeUnknown = 17,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -95,6 +98,7 @@ impl Reason {
             Self::UserIsRoot => "REASON_USER_IS_ROOT",
             Self::UserIsAdministrator => "REASON_USER_IS_ADMINISTRATOR",
             Self::UserControlsDaemon => "REASON_USER_CONTROLS_DAEMON",
+            Self::OutcomeUnknown => "REASON_OUTCOME_UNKNOWN",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -117,6 +121,7 @@ impl Reason {
             "REASON_USER_IS_ROOT" => Some(Self::UserIsRoot),
             "REASON_USER_IS_ADMINISTRATOR" => Some(Self::UserIsAdministrator),
             "REASON_USER_CONTROLS_DAEMON" => Some(Self::UserControlsDaemon),
+            "REASON_OUTCOME_UNKNOWN" => Some(Self::OutcomeUnknown),
             _ => None,
         }
     }

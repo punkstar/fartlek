@@ -189,6 +189,7 @@ fn step(step: &Step) -> api::Step {
 fn error(what: &str, failure: &Failure) -> api::Error {
     let reason = match failure.reason {
         Reason::StepFailed => api::Reason::StepFailed,
+        Reason::OutcomeUnknown => api::Reason::OutcomeUnknown,
         Reason::SecretLost => api::Reason::SecretLost,
         Reason::UnknownOperation => api::Reason::UnknownOperation,
         Reason::Internal => api::Reason::Internal,
