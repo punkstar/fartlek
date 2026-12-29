@@ -3,10 +3,11 @@
 use std::time::{Duration, Instant};
 
 use fartlek_core::Repository;
+use fartlek_core::package::{MachineKind, RunnerVersion};
 use fartlek_github::fake::{
-    Call, FakeGitHub, Fault, PRETEND_LOGIN, PRETEND_REPOSITORIES, PRETEND_TOKEN,
+    Call, FakeGitHub, Fault, PRETEND_LOGIN, PRETEND_REPOSITORIES, PRETEND_TOKEN, PRETEND_VERSION,
 };
-use fartlek_github::{Error, GitHub, Releases, Result};
+use fartlek_github::{Error, GitHub, Limits, Releases, Result};
 use insta::assert_snapshot;
 use tempfile::TempDir;
 use tokio::net::UnixListener;
@@ -35,6 +36,8 @@ impl Served {
 
     /// Asks without the client, to say what the client never would.
     async fn status(&self, call: &str, token: Option<&str>) -> u16 {
+        let call = call.replace("{tag}", "v2.999.0");
+        let call = call.replace("{name}", "actions-runner-osx-arm64-2.999.0.tar.gz");
         let (method, path) = call.split_once(' ').expect("a method and a path");
         let socket = self.dir.path().join("github.sock");
         let http = reqwest::Client::builder().unix_socket(socket);
@@ -60,6 +63,10 @@ fn repository(name: &str) -> Repository {
 
 fn app() -> Repository {
     repository("pretend-person/app")
+}
+
+fn version() -> RunnerVersion {
+    RunnerVersion::parse(PRETEND_VERSION).expect("a version")
 }
 
 /// What a person reads when a command could not do `what`.
@@ -193,7 +200,18 @@ mod calls {
         github.removal_token(&app()).await.unwrap();
         github.set_labels(&app(), runner, &[]).await.unwrap();
         github.forget_runner(&app(), runner).await.unwrap();
-        served.releases().newest().await.unwrap();
+        let releases = served.releases();
+        releases.newest().await.unwrap();
+        releases.of(version()).await.unwrap();
+        let mut file = tokio::fs::File::from_std(tempfile::tempfile().unwrap());
+        let name = version().package(MachineKind::MacArm64);
+        let limits = Limits {
+            size: 1 << 20,
+            silence: Duration::from_secs(10),
+            time: Duration::from_secs(10),
+        };
+        let downloaded = releases.download(version(), &name, &limits, &mut file);
+        downloaded.await.unwrap();
 
         let asked = served.fake.asked();
         for call in Call::ALL {
@@ -328,6 +346,16 @@ mod calls {
         let runner = Some(id);
         let target = app();
         assert_eq!(gone, Err(Error::NotFound { target, runner }));
+    }
+
+    #[tokio::test]
+    async fn run_10_a_release_can_be_asked_for_by_its_version() {
+        let served = served();
+        let releases = served.releases();
+        let newest = releases.newest().await;
+        assert_eq!(releases.of(version()).await, newest.map(Some));
+        let missing = RunnerVersion::parse("2.1.0").unwrap();
+        assert_eq!(releases.of(missing).await, Ok(None));
     }
 
     #[tokio::test]

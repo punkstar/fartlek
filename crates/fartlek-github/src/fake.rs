@@ -9,6 +9,8 @@ use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use aws_lc_rs::digest::{SHA256, digest};
+use axum::body::{Body, to_bytes};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::header::{AUTHORIZATION, HOST, LINK, LOCATION, RETRY_AFTER, USER_AGENT};
 use axum::http::{HeaderMap, HeaderName, StatusCode, Uri};
@@ -17,6 +19,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, delete, get, post, put};
 use axum::{Json, Router};
 use fartlek_core::Repository;
+use fartlek_core::package::{MachineKind, RunnerVersion, Sha256};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
@@ -43,6 +46,9 @@ pub const PRETEND_SSO_LINK: &str =
 /// How many calls it remembers for [`FakeGitHub::asked`].
 const REMEMBERED: usize = 1000;
 
+/// The version of GitHub's runner that is newest at the start. It is newer than any real one.
+pub const PRETEND_VERSION: &str = "2.999.0";
+
 /// The calls it answers, for choosing which one goes wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Call {
@@ -55,10 +61,12 @@ pub enum Call {
     SetLabels,
     ForgetRunner,
     NewestRelease,
+    Release,
+    Download,
 }
 
 impl Call {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::WhoAmI,
         Self::Repositories,
         Self::Repository,
@@ -68,6 +76,8 @@ impl Call {
         Self::SetLabels,
         Self::ForgetRunner,
         Self::NewestRelease,
+        Self::Release,
+        Self::Download,
     ];
 
     /// Its name, as the GitHub spec writes it.
@@ -84,12 +94,14 @@ impl Call {
             Self::SetLabels => "PUT /repos/{owner}/{repo}/actions/runners/{id}/labels",
             Self::ForgetRunner => "DELETE /repos/{owner}/{repo}/actions/runners/{id}",
             Self::NewestRelease => "GET /repos/actions/runner/releases/latest",
+            Self::Release => "GET /repos/actions/runner/releases/tags/{tag}",
+            Self::Download => "GET /actions/runner/releases/download/{tag}/{name}",
         }
     }
 
     /// Whether only someone who is signed in may make it.
     pub const fn needs_token(self) -> bool {
-        !matches!(self, Self::NewestRelease)
+        !matches!(self, Self::NewestRelease | Self::Release | Self::Download)
     }
 
     /// What GitHub says that a fine-grained token needs for it.
@@ -101,7 +113,7 @@ impl Call {
             Self::RegistrationToken | Self::RemovalToken | Self::SetLabels | Self::ForgetRunner => {
                 "administration=write"
             }
-            Self::NewestRelease => "contents=read",
+            Self::NewestRelease | Self::Release | Self::Download => "contents=read",
         }
     }
 }
@@ -123,6 +135,8 @@ pub enum Fault {
     RateLimit(Duration),
     /// It is answered this much later.
     Slow(Duration),
+    /// The connection breaks in the middle of the answer.
+    BreakOff,
     /// GitHub itself is broken. It asks to be tried again right away, so that nobody waits.
     Fail,
 }
@@ -150,8 +164,74 @@ struct World {
     repositories: Vec<Known>,
     /// Old names, with the new ones.
     renamed: Vec<(Repository, Repository)>,
+    /// Oldest first.
+    releases: Vec<PretendRelease>,
     /// How many runners and tokens it has made. Each gets the next number.
     made: u64,
+}
+
+/// A release of GitHub's runner that is only pretend. A test may change it in any way.
+#[derive(Clone, Debug)]
+pub struct PretendRelease {
+    pub version: RunnerVersion,
+    /// Has a checksum for each package, as the notes of a real one do.
+    pub notes: String,
+    pub packages: Vec<PretendPackage>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PretendPackage {
+    pub name: String,
+    /// Not a real archive. It is always the same for one version and kind of machine.
+    pub content: Vec<u8>,
+    /// How large GitHub says it is.
+    pub size: u64,
+    pub digest: Option<String>,
+}
+
+impl PretendRelease {
+    fn new(version: RunnerVersion) -> Self {
+        let mut notes = "## SHA-256 Checksums\n\n".to_owned();
+        let packages = MachineKind::ALL.map(|kind| {
+            let name = version.package(kind);
+            // Long enough to arrive in more than one piece.
+            let content = format!("This only pretends to be {name}.\n").repeat(5000);
+            let content = content.into_bytes();
+            let checksum = checksum(&content);
+            let kind = kind.name();
+            notes +=
+                &format!("- {name} <!-- BEGIN SHA {kind} -->{checksum}<!-- END SHA {kind} -->\n");
+            PretendPackage {
+                name,
+                size: content.len() as u64,
+                content,
+                digest: Some(format!("sha256:{checksum}")),
+            }
+        });
+        Self {
+            version,
+            notes,
+            packages: packages.into(),
+        }
+    }
+
+    fn json(&self) -> Value {
+        let file = |package: &PretendPackage| {
+            json!({
+                "name": package.name,
+                "size": package.size,
+                "digest": package.digest,
+            })
+        };
+        let files: Vec<_> = self.packages.iter().map(file).collect();
+        json!({ "tag_name": self.version.tag(), "body": self.notes, "assets": files })
+    }
+}
+
+fn checksum(content: &[u8]) -> Sha256 {
+    let mut bytes = [0; 32];
+    bytes.copy_from_slice(digest(&SHA256, content).as_ref());
+    Sha256(bytes)
 }
 
 struct Planned {
@@ -183,6 +263,9 @@ impl Default for FakeGitHub {
             if let Ok(repository) = Repository::parse(name) {
                 fake.add_repository(repository, administrator);
             }
+        }
+        if let Some(version) = RunnerVersion::parse(PRETEND_VERSION) {
+            fake.publish(version);
         }
         fake
     }
@@ -247,6 +330,21 @@ impl FakeGitHub {
         Some(id)
     }
 
+    /// Publishes another version of GitHub's runner. It is the newest from now on.
+    pub fn publish(&self, version: RunnerVersion) {
+        self.world().releases.push(PretendRelease::new(version));
+    }
+
+    /// Changes something about a release that was published. Nothing else about it changes, so
+    /// a package whose content is changed no longer matches its checksum.
+    pub fn edit_release(&self, version: RunnerVersion, edit: impl FnOnce(&mut PretendRelease)) {
+        let mut world = self.world();
+        let mut releases = world.releases.iter_mut();
+        if let Some(release) = releases.find(|release| release.version == version) {
+            edit(release);
+        }
+    }
+
     /// Answers whoever connects, until it is dropped.
     pub async fn serve(self, listener: UnixListener) -> io::Result<()> {
         axum::serve(listener, self.router()).await
@@ -284,6 +382,14 @@ impl FakeGitHub {
             .route(
                 "/repos/actions/runner/releases/latest",
                 on(Call::NewestRelease, get(newest_release)),
+            )
+            .route(
+                "/repos/actions/runner/releases/tags/{tag}",
+                on(Call::Release, get(release)),
+            )
+            .route(
+                "/actions/runner/releases/download/{tag}/{name}",
+                on(Call::Download, get(download)),
             )
             .fallback(|| async { not_found() })
             .with_state(self.clone())
@@ -349,6 +455,12 @@ impl World {
         known.find(|known| known.repository == *repository)
     }
 
+    fn release(&self, tag: &str) -> Result<&PretendRelease, Response> {
+        let mut releases = self.releases.iter();
+        let release = releases.find(|release| release.version.tag() == tag);
+        release.ok_or_else(not_found)
+    }
+
     /// Where a repository is in the list. The error is GitHub's answer when it is not there,
     /// or is there under another name. Like GitHub, it ignores case.
     fn find(&self, owner: &str, repo: &str, uri: &Uri) -> Result<usize, Response> {
@@ -379,6 +491,7 @@ async fn before(
     if let Some(fault) = fake.take_fault(call) {
         match fault {
             Fault::Slow(time) => tokio::time::sleep(time).await,
+            Fault::BreakOff => return break_off(next.run(request).await).await,
             other => return faulty(call, other),
         }
     }
@@ -391,6 +504,15 @@ async fn before(
         return refusal(StatusCode::UNAUTHORIZED, "Bad credentials");
     }
     next.run(request).await
+}
+
+/// Sends the first half of an answer and then hangs up.
+async fn break_off(answer: Response) -> Response {
+    let (parts, body) = answer.into_parts();
+    let mut half = to_bytes(body, usize::MAX).await.unwrap_or_default();
+    half.truncate(half.len() / 2);
+    let pieces = [Ok(half), Err(io::Error::other("told to break off here"))];
+    Response::from_parts(parts, Body::from_stream(tokio_stream::iter(pieces)))
 }
 
 fn faulty(call: Call, fault: Fault) -> Response {
@@ -417,7 +539,7 @@ fn faulty(call: Call, fault: Fault) -> Response {
             let header = [(RETRY_AFTER, wait.as_secs().to_string())];
             (header, refusal(StatusCode::FORBIDDEN, message)).into_response()
         }
-        Fault::Slow(_) | Fault::Fail => {
+        Fault::Slow(_) | Fault::BreakOff | Fault::Fail => {
             let answer = refusal(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable");
             ([(RETRY_AFTER, "0")], answer).into_response()
         }
@@ -588,23 +710,28 @@ async fn forget_runner(
     }
 }
 
-/// A release with nothing to download yet. Its name is newer than any real one.
-async fn newest_release() -> Json<Value> {
-    const VERSION: &str = "2.999.0";
-    let file = |system: &str| {
-        let name = format!("actions-runner-{system}-{VERSION}.tar.gz");
-        json!({
-            "name": name,
-            "browser_download_url": format!(
-                "http://github.invalid/actions/runner/releases/download/v{VERSION}/{name}"
-            ),
-            "size": 0,
-            // The digest of nothing.
-            "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        })
-    };
-    let files = ["osx-arm64", "osx-x64", "linux-arm64", "linux-x64"].map(file);
-    Json(json!({ "tag_name": format!("v{VERSION}"), "assets": files }))
+async fn newest_release(State(fake): State<FakeGitHub>) -> Result<Json<Value>, Response> {
+    let world = fake.world();
+    let newest = world.releases.last().ok_or_else(not_found)?;
+    Ok(Json(newest.json()))
+}
+
+async fn release(
+    State(fake): State<FakeGitHub>,
+    Path(tag): Path<String>,
+) -> Result<Json<Value>, Response> {
+    let world = fake.world();
+    Ok(Json(world.release(&tag)?.json()))
+}
+
+async fn download(
+    State(fake): State<FakeGitHub>,
+    Path((tag, name)): Path<(String, String)>,
+) -> Result<Vec<u8>, Response> {
+    let world = fake.world();
+    let mut packages = world.release(&tag)?.packages.iter();
+    let package = packages.find(|package| package.name == name);
+    Ok(package.ok_or_else(not_found)?.content.clone())
 }
 
 impl Known {

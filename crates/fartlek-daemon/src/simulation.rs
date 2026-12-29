@@ -13,6 +13,7 @@ use fartlek_api::simulation::v1::simulation_service_server::{
     SimulationService, SimulationServiceServer,
 };
 use fartlek_core::pretend::{github_call, github_slowness};
+use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault};
 use fartlek_platform::Paths;
 use tokio::net::UnixListener;
@@ -47,6 +48,11 @@ impl Simulation {
 
     pub fn kinds(&self) -> Kinds {
         self.pretender.kinds()
+    }
+
+    /// The fake GitHub's releases. It answers once this is served.
+    pub fn releases(&self) -> fartlek_github::Result<Releases> {
+        Releases::fake(self.github_socket.path())
     }
 
     /// Starts the fake GitHub, which goes on for as long as the service exists.

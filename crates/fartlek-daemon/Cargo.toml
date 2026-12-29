@@ -9,6 +9,7 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aws-lc-rs.workspace = true
 fartlek-api = { path = "../fartlek-api" }
 fartlek-core = { path = "../fartlek-core" }
 fartlek-github = { path = "../fartlek-github" }
@@ -17,7 +18,8 @@ fartlek-store = { path = "../fartlek-store" }
 http.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = { workspace = true, features = ["net"] }
 tonic = { workspace = true, features = ["router", "server"] }
 tower.workspace = true
@@ -27,7 +29,7 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 tonic-prost.workspace = true
 rustix = { workspace = true, features = ["process"] }
-tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

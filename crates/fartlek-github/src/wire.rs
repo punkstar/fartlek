@@ -1,5 +1,6 @@
 //! One call to GitHub: its headers, its limits, and trying again (GH-20 to GH-22).
 
+use std::io;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -8,6 +9,9 @@ use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderName, HeaderValue,
 use reqwest::{ClientBuilder, Method, Response, Url, redirect, retry};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tokio::fs::File;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::time::timeout;
 
 use crate::refusal::{self, About};
 use crate::{Error, Result};
@@ -38,7 +42,39 @@ const MOST_REDIRECTS: usize = 3;
 pub struct Wire {
     http: reqwest::Client,
     base: Url,
+    /// Where files are downloaded from.
+    site: Url,
     token: Option<Secret>,
+}
+
+/// How much a download may take of the machine it runs on.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// In bytes.
+    pub size: u64,
+    /// How long GitHub may send nothing.
+    pub silence: Duration,
+    /// How long it may take altogether, with every time it is tried again.
+    pub time: Duration,
+}
+
+#[derive(Debug)]
+pub enum DownloadError {
+    GitHub(Error),
+    /// The file could not be written.
+    Save(io::Error),
+}
+
+impl From<Error> for DownloadError {
+    fn from(error: Error) -> Self {
+        Self::GitHub(error)
+    }
+}
+
+impl From<io::Error> for DownloadError {
+    fn from(error: io::Error) -> Self {
+        Self::Save(error)
+    }
 }
 
 pub struct Call {
@@ -69,10 +105,11 @@ impl From<Error> for Trouble {
 impl Wire {
     /// The real GitHub, over TLS only.
     pub fn new(host: Host, token: Option<Secret>) -> Result<Self> {
-        let base = match host {
-            Host::GitHubCom => "https://api.github.com",
+        let (base, site) = match host {
+            Host::GitHubCom => ("https://api.github.com", "https://github.com"),
         };
-        Self::build(reqwest::Client::builder().https_only(true), base, token)
+        let http = reqwest::Client::builder().https_only(true);
+        Self::build(http, base, site, token)
     }
 
     /// The fake GitHub that listens on this socket.
@@ -83,10 +120,11 @@ impl Wire {
         let http = reqwest::Client::builder()
             .unix_socket(socket)
             .tls_certs_only([]);
-        Self::build(http, "http://github.invalid", token)
+        let base = "http://github.invalid";
+        Self::build(http, base, base, token)
     }
 
-    fn build(http: ClientBuilder, base: &str, token: Option<Secret>) -> Result<Self> {
+    fn build(http: ClientBuilder, base: &str, site: &str, token: Option<Secret>) -> Result<Self> {
         // Redirects and retries are followed here, where the rules for them are.
         let http = http
             .redirect(redirect::Policy::none())
@@ -101,8 +139,14 @@ impl Wire {
                 ),
             ]))
             .build()?;
-        let base = Url::parse(base).map_err(|error| Error::Failed(error.to_string()))?;
-        let wire = Self { http, base, token };
+        let parse = |url| Url::parse(url).map_err(|error| Error::Failed(error.to_string()));
+        let (base, site) = (parse(base)?, parse(site)?);
+        let wire = Self {
+            http,
+            base,
+            site,
+            token,
+        };
         wire.authorization()?;
         Ok(wire)
     }
@@ -154,12 +198,98 @@ impl Wire {
                 Ok(answer) => return Ok(answer),
                 Err(trouble) => trouble,
             };
-            let Some(wait) = wait_before_retry(&trouble, tries) else {
-                return Err(trouble.error);
-            };
-            tokio::time::sleep(wait).await;
-            tries += 1;
+            wait_or_give_up(trouble, &mut tries).await?;
         }
+    }
+
+    /// Downloads a file that anyone may have, into `to`. The person's token is not sent.
+    pub async fn download(
+        &self,
+        path: &str,
+        limits: &Limits,
+        to: &mut File,
+    ) -> std::result::Result<(), DownloadError> {
+        let address = self.site.join(path);
+        let address = address.map_err(|_| Error::Nonsense("leads nowhere"))?;
+        let download = async {
+            let mut tries = 0;
+            loop {
+                // What an earlier try wrote is no use.
+                to.set_len(0).await?;
+                to.rewind().await?;
+                match self.download_once(address.clone(), limits, to).await? {
+                    Ok(()) => return Ok(()),
+                    Err(trouble) => wait_or_give_up(trouble, &mut tries).await?,
+                }
+            }
+        };
+        let in_time = timeout(limits.time, download).await;
+        in_time.unwrap_or(Err(Error::TookTooLong.into()))
+    }
+
+    /// The outer error is about the file here, and the inner one about GitHub.
+    async fn download_once(
+        &self,
+        address: Url,
+        limits: &Limits,
+        to: &mut File,
+    ) -> io::Result<std::result::Result<(), Trouble>> {
+        let mut response = match self.open_download(address, limits).await {
+            Ok(response) => response,
+            Err(trouble) => return Ok(Err(trouble)),
+        };
+        let mut size = 0;
+        loop {
+            let chunk = match timeout(limits.silence, response.chunk()).await {
+                Ok(Ok(Some(chunk))) => chunk,
+                Ok(Ok(None)) => break,
+                Ok(Err(error)) => return Ok(Err(Error::from(error).into())),
+                Err(_) => return Ok(Err(Error::TookTooLong.into())),
+            };
+            size += chunk.len() as u64;
+            if size > limits.size {
+                return Ok(Err(Error::Nonsense("is too long").into()));
+            }
+            to.write_all(&chunk).await?;
+        }
+        to.flush().await?;
+        Ok(Ok(()))
+    }
+
+    /// Follows redirects to wherever GitHub keeps its files, which is on other hosts than its
+    /// own. That is safe because no token is sent, and because whoever uses the file first
+    /// checks what is in it. The real client goes nowhere without TLS.
+    async fn open_download(
+        &self,
+        mut address: Url,
+        limits: &Limits,
+    ) -> std::result::Result<Response, Trouble> {
+        for _ in 0..=MOST_REDIRECTS {
+            let request = self
+                .http
+                .get(address.clone())
+                .header(ACCEPT, "application/octet-stream")
+                .timeout(limits.time);
+            let mut response = timeout(limits.silence, request.send())
+                .await
+                .map_err(|_| Error::TookTooLong)?
+                .map_err(Error::from)?;
+            let status = response.status();
+            if status.is_success() {
+                return Ok(response);
+            }
+            let redirect = response.headers().get(LOCATION);
+            if let Some(to) = redirect.filter(|_| status.is_redirection()) {
+                let to = to.to_str().ok().and_then(|to| address.join(to).ok());
+                address = to.ok_or(Error::Nonsense("leads nowhere"))?;
+                continue;
+            }
+            let body = timeout(limits.silence, read(&mut response))
+                .await
+                .map_err(|_| Error::TookTooLong)??;
+            return Err(self.refused(&About::default(), &response, &body));
+        }
+        Err(Error::Nonsense("sends the call round in circles").into())
     }
 
     async fn try_once(
@@ -195,23 +325,26 @@ impl Wire {
         response: &Response,
         body: Vec<u8>,
     ) -> std::result::Result<Answer, Trouble> {
+        if !response.status().is_success() {
+            return Err(self.refused(&call.about, response, &body));
+        }
+        let link = response.headers().get(LINK);
+        let next_page = link.and_then(|link| next_page(link.to_str().ok()?));
+        Ok(Answer { next_page, body })
+    }
+
+    fn refused(&self, about: &About, response: &Response, body: &[u8]) -> Trouble {
         let status = response.status();
         let headers = response.headers();
-        if status.is_success() {
-            let next_page = headers
-                .get(LINK)
-                .and_then(|link| next_page(link.to_str().ok()?));
-            return Ok(Answer { next_page, body });
-        }
         let error = if status.is_server_error() {
             Error::Broken {
                 status: status.as_u16(),
             }
         } else {
-            refusal::read(status, headers, &body, &call.about, self.token.as_ref())
+            refusal::read(status, headers, body, about, self.token.as_ref())
         };
         let wait = refusal::asked_wait(headers, SystemTime::now());
-        Err(Trouble { error, wait })
+        Trouble { error, wait }
     }
 
     fn authorization(&self) -> Result<Option<HeaderValue>> {
@@ -224,6 +357,16 @@ impl Wire {
         value.set_sensitive(true);
         Ok(Some(value))
     }
+}
+
+/// Waits until it is time to try again. The error is the trouble itself, if it is not worth it.
+async fn wait_or_give_up(trouble: Trouble, tries: &mut u32) -> Result<()> {
+    let Some(wait) = wait_before_retry(&trouble, *tries) else {
+        return Err(trouble.error);
+    };
+    tokio::time::sleep(wait).await;
+    *tries += 1;
+    Ok(())
 }
 
 /// How long to wait before trying again, or `None` to give up (GH-22). `tries` is how often it
@@ -303,8 +446,9 @@ mod tests {
             heard.truncate(length);
             heard
         });
+        let (https, plain) = (format!("https://{address}"), format!("http://{address}"));
         let http = || reqwest::Client::builder().no_proxy().https_only(true);
-        let wire = Wire::build(http(), &format!("https://{address}"), token()).unwrap();
+        let wire = Wire::build(http(), &https, &https, token()).unwrap();
         let call = get("/user");
         let tried = wire.try_once(&call, wire.address("/user").unwrap()).await;
         assert!(matches!(tried.err().unwrap().error, Error::Failed(_)));
@@ -312,7 +456,7 @@ mod tests {
         let heard = listening.await.unwrap();
         assert_eq!(heard[0], 0x16);
 
-        let wire = Wire::build(http(), &format!("http://{address}"), token()).unwrap();
+        let wire = Wire::build(http(), &plain, &plain, token()).unwrap();
         let tried = wire.try_once(&call, wire.address("/user").unwrap()).await;
         assert!(matches!(tried.err().unwrap().error, Error::Failed(_)));
     }
@@ -411,6 +555,67 @@ mod tests {
         let (_dir, wire) = scripted(vec![long]);
         let error = error_of(wire.ask::<u32>(&get("/")).await);
         assert_eq!(error, Error::Nonsense("is too long"));
+    }
+
+    const LIMITS: Limits = Limits {
+        size: 10,
+        silence: Duration::from_millis(200),
+        time: Duration::from_secs(20),
+    };
+
+    /// Downloads from a script, and gives back what is then in the file, whatever happened.
+    async fn downloaded(
+        script: Vec<Vec<u8>>,
+        limits: &Limits,
+    ) -> (std::result::Result<(), DownloadError>, String) {
+        let (dir, wire) = scripted(script);
+        let path = dir.path().join("file");
+        std::fs::write(&path, "something longer that was there before").unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path);
+        let mut file = File::from_std(file.unwrap());
+        let result = wire.download("/file", limits, &mut file).await;
+        (result, std::fs::read_to_string(&path).unwrap())
+    }
+
+    fn sent(length: usize, body: &str) -> Vec<u8> {
+        format!("HTTP/1.1 200 OK\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}")
+            .into_bytes()
+    }
+
+    #[tokio::test]
+    async fn a_download_follows_github_to_another_host() {
+        let away = "HTTP/1.1 302 Found\r\nlocation: http://files.invalid/x\r\n\
+                    connection: close\r\n\r\n";
+        let (result, file) = downloaded(vec![away.into(), sent(5, "whole")], &LIMITS).await;
+        result.unwrap();
+        assert_eq!(file, "whole");
+
+        let (result, _) = downloaded(vec![away.into(); 4], &LIMITS).await;
+        let circles = Error::Nonsense("sends the call round in circles");
+        assert!(matches!(result, Err(DownloadError::GitHub(error)) if error == circles));
+    }
+
+    #[tokio::test]
+    async fn gh_22_a_download_that_breaks_off_starts_again() {
+        let script = vec![sent(9, "half of"), sent(5, "whole")];
+        let (result, file) = downloaded(script, &LIMITS).await;
+        result.unwrap();
+        assert_eq!(file, "whole");
+    }
+
+    #[tokio::test]
+    async fn a_download_is_given_up_when_it_is_too_large_or_too_slow() {
+        let (result, file) = downloaded(vec![sent(11, "eleven char")], &LIMITS).await;
+        let long = Error::Nonsense("is too long");
+        assert!(matches!(result, Err(DownloadError::GitHub(error)) if error == long));
+        assert!(file.len() <= 10);
+
+        let time = Duration::from_millis(100);
+        let limits = Limits { time, ..LIMITS };
+        // Nobody answers the second try.
+        let (result, _) = downloaded(vec![Vec::new()], &limits).await;
+        let slow = Error::TookTooLong;
+        assert!(matches!(result, Err(DownloadError::GitHub(error)) if error == slow));
     }
 
     #[tokio::test]

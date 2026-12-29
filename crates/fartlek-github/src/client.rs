@@ -1,13 +1,15 @@
 use std::path::Path;
 
+use fartlek_core::package::RunnerVersion;
 use fartlek_core::{Host, Repository, Secret};
 use reqwest::Method;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
+use tokio::fs::File;
 
 use crate::fake::PRETEND_TOKEN;
 use crate::refusal::About;
-use crate::wire::{Call, Wire};
+use crate::wire::{Call, DownloadError, Limits, Wire};
 use crate::{Error, Result};
 
 /// GitHub, as one person sees it.
@@ -60,6 +62,9 @@ pub struct Release {
     /// Such as `v2.330.0`.
     #[serde(rename = "tag_name", deserialize_with = "printable")]
     pub tag: String,
+    /// What its authors wrote about it, exactly as it is. It is to be searched, not shown.
+    #[serde(rename = "body", default)]
+    pub notes: Option<String>,
     #[serde(rename = "assets")]
     pub files: Vec<ReleaseFile>,
 }
@@ -69,8 +74,7 @@ pub struct Release {
 pub struct ReleaseFile {
     #[serde(deserialize_with = "printable")]
     pub name: String,
-    #[serde(rename = "browser_download_url", deserialize_with = "printable")]
-    pub url: String,
+    /// In bytes.
     pub size: u64,
     /// Such as `sha256:` and 64 digits, if GitHub gave one.
     #[serde(default)]
@@ -204,6 +208,31 @@ impl Releases {
         self.wire
             .ask(&call(Method::GET, path, About::default()))
             .await
+    }
+
+    /// The release of one version. `None` if there is none.
+    pub async fn of(&self, version: RunnerVersion) -> Result<Option<Release>> {
+        let path = format!("/repos/actions/runner/releases/tags/{}", version.tag());
+        let call = call(Method::GET, path, About::default());
+        match self.wire.ask(&call).await {
+            Ok(release) => Ok(Some(release)),
+            Err(Error::Refused { status: 404, .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Writes one file of a release into `to`, in place of all that is in it. Nothing is
+    /// checked but the limits. If this fails, any part of the file may have been written.
+    pub async fn download(
+        &self,
+        version: RunnerVersion,
+        name: &str,
+        limits: &Limits,
+        to: &mut File,
+    ) -> std::result::Result<(), DownloadError> {
+        let tag = version.tag();
+        let path = format!("/actions/runner/releases/download/{tag}/{name}");
+        self.wire.download(&path, limits, to).await
     }
 }
 

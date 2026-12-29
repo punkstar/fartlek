@@ -500,6 +500,7 @@ version = "0.1.0"
 name = "fartlek-daemon"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "fartlek-api",
  "fartlek-core",
  "fartlek-github",
@@ -523,6 +524,7 @@ dependencies = [
 name = "fartlek-github"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "axum",
  "fartlek-core",
  "fartlek-platform",
@@ -532,6 +534,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-stream",
 ]
 
 [[package]]

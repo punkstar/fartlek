@@ -11,3 +11,4 @@ mod wire;
 pub use client::{FoundRepository, GitHub, Label, Release, ReleaseFile, Releases, Runner, User};
 pub use error::{Error, Result};
 pub use sign_in::{FindError, Found, Source, TOKEN_VARIABLES, find_token, variable_in_use};
+pub use wire::{DownloadError, Limits};
