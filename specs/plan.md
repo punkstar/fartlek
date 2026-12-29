@@ -83,13 +83,13 @@ The stack is built in this order. Planning items are part of it.
 1. P-3 This amendment
 2. F-001 Workspace and CI
 3. F-002 API definitions and generated code
-4. F-005 Platform seam and the fake platform
-5. F-006 Store
-6. F-003 Daemon skeleton
-7. F-004 CLI foundations
-8. F-007 Operations and events
-9. F-008 Simulation mode, end to end
-10. P-1 The runner lifecycle, modelled
+4. P-1 The runner lifecycle, modelled
+5. F-005 Platform seam and the fake platform
+6. F-006 Store
+7. F-003 Daemon skeleton
+8. F-004 CLI foundations
+9. F-007 Operations and events
+10. F-008 Simulation mode, end to end
 11. F-010 GitHub client
 12. F-011a Signing in
 13. F-012 Runner packages
@@ -255,6 +255,9 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   stopping, removing, daemon crashes at any step, and two clients acting at once; the
   three properties in [runners/spec.md](runners/spec.md) hold; the runners spec is
   amended wherever the model found a hole.
+- **Result:** the model holds, and it added RUN-25, RUN-44, RUN-45 and RUN-67 to RUN-69.
+  [runners/lifecycle.md](runners/lifecycle.md) says what it found. CI checks the model
+  whenever it changes.
 
 ### P-3 The plan amended for one stack
 - **Goal:** The plan and [CLAUDE.md](../CLAUDE.md) say how the MVP is built as one stack
@@ -321,7 +324,7 @@ On the Mac mini, with an existing account and the default storage root:
 ### F-013 Runner records and listing
 - **Goal:** Runners exist in the store and the API, and can be listed, before they can do
   anything.
-- **Rules:** RUN-1 to RUN-6, RUN-90, RUN-91, RUN-93.
+- **Rules:** RUN-1 to RUN-6, RUN-90, RUN-91, RUN-93; the registration count of RUN-68.
 - **Depends on:** F-007. **Verify:** anywhere.
 - **Done when:** `fartlek.runners.v1` has create, get, list and watch; every validation
   rule has a test in `fartlek-core`; `fartlek ls` and `fartlek status` show simulated
@@ -336,7 +339,7 @@ On the Mac mini, with an existing account and the default storage root:
 
 ### F-015 Installing and registering
 - **Goal:** `fartlek add` works end to end in simulation.
-- **Rules:** RUN-14, RUN-20 to RUN-24, DMN-35, CLI-50, CLI-51.
+- **Rules:** RUN-14, RUN-20 to RUN-25, RUN-44, DMN-35, CLI-50, CLI-51.
 - **Depends on:** F-010, F-011, F-012, F-013, F-014, P-1. **Verify:** anywhere.
 - **Done when:** in simulation, `fartlek add owner/repo` gets a token from the fake
   GitHub, the daemon unpacks and configures as the account, and the runner is listed as
@@ -345,7 +348,7 @@ On the Mac mini, with an existing account and the default storage root:
 
 ### F-016 Services on macOS
 - **Goal:** A registered runner runs as a launchd service, through the shim.
-- **Rules:** RUN-30 to RUN-36, DMN-6.
+- **Rules:** RUN-30 to RUN-36, RUN-44, DMN-6.
 - **Depends on:** F-015, S-1 and its P-2. **Verify:** macOS.
 - **Done when:** on a throwaway Mac, a runner's service starts, restarts after its
   process is killed, gives up after repeated deaths, and stops within 30 seconds;
@@ -370,7 +373,7 @@ On the Mac mini, with an existing account and the default storage root:
 
 ### F-019 Removing and repairing
 - **Goal:** `fartlek rm` and `fartlek repair`.
-- **Rules:** RUN-42, RUN-60 to RUN-66, CLI-20 to CLI-22.
+- **Rules:** RUN-42, RUN-60 to RUN-69, CLI-20 to CLI-22.
 - **Depends on:** F-016, P-1. **Verify:** anywhere; directory deletion on macOS.
 - **Done when:** removal succeeds from every state a runner can be in, including after a
   failure halfway; with GitHub unreachable it stops before deleting anything; `--local`
@@ -379,7 +382,7 @@ On the Mac mini, with an existing account and the default storage root:
 
 ### F-020 Reconciling
 - **Goal:** The daemon makes the machine match the store, at start and continuously.
-- **Rules:** DMN-7, RUN-40, RUN-41, RUN-43.
+- **Rules:** DMN-7, RUN-40, RUN-41, RUN-43, RUN-45.
 - **Depends on:** F-016, F-019, P-1. **Verify:** anywhere; once on macOS.
 - **Done when:** a runner whose service was removed behind the daemon's back is started
   again; a service with no runner is removed; a service Fartlek did not create is left
