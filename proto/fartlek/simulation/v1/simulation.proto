@@ -138,12 +138,27 @@ message TellPretendRunnerRequest {
 
     // Print its environment, as a job could.
     PrintEnvironment print_environment = 6;
+
+    // Print exactly this, which can be anything. Nothing is added.
+    bytes print = 7;
+
+    // Print many lines at once.
+    PrintLines print_lines = 8;
   }
 }
 
 message RefuseToStop {}
 
 message PrintEnvironment {}
+
+// They are "line 1", "line 2" and so on.
+message PrintLines {
+  // At most 1000000.
+  uint32 count = 1;
+
+  // Each is filled up with dots to this many characters, at most 1000.
+  uint32 length = 2;
+}
 
 message TellPretendRunnerResponse {}
 

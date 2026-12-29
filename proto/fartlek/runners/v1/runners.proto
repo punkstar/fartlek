@@ -4,6 +4,7 @@ package fartlek.runners.v1;
 
 import "fartlek/runners/v1/runner.proto";
 import "fartlek/runners/v1/secret.proto";
+import "google/protobuf/timestamp.proto";
 
 // The runners on this machine. To follow them as they change, use Watch in
 // fartlek.daemon.v1.
@@ -39,6 +40,19 @@ service RunnersService {
   //
   // Fails with REASON_RUNNER_NOT_READY as StartRunner does.
   rpc StopRunner(StopRunnerRequest) returns (StopRunnerResponse);
+
+  // What a runner has printed, oldest first. That is in files that are limited in size, so the
+  // oldest of it is gone after a while.
+  //
+  // The stream ends when everything is sent that was there when it was asked for. With `follow` it
+  // goes on with what the runner prints from then on, whether or not it is running, and ends when
+  // the runner is removed. It ends with REASON_DAEMON_STOPPING when the daemon stops.
+  //
+  // A client that reads slowly holds up nobody and is not disconnected. If the runner is so far
+  // ahead that what comes next for the client is deleted, the client is told so with `missed`.
+  //
+  // Fails with REASON_NO_SUCH_RUNNER if there is none.
+  rpc ReadLog(ReadLogRequest) returns (stream ReadLogResponse);
 }
 
 message ListRunnersRequest {}
@@ -93,4 +107,42 @@ message StopRunnerRequest {
 message StopRunnerResponse {
   // To be followed with WatchOperation in fartlek.daemon.v1.
   uint64 operation_id = 1;
+}
+
+message ReadLogRequest {
+  string name = 1;
+
+  // Start with the first line that was printed at this time or later. That is the time at which
+  // Fartlek got the line, and not one that is in it, because not every line has one.
+  google.protobuf.Timestamp since = 2;
+
+  // Start with the last so many lines, of the ones that `since` leaves. Zero is none of them,
+  // which makes sense with `follow`.
+  optional uint64 lines = 3;
+
+  // Whether to go on as the log grows.
+  bool follow = 4;
+}
+
+message ReadLogResponse {
+  // Whether something is missing before these pieces, because it was deleted before it could be
+  // sent.
+  bool missed = 1;
+
+  repeated LogPiece pieces = 2;
+}
+
+// Something that a runner printed: a line, or a part of one. A line is in several pieces if it is
+// longer than 8 KiB, or if its beginning was there a while before its end.
+message LogPiece {
+  // When Fartlek got it.
+  google.protobuf.Timestamp time = 1;
+
+  // What the runner printed, byte for byte, without the line feed. It can be anything: escape
+  // sequences for a terminal, or bytes that are no text. Whoever shows it has to make it safe to
+  // show.
+  bytes text = 2;
+
+  // Whether the line goes on in the next piece.
+  bool continues = 3;
 }

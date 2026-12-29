@@ -10,16 +10,20 @@ use fartlek_api::runners::v1::runners_service_server::RunnersService;
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_core::account::AccountName;
 use fartlek_core::operation::{Operation, RequestedBy};
+use fartlek_core::runner::log::LATEST;
 use fartlek_core::runner::{
     Blocked, Failed, GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
 use fartlek_store::{RunnerAdded, Store};
+use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
 
 use crate::adding::Adder;
 use crate::api::requested_by;
+use crate::follow::Messages;
 use crate::hub::Hub;
+use crate::logs::{Wanted, milliseconds, read_log};
 use crate::operations::Operations;
 use crate::problem::Problem;
 use crate::running::{Change, Services};
@@ -154,6 +158,25 @@ impl Service {
     }
 }
 
+/// Checks where a client wants a log to start.
+fn wanted(request: &api::ReadLogRequest) -> Result<Wanted, Invalid> {
+    let moment = |since: Timestamp| {
+        let moment = SystemTime::try_from(since).ok().map(milliseconds);
+        let moment = moment.filter(|moment| *moment <= LATEST);
+        moment.ok_or_else(|| Invalid {
+            field: "since",
+            why: "it is not a moment that can be written down as a date".to_owned(),
+            next: "Give one before the year 10000, or none.".to_owned(),
+        })
+    };
+    let since = request.since.map(moment).transpose()?;
+    Ok(Wanted {
+        since,
+        lines: request.lines,
+        follow: request.follow,
+    })
+}
+
 /// Checks a registration token. What is wrong with it is not said, because it is a secret.
 fn token(token: Option<api::Secret>) -> Result<Secret, Invalid> {
     let token = token.unwrap_or_default().value;
@@ -220,6 +243,27 @@ impl RunnersService for Service {
         let started = self.stop(request).await;
         let operation_id = started.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::StopRunnerResponse { operation_id }))
+    }
+
+    type ReadLogStream = Messages<api::ReadLogResponse>;
+
+    async fn read_log(
+        &self,
+        request: Request<api::ReadLogRequest>,
+    ) -> Result<Response<Self::ReadLogStream>, Status> {
+        let request = request.into_inner();
+        let what = format!("read the log of {:?}", request.name);
+        let wanted = wanted(&request).map_err(|invalid| Problem::from(invalid).status(&what))?;
+        let runner = self.runners.hub.runner(&request.name);
+        let runner = runner.ok_or_else(|| Problem::NoSuchRunner.status(&what))?;
+        let name = runner.name().clone();
+        let log = self.services.log(&name);
+        let hub = self.runners.hub.clone();
+        let is_there = move || hub.runner(name.as_str()).is_some();
+        let operations = self.operations.clone();
+        Ok(Response::new(read_log(
+            what, log, wanted, operations, is_there,
+        )))
     }
 }
 

@@ -32,6 +32,7 @@ unicode-width.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
+prost-types.workspace = true
 rcgen.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "pty"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
