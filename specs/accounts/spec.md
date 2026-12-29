@@ -1,0 +1,107 @@
+# Accounts
+
+**Status:** draft for review · **Capability:** `accounts` · **API:** `fartlek.accounts.v1`
+
+An account is the operating-system user a runner's jobs run as. Running jobs under an
+account of their own is how Fartlek keeps a workflow away from the files, credentials and
+desktop of the person who owns the machine.
+
+## What an account is
+
+| Field | Meaning |
+|---|---|
+| `name` | Fartlek's name for it, used by runners. Unique on this machine |
+| `kind` | `managed` or `existing` |
+| `user` | The operating-system user name |
+| `path` | The `PATH` its runners start with. Optional |
+
+- **ACC-1** A **managed** account is created by Fartlek and belongs to it. It is hidden
+  from the login window, has no password and cannot sign in. Fartlek deletes it when
+  asked.
+- **ACC-2** An **existing** account is an operating-system user somebody else created.
+  Fartlek uses it and never changes or deletes it: not its password, not its groups, not
+  its home.
+- **ACC-3** Every runner names one account. Several runners can share an account.
+  Runners that should not see each other's files use different accounts.
+- **ACC-4** There is no way to run a runner without an account, and no default that
+  silently uses the calling person's own user.
+
+## Rules for every account
+
+- **ACC-10** An account is never root.
+- **ACC-11** An account that has administrator rights (on macOS, membership of `admin`;
+  on Linux, of `sudo` or `wheel`) is refused, unless the person passes
+  `--allow-admin`. Using it anyway prints a warning every time its runners are listed.
+- **ACC-12** An account that is in the daemon's control group is refused, with no
+  override. A job running as it could control the daemon.
+- **ACC-13** The operating-system user must exist when a runner starts. If it has
+  disappeared, its runners are `blocked` with `account-missing`.
+- **ACC-14** An account cannot be removed while a runner uses it.
+
+## Managed accounts
+
+- **ACC-20** `fartlek account create <name>` creates a managed account. With no accounts
+  at all, `fartlek setup` offers to create one named `ci`.
+- **ACC-21** The operating-system user is named `_fartlek-<name>`. If a user of that name
+  already exists and Fartlek did not create it, creation fails; Fartlek never adopts a
+  user by accident.
+- **ACC-22** The user has no administrator rights, is in no group beyond its own primary
+  group, and cannot use `sudo`.
+- **ACC-23** Its home directory is under the storage root
+  ([storage/spec.md](../storage/spec.md), STO-3), so everything its jobs cache lands on
+  the storage volume. Only the account can read its home.
+- **ACC-24** `fartlek account rm <name>` deletes a managed account: the operating-system
+  user and its home. It asks first, and shows how much data will go.
+- **ACC-25** Creating or deleting an account that is half-created or half-deleted finishes
+  the job. Running the command again is always safe.
+
+## Existing accounts
+
+- **ACC-26** `fartlek account adopt <name> --user <user>` records an existing user as an
+  account, after checking ACC-10 to ACC-12.
+- **ACC-27** Removing an existing account removes only Fartlek's record of it.
+- **ACC-28** An existing account keeps its own home. Fartlek warns when that home is not
+  on the storage volume, because job caches will then fill another disk.
+
+An existing account is the way to give jobs a desktop session
+([gui/spec.md](../gui/spec.md)): only a user who can sign in can have one.
+
+## Environment
+
+- **ACC-30** Runners start with the account's `path` if it has one, and the default
+  otherwise ([runners/spec.md](../runners/spec.md), RUN-34).
+- **ACC-31** Fartlek does not read the account's shell profile to build a runner's
+  environment. What a runner starts with is exactly what the specs say, so it is the same
+  on every start.
+
+## What isolation means, and what it does not
+
+- **ACC-40** A job cannot read or write another account's runner directories or home, or
+  the daemon's state.
+- **ACC-41** A job cannot reach the daemon's socket.
+- **ACC-42** A job cannot become root or another user through anything Fartlek set up.
+- **ACC-43** `fartlek doctor` reports anything on the machine that weakens these, where it
+  can tell: a world-readable home belonging to an administrator, a runner account with
+  administrator rights, a storage volume that ignores ownership.
+
+A separate account is a separation of files and rights. It is not a sandbox or a virtual
+machine. Jobs share the machine's network, processor and memory, can see which processes
+are running, and can read anything the machine leaves world-readable. Fartlek does not
+make it safe to run workflows from people you do not trust. The documentation says this
+plainly and points to GitHub's own advice on self-hosted runners and public repositories.
+
+## Out of scope for the MVP
+
+- An account per job, or wiping an account between jobs.
+- Containers, virtual machines and sandboxes.
+- Limits on processor, memory or disk per account.
+
+## To be checked
+
+All by spike S-1:
+
+- How a hidden, password-less user is best created and deleted on the current macOS,
+  which user-id range it should take, and what its primary group should be.
+- Whether such a user's home can live on an external volume without trouble.
+- What such a user lacks that jobs commonly need: a keychain for code signing, a
+  per-user launchd domain for the iOS simulator, a login shell environment.

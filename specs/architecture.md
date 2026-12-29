@@ -1,0 +1,155 @@
+# Architecture
+
+How Fartlek is put together. The capability specs say what each part must do; this
+document says where each part lives and how the parts meet.
+
+## The pieces
+
+```
+  person ── fartlek (CLI) ──┐                         ┌── launchd / systemd
+  person ── fartlek (TUI) ──┼── gRPC, local socket ── fartlek daemon (root)
+                            │                         ├── SQLite store
+          GitHub REST API ──┘                         └── storage root (runner data)
+          (clients only)
+                                 service per runner:  fartlek shim ── GitHub's runner
+                                                      (runs as the runner's account)
+```
+
+- **Daemon.** Runs as root. Owns the store, the storage root and the runner services.
+  Never talks to GitHub with a credential (D-007). It fetches only public release data.
+- **CLI and TUI.** Run as the person using them. They talk to the daemon over the
+  socket and to GitHub with that person's token.
+- **Shim.** The command a runner's service executes. It runs as the runner's account,
+  starts GitHub's runner and stays alive as its parent.
+- **GitHub's runner.** The unmodified `actions/runner` release, one copy per runner.
+
+## One name per capability
+
+A capability has the same name in its spec folder, its Protobuf package, its Rust module
+and its CLI noun, so one search finds all of it.
+
+| Capability | Spec | Protobuf package | What it covers |
+|---|---|---|---|
+| `daemon` | [daemon/](daemon/spec.md) | `fartlek.daemon.v1` | The daemon process, the socket, the API's rules, the store |
+| `runners` | [runners/](runners/spec.md) | `fartlek.runners.v1` | Installing, registering, running and removing runners; logs and jobs |
+| `accounts` | [accounts/](accounts/spec.md) | `fartlek.accounts.v1` | The user accounts runners run as |
+| `storage` | [storage/](storage/spec.md) | `fartlek.storage.v1` | Where runner data lives, including external volumes |
+| `github` | [github/](github/spec.md) | none (client side) | Signing in, targets, tokens, the GitHub calls Fartlek makes |
+| `config` | [config/](config/spec.md) | none (client side) | `fartlek.toml`, `plan`, `apply`, `export` |
+| `cli` | [cli/](cli/spec.md) | none | Commands, output, exit codes |
+| `tui` | [tui/](tui/spec.md) | none | The terminal interface |
+| `gui` | [gui/](gui/spec.md) | part of `runners` | Jobs that need a desktop session (after the MVP) |
+| `release` | [release/](release/spec.md) | none | Building, signing, installing, upgrading |
+
+## Repository layout
+
+| Path | What it holds |
+|---|---|
+| `specs/` | Decisions, the plan, and one folder per capability, written before its code |
+| `proto/fartlek/<capability>/v1/` | The API definitions |
+| `crates/fartlek/` | The executable: argument parsing, the CLI commands, wiring |
+| `crates/fartlek-core/` | The rules: types, validation, state machines, planning. No I/O, no async, no clock |
+| `crates/fartlek-api/` | Rust generated from `proto/`, and the client that connects to the socket |
+| `crates/fartlek-daemon/` | The API server, the reconciler, the runner installer, the shim |
+| `crates/fartlek-store/` | The only code that touches SQLite, and its migrations |
+| `crates/fartlek-platform/` | The platform seam: traits, and the `macos`, `linux` and `fake` implementations |
+| `crates/fartlek-github/` | The GitHub client and the fake GitHub server used in tests |
+| `crates/fartlek-tui/` | The terminal interface |
+| `crates/xtask/` | Repository commands: `check`, `gen`, `demo` |
+| `CLAUDE.md` | How agents work in this repository |
+
+Rules that go with the layout:
+
+1. `fartlek-core` depends on no other Fartlek crate and does no I/O. Every rule that can
+   be stated without touching the outside world lives there and is tested there.
+2. Only `fartlek-store` opens the database. Only `fartlek-platform` calls operating-system
+   facilities for accounts, services, mounts and sessions. Only `fartlek-github` talks to
+   GitHub.
+3. The CLI and the TUI reach the daemon only through `fartlek-api`. They never open the
+   store or the storage root.
+4. Generated code is committed. `cargo xtask gen` regenerates it and `cargo xtask check`
+   fails when it is stale.
+5. A change to `proto/` must stay compatible with `main`. A check blocks one that is not.
+
+## The platform seam
+
+Everything that differs between operating systems sits behind traits in `fartlek-platform`.
+The daemon is written against the traits and never against an operating system.
+
+| Trait | Answers |
+|---|---|
+| `Accounts` | Does this user exist, what are its ids and groups, create or delete a managed account |
+| `Supervisor` | Create, start, stop, remove and inspect a runner's service |
+| `Volumes` | What filesystem holds this path, is ownership honoured, how much space is free, tell me when mounts change |
+| `Sessions` | Is this user signed in to a desktop session, tell me when that changes |
+| `Exec` | Run this program as this account, with this environment, and give me its output |
+| `Layout` | Where the state directory, the socket and the logs go on this system |
+
+There are three implementations:
+
+- `macos` — the first real one.
+- `linux` — the second, after the MVP.
+- `fake` — keeps everything in memory and under one temporary directory. It can be told
+  to fail in chosen ways. It is what simulation mode (D-011) and most tests use.
+
+A trait method is added only when a spec needs it. Every method is implemented by `fake`
+in the same pull request that adds it.
+
+## How one command flows
+
+`fartlek add acme/ios-app` shows every part working together.
+
+1. The CLI resolves a GitHub token ([github/spec.md](github/spec.md)) and checks that the
+   person can administer the repository.
+2. It asks GitHub for a registration token, which lasts one hour.
+3. It calls the daemon's `CreateRunner` with the runner's description and that token.
+4. The daemon validates the request with `fartlek-core`, records the runner in the store
+   and starts an operation. From here the CLI only watches the operation's progress.
+5. The daemon makes sure the runner package is downloaded and verified, then, acting as
+   the runner's account, unpacks it into the runner's directory under the storage root.
+6. Still as that account, it runs the runner's own configuration script with the token.
+   The token is passed in the environment, is never written down and is dropped as soon
+   as the script exits.
+7. It asks the supervisor to create and start the runner's service. The service runs the
+   shim, and the shim runs GitHub's runner.
+8. The shim's output is captured. The daemon reads it to learn when the runner is
+   listening and when jobs start and finish.
+
+## Libraries
+
+These are the choices to start from. An implementer checks each library's current
+documentation before using it and never relies on memory for an API; these ecosystems
+move quickly.
+
+| Need | Choice |
+|---|---|
+| Async runtime | tokio |
+| API | tonic and prost; `buf` for linting and compatibility checks |
+| Command line | clap, with its completion and man-page generators |
+| Terminal interface | Ratatui with crossterm |
+| Store | rusqlite with bundled SQLite |
+| HTTP | reqwest with rustls |
+| Configuration | `toml` to read, `toml_edit` to write |
+| Errors people see | miette, so a configuration error points at its line |
+| Tests | insta for snapshots; a mock HTTP server for GitHub |
+| Demos | VHS tapes, recorded against simulation mode |
+| Releases | dist |
+| Concurrency models | TLA+, checked with TLC |
+
+Adding a dependency that is not in this table is fine when a work item needs it. The pull
+request says why. Swapping one of these choices is a spec change.
+
+## Testing layers
+
+| Layer | What runs | Where |
+|---|---|---|
+| Rules | Unit and property tests of `fartlek-core` | Anywhere |
+| Daemon | The real daemon against the fake platform and fake GitHub, over a real socket | Anywhere |
+| CLI | Snapshot tests of commands against a simulated daemon | Anywhere |
+| TUI | Snapshot tests of rendered frames | Anywhere |
+| Platform | The `macos` implementation against real launchd, real accounts and real volumes | macOS only, on a machine it is safe to change |
+| Model | The TLA+ model of the runner lifecycle | Anywhere with Java |
+
+Every numbered rule in a spec is proven by at least one test, and the test names the rule
+it proves. Platform tests create accounts and services, so they run only when
+`FARTLEK_TEST_DESTRUCTIVE=1` is set, and never on someone's working machine by accident.

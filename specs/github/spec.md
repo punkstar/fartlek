@@ -1,0 +1,110 @@
+# GitHub
+
+**Status:** draft for review · **Capability:** `github` · **API:** none (client side)
+
+How Fartlek signs in to GitHub, which calls it makes, and how it explains GitHub's
+refusals. All of this happens in the CLI and the TUI, as the person using them. The
+daemon holds no GitHub credential (D-007).
+
+## Signing in
+
+- **GH-1** Fartlek finds a token in this order and uses the first it finds:
+  1. the `FARTLEK_GITHUB_TOKEN` environment variable;
+  2. the `GH_TOKEN` environment variable, then `GITHUB_TOKEN`;
+  3. a token saved by `fartlek auth login`;
+  4. the `gh` tool, if it is installed and signed in (`gh auth token`).
+- **GH-2** Fartlek never requires the `gh` tool. Without it, sources 1 to 3 work.
+- **GH-3** `fartlek auth login --with-token` reads a token from standard input, checks it
+  with GitHub, and saves it in the operating system's keychain for the current user. It
+  is never saved in a plain file on macOS. On Linux, where there may be no keychain, it
+  is saved in a file only the user can read, and the command says so.
+- **GH-4** `fartlek auth status` shows who the token belongs to, where the token came
+  from (never the token), and for each target of an existing runner whether the token can
+  manage runners there.
+- **GH-5** `fartlek auth logout` deletes the saved token and nothing else.
+- **GH-6** With no token, a command that needs GitHub stops with exit code 4 and one
+  line saying how to sign in. It never prompts for a token in the middle of another
+  command.
+- **GH-7** A token is never printed, logged or put in an error message, by any part of
+  Fartlek.
+
+Signing in through the browser with a device code comes after the MVP. It needs an OAuth
+app registered for Fartlek, which is a step only Nick can take.
+
+## Targets
+
+- **GH-10** A target is a repository, written `owner/name`, or an organisation, written
+  as its name. `fartlek add` takes either. A bare name is an organisation; `--org` and
+  `--repo` say so explicitly when a script should not rely on the form.
+- **GH-11** Before registering a runner, the client checks that the target exists and
+  that the token can manage its runners, and stops with a precise message if not.
+- **GH-12** Targets are on github.com. The model carries a host so that other hosts can
+  be added later without changing the store or the API.
+
+A personal account has no account-wide runners: each of its repositories needs its own.
+An organisation can have runners that all its repositories share. Fartlek supports both
+and says which is which in its listings.
+
+## Calls
+
+Fartlek makes these calls and no others. Paths are for repositories; organisations use
+`/orgs/{org}` in place of `/repos/{owner}/{repo}`.
+
+| Purpose | Call |
+|---|---|
+| Who am I | `GET /user` |
+| Does the repository exist, can I administer it | `GET /repos/{owner}/{repo}` |
+| Does the organisation exist | `GET /orgs/{org}` |
+| Token to register a runner | `POST /repos/{owner}/{repo}/actions/runners/registration-token` |
+| Token to remove a runner | `POST /repos/{owner}/{repo}/actions/runners/remove-token` |
+| The runners GitHub knows | `GET /repos/{owner}/{repo}/actions/runners` |
+| Replace a runner's custom labels | `PUT /repos/{owner}/{repo}/actions/runners/{id}/labels` |
+| Forget a runner | `DELETE /repos/{owner}/{repo}/actions/runners/{id}` |
+| Repositories and organisations to choose from | `GET /user/repos`, `GET /user/orgs` |
+| Newest runner release (no token; the daemon also makes this call) | `GET /repos/actions/runner/releases/latest` |
+
+- **GH-20** Every call sends the API version header and a `User-Agent` naming Fartlek
+  and its version.
+- **GH-21** Lists are followed to their last page.
+- **GH-22** A call that fails for a reason that may pass (a network error, a 5xx, a rate
+  limit) is tried again up to 3 times, waiting as long as GitHub asks. Anything else
+  fails at once.
+- **GH-23** A registration or removal token is requested immediately before it is used
+  and is used once.
+
+## Explaining refusals
+
+GitHub refuses with little detail. Fartlek turns a refusal into what the person must do.
+
+- **GH-30** When GitHub says the token lacks a permission, the message names the target,
+  the permission that is missing, and how to get it. GitHub reports the permissions a
+  call accepts in a response header; Fartlek uses it when it is present.
+- **GH-31** For an organisation, the message says that managing its runners needs an
+  organisation owner, and for a classic token the `admin:org` scope. When the token came
+  from `gh`, it gives the command that adds the scope.
+- **GH-32** For a repository, the message says that managing its runners needs
+  administrator access to the repository.
+- **GH-33** A refusal because single sign-on has not been authorised for the token says
+  that, and gives the link GitHub returns.
+- **GH-34** GitHub answers "not found" both when a target does not exist and when the
+  token cannot see it. The message says both are possible.
+
+## The fake GitHub
+
+- **GH-40** `fartlek-github` includes a fake GitHub server that answers the calls above
+  from memory. Simulation mode and the tests use it. It can be told to refuse, to be
+  slow and to fail, so every rule above has a test.
+
+## Out of scope for the MVP
+
+- Signing in with a device code.
+- GitHub Enterprise Server and other hosts.
+- GitHub Apps, and anything that needs a credential at rest.
+- Enterprise-level runners.
+
+## To be checked
+
+- The exact scopes and fine-grained permissions each call needs, against GitHub's current
+  documentation, when GH-30 to GH-32 are written. At the time of planning: registration
+  tokens last one hour; organisation calls need an owner and, for fine-grained tokens,
+  the organisation permission "Self-hosted runners" with write access.

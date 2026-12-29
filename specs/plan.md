@@ -1,0 +1,508 @@
+# The build plan
+
+What gets built, in what order, and where it stands. Fable keeps this file. Opus builds
+from it. Nick approves it by merging it, and approves each later change to it the same
+way.
+
+## Charter
+
+| | |
+|---|---|
+| **Direction** | Build Fartlek's MVP: a daemon, a CLI and a TUI that set up and run GitHub Actions runners on a Mac |
+| **Purpose** | Replace hand-configured runners on the Mac mini with something that sets them up by itself, keeps them under a separate account and on the external volume, and is a pleasure to use |
+| **Owner** | Nick |
+| **In scope** | macOS. Runners for personal repositories and for organisations. Several runners. Automatic set-up. Runners under a separate account. Runner data on an external volume. The CLI. The first version of the TUI |
+| **Not in scope** | Linux, GUI access, signed releases and Homebrew, scale sets, schedules, clean-up, notifications. Each has a place under "After the MVP" |
+| **Finish** | The Mac mini's own CI runs on runners that Fartlek set up from one `fartlek.toml`, under an account that is not Nick's, with their data on the external volume. They come back after a restart with nobody signed in. They have run real jobs for 7 days without anyone touching them. `fartlek rm --all` then leaves nothing on the machine or on GitHub |
+| **Stop and ask** | A spike shows an MVP requirement cannot be met as specified. A work item fails review twice. Building something shows a decision in [decisions.md](decisions.md) is wrong |
+| **Human-only steps** | Listed under "What only Nick can do" |
+| **Pace** | At most 3 pull requests wait for Nick at once. When 3 are waiting, nothing new is opened |
+
+## How the plan works
+
+There are four kinds of item.
+
+| Kind | Who | What |
+|---|---|---|
+| `F-nnn` | Opus | A piece of the product: code and tests, one pull request |
+| `P-n` | Fable | A piece of planning: a spec, a model or an amendment, one pull request |
+| `S-n` | Opus with Nick | A spike on the Mac mini ([spikes/](spikes/README.md)) |
+| `C-n` | Nick with Opus | A checkpoint: the product is used for real and what happened is written down |
+
+An item is ready when everything it depends on has merged. The steps for picking one up,
+and what its pull request must contain, are in [CLAUDE.md](../CLAUDE.md). In short: open a
+draft pull request first, so the claim is visible; build only what the item says; show
+how each rule was proven; leave a handoff note.
+
+Each item says where it can be verified:
+
+- **Anywhere** — in simulation mode, on any machine, including a Linux container.
+- **macOS** — needs real launchd, accounts or volumes. Its tests run on a throwaway
+  macOS machine in CI. It is not done until those pass.
+- **Mac mini** — needs Nick's machine, his volume or his hands.
+
+## Milestones
+
+| | Milestone | Proves |
+|---|---|---|
+| M0 | Foundations | The skeleton stands: daemon, API, CLI, store and simulation mode, with nothing in them |
+| S | Spikes | How macOS really behaves, before anything depends on a guess |
+| M1 | One runner, end to end | A runner added with one command runs a real job, survives a restart and is removed cleanly |
+| M2 | Accounts | Jobs run as an account Fartlek made, and cannot reach what they should not |
+| M3 | Storage | Runner data lives on the external volume, and its absence is handled |
+| M4 | Many runners, organisations, the file | One `fartlek.toml` describes the whole machine |
+| M5 | TUI | The live terminal interface |
+| C-4 | The MVP in use | The charter's finish |
+
+M0 and the spikes start together. M2 and M3 can overlap once M1 is done. M5 can start as
+soon as M1's API exists, because it is built against simulation mode.
+
+---
+
+## M0 Foundations
+
+### F-001 Workspace and CI
+- **Goal:** A Cargo workspace holding the crates in [architecture.md](architecture.md) as
+  empty shells, one command that checks everything, and CI that runs it.
+- **Depends on:** nothing. **Verify:** anywhere.
+- **Done when:**
+  - `cargo xtask check` runs formatting, lints with warnings as errors, and tests, and passes.
+  - CI runs it on Linux and on macOS for every pull request.
+  - The toolchain is pinned in the repository.
+  - `fartlek --version` prints a version.
+
+### F-002 API definitions and generated code
+- **Goal:** The first Protobuf service and the machinery that keeps generated code up to date.
+- **Rules:** DMN-30; architecture layout rules 4 and 5.
+- **Depends on:** F-001. **Verify:** anywhere.
+- **Done when:**
+  - `proto/fartlek/daemon/v1` defines `DaemonService` with `GetInfo`.
+  - `cargo xtask gen` regenerates `fartlek-api`, and the generated code is committed.
+  - `cargo xtask check` fails when generated code is stale, when a definition breaks lint,
+    and when a change is incompatible with `main`.
+
+### F-003 Daemon skeleton
+- **Goal:** A daemon that starts, serves `GetInfo` over a local socket to the right
+  callers only, and stops cleanly.
+- **Rules:** DMN-1, DMN-3, DMN-5, DMN-10, DMN-11, DMN-20 to DMN-24, DMN-60, DMN-80, DMN-81.
+- **Depends on:** F-002, F-005. **Verify:** anywhere.
+- **Done when:**
+  - `fartlek daemon run --simulate --dir <dir>` serves `GetInfo` on a socket in `<dir>`.
+  - A caller outside the control group is refused; the test proves it with a second user
+    or an injected credential.
+  - A second daemon on the same directory exits with a clear failure. A stale socket is
+    replaced.
+  - Without `--simulate` and without root, it refuses to start.
+
+### F-004 CLI foundations
+- **Goal:** The rules every command follows, built once, with one real command using them.
+- **Rules:** CLI-1 to CLI-7, CLI-10 to CLI-13, DMN-61.
+- **Depends on:** F-003. **Verify:** anywhere.
+- **Done when:**
+  - `fartlek version` prints client and daemon versions as a table and as `--json`, and
+    warns when they differ.
+  - With no daemon it exits 3 and says which of the three cases in CLI-13 applies.
+  - A mistyped command gets a suggestion. Colour follows CLI-3.
+  - `fartlek completions <shell>` prints a script for bash, zsh and fish.
+  - A snapshot test harness exists, and these behaviours are snapshot tests.
+
+### F-005 Platform seam and the fake platform
+- **Goal:** The traits the daemon is written against, and the in-memory implementation
+  that simulation mode and tests use.
+- **Rules:** the platform seam in [architecture.md](architecture.md).
+- **Depends on:** F-001. **Verify:** anywhere.
+- **Done when:**
+  - `Layout`, `Accounts`, `Exec` and `Supervisor` exist with only the methods M1 needs.
+  - `fake` implements them under one directory and can be told to fail any call.
+  - `macos` and `linux` exist as modules that compile and return "not implemented".
+
+### F-006 Store
+- **Goal:** The database, its migrations and nothing in it yet.
+- **Rules:** DMN-70 to DMN-73.
+- **Depends on:** F-001. **Verify:** anywhere.
+- **Done when:**
+  - The daemon creates the database on first start and migrates it on later starts.
+  - A database newer than the code is refused. A copy is taken before each migration and
+    three are kept.
+  - No other crate can open the database; the dependency graph shows it.
+
+### F-007 Operations and events
+- **Goal:** The machinery for long-running work and for live updates, proven with a
+  pretend operation.
+- **Rules:** DMN-31 to DMN-35, DMN-40 to DMN-44, DMN-50, DMN-51.
+- **Depends on:** F-003, F-006. **Verify:** anywhere.
+- **Done when:**
+  - A simulated multi-step operation can be started, followed and seen to finish.
+  - Killing the daemon at each step and restarting it leaves the operation finished or
+    undone, never stuck; a test does this for every step.
+  - `Watch` gives a snapshot, then changes. A client that stops reading is disconnected
+    and the daemon is unaffected.
+  - The CLI follows an operation as a live checklist (CLI-40, CLI-41).
+
+### F-008 Simulation mode, end to end
+- **Goal:** One command starts a believable pretend machine, and a harness runs CLI
+  commands against it in tests.
+- **Rules:** D-011, DMN-4, GH-40.
+- **Depends on:** F-004, F-005, F-007. **Verify:** anywhere.
+- **Done when:**
+  - `fartlek daemon run --simulate` starts with a fake platform and a fake GitHub that
+    answers `GET /user`.
+  - A test helper starts a simulated daemon in a temporary directory, runs a CLI command
+    against it and returns its output and exit code.
+  - Nothing outside the temporary directory is read or written; a test checks.
+
+### P-1 The runner lifecycle, modelled
+- **Goal:** A TLA+ model of a runner's life, checked, before the code that implements it.
+- **Depends on:** this plan merging. **Blocks:** F-015, F-019, F-020.
+- **Done when:** `specs/runners/lifecycle.tla` models installing, registering, starting,
+  stopping, removing, daemon crashes at any step, and two clients acting at once; the
+  three properties in [runners/spec.md](runners/spec.md) hold; the runners spec is
+  amended wherever the model found a hole.
+
+---
+
+## Spikes
+
+### S-1 Services and accounts
+- [The spike](spikes/S-1-services-and-accounts.md). **Verify:** Mac mini.
+- **Blocks:** F-016, F-030.
+
+### S-2 Storage and privacy
+- [The spike](spikes/S-2-storage-and-privacy.md). **Verify:** Mac mini.
+- **Blocks:** F-041, F-042, F-043.
+
+### S-3 Desktop session
+- [The spike](spikes/S-3-desktop-session.md). **Verify:** Mac mini.
+- **Blocks:** nothing in the MVP. Run it before M2 finishes, because it may change the
+  account model.
+
+### P-2 Specs amended from the spikes
+- **Goal:** Each spike's findings turned into spec changes.
+- **Depends on:** the spike. One pull request per spike.
+- **Done when:** every "To be checked" line the spike answers is replaced by a rule or
+  removed, and any work item the answer changes is updated here.
+
+---
+
+## M1 One runner, end to end
+
+On the Mac mini, with an existing account and the default storage root:
+`fartlek add owner/repo` produces a runner that runs a real job.
+
+### F-010 GitHub client
+- **Goal:** The calls in [github/spec.md](github/spec.md) for repositories, and the fake
+  GitHub that answers them.
+- **Rules:** GH-10 to GH-12, GH-20 to GH-23, GH-30, GH-32 to GH-34, GH-40.
+- **Depends on:** F-001. **Verify:** anywhere.
+- **Done when:** each call works against the fake; each refusal in GH-30 to GH-34 has a
+  test showing the message a person would read; retries follow GH-22.
+
+### F-011 Signing in
+- **Goal:** `fartlek auth status`, `login --with-token` and `logout`.
+- **Rules:** GH-1 to GH-7.
+- **Depends on:** F-004, F-010. **Verify:** anywhere; the keychain part on macOS.
+- **Done when:** each token source in GH-1 is found in order, with a test per source;
+  a token never appears in any output, checked by a test that greps for it.
+
+### F-012 Runner packages
+- **Goal:** Find, download, verify and cache GitHub's runner.
+- **Rules:** RUN-10 to RUN-13, RUN-15.
+- **Depends on:** F-005, F-006. **Verify:** anywhere, against a fake release server; one
+  test against the real release, run on demand.
+- **Done when:** a tampered package is refused and deleted; two installs at once download
+  once; old versions are pruned; the facts under "Packages" in
+  [runners/upstream.md](runners/upstream.md) are confirmed or corrected.
+
+### F-013 Runner records and listing
+- **Goal:** Runners exist in the store and the API, and can be listed, before they can do
+  anything.
+- **Rules:** RUN-1 to RUN-6, RUN-90, RUN-91, RUN-93.
+- **Depends on:** F-007. **Verify:** anywhere.
+- **Done when:** `fartlek.runners.v1` has create, get, list and watch; every validation
+  rule has a test in `fartlek-core`; `fartlek ls` and `fartlek status` show simulated
+  runners as tables and as JSON.
+
+### F-014 Existing accounts
+- **Goal:** Record an existing user as an account, with the checks that keep it safe.
+- **Rules:** ACC-2 to ACC-4, ACC-10 to ACC-14, ACC-26, ACC-27.
+- **Depends on:** F-007. **Verify:** anywhere; the group checks on macOS.
+- **Done when:** `fartlek account adopt`, `ls` and `rm` work; root, an administrator and
+  a member of the control group are each refused as the spec says.
+
+### F-015 Installing and registering
+- **Goal:** `fartlek add` works end to end in simulation.
+- **Rules:** RUN-14, RUN-20 to RUN-24, DMN-35, CLI-50, CLI-51.
+- **Depends on:** F-010, F-011, F-012, F-013, F-014, P-1. **Verify:** anywhere.
+- **Done when:** in simulation, `fartlek add owner/repo` gets a token from the fake
+  GitHub, the daemon unpacks and configures as the account, and the runner is listed as
+  `stopped`; the token appears in no file, log or process list, checked by a test; a
+  refused registration leaves nothing behind.
+
+### F-016 Services on macOS
+- **Goal:** A registered runner runs as a launchd service, through the shim.
+- **Rules:** RUN-30 to RUN-36, DMN-6.
+- **Depends on:** F-015, S-1 and its P-2. **Verify:** macOS.
+- **Done when:** on a throwaway Mac, a runner's service starts, restarts after its
+  process is killed, gives up after repeated deaths, and stops within 30 seconds;
+  `fartlek start` and `fartlek stop --now` drive it; the shim refuses to run as root.
+
+### F-017 Logs
+- **Goal:** Capture, rotate and show a runner's output.
+- **Rules:** RUN-70 to RUN-73.
+- **Depends on:** F-016 for real output; buildable against simulation first.
+  **Verify:** anywhere.
+- **Done when:** `fartlek logs <name>` prints, follows and starts where asked; rotation
+  happens at the size limit and following survives it.
+
+### F-018 Jobs, live state and draining
+- **Goal:** Know when a runner is busy, keep a history of its jobs, and stop it politely.
+- **Rules:** RUN-50 to RUN-54, RUN-80 to RUN-84.
+- **Depends on:** F-017. **Verify:** anywhere, with recorded real runner output as
+  fixtures.
+- **Done when:** recorded output produces the right states and history; unrecognised
+  lines change nothing; `fartlek stop` drains and `--now` does not; `fartlek jobs` lists
+  history.
+
+### F-019 Removing and repairing
+- **Goal:** `fartlek rm` and `fartlek repair`.
+- **Rules:** RUN-42, RUN-60 to RUN-66, CLI-20 to CLI-22.
+- **Depends on:** F-016, P-1. **Verify:** anywhere; directory deletion on macOS.
+- **Done when:** removal succeeds from every state a runner can be in, including after a
+  failure halfway; with GitHub unreachable it stops before deleting anything; `--local`
+  prints what it left on GitHub; a symbolic link planted in a runner's directory is not
+  followed by root, proven by a test.
+
+### F-020 Reconciling
+- **Goal:** The daemon makes the machine match the store, at start and continuously.
+- **Rules:** DMN-7, RUN-40, RUN-41, RUN-43.
+- **Depends on:** F-016, F-019, P-1. **Verify:** anywhere; once on macOS.
+- **Done when:** a runner whose service was removed behind the daemon's back is started
+  again; a service with no runner is removed; a service Fartlek did not create is left
+  alone; the cases match the TLA+ model.
+
+### F-021 The daemon as a system service
+- **Goal:** `fartlek daemon install`, `uninstall`, `status` and `restart` on macOS.
+- **Rules:** DMN-2, CLI-52, REL-1, REL-2.
+- **Depends on:** F-016. **Verify:** macOS.
+- **Done when:** after `sudo fartlek daemon install` the daemon is running and comes back
+  after a restart of the machine; `uninstall` leaves no service behind; runners keep
+  running across `daemon restart`; a build can be installed on a Mac with one command.
+
+### C-1 The first real runner
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Done when:** on the Mac mini, a runner added to a scratch repository with
+  `fartlek add` runs a real workflow, is still there after a restart, and is gone from
+  the machine and from GitHub after `fartlek rm`. What happened, including everything
+  that went wrong, is written to `specs/evidence/C-1.md`.
+
+---
+
+## M2 Accounts
+
+### F-030 Managed accounts on macOS
+- **Rules:** ACC-1, ACC-20 to ACC-25.
+- **Depends on:** F-014, S-1 and its P-2. **Verify:** macOS.
+- **Done when:** `fartlek account create` and `rm` make and delete a hidden user as S-1
+  found; running either twice, or after a failure halfway, finishes the job.
+
+### F-031 A runner's environment
+- **Rules:** RUN-33, RUN-34, RUN-3 for `env`, ACC-30, ACC-31.
+- **Depends on:** F-016. **Verify:** anywhere; once on macOS.
+- **Done when:** a job's environment contains exactly what the spec lists, proven by a
+  job that prints it; nothing from the daemon's or the caller's environment appears.
+
+### F-032 Isolation, proven
+- **Rules:** ACC-40 to ACC-43.
+- **Depends on:** F-030. **Verify:** macOS.
+- **Done when:** on a throwaway Mac, a process running as a runner's account fails to
+  read another account's runner directory, the daemon's state and the daemon's socket,
+  and fails to use `sudo`; `doctor` reports each weakness in ACC-43 when one is planted.
+
+### C-2 A real job under a managed account
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Done when:** one of Nick's real workflows passes on a runner under a managed account.
+  Whatever it needed that the account lacked is written to `specs/evidence/C-2.md` and
+  becomes a spec change or a documented limit.
+
+---
+
+## M3 Storage
+
+### F-040 The storage root
+- **Rules:** STO-1 to STO-4, STO-10 to STO-14.
+- **Depends on:** F-013. **Verify:** anywhere, with the fake platform's volumes.
+- **Done when:** `fartlek storage init` and `status` work; each refusal in STO-12 has a
+  test; the layout matches the spec.
+
+### F-041 Availability
+- **Rules:** STO-20 to STO-25, RUN-36.
+- **Depends on:** F-040, F-020, S-2 and its P-2. **Verify:** anywhere for the rules;
+  macOS for mount events.
+- **Done when:** with the volume absent, runners are `blocked` and nothing is created at
+  its path; when it appears they start; when it disappears they are stopped and marked.
+
+### F-042 Storage checks
+- **Rules:** STO-30 to STO-35.
+- **Depends on:** F-041. **Verify:** macOS, then Mac mini.
+- **Done when:** each check reports correctly on a machine where its condition is true
+  and one where it is false, and names the fix S-2 found.
+
+### F-043 Homes on storage
+- **Rules:** ACC-23, ACC-28, STO-3.
+- **Depends on:** F-030, F-040. **Verify:** macOS.
+- **Done when:** a managed account's home is on the storage root and a job's caches land
+  there; an existing account whose home is elsewhere gets the warning.
+
+### C-3 The external volume, for real
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Done when:** with the storage root on the external volume: runners come up after a
+  restart with nobody signed in; ejecting the volume blocks them; attaching it resumes
+  them; a real job's workspace and caches are on the volume. Written to
+  `specs/evidence/C-3.md`.
+
+---
+
+## M4 Many runners, organisations, the file
+
+### F-050 Organisations
+- **Rules:** GH-10, GH-11, GH-31; the `group` field.
+- **Depends on:** F-015. **Verify:** anywhere.
+- **Done when:** `fartlek add <org>` registers an organisation runner in simulation; a
+  token without the needed permission gets the message in GH-31.
+
+### F-051 Pools and parallel work
+- **Rules:** RUN-92, CFG-3, CLI-30.
+- **Depends on:** F-015. **Verify:** anywhere.
+- **Done when:** `--count 3` adds three runners that share one download; a pool's name
+  works wherever a runner's does; a failure in one does not stop the others.
+
+### F-052 Labels
+- **Rules:** RUN-3 for labels; the labels call in [github/spec.md](github/spec.md).
+- **Depends on:** F-015. **Verify:** anywhere.
+- **Done when:** `fartlek label` changes a runner's labels on GitHub and in the store
+  without registering it again.
+
+### F-053 The file: reading and planning
+- **Rules:** CFG-1 to CFG-7, CFG-10, CFG-20 to CFG-25.
+- **Depends on:** F-051, F-040, F-014. **Verify:** anywhere.
+- **Done when:** every error in CFG-6's form has a snapshot test; each row of the table in
+  CFG-22 has a test; planning is pure and lives in `fartlek-core`.
+
+### F-054 The file: applying and exporting
+- **Rules:** CFG-30 to CFG-35, CFG-40, CFG-41.
+- **Depends on:** F-053, F-019. **Verify:** anywhere.
+- **Done when:** applying twice changes nothing the second time; an interrupted apply
+  finishes when run again; `export` then `plan` shows no changes.
+
+### F-055 Doctor
+- **Rules:** CLI-53, CLI-55, RUN-82, ACC-43, STO-30 to STO-35.
+- **Depends on:** F-032, F-042. **Verify:** anywhere, with planted faults; once on Mac mini.
+- **Done when:** every check has a healthy and an unhealthy test, and each finding names
+  its rule and its fix; after the removal steps in CLI-55, `doctor` reports that nothing
+  of Fartlek's is left.
+
+### F-056 Setup
+- **Rules:** CLI-54.
+- **Depends on:** F-021, F-030, F-040, F-011. **Verify:** anywhere; once on macOS.
+- **Done when:** on a machine with nothing, `fartlek setup` leads to a running runner;
+  run again, it changes nothing.
+
+### F-057 CLI delights
+- **Rules:** the MVP list under "Delights" in [cli/spec.md](cli/spec.md); CLI-31, CLI-42.
+- **Depends on:** F-054. **Verify:** anywhere.
+- **Done when:** each delight has a snapshot test; completion completes live names within
+  half a second.
+
+---
+
+## M5 TUI
+
+Built against simulation mode. Can start once F-013 has merged.
+
+### F-060 The shell of the TUI
+- **Rules:** TUI-1 to TUI-8, TUI-25, TUI-70, TUI-80, TUI-81.
+- **Depends on:** F-013. **Verify:** anywhere.
+- **Done when:** `fartlek` opens, draws before the daemon answers, shows help, handles
+  resizing and a too-small window, restores the terminal on exit and on panic, and has a
+  frame-snapshot harness.
+
+### F-061 Dashboard
+- **Rules:** TUI-10 to TUI-12, TUI-20 to TUI-24.
+- **Depends on:** F-060. **Done when:** every state in the table has a snapshot; the list
+  updates live from `Watch`; filtering, ordering and multi-select each have a key test.
+
+### F-062 Runner view: overview and jobs
+- **Rules:** TUI-30, TUI-31. **Depends on:** F-061, F-018.
+
+### F-063 Runner view: logs
+- **Rules:** TUI-32, TUI-33. **Depends on:** F-061, F-017.
+- **Done when:** following, searching and wrapping work, and a test feeds 100,000 lines
+  quickly without the view falling behind or memory growing without bound.
+
+### F-064 Actions
+- **Rules:** TUI-50 to TUI-52. **Depends on:** F-061, F-019.
+
+### F-065 Adding a runner
+- **Rules:** TUI-40 to TUI-43. **Depends on:** F-061, F-050.
+
+### F-066 Doctor and the palette
+- **Rules:** TUI-60, TUI-71. **Depends on:** F-061, F-055.
+
+### F-067 Demos and the README
+- **Rules:** TUI-82.
+- **Depends on:** the rest of M5.
+- **Done when:** the README shows recorded demos of adding a runner, the dashboard and the
+  log view, regenerated by `cargo xtask demo`, and explains installing and first use.
+
+Every item in M5 is verified anywhere, and is done when each rule it names has a frame
+snapshot and each key it adds has a test.
+
+---
+
+## C-4 The MVP in use
+
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Done when:** the charter's finish holds, with the evidence in `specs/evidence/C-4.md`:
+  the `fartlek.toml` used, the restart test, seven days of job history, and the state of
+  the machine and of GitHub after `fartlek rm --all` on a test copy.
+
+---
+
+## After the MVP
+
+Each becomes a milestone with its own specs and items when its turn comes.
+
+| | What | Waits on |
+|---|---|---|
+| M6 | GUI access: runners with a desktop session | S-3, and a full `gui` spec |
+| M7 | Release: signed and notarised builds, Homebrew, upgrades, complete removal | The `release` spec |
+| M8 | Linux: systemd, accounts, storage | Specs for the Linux half of the platform seam |
+| Later | Scale sets and one-job runners; signing in through the browser; clean-up of workspaces and caches; pausing on a schedule; notifications; job statistics; a machine view in the TUI; an MCP server; reporting into Takumi | Decisions of their own |
+
+## What only Nick can do
+
+| | Step | When |
+|---|---|---|
+| H-1 | Merge this plan, then protect `main` so that nothing reaches it without a pull request | Now |
+| H-2 | Decide where macOS tests run (see below) | Before F-016 |
+| H-3 | Be at the Mac mini for the spikes: an administrator's password, and clicks in System Settings | S-1, S-2, S-3 |
+| H-4 | Provide a scratch repository, and an organisation to test against | Before C-1 and F-050 |
+| H-5 | Grant whatever privacy permission S-2 finds is needed | After S-2 |
+| H-6 | Provide a Developer ID certificate, if S-2 finds builds must be signed | After S-2 |
+| H-7 | Take part in each checkpoint | C-1 to C-4 |
+
+## Open for Nick
+
+Each has what the planner would do. Merging the plan accepts these; a comment changes one.
+
+1. **Where macOS tests run.** Tests that create accounts and services should not run on
+   a machine anyone cares about. The planner would run them on GitHub's hosted macOS
+   machines, which are thrown away after each job, and everything else on Linux. If the
+   cost in minutes matters, the alternative is a virtual machine on the Mac mini.
+2. **Where Opus works.** The planner would run Opus in cloud sessions for everything that
+   can be verified anywhere, which is most of the plan, and in a session on the Mac mini
+   for spikes, checkpoints and anything marked Mac mini.
+3. **Names.** Service labels start with `tech.nickjones.fartlek`. The control group on
+   macOS is `admin`. Managed users are named `_fartlek-<name>`.
+4. **Which macOS.** The MVP supports the macOS version on the Mac mini and promises
+   nothing about older ones until someone tests them.
