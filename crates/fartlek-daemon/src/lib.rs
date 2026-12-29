@@ -28,6 +28,7 @@ mod files;
 mod follow;
 mod hub;
 mod log;
+mod logs;
 mod operations;
 pub mod packages;
 mod pretend;

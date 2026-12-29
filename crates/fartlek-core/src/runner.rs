@@ -17,6 +17,7 @@ use crate::{Invalid, Target};
 mod adding;
 mod deaths;
 mod environment;
+pub mod log;
 mod state;
 
 pub use adding::{default_name, registration_inputs};

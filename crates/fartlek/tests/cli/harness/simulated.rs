@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use tonic::Status;
 use tonic::transport::Channel;
 
-use super::{Capture, Fartlek, Running, Shown, fartlek};
+use super::{Capture, Fartlek, Running, Shown, fartlek, read_log};
 
 /// `fartlek daemon run --simulate`, in a process of its own. It is killed when this is
 /// dropped.
@@ -228,8 +228,7 @@ impl SimulatedDaemon {
 
     /// Everything that a runner has printed.
     pub fn runner_log(&self, runner: &str) -> String {
-        let log = format!("state/data/logs/{runner}/runner.log");
-        std::fs::read_to_string(self.dir.join(log)).unwrap_or_default()
+        read_log(&self.dir.join("state/data/logs").join(runner))
     }
 
     /// Records a runner, which does nothing. Returns it as the daemon has it.

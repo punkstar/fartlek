@@ -1,0 +1,77 @@
+//! Runners' logs (RUN-70 to RUN-73). `fartlek-core/src/runner/log.rs` says what one looks like.
+//!
+//! The shim writes a runner's log, so it goes on while no daemon runs (DMN-6). Jobs run as the
+//! same account as the shim and can write to the files too. So root keeps the directory, where
+//! nobody else can create, rename or delete anything, and only ever reads what is in the files.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use fartlek_core::runner::RunnerName;
+use fartlek_core::runner::log::{HEADER, file_name, file_names, read_header};
+use fartlek_platform::Directories;
+use rustix::fs::OFlags;
+
+use crate::Error;
+use crate::files::own_directory;
+
+mod writer;
+
+pub use writer::Writer;
+
+/// What the service manager catches: what the shim says when it cannot write the log. The
+/// runner's own output never gets here.
+pub const SERVICE: &str = "service.log";
+
+/// Accounts may pass through to the files that are theirs, and nothing more.
+const MODE: u32 = 0o711;
+
+pub fn directory(storage_root: &Path, name: &RunnerName) -> PathBuf {
+    storage_root.join("logs").join(name.as_str())
+}
+
+/// Makes sure that the shim can write a log in this directory when it runs as this user, and that
+/// neither it nor a job can do anything else there. What is in the log stays. The runner has no
+/// service at the moment.
+pub async fn prepare(directories: &dyn Directories, log: &Path, user: &str) -> Result<(), Error> {
+    if let Some(logs) = log.parent() {
+        own_directory(logs, MODE)?;
+    }
+    own_directory(log, MODE)?;
+    for name in file_names() {
+        directories.give_file(&log.join(name), user).await?;
+    }
+    // It begins again with every start, so that it never gets large.
+    match fs::remove_file(log.join(SERVICE)) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            Err(Error::failed(format!("empty {SERVICE} in {log:?}"), error))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Opens the file that this number belongs in, whatever is in it now. It is never created here,
+/// and a link is not followed.
+fn open(log: &Path, number: u64, options: &mut OpenOptions) -> io::Result<File> {
+    // Without waiting for the other side of a pipe, if that is what it is.
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let options = options.read(true).custom_flags(flags.bits().cast_signed());
+    let file = options.open(log.join(file_name(number)))?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(io::Error::other("it is not a file"))
+    }
+}
+
+/// The number that a file has now. `None` if it has not been used, or is being begun.
+fn number_of(file: &File) -> io::Result<Option<u64>> {
+    let mut start = [0; HEADER];
+    match file.read_exact_at(&mut start, 0) {
+        Ok(()) => Ok(read_header(&start)),
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => Ok(None),
+        Err(error) => Err(error),
+    }
+}

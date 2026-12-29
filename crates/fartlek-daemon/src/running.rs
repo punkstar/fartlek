@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime};
 use fartlek_core::Secret;
 use fartlek_core::operation::{Failure, Plan, Reason, RequestedBy, StepPlan, Subject, SubjectKind};
 use fartlek_core::package::MachineKind;
+use fartlek_core::runner::log::LOG_IN;
 use fartlek_core::runner::{
     Blocked, Deaths, Failed, Rec, Runner, RunnerName, State, environment, service_environment,
 };
@@ -23,7 +24,7 @@ use fartlek_platform::{
 use tokio::time::Instant;
 
 use crate::accounts::{Unusable, usable_user};
-use crate::files::own_directory;
+use crate::logs;
 use crate::operations::{Kinds, Operations, Work};
 use crate::problem::Problem;
 use crate::runners::Runners;
@@ -34,9 +35,6 @@ const STOP: &str = "stop";
 /// How often the daemon looks after the runners. It is less than the service manager waits before
 /// it starts one again, so a runner that keeps dying is found while it is dead.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
-
-/// Accounts have no business here: the service manager opens a log for them.
-const LOGS_MODE: u32 = 0o700;
 
 /// The runners' services. Clones are the same ones.
 #[derive(Clone)]
@@ -172,7 +170,7 @@ impl Services {
                 // Made by a start that was interrupted. What it was made from may have changed.
                 supervisor.remove(&service).await.map_err(failed)?;
             }
-            let spec = self.describe(&runner, service.clone(), &user)?;
+            let spec = self.describe(&runner, service.clone(), &user).await?;
             supervisor.create(spec).await.map_err(failed)?;
             self.watched().insert(
                 name.clone(),
@@ -210,7 +208,7 @@ impl Services {
     }
 
     /// What a runner's service is, right now (RUN-30, RUN-31, RUN-33).
-    fn describe(
+    async fn describe(
         &self,
         runner: &Runner,
         service: ServiceName,
@@ -230,20 +228,20 @@ impl Services {
                 ..failed("its files are not on this machine".to_owned())
             });
         }
-        let logs = self.0.storage_root.join("logs");
-        let log = logs.join(name.as_str());
-        for dir in [&logs, &log] {
-            own_directory(dir, LOGS_MODE).map_err(|error| {
-                tracing::error!(runner = %name, "{error}");
-                failed(format!("{dir:?} cannot be used"))
-            })?;
-        }
+        let log = logs::directory(&self.0.storage_root, name);
+        let prepared = logs::prepare(&*self.0.platform.directories, &log, &user.name).await;
+        prepared.map_err(|error| {
+            tracing::error!(runner = %name, "{error}");
+            failed(format!("{log:?} cannot be used for its log"))
+        })?;
         let home = user.home.to_string_lossy();
         let own = environment(self.0.machine, &user.name, &home, &runner.settings);
         let mut env = Environment::new();
         for (variable, value) in service_environment(own) {
             env.set(variable, value);
         }
+        // Not listed as the runner's, so the shim keeps it to itself.
+        env.set(LOG_IN, log.to_string_lossy());
         Ok(ServiceSpec {
             name: service,
             user: user.name.clone(),
@@ -251,7 +249,7 @@ impl Services {
             args: vec!["shim".into(), name.as_str().into()],
             env,
             working_dir,
-            output: log.join("runner.log"),
+            output: log.join(logs::SERVICE),
         })
     }
 

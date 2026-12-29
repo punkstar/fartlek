@@ -1,7 +1,9 @@
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
 use fartlek_core::operation::{Operation, OperationState};
 use fartlek_core::runner::{EnvName, Run};
-use fartlek_platform::RESTART_DELAY;
 use fartlek_platform::fake::When;
+use fartlek_platform::{ProcessIds, RESTART_DELAY};
 
 use super::*;
 use crate::accounts::Accounts;
@@ -80,15 +82,17 @@ async fn run_30_run_31_run_33_a_service_runs_the_shim_as_the_account_with_a_clea
     assert_eq!(service.args, ["shim", "web"]);
     let data = machine.dir.path().join("data");
     assert_eq!(service.working_dir, data.join("runners/web"));
-    assert_eq!(service.output, data.join("logs/web/runner.log"));
+    assert_eq!(service.output, data.join("logs/web/service.log"));
     // All of it, so nothing is there that this process or its caller had.
     let env: Vec<_> = service.env.iter().collect();
     let home = machine.dir.path().join("homes/ci");
+    let log = data.join("logs/web");
     let listed = "A,HOME,LANG,LOGNAME,PATH,SHELL,TMPDIR,USER";
     let path = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
     let expected = [
         ("A", "1"),
         ("FARTLEK_RUNNER_ENV", listed),
+        ("FARTLEK_RUNNER_LOG", log.to_str().unwrap()),
         ("HOME", home.to_str().unwrap()),
         ("LANG", "en_US.UTF-8"),
         ("LOGNAME", "ci"),
@@ -98,6 +102,33 @@ async fn run_30_run_31_run_33_a_service_runs_the_shim_as_the_account_with_a_clea
         ("USER", "ci"),
     ];
     assert_eq!(env, expected);
+}
+
+#[tokio::test]
+async fn run_70_a_log_is_the_account_s_to_write_in_a_directory_that_is_not() {
+    let (machine, daemon) = machine_with_runner(Run::Running).await;
+    let logs = machine.dir.path().join("data/logs");
+    let log = logs.join("web");
+    let mode = |path: &std::path::Path| fs::symlink_metadata(path).unwrap().permissions().mode();
+    let own = |path: &std::path::Path| fs::metadata(path).unwrap().uid();
+    for dir in [&logs, &log] {
+        assert_eq!(mode(dir) & 0o7777, 0o711);
+        assert_eq!(own(dir), ProcessIds::current().uid);
+    }
+    let files = || fs::read_dir(&log).unwrap().map(|file| file.unwrap().path());
+    assert_eq!(files().count(), 5);
+    for file in files() {
+        assert_eq!(mode(&file) & 0o7777, 0o600);
+        fs::write(file, "a line").unwrap();
+    }
+    fs::write(log.join("service.log"), "from before").unwrap();
+    daemon.change_and_wait(Change::Stop).await;
+    daemon.change_and_wait(Change::Start).await;
+    // The log goes on, and what the service manager wrote begins again.
+    assert_eq!(files().count(), 5);
+    for file in files() {
+        assert_eq!(fs::read(file).unwrap(), b"a line");
+    }
 }
 
 #[tokio::test]
