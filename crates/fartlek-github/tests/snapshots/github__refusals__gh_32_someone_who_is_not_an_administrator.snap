@@ -1,0 +1,6 @@
+---
+source: crates/fartlek-github/tests/github.rs
+expression: checked
+---
+error: Could not add a runner to someone-else/library, because the token has no administrator access to someone-else/library.
+  Managing a repository's runners needs administrator access to the repository. Ask an administrator of someone-else/library to give you the Admin role, or use the token of someone who has it.

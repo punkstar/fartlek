@@ -1,0 +1,6 @@
+---
+source: crates/fartlek-github/tests/github.rs
+expression: "refused(Fault::LackScope).await"
+---
+error: Could not add a runner to pretend-person/app, because the token lacks the `repo` scope, which managing the runners of pretend-person/app needs.
+  Open https://github.com/settings/tokens, edit the token and tick `repo`. Managing a repository's runners needs administrator access to the repository.

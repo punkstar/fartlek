@@ -6,5 +6,5 @@ $ fartlek whoami
 exit code 4
 --- standard output: nothing
 --- standard error
-error: Could not ask GitHub who you are, because GitHub refused, with status 403.
-  Check that your token may do this.
+error: Could not ask GitHub who you are, because GitHub refused with status 403, “Resource not accessible by personal access token”.
+  Check that the token may do this.

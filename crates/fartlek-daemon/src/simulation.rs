@@ -142,6 +142,11 @@ fn fault(request: &api::SetGithubFaultRequest) -> Result<(Call, Option<Fault>), 
         api::GithubFault::Refuse => Some(Fault::Refuse),
         api::GithubFault::Slow => Some(Fault::Slow(slowness)),
         api::GithubFault::Fail => Some(Fault::Fail),
+        api::GithubFault::LackScope => Some(Fault::LackScope),
+        api::GithubFault::NeedSingleSignOn => Some(Fault::NeedSingleSignOn),
+        api::GithubFault::BadToken => Some(Fault::BadToken),
+        api::GithubFault::Hide => Some(Fault::Hide),
+        api::GithubFault::RateLimit => Some(Fault::RateLimit(Duration::from_secs(3600))),
     };
     Ok((call, fault))
 }

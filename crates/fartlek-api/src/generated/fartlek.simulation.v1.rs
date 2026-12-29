@@ -108,12 +108,22 @@ impl Moment {
 pub enum GithubFault {
     /// The call works.
     Unspecified = 0,
-    /// It is refused, as when a token lacks a permission.
+    /// It is refused, because a fine-grained token lacks a permission.
     Refuse = 1,
     /// It is answered late.
     Slow = 2,
     /// It is answered with an error of GitHub's own.
     Fail = 3,
+    /// It is refused, because a classic token lacks a scope.
+    LackScope = 4,
+    /// It is refused, because the token is not authorised for single sign-on.
+    NeedSingleSignOn = 5,
+    /// GitHub does not know the token.
+    BadToken = 6,
+    /// GitHub acts as if the thing did not exist.
+    Hide = 7,
+    /// There were too many calls. GitHub asks to be left alone for an hour.
+    RateLimit = 8,
 }
 impl GithubFault {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -126,6 +136,11 @@ impl GithubFault {
             Self::Refuse => "GITHUB_FAULT_REFUSE",
             Self::Slow => "GITHUB_FAULT_SLOW",
             Self::Fail => "GITHUB_FAULT_FAIL",
+            Self::LackScope => "GITHUB_FAULT_LACK_SCOPE",
+            Self::NeedSingleSignOn => "GITHUB_FAULT_NEED_SINGLE_SIGN_ON",
+            Self::BadToken => "GITHUB_FAULT_BAD_TOKEN",
+            Self::Hide => "GITHUB_FAULT_HIDE",
+            Self::RateLimit => "GITHUB_FAULT_RATE_LIMIT",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -135,6 +150,11 @@ impl GithubFault {
             "GITHUB_FAULT_REFUSE" => Some(Self::Refuse),
             "GITHUB_FAULT_SLOW" => Some(Self::Slow),
             "GITHUB_FAULT_FAIL" => Some(Self::Fail),
+            "GITHUB_FAULT_LACK_SCOPE" => Some(Self::LackScope),
+            "GITHUB_FAULT_NEED_SINGLE_SIGN_ON" => Some(Self::NeedSingleSignOn),
+            "GITHUB_FAULT_BAD_TOKEN" => Some(Self::BadToken),
+            "GITHUB_FAULT_HIDE" => Some(Self::Hide),
+            "GITHUB_FAULT_RATE_LIMIT" => Some(Self::RateLimit),
             _ => None,
         }
     }

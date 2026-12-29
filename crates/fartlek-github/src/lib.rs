@@ -3,6 +3,8 @@
 mod client;
 mod error;
 pub mod fake;
+mod refusal;
+mod wire;
 
-pub use client::{GitHub, User};
+pub use client::{FoundRepository, GitHub, Label, Release, ReleaseFile, Releases, Runner, User};
 pub use error::{Error, Result};

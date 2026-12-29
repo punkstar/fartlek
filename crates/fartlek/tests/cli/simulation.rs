@@ -94,6 +94,14 @@ async fn gh_40_the_fake_github_can_be_told_to_refuse_and_to_fail() {
     assert_snapshot!(daemon.run(&["whoami"]));
     daemon.break_github(WHO_AM_I, GithubFault::Fail).await;
     assert_eq!(daemon.run(&["whoami"]).code, 1);
+    for (fault, code) in [
+        (GithubFault::BadToken, 4),
+        (GithubFault::NeedSingleSignOn, 4),
+        (GithubFault::RateLimit, 1),
+    ] {
+        daemon.break_github(WHO_AM_I, fault).await;
+        assert_eq!(daemon.run(&["whoami"]).code, code, "{fault:?}");
+    }
     daemon
         .break_github(WHO_AM_I, GithubFault::Unspecified)
         .await;

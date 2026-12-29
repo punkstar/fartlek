@@ -1,0 +1,6 @@
+---
+source: crates/fartlek-github/tests/github.rs
+expression: "message(\"remove the runner `mini`\", forgotten)"
+---
+error: Could not remove the runner `mini`, because GitHub shows this token no runner 7 in pretend-person/app.
+  Either it is no longer registered or the token cannot see it.

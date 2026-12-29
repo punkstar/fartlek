@@ -43,19 +43,26 @@ pub async fn connect(output: &Output, client: &Client, what: &str) -> Result<Git
     GitHub::fake(Path::new(&socket)).map_err(|error| failure(what, &error))
 }
 
-/// Turns a call to GitHub that failed into a failure of the command. F-010 says much more
-/// about a refusal (GH-30 to GH-34).
+/// Turns a call to GitHub that failed into a failure of the command.
 pub fn failure(what: &str, error: &Error) -> Failure {
-    let (exit, next) = match error {
-        Error::Refused { .. } => (Exit::SignIn, "Check that your token may do this."),
-        Error::Broken { .. } | Error::TookTooLong | Error::Failed(_) => {
-            (Exit::CommandFailed, "Run the command again in a moment.")
-        }
+    let exit = match error {
+        Error::BadToken
+        | Error::NeedsSingleSignOn { .. }
+        | Error::LacksPermission { .. }
+        | Error::LacksRepoScope { .. }
+        | Error::NotAdministrator { .. }
+        | Error::Refused { .. } => Exit::SignIn,
+        Error::NotFound { .. } => Exit::NoSuchThing,
+        Error::RateLimited { .. }
+        | Error::Broken { .. }
+        | Error::TookTooLong
+        | Error::Failed(_)
+        | Error::Nonsense(_) => Exit::CommandFailed,
     };
     Failure {
         exit,
         what: what.to_owned(),
         why: error.to_string(),
-        next: next.to_owned(),
+        next: error.next_step(),
     }
 }

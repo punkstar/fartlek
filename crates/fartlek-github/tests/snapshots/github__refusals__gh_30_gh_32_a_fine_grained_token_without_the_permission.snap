@@ -1,0 +1,6 @@
+---
+source: crates/fartlek-github/tests/github.rs
+expression: "refused(Fault::Refuse).await"
+---
+error: Could not add a runner to pretend-person/app, because the token lacks the permission “Administration” (read and write) for pretend-person/app.
+  Open https://github.com/settings/personal-access-tokens, edit the token and give it “Administration” (read and write) under “Repository permissions”. Managing a repository's runners needs administrator access to the repository.
