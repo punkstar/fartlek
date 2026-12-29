@@ -95,7 +95,7 @@ pub fn save(t: &Transaction<'_>, operation: &Operation) -> rusqlite::Result<()> 
     )?;
     t.execute("UPDATE last_operation SET id = max(id, ?1)", [id])?;
     let mut statement = t.prepare(
-        "INSERT INTO operation_steps VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        "INSERT INTO operation_steps VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (operation_id, position) DO UPDATE SET
              state = excluded.state,
              started_at = excluded.started_at,
@@ -112,6 +112,7 @@ pub fn save(t: &Transaction<'_>, operation: &Operation) -> rusqlite::Result<()> 
             name_of(&STEP_STATES, step.state),
             step.started_at.map(milliseconds),
             step.ended_at.map(milliseconds),
+            step.settles,
         ])?;
     }
     Ok(())
@@ -119,7 +120,8 @@ pub fn save(t: &Transaction<'_>, operation: &Operation) -> rusqlite::Result<()> 
 
 fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Operation>> {
     let mut steps = t.prepare(
-        "SELECT name, title, survives_restart, can_undo, state, started_at, ended_at
+        "SELECT name, title, survives_restart, can_undo, state, started_at, ended_at,
+                settles
          FROM operation_steps WHERE operation_id = ?1 ORDER BY position",
     )?;
     t.prepare(
@@ -175,6 +177,7 @@ fn read_step(row: &Row<'_>) -> rusqlite::Result<Step> {
         state: state(&STEP_STATES, row, 4)?,
         started_at: row.get::<_, Option<i64>>(5)?.map(time),
         ended_at: row.get::<_, Option<i64>>(6)?.map(time),
+        settles: row.get(7)?,
     })
 }
 
@@ -218,6 +221,7 @@ mod tests {
             title: format!("Do {name}"),
             needs_secret,
             can_undo,
+            settles: name == "second",
         };
         let plan = Plan {
             kind: "test",

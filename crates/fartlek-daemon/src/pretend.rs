@@ -181,6 +181,7 @@ impl Work for Pretend {
             .to_owned(),
             needs_secret: self.request.with_secret && Some(position) <= last_with_secret,
             can_undo: true,
+            settles: false,
         };
         Plan {
             kind: KIND,

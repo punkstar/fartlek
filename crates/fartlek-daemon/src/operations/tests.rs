@@ -23,6 +23,7 @@ impl Work for Test {
                 title: "Only".to_owned(),
                 needs_secret: false,
                 can_undo: true,
+                settles: false,
             }],
         }
     }
