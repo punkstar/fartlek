@@ -191,6 +191,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - A second daemon on the same directory exits with a clear failure. A stale socket is
     replaced.
   - Without `--simulate` and without root, it refuses to start.
+- **PR:** #9
 
 ### F-004 CLI foundations
 - **Goal:** The rules every command follows, built once, with one real command using them.
