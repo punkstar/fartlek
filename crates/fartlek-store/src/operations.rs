@@ -1,13 +1,13 @@
 //! Operations and their steps (DMN-42).
 
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use fartlek_core::operation::{
     Failure, Operation, OperationState, Reason, RequestedBy, Step, StepState, Subject, SubjectKind,
 };
-use rusqlite::types::Type;
 use rusqlite::{Row, Transaction, params};
 
+use crate::values::{milliseconds, time, unknown};
 use crate::{Result, Store};
 
 const OPERATION_STATES: [(OperationState, &str); 4] = [
@@ -195,27 +195,15 @@ fn state<S: Copy>(names: &[(S, &str)], row: &Row<'_>, column: usize) -> rusqlite
         .ok_or_else(|| unknown(column, &found))
 }
 
-fn unknown(column: usize, value: &str) -> rusqlite::Error {
-    let why = format!("this version of Fartlek does not know {value:?}");
-    rusqlite::Error::FromSqlConversionFailure(column, Type::Text, why.into())
-}
-
 fn number(row: &Row<'_>, column: usize) -> rusqlite::Result<u64> {
     let found: i64 = row.get(column)?;
     u64::try_from(found).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(column, found))
 }
 
-fn milliseconds(time: SystemTime) -> i64 {
-    let since = time.duration_since(SystemTime::UNIX_EPOCH);
-    since.map_or(0, |since| since.as_millis() as i64)
-}
-
-fn time(milliseconds: i64) -> SystemTime {
-    SystemTime::UNIX_EPOCH + Duration::from_millis(milliseconds.max(0) as u64)
-}
-
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use fartlek_core::operation::{Plan, StepPlan};
     use tempfile::TempDir;
