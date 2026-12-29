@@ -5,5 +5,6 @@ mod harness;
 
 mod completions;
 mod errors;
+mod following;
 mod output;
 mod version;

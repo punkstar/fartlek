@@ -9,14 +9,18 @@ use std::process::ExitCode;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use fartlek_daemon::{LogFormat, Mode};
 
+mod checklist;
 mod commands;
 mod daemon;
 mod failure;
+mod operation;
 mod output;
 mod table;
 mod terminal;
 
 use commands::completions::{self, CompletionsArgs};
+use commands::follow::{self, FollowArgs};
+use commands::pretend::{self, PretendArgs};
 use commands::version::{self, VersionArgs};
 use failure::{Exit, Failure};
 use output::{Output, Volume};
@@ -35,6 +39,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Follow an operation until it has ended, and show its result.
+    Follow(FollowArgs),
+    /// Try following an operation that does nothing.
+    #[command(hide = true)]
+    Pretend(PretendArgs),
     /// Show the versions of this program and of the daemon.
     Version(VersionArgs),
     /// Print a script that completes commands and flags in your shell.
@@ -136,6 +145,12 @@ fn main() -> ExitCode {
         Some(Command::Daemon(DaemonCommand::Run(args))) => return run_daemon(args),
         Some(Command::Version(args)) => {
             wait_for(version::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Follow(args)) => {
+            wait_for(follow::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Pretend(args)) => {
+            wait_for(pretend::run(&output, cli.global.socket.as_deref(), args))
         }
         Some(Command::Completions(args)) => completions::run(&output, args),
         // The TUI opens here, on a terminal, once it exists.

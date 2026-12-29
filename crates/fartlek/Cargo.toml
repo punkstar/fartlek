@@ -23,7 +23,7 @@ serde.workspace = true
 serde_json.workspace = true
 strsim.workspace = true
 supports-hyperlinks.workspace = true
-tokio = { workspace = true, features = ["rt", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "signal", "time"] }
 tonic.workspace = true
 unicode-width.workspace = true
 

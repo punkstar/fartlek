@@ -35,6 +35,12 @@ pub struct ResultArgs {
     json: bool,
 }
 
+impl ResultArgs {
+    pub fn is_json(&self) -> bool {
+        self.json
+    }
+}
+
 /// What a command found out, as a table for people and as JSON for programs.
 ///
 /// The JSON's fields are part of the interface. Add to them, but never rename or remove
@@ -69,14 +75,33 @@ impl Output {
         report: &impl Report<COLUMNS>,
     ) -> Result<(), Failure> {
         if args.json {
-            let json = serde_json::to_string_pretty(report)
-                .map_err(|error| cannot_print(&error.to_string()))?;
-            self.document(&format!("{json}\n"))
+            self.json(report)
         } else if self.volume > Volume::Quiet {
             self.document(&report.table().render(self.stdout))
         } else {
             Ok(())
         }
+    }
+
+    /// Prints the one value that was asked for, such as a number for a script to use. It is
+    /// printed even with `--quiet`.
+    pub fn answer(
+        &self,
+        args: &ResultArgs,
+        json: &impl Serialize,
+        text: &str,
+    ) -> Result<(), Failure> {
+        if args.json {
+            self.json(json)
+        } else {
+            self.document(&format!("{text}\n"))
+        }
+    }
+
+    fn json(&self, value: &impl Serialize) -> Result<(), Failure> {
+        let json = serde_json::to_string_pretty(value)
+            .map_err(|error| cannot_print(&error.to_string()))?;
+        self.document(&format!("{json}\n"))
     }
 
     /// Prints text that is itself what was asked for, such as a script, exactly as it is.
@@ -103,6 +128,20 @@ impl Output {
     pub fn detail(&self, message: &str) {
         if self.volume == Volume::Verbose {
             self.note(Style::new().dimmed(), "detail:", &printable(message));
+        }
+    }
+
+    /// What progress is shown on.
+    pub fn progress_stream(&self) -> Stream {
+        self.stderr
+    }
+
+    /// Prints progress exactly as it is, unless only errors are wanted. The text comes from
+    /// `checklist.rs`, which has made it safe to print.
+    pub fn progress(&self, text: &str) {
+        if self.volume > Volume::Quiet {
+            // Progress that nobody can see is no reason to fail.
+            let _ = io::stderr().write_all(text.as_bytes());
         }
     }
 

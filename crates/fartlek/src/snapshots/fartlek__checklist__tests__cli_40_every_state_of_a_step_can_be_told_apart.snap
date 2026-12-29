@@ -1,0 +1,33 @@
+---
+source: crates/fartlek/src/checklist.rs
+expression: "pages.join(\"\\n\\n\")"
+---
+Operation 7: add the runner ios-app
+  ✓ Unpack
+  ⠋ Register
+  · Configure
+  · Start the service
+
+Operation 7: add the runner ios-app
+  ✓ Unpack
+  ✓ Register
+  ✓ Configure
+  ✓ Start the service
+
+Operation 7: add the runner ios-app
+  ✓ Unpack
+  ⠋ Register (failed, undoing)
+  · Configure
+  · Start the service
+
+Operation 7: add the runner ios-app
+  ⠋ Unpack (undoing)
+  ✗ Register (failed, undone)
+  · Configure
+  · Start the service
+
+Operation 7: add the runner ios-app
+  ↺ Unpack (undone)
+  ✗ Register (failed)
+  · Configure
+  · Start the service

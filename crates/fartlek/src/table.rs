@@ -122,7 +122,8 @@ fn total(widths: &[usize]) -> usize {
     widths.iter().sum::<usize>() + GAP * shown.saturating_sub(1)
 }
 
-fn shorten(text: &str, width: usize) -> String {
+/// Cuts text to a number of columns, and shows that something is missing.
+pub fn shorten(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_owned();
     }
@@ -167,6 +168,7 @@ mod tests {
         color: false,
         links: false,
         width: None,
+        live: false,
     };
 
     fn runners() -> Table<3> {

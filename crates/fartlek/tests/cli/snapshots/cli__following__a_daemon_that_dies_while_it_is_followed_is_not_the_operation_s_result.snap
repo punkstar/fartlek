@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/following.rs
+expression: shown
+---
+$ fartlek pretend thing --step-time 60000
+exit code 3
+--- standard output: nothing
+--- standard error
+Operation 1: pretend to change thing
+  … Prepare the pretend files
+error: Could not follow operation 1 to its end, because the connection to the daemon was lost.
+  The daemon goes on with the operation when it runs again. Then see it with `fartlek follow 1`.

@@ -1,0 +1,231 @@
+//! Starting an operation and seeing it through (CLI-40, CLI-41).
+//!
+//! A command that starts one flattens [`WaitArgs`] and [`ResultArgs`] into its arguments and
+//! ends with [`run`].
+
+use std::time::Duration;
+
+use clap::Args;
+use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
+use fartlek_api::daemon::v1::{Operation, OperationState, Reason, Step, WatchOperationRequest};
+use serde::Serialize;
+use tokio::signal::unix::{Signal, SignalKind, signal};
+use tonic::Status;
+
+use crate::checklist::Checklist;
+use crate::daemon::{self, Client};
+use crate::failure::{Exit, Failure};
+use crate::output::{Output, Report, ResultArgs};
+use crate::table::{Cell, Column, Table};
+
+/// How long the daemon gets to say that an operation has started.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+#[derive(Args)]
+pub struct WaitArgs {
+    /// Return as soon as the operation has started, and print its number.
+    #[arg(long)]
+    no_wait: bool,
+}
+
+/// Ctrl-C, from the moment this is made. Until then it ends the program at once.
+pub struct Interrupt(Signal);
+
+impl Interrupt {
+    pub fn listen() -> Result<Self, Failure> {
+        let interrupt = signal(SignalKind::interrupt()).map_err(|error| Failure {
+            exit: Exit::CommandFailed,
+            what: "listen for Ctrl-C".to_owned(),
+            why: format!("the system refused: {error}"),
+            next: "Close some programs, then run the command again.".to_owned(),
+        })?;
+        Ok(Self(interrupt))
+    }
+}
+
+/// Starts an operation, follows it to its end and prints its result. With `--no-wait` it
+/// prints its number instead.
+///
+/// `start` is the call that starts it and gives its number. `what` completes "Could not …".
+pub async fn run(
+    output: &Output,
+    client: &Client,
+    wait: &WaitArgs,
+    result: &ResultArgs,
+    what: &str,
+    start: impl Future<Output = Result<u64, Status>>,
+) -> Result<(), Failure> {
+    // First, so that Ctrl-C never leaves someone not knowing that an operation started.
+    let interrupt = Interrupt::listen()?;
+    let started = tokio::time::timeout(PATIENCE, start).await;
+    let started = started.map_err(|_| daemon::no_answer(what, PATIENCE))?;
+    let id = started.map_err(|status| daemon::failure(what, &status))?;
+    if wait.no_wait {
+        return output.answer(result, &Started { operation: id }, &id.to_string());
+    }
+    see_through(output, client, result, id, interrupt).await
+}
+
+/// Follows an operation to its end and prints its result.
+pub async fn see_through(
+    output: &Output,
+    client: &Client,
+    result: &ResultArgs,
+    id: u64,
+    mut interrupt: Interrupt,
+) -> Result<(), Failure> {
+    let ended = tokio::select! {
+        biased;
+        _ = interrupt.0.recv() => return Err(stopped_following(id)),
+        ended = follow(output, client, id) => ended?,
+    };
+    let report = Ended::from(&ended);
+    if ended.state() == OperationState::Succeeded {
+        return output.result(result, &report);
+    }
+    if result.is_json() {
+        output.result(result, &report)?;
+    }
+    Err(daemon::failure_from(ended.error.unwrap_or_default()))
+}
+
+/// Shows an operation's steps as they happen, until it has ended.
+async fn follow(output: &Output, client: &Client, id: u64) -> Result<Operation, Failure> {
+    let mut checklist = Checklist::new(output);
+    let mut daemon = DaemonServiceClient::new(client.channel.clone());
+    let what = format!("follow operation {id} to its end");
+    loop {
+        let request = WatchOperationRequest { operation_id: id };
+        let answers = daemon.watch_operation(request).await;
+        let mut answers = answers
+            .map_err(|status| daemon::failure(&what, &status))?
+            .into_inner();
+        let status = loop {
+            let answer = tokio::select! {
+                answer = answers.message() => answer,
+                () = checklist.turn() => continue,
+            };
+            match answer.map(|answer| answer.and_then(|answer| answer.operation)) {
+                Ok(Some(operation)) => {
+                    let ended = operation.finished_at.is_some();
+                    checklist.show(operation.clone());
+                    if ended {
+                        return Ok(operation);
+                    }
+                }
+                Ok(None) => break None,
+                Err(status) => break Some(status),
+            }
+        };
+        let reason = status.as_ref().and_then(daemon::reason);
+        // Asking again starts with how it is now, so nothing is missed.
+        if reason != Some(Reason::FellBehind) {
+            return Err(Failure {
+                exit: Exit::DaemonUnreachable,
+                what,
+                why: match reason {
+                    Some(Reason::DaemonStopping) => "the daemon stopped",
+                    _ => "the connection to the daemon was lost",
+                }
+                .to_owned(),
+                next: format!(
+                    "The daemon goes on with the operation when it runs again. Then see it \
+                     with `fartlek follow {id}`."
+                ),
+            });
+        }
+    }
+}
+
+fn stopped_following(id: u64) -> Failure {
+    Failure {
+        exit: Exit::CommandFailed,
+        what: format!("follow operation {id} to its end"),
+        why: "you stopped following it".to_owned(),
+        next: format!(
+            "The operation itself was not cancelled and goes on. See it again with \
+             `fartlek follow {id}`."
+        ),
+    }
+}
+
+#[derive(Serialize)]
+struct Started {
+    operation: u64,
+}
+
+/// An operation that has ended.
+#[derive(Serialize)]
+struct Ended {
+    operation: u64,
+    what: String,
+    state: String,
+    steps: Vec<EndedStep>,
+    /// The name of the step that failed, or `null`.
+    failed_step: Option<String>,
+    /// `null` when it succeeded.
+    error: Option<Why>,
+    started_at: Option<String>,
+    finished_at: Option<String>,
+}
+
+#[derive(Serialize)]
+struct EndedStep {
+    name: String,
+    title: String,
+    state: String,
+}
+
+#[derive(Serialize)]
+struct Why {
+    reason: String,
+    why: String,
+    next: String,
+}
+
+impl From<&Operation> for Ended {
+    fn from(operation: &Operation) -> Self {
+        let step = |step: &Step| EndedStep {
+            name: step.name.clone(),
+            title: step.title.clone(),
+            state: word(step.state().as_str_name(), "STEP_STATE_"),
+        };
+        let failed_step = &operation.failed_step;
+        Self {
+            operation: operation.id,
+            what: operation.what.clone(),
+            state: word(operation.state().as_str_name(), "OPERATION_STATE_"),
+            steps: operation.steps.iter().map(step).collect(),
+            failed_step: (!failed_step.is_empty()).then(|| failed_step.clone()),
+            error: operation.error.as_ref().map(|error| Why {
+                reason: word(error.reason().as_str_name(), "REASON_"),
+                why: error.why.clone(),
+                next: error.next.clone(),
+            }),
+            started_at: operation.started_at.map(|time| time.to_string()),
+            finished_at: operation.finished_at.map(|time| time.to_string()),
+        }
+    }
+}
+
+/// `succeeded` for `OPERATION_STATE_SUCCEEDED`.
+fn word(name: &str, prefix: &str) -> String {
+    name.trim_start_matches(prefix).to_lowercase()
+}
+
+impl Report<3> for Ended {
+    fn table(&self) -> Table<3> {
+        Table {
+            columns: [
+                Column::new("OPERATION", 3),
+                Column::new("STATE", 2),
+                Column::new("WHAT", 1),
+            ],
+            rows: vec![[
+                Cell::new(self.operation.to_string()),
+                Cell::new(&self.state),
+                Cell::new(&self.what),
+            ]],
+        }
+    }
+}

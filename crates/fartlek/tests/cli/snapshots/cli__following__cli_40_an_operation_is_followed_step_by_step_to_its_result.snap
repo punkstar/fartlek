@@ -1,0 +1,19 @@
+---
+source: crates/fartlek/tests/cli/following.rs
+expression: "on(&daemon, &[\"pretend\", \"thing\", \"--step-time\", \"300\"]).run()"
+---
+$ fartlek pretend thing --step-time 300
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+1          succeeded  pretend to change thing
+--- standard error
+Operation 1: pretend to change thing
+  … Prepare the pretend files
+  ✓ Prepare the pretend files
+  … Register with nobody
+  ✓ Register with nobody
+  … Configure nothing
+  ✓ Configure nothing
+  … Finish pretending
+  ✓ Finish pretending

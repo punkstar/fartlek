@@ -1,0 +1,22 @@
+---
+source: crates/fartlek/tests/cli/following.rs
+expression: "on(&daemon, &args).run()"
+---
+$ fartlek pretend thing --step-time 300 --fail-at configure
+exit code 1
+--- standard output: nothing
+--- standard error
+Operation 1: pretend to change thing
+  … Prepare the pretend files
+  ✓ Prepare the pretend files
+  … Register with nobody
+  ✓ Register with nobody
+  … Configure nothing
+  … Configure nothing (failed, undoing)
+  ✗ Configure nothing (failed, undone)
+  … Register with nobody (undoing)
+  ↺ Register with nobody (undone)
+  … Prepare the pretend files (undoing)
+  ↺ Prepare the pretend files (undone)
+error: Could not pretend to change thing, because the step configure was told to fail.
+  Start another one that does not.

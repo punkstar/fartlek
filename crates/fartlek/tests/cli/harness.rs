@@ -11,7 +11,9 @@ use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, spawn};
+use std::time::{Duration, Instant};
 
 use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
 use fartlek_api::daemon::v1::{
@@ -19,6 +21,7 @@ use fartlek_api::daemon::v1::{
     WatchResponse,
 };
 use rustix::fs::{Mode, OFlags};
+use rustix::process::{Pid, Signal, kill_process};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 use tempfile::TempDir;
@@ -86,12 +89,34 @@ impl Fartlek {
         self.env("TERM", "xterm-256color")
     }
 
-    pub fn run(mut self) -> Shown {
+    pub fn run(self) -> Shown {
+        self.run_and(|_, _| {})
+    }
+
+    /// Presses Ctrl-C once this text is on standard error.
+    pub fn interrupted_at(self, text: &str) -> Shown {
+        self.run_and(|process, stderr| {
+            stderr.wait_for(text);
+            kill_process(Pid::from_child(process), Signal::INT).expect("a signal sent");
+        })
+    }
+
+    /// Does something else once this text is on standard error, while the command runs.
+    pub fn run_with(self, text: &str, action: impl FnOnce()) -> Shown {
+        self.run_and(|_, stderr| {
+            stderr.wait_for(text);
+            action();
+        })
+    }
+
+    fn run_and(mut self, meanwhile: impl FnOnce(&Child, &Capture)) -> Shown {
         let stdout = Capture::start(self.stdout);
         let stderr = Capture::start(self.stderr);
         self.command.stdout(stdout.for_child());
         self.command.stderr(stderr.for_child());
-        let code = self.command.status().expect("fartlek runs").code();
+        let mut process = self.command.spawn().expect("fartlek runs");
+        meanwhile(&process, &stderr);
+        let code = process.wait().expect("an exit").code();
         // The command holds copies of what the child wrote to. Reading ends when all are
         // closed.
         drop(self.command);
@@ -108,7 +133,8 @@ impl Fartlek {
 /// Reads one output stream of a command to its end.
 struct Capture {
     writer: OwnedFd,
-    reader: JoinHandle<Vec<u8>>,
+    reader: JoinHandle<()>,
+    so_far: Arc<Mutex<Vec<u8>>>,
 }
 
 impl Capture {
@@ -120,31 +146,53 @@ impl Capture {
             }
             Kind::Terminal { width } => terminal(width),
         };
+        let so_far = Arc::new(Mutex::new(Vec::new()));
+        let all = so_far.clone();
         let reader = spawn(move || {
-            let mut all = Vec::new();
             let mut reader = File::from(reader);
             let mut part = [0; 4096];
             loop {
                 match reader.read(&mut part) {
-                    Ok(0) => return all,
-                    Ok(length) => all.extend_from_slice(&part[..length]),
+                    Ok(0) => return,
+                    Ok(length) => {
+                        let mut all = all.lock().expect("the output");
+                        all.extend_from_slice(&part[..length]);
+                    }
                     Err(error) if error.kind() == ErrorKind::Interrupted => {}
                     // How Linux says that a terminal's other side is closed.
-                    Err(error) if error.raw_os_error() == Some(5) => return all,
+                    Err(error) if error.raw_os_error() == Some(5) => return,
                     Err(error) => panic!("could not read the output: {error}"),
                 }
             }
         });
-        Self { writer, reader }
+        Self {
+            writer,
+            reader,
+            so_far,
+        }
     }
 
     fn for_child(&self) -> OwnedFd {
         self.writer.try_clone().expect("a copy")
     }
 
+    fn wait_for(&self, text: &str) {
+        let given_up = Instant::now() + Duration::from_secs(20);
+        let shown = || String::from_utf8_lossy(&self.so_far.lock().expect("output")).into_owned();
+        while !shown().contains(text) {
+            assert!(
+                Instant::now() < given_up,
+                "it never said {text:?}: {}",
+                shown()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     fn finish(self) -> String {
         drop(self.writer);
-        let bytes = self.reader.join().expect("the output");
+        self.reader.join().expect("the output");
+        let bytes = std::mem::take(&mut *self.so_far.lock().expect("the output"));
         // A terminal ends lines with both characters.
         let text = String::from_utf8(bytes).expect("text");
         text.replace("\r\n", "\n")

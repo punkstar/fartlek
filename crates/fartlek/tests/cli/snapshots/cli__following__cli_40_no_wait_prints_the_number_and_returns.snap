@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/following.rs
+expression: busy
+---
+$ fartlek pretend thing
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not start a pretend operation, because operation 1 is changing the same thing.
+  Follow it with `fartlek follow 1`, and run the command again when it has finished.
