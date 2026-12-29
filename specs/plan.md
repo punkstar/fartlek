@@ -260,6 +260,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 - **Depends on:** nothing. It is the bottom of the stack.
 - **Done when:** the stack's order and its two tracks are in this plan; F-001 says how CI
   runs; CLAUDE.md says how an item in the stack is picked up.
+- **PR:** #2
 
 ---
 
