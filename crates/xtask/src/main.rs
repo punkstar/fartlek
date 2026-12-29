@@ -1,6 +1,7 @@
 //! Repository commands, run as `cargo xtask <command>`.
 
 mod check;
+mod graph;
 mod proto;
 
 use std::path::Path;
