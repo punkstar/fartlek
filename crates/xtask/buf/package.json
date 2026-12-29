@@ -1,0 +1,9 @@
+{
+  "name": "fartlek-buf",
+  "description": "Pins buf, which `cargo xtask check` uses to check the API definitions",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0"
+  }
+}

@@ -1,14 +1,17 @@
 //! Repository commands, run as `cargo xtask <command>`.
 
 mod check;
+mod proto;
 
+use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
 Usage: cargo xtask <command>
 
 Commands:
-  check  Check the toolchain, formatting, lints and tests, as CI does";
+  check  Check everything that must pass before a review, as CI does
+  gen    Generate the Rust in crates/fartlek-api from proto/";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -16,6 +19,7 @@ fn main() -> ExitCode {
 
     let result = match args.as_slice() {
         ["check"] => check::run(),
+        ["gen"] => proto::generate(workspace_root()),
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
             Ok(())
@@ -30,4 +34,8 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn workspace_root() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
 }

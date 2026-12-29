@@ -1,0 +1,9 @@
+version: v2
+lint:
+  use:
+    - STANDARD
+breaking:
+  # What a client one version older could notice, removed calls included (DMN-61), without
+  # caring which file of a package a definition is in.
+  use:
+    - PACKAGE

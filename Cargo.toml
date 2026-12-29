@@ -20,3 +20,11 @@ unwrap_used = "warn"
 
 [workspace.dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
+prost = "0.14.6"
+prost-types = "0.14.6"
+protoc-bin-vendored = "3.3.0"
+tempfile = "3"
+tokio = "1"
+tonic = { version = "0.14.11", default-features = false, features = ["codegen"] }
+tonic-prost = "0.14.11"
+tonic-prost-build = { version = "0.14.11", default-features = false }

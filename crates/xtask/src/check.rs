@@ -4,22 +4,41 @@ use std::env;
 use std::path::Path;
 use std::process::Command;
 
+use crate::{proto, workspace_root};
+
 /// The pinned toolchain: `rust-version` in the workspace's `Cargo.toml`.
 const PINNED_RUST: &str = env!("CARGO_PKG_RUST_VERSION");
 
 struct Step {
     name: &'static str,
-    cargo_args: &'static [&'static str],
+    run: Run,
+}
+
+enum Run {
+    Cargo(&'static [&'static str]),
+    Proto(fn(&Path) -> Result<(), String>),
 }
 
 const STEPS: &[Step] = &[
     Step {
         name: "formatting",
-        cargo_args: &["fmt", "--all", "--check"],
+        run: Run::Cargo(&["fmt", "--all", "--check"]),
+    },
+    Step {
+        name: "generated code",
+        run: Run::Proto(proto::check_generated),
+    },
+    Step {
+        name: "API lint",
+        run: Run::Proto(proto::check_lint),
+    },
+    Step {
+        name: "API compatibility",
+        run: Run::Proto(proto::check_compatible),
     },
     Step {
         name: "lints",
-        cargo_args: &[
+        run: Run::Cargo(&[
             "clippy",
             "--workspace",
             "--all-targets",
@@ -28,11 +47,11 @@ const STEPS: &[Step] = &[
             "--",
             "--deny",
             "warnings",
-        ],
+        ]),
     },
     Step {
         name: "tests",
-        cargo_args: &["test", "--workspace", "--all-features", "--locked"],
+        run: Run::Cargo(&["test", "--workspace", "--all-features", "--locked"]),
     },
 ];
 
@@ -49,8 +68,15 @@ pub fn run() -> Result<(), String> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     for step in STEPS {
         println!("==> {}", step.name);
+        let cargo_args = match step.run {
+            Run::Cargo(args) => args,
+            Run::Proto(check) => {
+                check(workspace_root())?;
+                continue;
+            }
+        };
         let status = Command::new(&cargo)
-            .args(step.cargo_args)
+            .args(cargo_args)
             .current_dir(workspace_root())
             .status()
             .map_err(|error| format!("Could not run cargo for {}: {error}.", step.name))?;
@@ -59,17 +85,13 @@ pub fn run() -> Result<(), String> {
                 "The check stopped at {}: `cargo {}` failed. Fix what it printed above, \
                  then run `cargo xtask check` again.",
                 step.name,
-                step.cargo_args.join(" ")
+                cargo_args.join(" ")
             ));
         }
     }
 
     println!("All checks passed.");
     Ok(())
-}
-
-fn workspace_root() -> &'static Path {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
 }
 
 /// Takes what `rustc --version` printed, such as `rustc 1.2.3 (abc 2026-01-01)`.
