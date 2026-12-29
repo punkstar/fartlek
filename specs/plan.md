@@ -16,7 +16,7 @@ way.
 | **Finish** | The Mac mini's own CI runs on runners that Fartlek set up from one `fartlek.toml`, under an account that is not Nick's, with their data on the external volume. They come back after a restart with nobody signed in. They have run real jobs for 7 days without anyone touching them. `fartlek rm --all` then leaves nothing on the machine or on GitHub |
 | **Stop and ask** | A spike shows an MVP requirement cannot be met as specified. A work item fails review twice. Building something shows a decision in [decisions.md](decisions.md) is wrong |
 | **Human-only steps** | Listed under "What only Nick can do" |
-| **Pace** | At most 3 pull requests wait for Nick at once. When 3 are waiting, nothing new is opened |
+| **Pace** | The MVP is built as one stack (D-012), and the stack has no limit on pull requests waiting. Outside the stack, at most 3 pull requests wait for Nick at once |
 
 ## How the plan works
 
@@ -29,10 +29,11 @@ There are four kinds of item.
 | `S-n` | Opus with Nick | A spike on the Mac mini ([spikes/](spikes/README.md)) |
 | `C-n` | Nick with Opus | A checkpoint: the product is used for real and what happened is written down |
 
-An item is ready when everything it depends on has merged. The steps for picking one up,
-and what its pull request must contain, are in [CLAUDE.md](../CLAUDE.md). In short: open a
-draft pull request first, so the claim is visible; build only what the item says; show
-how each rule was proven; leave a handoff note.
+An item is ready when everything it depends on has merged or, for an item in the stack,
+is below it in the stack. The steps for picking one up, and what its pull request must
+contain, are in [CLAUDE.md](../CLAUDE.md). In short: open a draft pull request first, so
+the claim is visible; build only what the item says; show how each rule was proven; leave
+a handoff note.
 
 Each item says where it can be verified:
 
@@ -40,6 +41,94 @@ Each item says where it can be verified:
 - **macOS** — needs real launchd, accounts or volumes. Its tests run on a throwaway
   macOS machine in CI. It is not done until those pass.
 - **Mac mini** — needs Nick's machine, his volume or his hands.
+
+## The stack
+
+The MVP is built as one stack of pull requests (D-012). Each is built on the one below
+and they are merged from the bottom, with a merge commit.
+
+### Two tracks
+
+The **stack** holds everything that can be verified anywhere. When it is finished, the
+whole product works in simulation mode.
+
+The **macOS track** holds the real implementations behind the platform seam. It is a
+second stack, built on the first, and it waits for the spikes.
+
+An item that needs a real Mac is built in two parts, and each part is a pull request of
+its own, titled with the part: `F-016a`, `F-016b`.
+
+| Item | Part `a`, in the stack | Part `b`, in the macOS track |
+|---|---|---|
+| F-011 | The token sources and the commands; a saved token goes through a keychain interface with a stand-in behind it | The macOS keychain |
+| F-016 | The shim; starting, stopping and restart bookkeeping through the `Supervisor` trait | The launchd supervisor, after S-1 |
+| F-021 | The `daemon` commands, through the platform seam | Installing the real system service; installable builds |
+| F-030 | The accounts API and commands for managed accounts | Creating and deleting real users, after S-1 |
+| F-032 | `doctor`'s findings about accounts, against planted faults | Isolation proven on a throwaway Mac |
+| F-041 | Every availability rule, with the fake platform's volumes | Mount events on macOS, after S-2 |
+| F-042 | The checks and their reports, with faked results | The real checks, after S-2 |
+| F-043 | Homes laid out under the storage root | Real homes on a real volume |
+
+Part `a` proves the item's rules against the fake platform. Part `b` proves the same
+rules again on macOS. A spike blocks only part `b`.
+
+Some items say "anywhere; once on macOS". Such an item is finished in the stack. Its
+macOS proof is a test written now, marked to run only on macOS, and first run in the
+macOS track.
+
+### Order
+
+The stack is built in this order. Planning items are part of it.
+
+1. P-3 This amendment
+2. F-001 Workspace and CI
+3. F-002 API definitions and generated code
+4. F-005 Platform seam and the fake platform
+5. F-006 Store
+6. F-003 Daemon skeleton
+7. F-004 CLI foundations
+8. F-007 Operations and events
+9. F-008 Simulation mode, end to end
+10. P-1 The runner lifecycle, modelled
+11. F-010 GitHub client
+12. F-011a Signing in
+13. F-012 Runner packages
+14. F-013 Runner records and listing
+15. F-014 Existing accounts
+16. F-015 Installing and registering
+17. F-016a Services, in simulation
+18. F-017 Logs
+19. F-018 Jobs, live state and draining
+20. F-019 Removing and repairing
+21. F-020 Reconciling
+22. F-021a The daemon commands
+23. F-030a Managed accounts
+24. F-031 A runner's environment
+25. F-032a Account findings in doctor
+26. F-040 The storage root
+27. F-041a Availability
+28. F-042a Storage checks
+29. F-043a Homes on storage
+30. F-050 Organisations
+31. F-051 Pools and parallel work
+32. F-052 Labels
+33. F-053 The file: reading and planning
+34. F-054 The file: applying and exporting
+35. F-055 Doctor
+36. F-056 Setup
+37. F-057 CLI delights
+38. F-060 The shell of the TUI
+39. F-061 Dashboard
+40. F-062 Runner view: overview and jobs
+41. F-063 Runner view: logs
+42. F-064 Actions
+43. F-065 Adding a runner
+44. F-066 Doctor and the palette
+45. F-067 Demos and the README
+
+The macOS track follows, in this order, once its spikes have reported: F-016b, F-021b,
+F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to C-4 come after
+the parts of the macOS track they use.
 
 ## Milestones
 
@@ -54,8 +143,8 @@ Each item says where it can be verified:
 | M5 | TUI | The live terminal interface |
 | C-4 | The MVP in use | The charter's finish |
 
-M0 and the spikes start together. M2 and M3 can overlap once M1 is done. M5 can start as
-soon as M1's API exists, because it is built against simulation mode.
+The milestones are built in the stack's order. The spikes can run at any time while the
+stack is being built, and the sooner they run, the sooner the macOS track can start.
 
 ---
 
@@ -67,9 +156,15 @@ soon as M1's API exists, because it is built against simulation mode.
 - **Depends on:** nothing. **Verify:** anywhere.
 - **Done when:**
   - `cargo xtask check` runs formatting, lints with warnings as errors, and tests, and passes.
-  - CI runs it on Linux and on macOS for every pull request.
+  - CI runs it on Linux for every pull request and every push to `main`.
+  - CI builds and tests on macOS only when `crates/fartlek-platform/` or the workflows
+    change, and when started by hand. The repository is private and macOS minutes cost
+    ten times Linux minutes, so macOS runs where it can find something.
+  - A newer push to a branch cancels the run for the older one.
   - The toolchain is pinned in the repository.
   - `fartlek --version` prints a version.
+  - `.github/dependabot.yml`, which Nick added with its ecosystem left blank, covers
+    Cargo and GitHub Actions.
 
 ### F-002 API definitions and generated code
 - **Goal:** The first Protobuf service and the machinery that keeps generated code up to date.
@@ -158,6 +253,14 @@ soon as M1's API exists, because it is built against simulation mode.
   stopping, removing, daemon crashes at any step, and two clients acting at once; the
   three properties in [runners/spec.md](runners/spec.md) hold; the runners spec is
   amended wherever the model found a hole.
+
+### P-3 The plan amended for one stack
+- **Goal:** The plan and [CLAUDE.md](../CLAUDE.md) say how the MVP is built as one stack
+  (D-012).
+- **Depends on:** nothing. It is the bottom of the stack.
+- **Done when:** the stack's order and its two tracks are in this plan; F-001 says how CI
+  runs; CLAUDE.md says how an item in the stack is picked up.
+- **PR:** #2
 
 ---
 
@@ -495,13 +598,12 @@ Each becomes a milestone with its own specs and items when its turn comes.
 
 Each has what the planner would do. Merging the plan accepts these; a comment changes one.
 
-1. **Where macOS tests run.** Tests that create accounts and services should not run on
-   a machine anyone cares about. The planner would run them on GitHub's hosted macOS
-   machines, which are thrown away after each job, and everything else on Linux. If the
-   cost in minutes matters, the alternative is a virtual machine on the Mac mini.
-2. **Where Opus works.** The planner would run Opus in cloud sessions for everything that
-   can be verified anywhere, which is most of the plan, and in a session on the Mac mini
-   for spikes, checkpoints and anything marked Mac mini.
+1. **Where macOS tests run.** Settled when the plan merged: on GitHub's hosted macOS
+   machines, which are thrown away after each job, and only when platform code changes
+   (F-001). If the cost in minutes still matters, the alternatives are a virtual machine
+   on the Mac mini, or making the repository public, which makes hosted machines free.
+2. **Where Opus works.** Settled when the plan merged: in cloud sessions for the stack,
+   and in a session on the Mac mini for spikes, checkpoints and anything marked Mac mini.
 3. **Names.** Service labels start with `tech.nickjones.fartlek`. The control group on
    macOS is `admin`. Managed users are named `_fartlek-<name>`.
 4. **Which macOS.** The MVP supports the macOS version on the Mac mini and promises

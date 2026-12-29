@@ -11,15 +11,17 @@ decision by merging the pull request that adds it.
 | D-003 | MIT licence, and mac-runner is a feature reference only | Accepted 2026-12-29 |
 | D-004 | Fable plans, Opus implements, Nick merges | Accepted 2026-12-29 |
 | D-005 | No Takumi for now; the plan lives in this repository | Accepted 2026-12-29 |
-| D-006 | A root daemon behind one Protobuf API | Proposed |
-| D-007 | The daemon keeps no GitHub credentials | Proposed |
-| D-008 | The operating system supervises runners | Proposed |
-| D-009 | Persistent runners first, scale sets later | Proposed |
-| D-010 | State in SQLite, configuration in TOML | Proposed |
-| D-011 | Simulation mode is a first-class part of the product | Proposed |
+| D-006 | A root daemon behind one Protobuf API | Accepted 2026-12-29 |
+| D-007 | The daemon keeps no GitHub credentials | Accepted 2026-12-29 |
+| D-008 | The operating system supervises runners | Accepted 2026-12-29 |
+| D-009 | Persistent runners first, scale sets later | Accepted 2026-12-29 |
+| D-010 | State in SQLite, configuration in TOML | Accepted 2026-12-29 |
+| D-011 | Simulation mode is a first-class part of the product | Accepted 2026-12-29 |
+| D-012 | The MVP is built as one stack, simulation first | Accepted 2026-12-29 |
 
 "Accepted" decisions were made by Nick in conversation. "Proposed" decisions are the
-planner's and become accepted when this pull request merges.
+planner's and become accepted when the pull request that adds them merges. D-006 to D-011
+were accepted when the plan merged on 2026-12-29.
 
 ## D-001 Rust, one binary
 
@@ -157,3 +159,31 @@ with runners on it.
 - The CLI's and the TUI's tests, and the recorded demos, run against it.
 
 Simulation mode is built in the first milestone and every capability keeps it working.
+
+## D-012 The MVP is built as one stack, simulation first
+
+Nick asked for the whole project to be built as stacked pull requests. So the MVP is built
+as one stack: each item's pull request is built on the pull request of the item below it,
+and the stack is merged from the bottom.
+
+- The limit of three pull requests waiting for review does not apply to the stack. It
+  still applies to anything outside it.
+- The stack holds everything that can be proven on any machine: the whole product,
+  running against the fake platform (D-011). This part is the planner's reading of the
+  request.
+- An item that needs a real Mac is split in two. Part `a` is everything the fake platform
+  can stand in for, and it goes in the stack. Part `b` is the real implementation behind
+  the platform seam and its proof on a throwaway Mac. Part `b` goes in a second stack, the
+  macOS track, which waits for the spikes.
+- A pull request in the stack is merged with a merge commit. Then nothing above it needs
+  rebuilding. If one is squashed or rebased instead, the planner restacks what is above.
+
+Consequences:
+
+- A mistake low in the stack is carried by everything above it until it is fixed. The
+  planner therefore checks each pull request against its item before the next is built on
+  it.
+- A fix is made in the pull request it belongs to and carried upward by merging each
+  branch into the one above. Branches in the stack are not force-pushed.
+- When the stack is finished, Fartlek works end to end in simulation and has never
+  touched a real Mac. The MVP's finish still needs the macOS track and the checkpoints.
