@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/logs.rs
+expression: daemon.command(&args).on_terminal(80).run()
+---
+$ fartlek logs web --lines 1
+exit code 0
+--- standard output
+\u{1b}[2J\u{1b}]0;owned\u{7}\u{1b}[8mhidden\rover\u{9b}1A\u{202e}	end
+--- standard error: nothing

@@ -20,6 +20,7 @@ fartlek-core = { path = "../fartlek-core" }
 fartlek-daemon = { path = "../fartlek-daemon" }
 fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
+prost-types.workspace = true
 rustix = { workspace = true, features = ["termios"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -32,7 +33,6 @@ unicode-width.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
-prost-types.workspace = true
 rcgen.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "pty"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }

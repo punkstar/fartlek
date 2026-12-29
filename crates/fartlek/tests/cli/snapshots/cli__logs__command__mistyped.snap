@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/logs.rs
+expression: "daemon.run(&[\"logs\", \"webb\"])"
+---
+$ fartlek logs webb
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not find the runner `webb`, because there is no runner with that name.
+  Did you mean `web`? Run `fartlek ls` to see every runner.

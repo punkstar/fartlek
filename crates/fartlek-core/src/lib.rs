@@ -12,7 +12,7 @@ mod secret;
 mod target;
 mod token;
 
-pub use duration::short_duration;
+pub use duration::{parse_duration, short_duration};
 pub use invalid::Invalid;
 pub use secret::Secret;
 pub use target::{Host, Organisation, Repository, Target};

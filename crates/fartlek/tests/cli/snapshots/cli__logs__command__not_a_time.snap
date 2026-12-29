@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/logs.rs
+expression: "daemon.run(&[\"logs\", \"web\", \"--since\", \"10\"])"
+---
+$ fartlek logs web --since 10
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not read the log of `web`, because `10` is neither a time nor how long ago.
+  Write how long ago, such as `10m` or `1h30m`, or a time, such as `2026-12-29T17:18:00Z`.

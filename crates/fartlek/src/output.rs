@@ -133,15 +133,25 @@ impl Output {
 
     /// Prints text that is itself what was asked for, such as a script, exactly as it is.
     pub fn document(&self, text: &str) -> Result<(), Failure> {
+        self.bytes(text.as_bytes()).map(drop)
+    }
+
+    /// The same for what may be no text, or for a part of it, even with `--quiet`. Returns whether
+    /// anyone reads on. The caller has made it safe to print if [`is_terminal`](Self::is_terminal).
+    pub fn bytes(&self, bytes: &[u8]) -> Result<bool, Failure> {
         let mut stdout = io::stdout().lock();
-        let written = stdout
-            .write_all(text.as_bytes())
-            .and_then(|()| stdout.flush());
+        let written = stdout.write_all(bytes).and_then(|()| stdout.flush());
         match written {
+            Ok(()) => Ok(true),
             // Whoever was reading, such as `head`, has read enough.
-            Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(()),
-            written => written.map_err(|error| cannot_print(&error.to_string())),
+            Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(false),
+            Err(error) => Err(cannot_print(&error.to_string())),
         }
+    }
+
+    /// Whether a person reads the results, and not a file or a program.
+    pub fn is_terminal(&self) -> bool {
+        self.stdout.width.is_some()
     }
 
     /// One line about something that did not stop the command.
