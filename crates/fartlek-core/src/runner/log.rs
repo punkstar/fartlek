@@ -77,6 +77,25 @@ fn number(digits: &str) -> Option<u64> {
     plain.then(|| digits.parse().ok()).flatten()
 }
 
+/// A place in a log, between two pieces. Later ones are greater.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Position {
+    /// Of the file.
+    pub number: u64,
+    /// In bytes, from the beginning of the file.
+    pub offset: u64,
+}
+
+impl Position {
+    /// Before the first piece of the file with this number.
+    pub fn beginning_of(number: u64) -> Self {
+        Self {
+            number,
+            offset: HEADER as u64,
+        }
+    }
+}
+
 /// Something that a runner printed: a line, or a part of one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Piece<'a> {

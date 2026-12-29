@@ -1,0 +1,21 @@
+
+√ Connected to GitHub
+
+Current runner version: '2.338.0'
+2026-12-29 17:18:00Z: Listening for Jobs
+Runner update in progress, do not shutdown runner.
+Downloading 2.339.0 runner
+Waiting for current job finish running.
+Generate and execute update script.
+Runner will exit shortly for update, should be back online within 10 seconds.
+Runner update process finished.
+Runner listener exit because of updating, re-launch runner after successful update
+Update finished successfully.
+Restarting runner...
+
+√ Connected to GitHub
+
+Current runner version: '2.339.0'
+2026-12-29 17:19:12Z: Listening for Jobs
+2026-12-29 17:20:11Z: Running job: deploy
+2026-12-29 17:20:59Z: Job deploy completed with result: Failed

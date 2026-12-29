@@ -12,10 +12,11 @@ use fartlek_core::account::AccountName;
 use fartlek_core::operation::{Operation, RequestedBy};
 use fartlek_core::runner::log::LATEST;
 use fartlek_core::runner::{
-    Blocked, Failed, GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
+    Blocked, Failed, GroupName, Identity, Job, Output, PoolName, Run, Runner, RunnerName, Settings,
+    State,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
-use fartlek_store::{RunnerAdded, Store};
+use fartlek_store::{Heard, RunnerAdded, Store};
 use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
 
@@ -94,10 +95,41 @@ impl Runners {
         Ok(added)
     }
 
-    /// Stores what has changed about a runner and then announces it. The caller has a claim on
-    /// the runner.
-    pub async fn save(&self, runner: Runner) -> Result<(), fartlek_store::Error> {
+    /// Changes a runner's record, stores it and then announces it. Nothing happens if there is
+    /// none. The caller has a claim on the runner.
+    pub async fn change(
+        &self,
+        name: &RunnerName,
+        change: impl FnOnce(&mut Runner),
+    ) -> Result<(), fartlek_store::Error> {
+        let _changing = self.hub.changing_runner().await;
+        let Some(runner) = self.hub.runner(name.as_str()) else {
+            return Ok(());
+        };
+        let mut runner = Runner::clone(&runner);
+        change(&mut runner);
         if self.store.save_runner(&runner).await? {
+            self.hub.put_runner(runner);
+        }
+        Ok(())
+    }
+
+    /// The same for what came of listening to a runner: `ended` are the jobs that did, and `heard`
+    /// is where to go on. No claim is needed, because this does nothing to the runner.
+    pub async fn hear(
+        &self,
+        name: &RunnerName,
+        change: impl FnOnce(&mut Runner),
+        ended: Vec<Job>,
+        heard: Heard,
+    ) -> Result<(), fartlek_store::Error> {
+        let _changing = self.hub.changing_runner().await;
+        let Some(before) = self.hub.runner(name.as_str()) else {
+            return Ok(());
+        };
+        let mut runner = Runner::clone(&before);
+        change(&mut runner);
+        if self.store.save_heard(&runner, ended, heard).await? && runner != *before {
             self.hub.put_runner(runner);
         }
         Ok(())
@@ -257,7 +289,7 @@ impl RunnersService for Service {
         let runner = self.runners.hub.runner(&request.name);
         let runner = runner.ok_or_else(|| Problem::NoSuchRunner.status(&what))?;
         let name = runner.name().clone();
-        let log = self.services.log(&name);
+        let log = self.services.listener().log(&name);
         let hub = self.runners.hub.clone();
         let is_there = move || hub.runner(name.as_str()).is_some();
         let operations = self.operations.clone();
@@ -394,6 +426,12 @@ fn status(runner: &Runner) -> api::RunnerStatus {
             advice: way_out.advice,
             command: way_out.command,
         }),
+        output_seen: match runner.output {
+            Output::Nothing => api::OutputSeen::Nothing,
+            Output::Unrecognised => api::OutputSeen::Unrecognised,
+            Output::Recognised => api::OutputSeen::Recognised,
+        }
+        .into(),
     }
 }
 

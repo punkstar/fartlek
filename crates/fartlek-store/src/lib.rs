@@ -13,6 +13,7 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 mod accounts;
 mod error;
 mod files;
+mod jobs;
 mod operations;
 mod runners;
 mod schema;
@@ -22,6 +23,7 @@ mod values;
 
 pub use accounts::{AccountAdded, AccountRemoved};
 pub use error::{Error, Result};
+pub use jobs::{Heard, JobsBefore, JobsWanted};
 pub use runners::RunnerAdded;
 
 /// The daemon's database. Cloning it is cheap, and every clone is the same database.

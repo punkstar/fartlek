@@ -402,6 +402,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** recorded output produces the right states and history; unrecognised
   lines change nothing; `fartlek stop` drains and `--now` does not; `fartlek jobs` lists
   history.
+- **PR:** #32
 
 ### F-019 Removing and repairing
 - **Goal:** `fartlek rm` and `fartlek repair`.

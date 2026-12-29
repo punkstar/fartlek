@@ -27,6 +27,7 @@ mod error;
 mod files;
 mod follow;
 mod hub;
+mod listening;
 mod log;
 mod logs;
 mod operations;
@@ -221,6 +222,7 @@ impl Daemon {
         accounts.look().await;
         accounts.keep_looking(&operations);
         services.keep_looking(&operations);
+        services.listener().keep_listening(&operations);
         Ok(Self {
             listener,
             socket,

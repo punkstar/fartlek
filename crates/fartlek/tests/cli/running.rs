@@ -52,6 +52,12 @@ pub async fn wait_until(what: &str, is_so: impl AsyncFn() -> bool) {
     }
 }
 
+/// Waits until the daemon has heard that the runner is in this state.
+async fn wait_for_state(daemon: &SimulatedDaemon, state: RunnerState) {
+    let is_so = async || status(daemon).await.state() == state;
+    wait_until(state.as_str_name(), is_so).await;
+}
+
 /// Waits until the runner has said this so many times.
 async fn wait_for(daemon: &SimulatedDaemon, text: &str, times: usize) {
     let said = async || daemon.runner_log("web").matches(text).count() >= times;
@@ -75,9 +81,10 @@ pub async fn add_web(daemon: &SimulatedDaemon) {
 async fn run_30_run_31_a_runner_is_added_running_and_can_be_stopped_and_started() {
     let daemon = SimulatedDaemon::start_with_account();
     add_web(&daemon).await;
-    assert_eq!(status(&daemon).await.state(), RunnerState::Starting);
+    wait_for_state(&daemon, RunnerState::Idle).await;
     let job = Order::StartJob("build".to_owned());
     daemon.tell("web", job).await;
+    wait_for_state(&daemon, RunnerState::Busy).await;
 
     let stopped = succeeds(&daemon, stop(&daemon, "web", true).await).await;
     assert_eq!(stopped.steps[0].name, "stop");
@@ -149,7 +156,7 @@ async fn run_35_a_runner_that_keeps_dying_is_started_again_and_then_given_up_on(
         daemon.tell("web", Order::End(1)).await;
         if deaths < 5 {
             wait_for(&daemon, LISTENING, deaths + 1).await;
-            assert_eq!(status(&daemon).await.state(), RunnerState::Starting);
+            assert_ne!(status(&daemon).await.state(), RunnerState::Failed);
         }
     }
     let failed = async || status(&daemon).await.state() == RunnerState::Failed;
@@ -168,15 +175,15 @@ async fn run_35_a_runner_that_keeps_dying_is_started_again_and_then_given_up_on(
 }
 
 /// Stops the daemon in both ways it can end. The runner is the same process before, between and
-/// after.
+/// after, and the next daemon knows what it did meanwhile.
 #[tokio::test]
-async fn dmn_6_a_runner_goes_on_without_the_daemon_and_the_next_one_finds_it() {
+async fn dmn_6_run_81_a_runner_goes_on_without_the_daemon_and_the_next_one_finds_it() {
     for signal in [Signal::TERM, Signal::KILL] {
         let dir = tempfile::tempdir().unwrap();
         let daemon = SimulatedDaemon::start_in(dir.path());
         daemon.adopt_ci();
         add_web(&daemon).await;
-        let before = runner(&daemon, "web").await;
+        wait_for_state(&daemon, RunnerState::Idle).await;
         daemon.end(signal);
 
         // It still does what it is told, which only a process that runs can.
@@ -185,9 +192,11 @@ async fn dmn_6_a_runner_goes_on_without_the_daemon_and_the_next_one_finds_it() {
         wait_until("running the job", async || !order.exists()).await;
 
         let daemon = SimulatedDaemon::start_in(dir.path());
-        assert_eq!(runner(&daemon, "web").await, before, "{signal:?}");
+        wait_for_state(&daemon, RunnerState::Busy).await;
+        assert_eq!(status(&daemon).await.job, "between");
         let finish = Order::FinishJob("Succeeded".to_owned());
         daemon.tell("web", finish).await;
+        wait_for_state(&daemon, RunnerState::Idle).await;
         let log = daemon.runner_log("web");
         assert!(log.contains("Job between completed"), "{log}");
         assert_eq!(log.matches(LISTENING).count(), 1, "{log}");
@@ -213,8 +222,8 @@ async fn run_36_a_runner_without_its_user_is_not_started() {
     assert_eq!(daemon.runner_log("web").matches(LISTENING).count(), 1);
 
     daemon.set_user("ci", false, false).await;
-    assert_eq!(self::status(&daemon).await.state(), RunnerState::Starting);
-    wait_for(&daemon, LISTENING, 2).await;
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    assert_eq!(daemon.runner_log("web").matches(LISTENING).count(), 2);
 }
 
 #[tokio::test]
@@ -273,11 +282,34 @@ mod command {
         runners.map(state).collect()
     }
 
-    #[test]
-    fn cli_40_start_and_stop_show_what_they_do() {
+    /// Waits until as many runners as there are listen for jobs.
+    async fn all_are_idle(daemon: &SimulatedDaemon) {
+        let idle = async || states(daemon).iter().all(|state| state == "idle");
+        wait_until("listening", idle).await;
+    }
+
+    #[tokio::test]
+    async fn run_81_ls_shows_the_job_that_a_runner_runs() {
+        let daemon = with_stopped(&["web"]);
+        daemon.run(&["start", "web"]);
+        all_are_idle(&daemon).await;
+        let job = Order::StartJob("build (macos-14) / a\u{202e}b".to_owned());
+        daemon.tell("web", job).await;
+        wait_until("busy", async || states(&daemon) == ["busy"]).await;
+        let shown = daemon.run(&["ls"]).stdout;
+        let row = shown.lines().last().unwrap();
+        assert!(row.starts_with("busy   web"), "{shown}");
+        // For how long depends on how quick this is.
+        let (row, time) = row.rsplit_once("  ").unwrap();
+        assert!(row.ends_with("  build (macos-14) / a\u{fffd}b"), "{shown}");
+        assert!(time.ends_with('s'), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn cli_40_start_and_stop_show_what_they_do() {
         let daemon = with_stopped(&["web"]);
         assert_snapshot!("start", without_starts(daemon.run(&["start", "web"])));
-        assert_eq!(states(&daemon), ["starting"]);
+        all_are_idle(&daemon).await;
         assert_snapshot!(
             "stop_now",
             without_starts(daemon.run(&["stop", "web", "--now"]))
@@ -287,14 +319,14 @@ mod command {
         assert_snapshot!("stop", without_starts(daemon.run(&["stop", "web"])));
     }
 
-    #[test]
-    fn cli_2_several_runners_are_one_result() {
+    #[tokio::test]
+    async fn cli_2_several_runners_are_one_result() {
         let daemon = with_stopped(&["api", "web"]);
         assert_snapshot!(
             "start_several",
             without_starts(daemon.run(&["start", "web", "api", "web"]))
         );
-        assert_eq!(states(&daemon), ["starting", "starting"]);
+        all_are_idle(&daemon).await;
         for names in [&["web"][..], &["web", "api"]] {
             let shown = daemon.run(&[&["stop", "--now", "--json"], names].concat());
             assert_eq!(shown.code, 0, "{shown}");

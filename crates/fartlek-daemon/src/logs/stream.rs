@@ -4,12 +4,13 @@ use std::io;
 use std::time::Duration;
 
 use fartlek_api::runners::v1 as api;
+use fartlek_core::runner::log::Position;
 use prost_types::Timestamp;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::Status;
 
-use super::reader::{Next, Position, Reader, piece};
+use super::reader::{Next, Reader, piece};
 use crate::follow::{LAST_WORD, Messages};
 use crate::operations::Operations;
 use crate::problem::Problem;

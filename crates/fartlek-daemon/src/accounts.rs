@@ -13,7 +13,7 @@ use fartlek_core::account::{
     check_user,
 };
 use fartlek_core::operation::{Failure, Reason, RequestedBy, Subject, SubjectKind};
-use fartlek_core::runner::RunnerName;
+use fartlek_core::runner::{Runner, RunnerName};
 use fartlek_platform::User;
 use fartlek_store::{AccountAdded, AccountRemoved, Store};
 use tonic::{Request, Response, Status};
@@ -22,6 +22,7 @@ use crate::api::requested_by;
 use crate::hub::{Hub, KnownAccount};
 use crate::operations::{Claim, Claims, Operations, Taken};
 use crate::problem::{Problem, user_gone};
+use crate::runners::Runners;
 
 /// How often the daemon looks whether the users are still there.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
@@ -163,18 +164,20 @@ impl Accounts {
     }
 
     async fn notice_user_of(&self, name: &RunnerName) -> Result<(), fartlek_store::Error> {
-        let now = SystemTime::now();
-        // What the runner would be, if that is not what it is.
-        let changed = || {
-            let mut runner = (*self.hub.runner(name.as_str())?).clone();
-            let exists = match self.hub.account(runner.identity().account())?.status {
-                UserStatus::Unknown => return None,
-                UserStatus::Missing => false,
-                UserStatus::Present(_) => true,
+        // Takes in whether the runner's user is there, and returns whether that is news.
+        let notice = |runner: &mut Runner| {
+            let account = self.hub.account(runner.identity().account());
+            let exists = match account.map(|known| known.status) {
+                None | Some(UserStatus::Unknown) => return false,
+                Some(UserStatus::Missing) => false,
+                Some(UserStatus::Present(_)) => true,
             };
-            runner.notice_user(exists, now).then_some(runner)
+            runner.notice_user(exists, SystemTime::now())
         };
-        if changed().is_none() {
+        let Some(runner) = self.hub.runner(name.as_str()) else {
+            return Ok(());
+        };
+        if !notice(&mut Runner::clone(&runner)) {
             return Ok(());
         }
         // This counts as an operation on the runner (RUN-45). If there is another, the next
@@ -187,10 +190,15 @@ impl Accounts {
             return Ok(());
         };
         // It may have changed before the claim was taken.
-        if let Some(runner) = changed() {
-            let state = runner.state().name();
-            self.store.save_runner(&runner).await?;
-            self.hub.put_runner(runner);
+        let mut news = None;
+        let change = |runner: &mut Runner| {
+            if notice(runner) {
+                news = Some(runner.state().name());
+            }
+        };
+        let runners = Runners::new(self.store.clone(), self.hub.clone());
+        runners.change(name, change).await?;
+        if let Some(state) = news {
             tracing::info!(runner = %name, state, "Its account's user went or came back.");
         }
         Ok(())
@@ -372,14 +380,13 @@ pub fn to_api(known: &KnownAccount) -> api::Account {
 mod tests {
     use fartlek_core::Target;
     use fartlek_core::account::Refused;
-    use fartlek_core::runner::{Blocked, Identity, Run, Runner, Settings, State};
+    use fartlek_core::runner::{Blocked, Identity, Run, Settings, State};
     use fartlek_platform::fake::{Call, FakePlatform};
     use tempfile::TempDir;
 
     use super::*;
     use crate::hub::Change;
     use crate::operations::Kinds;
-    use crate::runners::Runners;
 
     struct Machine {
         fake: FakePlatform,

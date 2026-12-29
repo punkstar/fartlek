@@ -3,7 +3,7 @@
 use fartlek_core::account::AccountName;
 use fartlek_core::operation::Operation;
 use fartlek_core::runner::{
-    GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
+    GroupName, Identity, Output, PoolName, Run, Runner, RunnerName, Settings, State,
 };
 use fartlek_core::{Host, Organisation, Repository, Target};
 use rusqlite::{Row, Transaction, params};
@@ -109,7 +109,8 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     Ok(added > 0)
 }
 
-fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
+/// Changes what [`Store::save_runner`] does, except the settings that are lists.
+pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let state = runner.state();
     let saved = t.execute(
         "UPDATE runners SET run = ?2, state = ?3, reason = ?4, why = ?5, job = ?6, since = ?7,
@@ -125,6 +126,11 @@ fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             milliseconds(runner.since()),
             runner.registrations,
         ],
+    )?;
+    // Without a row nothing was read, and so nothing seen.
+    t.execute(
+        "UPDATE runner_output SET seen = ?2 WHERE runner = ?1",
+        [runner.name().as_str(), runner.output.name()],
     )?;
     Ok(saved > 0)
 }
@@ -147,7 +153,8 @@ fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Runner>> {
     let mut env = t.prepare("SELECT name, value FROM runner_env WHERE runner = ?1")?;
     t.prepare(
         "SELECT name, host, target_kind, target, account, runner_group, pool, run, state,
-                reason, why, job, since, registrations
+                reason, why, job, since, registrations,
+                (SELECT seen FROM runner_output WHERE runner = runners.name)
          FROM runners ORDER BY name",
     )?
     .query_map([], |row| {
@@ -192,13 +199,17 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
         let reason = reason.unwrap_or_default();
         unknown(8, format!("{state} {reason}").trim_end())
     });
-    Ok(Runner::new(
+    let mut runner = Runner::new(
         identity.map_err(|error| wrong(5, &error))?,
         Settings::new(labels, env, run).map_err(|error| wrong(0, &error))?,
         state?,
         time(row.get(12)?),
         row.get(13)?,
-    ))
+    );
+    if let Some(output) = maybe(14)? {
+        runner.output = Output::from_name(&output).ok_or_else(|| unknown(14, &output))?;
+    }
+    Ok(runner)
 }
 
 #[cfg(test)]
