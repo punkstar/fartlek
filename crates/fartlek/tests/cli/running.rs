@@ -113,6 +113,11 @@ async fn run_33_a_job_sees_the_runner_s_environment_and_nothing_of_the_daemon_s(
     let log = daemon.runner_log("web");
     let variables = log.lines().filter_map(|line| line.split_once('='));
     let mut names: Vec<_> = variables.map(|(name, _)| name).collect();
+    if cfg!(target_os = "macos") {
+        // The system's own library puts this into the process that loads it. Nobody passed it on:
+        // the shim's own test for RUN-33 looks from a program that does not load that.
+        names.retain(|name| *name != "__CF_USER_TEXT_ENCODING");
+    }
     names.sort_unstable();
     let expected = [
         "HOME", "LANG", "LOGNAME", "MINE", "PATH", "SHELL", "TMPDIR", "USER",
