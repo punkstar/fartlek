@@ -12,7 +12,7 @@ use tempfile::TempDir;
 use tonic::Status;
 use tonic::transport::Channel;
 
-use super::{Fartlek, Running, Shown, fartlek};
+use super::{Capture, Fartlek, Running, Shown, fartlek};
 
 /// `fartlek daemon run --simulate`, in a process of its own. It is killed when this is
 /// dropped.
@@ -83,17 +83,20 @@ impl SimulatedDaemon {
     pub fn start_without_dir_as(command: Fartlek, parent: &Path) -> Self {
         let command = command.env("TMPDIR", parent.to_str().expect("a path that is text"));
         Self::listening(command, |stdout| {
+            // The last thing it prints. It is read apart from the log, so it may come later.
+            stdout.wait_for(" fartlek ls\n");
+            let stdout = stdout.so_far();
             let named = stdout.lines().next().expect("a line");
             let (_, dir) = named.split_once(" is running in ").expect("a directory");
             dir.into()
         })
     }
 
-    fn listening(command: Fartlek, dir: impl FnOnce(&str) -> PathBuf) -> Self {
+    fn listening(command: Fartlek, dir: impl FnOnce(&Capture) -> PathBuf) -> Self {
         let running = command.spawn();
         running.stderr.wait_for("The daemon is listening.");
         Self {
-            dir: dir(&running.stdout.so_far()),
+            dir: dir(&running.stdout),
             running,
             own_dir: None,
         }
