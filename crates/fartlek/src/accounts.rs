@@ -1,0 +1,138 @@
+//! What the daemon knows of accounts, as commands show it.
+
+use std::time::Duration;
+
+use anstyle::{AnsiColor, Style};
+use fartlek_api::accounts::v1::accounts_service_client::AccountsServiceClient;
+use fartlek_api::accounts::v1::{
+    Account, AccountKind, ListAccountsRequest, ListAccountsResponse, UserState,
+};
+use fartlek_core::account::{Rights, warn_of_rights};
+use serde::Serialize;
+use tonic::transport::Channel;
+use tonic::{Code, Response, Status};
+
+use crate::daemon::{self, Client};
+use crate::failure::Failure;
+use crate::output::Output;
+use crate::runners;
+
+/// How long the daemon gets for a call about accounts.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// An account. The fields are what `--json` prints, so they are only ever added to (CLI-2).
+#[derive(Serialize)]
+pub struct Entry {
+    pub name: String,
+    /// `existing`, or `unknown` if only a newer Fartlek knows.
+    pub kind: &'static str,
+    /// The user that jobs run as.
+    pub user: String,
+    /// `present`, `missing`, or `unknown` if the system did not say.
+    pub user_state: &'static str,
+    /// Whether the user is an administrator. `null` unless the user is present.
+    pub administrator: Option<bool>,
+    /// Whether the user may use the daemon. `null` unless the user is present.
+    pub controls_daemon: Option<bool>,
+}
+
+impl Entry {
+    pub fn new(account: Account) -> Self {
+        let present = account.user_state() == UserState::Present;
+        Self {
+            kind: match account.kind() {
+                AccountKind::Existing => "existing",
+                AccountKind::Unspecified => "unknown",
+            },
+            user_state: match account.user_state() {
+                UserState::Present => "present",
+                UserState::Missing => "missing",
+                UserState::Unspecified => "unknown",
+            },
+            administrator: present.then_some(account.administrator),
+            controls_daemon: present.then_some(account.controls_daemon),
+            name: account.name,
+            user: account.user,
+        }
+    }
+
+    /// What there is to know about its user, in a word or two.
+    pub fn status(&self) -> (&'static str, Style) {
+        let bad = AnsiColor::Yellow.on_default();
+        match self.user_state {
+            "missing" => ("user missing", bad),
+            "present" if self.controls_daemon == Some(true) => ("controls the daemon", bad),
+            "present" if self.administrator == Some(true) => ("administrator", bad),
+            "present" => ("ready", AnsiColor::Green.on_default()),
+            _ => ("unknown", Style::new()),
+        }
+    }
+
+    /// The warning that goes with these runners, if they are this account's and it has too many
+    /// rights (ACC-11).
+    pub fn warning(&self, runners: &[&str]) -> Option<String> {
+        let rights = Rights {
+            root: false,
+            administrator: self.administrator == Some(true),
+            in_control_group: self.controls_daemon == Some(true),
+        };
+        warn_of_rights(&self.user, rights, runners)
+    }
+}
+
+/// A client for calls about accounts. There can be any number, and so an answer of any size.
+pub fn service(client: &Client) -> AccountsServiceClient<Channel> {
+    AccountsServiceClient::new(client.channel.clone()).max_decoding_message_size(usize::MAX)
+}
+
+/// Waits for the daemon's answer, but not for ever.
+pub async fn answer<T>(
+    what: &str,
+    call: impl Future<Output = Result<Response<T>, Status>>,
+) -> Result<T, Failure> {
+    let answer = tokio::time::timeout(PATIENCE, call).await;
+    let answer = answer.map_err(|_| daemon::no_answer(what, PATIENCE))?;
+    let answer = answer.map_err(|status| daemon::failure(what, &status))?;
+    Ok(answer.into_inner())
+}
+
+/// Asks the daemon for every account, ordered by name.
+pub async fn list(client: &Client) -> Result<Vec<Entry>, Failure> {
+    let mut service = service(client);
+    let listed = answer(
+        "list the accounts",
+        service.list_accounts(ListAccountsRequest {}),
+    );
+    let accounts = listed.await?.accounts.into_iter();
+    Ok(accounts.map(Entry::new).collect())
+}
+
+/// Warns of the runners in a list whose jobs run as someone with too many rights (ACC-11).
+pub async fn warn_of_runners(
+    output: &Output,
+    client: &Client,
+    listed: impl IntoIterator<Item = &runners::Entry>,
+) -> Result<(), Failure> {
+    let listed: Vec<_> = listed.into_iter().collect();
+    if listed.is_empty() {
+        return Ok(());
+    }
+    let mut service = service(client);
+    let call = async {
+        match service.list_accounts(ListAccountsRequest {}).await {
+            // An older daemon knows no accounts, and can still list runners (DMN-61).
+            Err(status) if status.code() == Code::Unimplemented => {
+                Ok(Response::new(ListAccountsResponse::default()))
+            }
+            answer => answer,
+        }
+    };
+    for account in answer("list the accounts", call).await?.accounts {
+        let runners = listed.iter().filter(|r| r.account == account.name);
+        let runners: Vec<_> = runners.map(|runner| runner.name.as_str()).collect();
+        if let Some(warning) = Entry::new(account).warning(&runners) {
+            output.warn(&warning);
+        }
+    }
+    Ok(())
+}

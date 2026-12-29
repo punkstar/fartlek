@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: dry_run
+---
+$ fartlek account adopt builds --user ci --dry-run
+exit code 0
+--- standard output
+This would make the user `ci` the account `builds`. Nothing was changed.
+--- standard error: nothing

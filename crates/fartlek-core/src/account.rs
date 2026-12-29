@@ -176,7 +176,7 @@ pub fn check_user(
     if rights.root {
         return refuse(
             Refused::Root,
-            format!("`{user}` is root, and a job that runs as root can do anything"),
+            "a job that runs as root can do anything to this machine".to_owned(),
             format!("Name an ordinary user, or {CREATE}."),
         );
     }

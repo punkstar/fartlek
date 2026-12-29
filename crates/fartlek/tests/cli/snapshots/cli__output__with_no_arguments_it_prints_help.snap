@@ -13,6 +13,7 @@ Commands:
   ls           List the runners on this machine
   status       Show runners in detail, or a summary of the machine
   follow       Follow an operation until it has ended, and show its result
+  account      Manage the accounts that runners run as
   auth         Manage how you are signed in to GitHub
   version      Show the versions of this program and of the daemon
   completions  Print a script that completes commands and flags in your shell

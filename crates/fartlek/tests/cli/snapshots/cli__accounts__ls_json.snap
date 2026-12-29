@@ -1,0 +1,20 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "daemon.run(&[\"account\", \"ls\", \"--json\"])"
+---
+$ fartlek account ls --json
+exit code 0
+--- standard output
+{
+  "accounts": [
+    {
+      "name": "builds",
+      "kind": "existing",
+      "user": "ci",
+      "user_state": "present",
+      "administrator": false,
+      "controls_daemon": false
+    }
+  ]
+}
+--- standard error: nothing

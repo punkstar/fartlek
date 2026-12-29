@@ -3,7 +3,10 @@ use std::process::ExitStatus;
 
 use fartlek_api::runners::v1::Runner;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
-use fartlek_api::simulation::v1::{AddPretendRunnerRequest, GithubFault, SetGithubFaultRequest};
+use fartlek_api::simulation::v1::{
+    AddPretendRunnerRequest, GithubFault, RemovePretendUserRequest, SetGithubFaultRequest,
+    SetPretendUserRequest,
+};
 use rustix::process::Signal;
 use tempfile::TempDir;
 use tonic::Status;
@@ -28,7 +31,7 @@ pub struct Ended {
 }
 
 impl SimulatedDaemon {
-    /// Starts one in a temporary directory of its own. It has no runners.
+    /// Starts one in a temporary directory of its own. It has no accounts and no runners.
     pub fn start() -> Self {
         Self::start_in_own_dir(&["--empty"])
     }
@@ -36,6 +39,19 @@ impl SimulatedDaemon {
     /// The same, with the runners that a new pretend machine has.
     pub fn start_with_runners() -> Self {
         Self::start_in_own_dir(&[])
+    }
+
+    /// Starts one that has the account `ci` and no runners.
+    pub fn start_with_account() -> Self {
+        let daemon = Self::start();
+        daemon.adopt_ci();
+        daemon
+    }
+
+    /// Makes the user `ci` the account `ci`, which runners of tests use.
+    pub fn adopt_ci(&self) {
+        let shown = self.run(&["account", "adopt", "ci", "--user", "ci"]);
+        assert_eq!(shown.code, 0, "{shown}");
     }
 
     fn start_in_own_dir(more: &[&str]) -> Self {
@@ -132,6 +148,24 @@ impl SimulatedDaemon {
         };
         let mut client = SimulationServiceClient::new(self.connect().await);
         client.set_github_fault(request).await.expect("a fault set");
+    }
+
+    /// Makes a user on its machine, or changes one.
+    pub async fn set_user(&self, name: &str, administrator: bool, in_control_group: bool) {
+        let request = SetPretendUserRequest {
+            name: name.to_owned(),
+            administrator,
+            in_control_group,
+        };
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        client.set_pretend_user(request).await.expect("a user set");
+    }
+
+    pub async fn remove_user(&self, name: &str) {
+        let name = name.to_owned();
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        let removed = client.remove_pretend_user(RemovePretendUserRequest { name });
+        removed.await.expect("a user removed");
     }
 
     /// Records a runner, which does nothing. Returns it as the daemon has it.

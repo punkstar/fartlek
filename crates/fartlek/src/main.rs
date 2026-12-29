@@ -10,6 +10,8 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use fartlek_core::looks_like_token;
 use fartlek_daemon::LogFormat;
 
+mod accounts;
+mod ask;
 mod checklist;
 mod commands;
 mod daemon;
@@ -22,6 +24,7 @@ mod running;
 mod table;
 mod terminal;
 
+use commands::account::{self, AccountCommand};
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
 use commands::follow::{self, FollowArgs};
@@ -55,6 +58,9 @@ enum Command {
     /// Try following an operation that does nothing.
     #[command(hide = true)]
     Pretend(PretendArgs),
+    /// Manage the accounts that runners run as.
+    #[command(subcommand)]
+    Account(AccountCommand),
     /// Manage how you are signed in to GitHub.
     #[command(subcommand)]
     Auth(AuthCommand),
@@ -131,7 +137,7 @@ struct RunArgs {
     #[arg(long, requires = "simulate", value_name = "DIRECTORY")]
     dir: Option<PathBuf>,
 
-    /// Start a new pretend machine without the runners it would otherwise have.
+    /// Start a new pretend machine without the accounts and runners it would otherwise have.
     #[arg(long, requires = "simulate")]
     empty: bool,
 
@@ -195,6 +201,9 @@ fn main() -> ExitCode {
         }
         Some(Command::Pretend(args)) => {
             wait_for(pretend::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Account(command)) => {
+            wait_for(account::run(&output, cli.global.socket.as_deref(), command))
         }
         Some(Command::Auth(command)) => {
             wait_for(auth::run(&output, cli.global.socket.as_deref(), command))

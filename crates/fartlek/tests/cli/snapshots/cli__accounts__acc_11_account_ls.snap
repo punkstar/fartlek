@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "daemon.run(&[\"account\", \"ls\"])"
+---
+$ fartlek account ls
+exit code 0
+--- standard output
+NAME  USER  KIND      STATUS
+boss  boss  existing  administrator
+ci    ci    existing  ready
+--- standard error: nothing

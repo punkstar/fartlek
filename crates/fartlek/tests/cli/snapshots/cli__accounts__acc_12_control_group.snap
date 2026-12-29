@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "adopt(\"operator\", &[])"
+---
+$ fartlek account adopt ci --user operator
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not adopt the user "operator" as an account, because `operator` is in the group `fartlek`, whose members control Fartlek's daemon, and so would every job that runs as `operator`.
+  Nothing overrides this. Name a user who is not in that group, or let Fartlek make one with `fartlek account create <name>`.

@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: shown
+---
+$ fartlek account rm ci --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not remove the account "ci", because the runners `api`, `ios-app-1`, `ios-app-2` and 2 more use it.
+  Remove them first with `fartlek rm <name>`, then run the command again.

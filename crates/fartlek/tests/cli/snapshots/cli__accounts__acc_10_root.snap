@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "adopt(\"root\", &[])"
+---
+$ fartlek account adopt ci --user root
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not adopt the user "root" as an account, because a job that runs as root can do anything to this machine.
+  Name an ordinary user, or let Fartlek make one with `fartlek account create <name>`.

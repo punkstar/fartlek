@@ -1,6 +1,7 @@
 //! One module per command. A command prints through [`Output`](crate::output::Output) and
 //! fails by returning a [`Failure`](crate::failure::Failure).
 
+pub mod account;
 pub mod auth;
 pub mod completions;
 pub mod follow;

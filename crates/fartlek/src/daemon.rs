@@ -110,7 +110,12 @@ pub fn failure(what: &str, status: &Status) -> Failure {
 pub fn failure_from(error: Error) -> Failure {
     let exit = match error.reason() {
         Reason::InvalidField => Exit::WrongCommandLine,
-        Reason::NoSuchOperation | Reason::NoSuchRunner => Exit::NoSuchThing,
+        Reason::NoSuchOperation
+        | Reason::NoSuchRunner
+        | Reason::NoSuchAccount
+        | Reason::NoSuchUser => Exit::NoSuchThing,
+        // The only refusal that a flag overrides.
+        Reason::UserIsAdministrator => Exit::Refused,
         Reason::DaemonStopping => Exit::DaemonUnreachable,
         Reason::Unspecified
         | Reason::OperationInProgress
@@ -118,7 +123,10 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::StepFailed
         | Reason::SecretLost
         | Reason::UnknownOperation
-        | Reason::FellBehind => Exit::CommandFailed,
+        | Reason::FellBehind
+        | Reason::AccountInUse
+        | Reason::UserIsRoot
+        | Reason::UserControlsDaemon => Exit::CommandFailed,
     };
     Failure {
         exit,
@@ -351,6 +359,8 @@ mod tests {
         assert_eq!(exit(Reason::InvalidField.into()), Exit::WrongCommandLine);
         assert_eq!(exit(Reason::NoSuchOperation.into()), Exit::NoSuchThing);
         assert_eq!(exit(Reason::DaemonStopping.into()), Exit::DaemonUnreachable);
+        assert_eq!(exit(Reason::UserIsAdministrator.into()), Exit::Refused);
+        assert_eq!(exit(Reason::UserIsRoot.into()), Exit::CommandFailed);
         assert_eq!(exit(Reason::SecretLost.into()), Exit::CommandFailed);
         assert_eq!(exit(9_999), Exit::CommandFailed, "from a newer daemon");
     }

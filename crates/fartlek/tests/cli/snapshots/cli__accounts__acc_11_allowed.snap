@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "adopt(\"boss\", &[\"--allow-admin\"])"
+---
+$ fartlek account adopt ci --user boss --allow-admin
+exit code 0
+--- standard output
+The user `boss` is now the account `ci`. Jobs of runners that use it run as `boss`.
+--- standard error
+warning: `boss` is an administrator, so jobs that run as this account can change anything on this machine.

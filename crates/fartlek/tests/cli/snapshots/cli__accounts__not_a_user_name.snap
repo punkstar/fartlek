@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "adopt(\"other\", \"a b\")"
+---
+$ fartlek account adopt other --user a b
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not adopt the user "a b" as an account, because "a b" cannot be the name of a user.
+  Give the user's short name, as `id -un` prints it for them.

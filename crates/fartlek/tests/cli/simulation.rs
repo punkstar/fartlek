@@ -249,10 +249,13 @@ mod escape {
             "--fail-at",
             "finish",
         ];
-        let commands: [(&[&str], i32); 7] = [
+        let commands: [(&[&str], i32); 10] = [
             (&["version"], 0),
             (&["ls"], 0),
             (&["status", "web"], 0),
+            (&["account", "ls"], 0),
+            (&["account", "adopt", "a", "--user", "root"], 1),
+            (&["account", "rm", "ci"], 1),
             (&["auth", "status"], 0),
             (&["pretend", "thing", "--step-time", "0"], 0),
             (&fails, 1),

@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "adopt(\"other\", \"ci\")"
+---
+$ fartlek account adopt other --user ci
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not adopt the user "ci" as an account, because the account `ci` already stands for the user `ci`.
+  Use the account `ci`. Any number of runners can share it. To keep runners apart, give them accounts with different users.

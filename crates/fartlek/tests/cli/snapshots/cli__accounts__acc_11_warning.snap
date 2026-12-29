@@ -1,0 +1,5 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: warning
+---
+warning: Jobs of `web` run as `boss`, who is an administrator, so they can change anything on this machine. It is safer to remove these runners and add them again with another account.

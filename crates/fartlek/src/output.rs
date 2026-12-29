@@ -172,6 +172,13 @@ impl Output {
         }
     }
 
+    /// Asks something, even with `--quiet`, because the command waits for the answer. Only
+    /// `ask.rs` calls this.
+    pub fn question(&self, text: &str) {
+        let lines: Vec<_> = text.split('\n').map(printable).collect();
+        let _ = io::stderr().write_all(lines.join("\n").as_bytes());
+    }
+
     /// Prints why the command failed. Only `main` calls this.
     pub fn fail(&self, failure: &Failure) -> Exit {
         let Failure {
