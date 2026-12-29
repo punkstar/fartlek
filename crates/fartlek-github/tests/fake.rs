@@ -9,29 +9,29 @@ use tokio::net::UnixListener;
 
 /// A fake that is being served, and a client of it.
 fn served() -> (TempDir, FakeGitHub, GitHub) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("a directory");
     let socket = dir.path().join("github.sock");
     let fake = FakeGitHub::default();
-    let listener = UnixListener::bind(&socket).unwrap();
+    let listener = UnixListener::bind(&socket).expect("a socket");
     tokio::spawn(fake.clone().serve(listener));
-    let github = GitHub::fake(&socket).unwrap();
+    let github = GitHub::fake(&socket).expect("a client");
     (dir, fake, github)
 }
 
 /// Asks without the client, to say what the client never would.
 async fn status(dir: &TempDir, call: &str, token: Option<&str>) -> u16 {
-    let (method, path) = call.split_once(' ').unwrap();
+    let (method, path) = call.split_once(' ').expect("a method and a path");
     let socket = dir.path().join("github.sock");
     let http = reqwest::Client::builder().unix_socket(socket);
-    let request = http.build().unwrap().request(
-        method.parse().unwrap(),
+    let request = http.build().expect("a client").request(
+        method.parse().expect("a method"),
         format!("http://github.invalid{path}"),
     );
     let request = match token {
         Some(token) => request.bearer_auth(token),
         None => request,
     };
-    request.send().await.unwrap().status().as_u16()
+    request.send().await.expect("an answer").status().as_u16()
 }
 
 #[tokio::test]
