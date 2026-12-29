@@ -204,6 +204,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - A mistyped command gets a suggestion. Colour follows CLI-3.
   - `fartlek completions <shell>` prints a script for bash, zsh and fish.
   - A snapshot test harness exists, and these behaviours are snapshot tests.
+- **PR:** #10
 
 ### F-005 Platform seam and the fake platform
 - **Goal:** The traits the daemon is written against, and the in-memory implementation
