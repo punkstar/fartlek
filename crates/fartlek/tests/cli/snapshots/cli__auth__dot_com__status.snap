@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: status(&dot_com).run()
+---
+$ fartlek auth status
+exit code 0
+--- standard output
+LOGIN           TOKEN FROM
+pretend-person  the file [HOME]/.config/fartlek/github-token
+--- standard error: nothing

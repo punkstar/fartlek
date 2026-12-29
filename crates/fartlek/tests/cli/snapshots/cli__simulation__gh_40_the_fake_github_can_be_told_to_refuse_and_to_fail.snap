@@ -1,8 +1,8 @@
 ---
 source: crates/fartlek/tests/cli/simulation.rs
-expression: "daemon.run(&[\"whoami\"])"
+expression: "daemon.run(&[\"auth\", \"status\"])"
 ---
-$ fartlek whoami
+$ fartlek auth status
 exit code 4
 --- standard output: nothing
 --- standard error

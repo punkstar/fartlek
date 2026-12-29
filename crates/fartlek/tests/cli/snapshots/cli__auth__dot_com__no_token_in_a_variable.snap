@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: shown
+---
+$ fartlek auth status
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not ask GitHub who you are, because what is in the GH_TOKEN environment variable is not a token.
+  Put a token there, or unset it.

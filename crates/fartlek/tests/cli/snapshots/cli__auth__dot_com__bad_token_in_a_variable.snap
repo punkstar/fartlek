@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: shown
+---
+$ fartlek auth status
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not ask GitHub who you are, because GitHub does not accept the token from the GH_TOKEN environment variable, which may have expired.
+  Put a new token in GH_TOKEN, or unset it to use one saved with `fartlek auth login --with-token`. New ones are made at https://github.com/settings/tokens.

@@ -98,6 +98,22 @@ impl Output {
         }
     }
 
+    /// Prints what a command did, in whole sentences.
+    pub fn outcome(
+        &self,
+        args: &ResultArgs,
+        json: &impl Serialize,
+        text: &str,
+    ) -> Result<(), Failure> {
+        if args.json {
+            self.json(json)
+        } else if self.volume > Volume::Quiet {
+            self.document(&format!("{}\n", printable(text)))
+        } else {
+            Ok(())
+        }
+    }
+
     fn json(&self, value: &impl Serialize) -> Result<(), Failure> {
         let json = serde_json::to_string_pretty(value)
             .map_err(|error| cannot_print(&error.to_string()))?;
@@ -160,11 +176,15 @@ impl Output {
     }
 
     /// Prints what the argument parser has to say. That is help or the version if it was
-    /// asked for, and otherwise what is wrong with the command line. Only `main` calls this.
-    pub fn usage(&self, answer: &clap::Error) -> Result<(), Exit> {
+    /// asked for, and otherwise what is wrong with the command line, with `secrets` left out. Only
+    /// `main` calls this.
+    pub fn usage(&self, answer: &clap::Error, secrets: &[&str]) -> Result<(), Exit> {
         let page = answer.render();
         if answer.use_stderr() {
-            let page = styled(&page, self.stderr);
+            let mut page = styled(&page, self.stderr);
+            for secret in secrets {
+                page = page.replace(secret, "[secret]");
+            }
             let _ = io::stderr().write_all(page.as_bytes());
             Err(Exit::WrongCommandLine)
         } else {

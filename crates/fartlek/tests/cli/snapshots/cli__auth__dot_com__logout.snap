@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: "dot_com.command(&[\"auth\", \"logout\"]).run()"
+---
+$ fartlek auth logout
+exit code 0
+--- standard output
+Deleted the saved token.
+--- standard error: nothing

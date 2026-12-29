@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: shown
+---
+$ fartlek auth login --with-token
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not sign in, because the daemon is simulated, and a simulation is always signed in to its own fake GitHub.
+  For the real GitHub, leave out `--socket` and `FARTLEK_SOCKET`.

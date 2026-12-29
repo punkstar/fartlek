@@ -121,7 +121,8 @@ impl Error {
             "Managing a repository's runners needs administrator access to the repository.";
         match self {
             Self::BadToken => {
-                "Make a new token at https://github.com/settings/tokens and sign in with it."
+                "Make a new token at https://github.com/settings/tokens and pipe it into \
+                 `fartlek auth login --with-token`."
                     .to_owned()
             }
             Self::NeedsSingleSignOn {

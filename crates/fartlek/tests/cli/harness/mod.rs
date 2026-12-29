@@ -15,7 +15,7 @@
 
 use std::fmt;
 use std::fs::File;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -29,9 +29,13 @@ use rustix::process::{Pid, Signal, kill_process};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 
+#[cfg(target_os = "linux")]
+mod dot_com;
 mod scripted;
 mod simulated;
 
+#[cfg(target_os = "linux")]
+pub use dot_com::DotCom;
 pub use scripted::ScriptedDaemon;
 pub use simulated::SimulatedDaemon;
 
@@ -46,7 +50,9 @@ pub fn fartlek(args: &[&str]) -> Fartlek {
             .trim_end()
             .to_owned(),
         command,
-        socket: None,
+        named: Vec::new(),
+        input: None,
+        keyboard: None,
         stdout: Kind::Pipe,
         stderr: Kind::Pipe,
     }
@@ -61,7 +67,11 @@ enum Kind {
 pub struct Fartlek {
     line: String,
     command: Command,
-    socket: Option<PathBuf>,
+    /// Paths that a snapshot shows by these names.
+    named: Vec<(PathBuf, &'static str)>,
+    input: Option<String>,
+    /// The other side of its terminal, which has to stay open.
+    keyboard: Option<OwnedFd>,
     stdout: Kind,
     stderr: Kind,
 }
@@ -70,12 +80,34 @@ impl Fartlek {
     /// Names the daemon's socket, through the environment.
     pub fn socket(mut self, socket: &Path) -> Self {
         self.command.env("FARTLEK_SOCKET", socket);
-        self.socket = Some(socket.to_owned());
+        self.named.push((socket.to_owned(), "[SOCKET]"));
+        self
+    }
+
+    /// Gives it this home directory.
+    pub fn home(mut self, home: &Path) -> Self {
+        self.command.env("HOME", home);
+        self.named.push((home.to_owned(), "[HOME]"));
+        self
+    }
+
+    /// Gives it this on standard input, and nothing after it.
+    pub fn stdin(mut self, input: &str) -> Self {
+        self.command.stdin(Stdio::piped());
+        self.input = Some(input.to_owned());
         self
     }
 
     pub fn env(mut self, name: &str, value: &str) -> Self {
         self.command.env(name, value);
+        self
+    }
+
+    /// Gives it a terminal that nobody types at.
+    pub fn stdin_on_terminal(mut self) -> Self {
+        let (ours, theirs) = terminal(80);
+        self.command.stdin(theirs);
+        self.keyboard = Some(ours);
         self
     }
 
@@ -140,13 +172,13 @@ impl Fartlek {
 
     fn run_and(self, meanwhile: impl FnOnce(&Child, &Capture)) -> Shown {
         let line = self.line.clone();
-        let socket = self.socket.clone();
+        let named = self.named.clone();
         let running = self.spawn();
         meanwhile(&running.process.0, &running.stderr);
         let (status, stdout, stderr) = running.wait();
         Shown {
             line,
-            socket,
+            named,
             code: status.code().expect("an exit code"),
             stdout,
             stderr,
@@ -159,9 +191,14 @@ impl Fartlek {
         self.command.stdout(for_stdout).stderr(for_stderr);
         // The command holds what the process writes to until it is dropped at the end of this.
         // Reading ends when nobody can write any more.
-        let process = self.command.spawn().expect("fartlek runs");
+        let mut process = self.command.spawn().expect("fartlek runs");
+        if let (Some(mut stdin), Some(input)) = (process.stdin.take(), self.input) {
+            // It may have ended without reading this.
+            let _ = stdin.write_all(input.as_bytes());
+        }
         Running {
             process: KilledOnDrop(process),
+            _keyboard: self.keyboard,
             stdout,
             stderr,
         }
@@ -171,6 +208,7 @@ impl Fartlek {
 /// A command that runs, and is killed if the test ends before it does.
 struct Running {
     process: KilledOnDrop,
+    _keyboard: Option<OwnedFd>,
     stdout: Capture,
     stderr: Capture,
 }
@@ -283,11 +321,11 @@ fn terminal(width: u16) -> (OwnedFd, OwnedFd) {
 
 /// What a command printed, and how it ended.
 ///
-/// As a snapshot, it names the version and the socket instead of showing them, and shows
+/// As a snapshot, it names the version and some paths instead of showing them, and shows
 /// the start of an escape sequence as `␛`.
 pub struct Shown {
     line: String,
-    socket: Option<PathBuf>,
+    named: Vec<(PathBuf, &'static str)>,
     pub code: i32,
     pub stdout: String,
     pub stderr: String,
@@ -297,8 +335,8 @@ impl fmt::Display for Shown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let show = |text: &str| {
             let mut text = text.replace('\x1b', "␛");
-            if let Some(socket) = &self.socket {
-                text = text.replace(&*socket.to_string_lossy(), "[SOCKET]");
+            for (path, name) in &self.named {
+                text = text.replace(&*path.to_string_lossy(), name);
             }
             text.replace(env!("CARGO_PKG_VERSION"), "[VERSION]")
         };

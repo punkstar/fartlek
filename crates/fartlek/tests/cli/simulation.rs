@@ -4,7 +4,7 @@ use fartlek_api::simulation::v1::GithubFault;
 use insta::assert_snapshot;
 use rustix::process::Signal;
 
-use crate::harness::{ScriptedDaemon, SimulatedDaemon, fartlek};
+use crate::harness::{SimulatedDaemon, fartlek};
 
 const WHO_AM_I: &str = "GET /user";
 
@@ -65,8 +65,8 @@ fn the_command_suggested_where_nothing_is_implemented_can_be_run() {
 #[test]
 fn gh_40_a_client_of_a_simulated_daemon_uses_the_fake_github() {
     let daemon = SimulatedDaemon::start();
-    assert_snapshot!(daemon.run(&["whoami"]));
-    let shown = daemon.run(&["whoami", "--json"]);
+    assert_snapshot!(daemon.run(&["auth", "status"]));
+    let shown = daemon.run(&["auth", "status", "--json"]);
     let me: serde_json::Value = serde_json::from_str(&shown.stdout).expect("one JSON document");
     assert_eq!(me["login"], "pretend-person");
 }
@@ -75,7 +75,7 @@ fn gh_40_a_client_of_a_simulated_daemon_uses_the_fake_github() {
 #[test]
 fn gh_40_the_person_s_own_token_and_proxy_are_not_used() {
     let daemon = SimulatedDaemon::start();
-    let mut command = daemon.command(&["whoami", "--verbose"]);
+    let mut command = daemon.command(&["auth", "status", "--verbose"]);
     for name in ["FARTLEK_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] {
         command = command.env(name, "ghp_not_a_real_token");
     }
@@ -91,30 +91,21 @@ fn gh_40_the_person_s_own_token_and_proxy_are_not_used() {
 async fn gh_40_the_fake_github_can_be_told_to_refuse_and_to_fail() {
     let daemon = SimulatedDaemon::start();
     daemon.break_github(WHO_AM_I, GithubFault::Refuse).await;
-    assert_snapshot!(daemon.run(&["whoami"]));
+    assert_snapshot!(daemon.run(&["auth", "status"]));
     daemon.break_github(WHO_AM_I, GithubFault::Fail).await;
-    assert_eq!(daemon.run(&["whoami"]).code, 1);
+    assert_eq!(daemon.run(&["auth", "status"]).code, 1);
     for (fault, code) in [
         (GithubFault::BadToken, 4),
         (GithubFault::NeedSingleSignOn, 4),
         (GithubFault::RateLimit, 1),
     ] {
         daemon.break_github(WHO_AM_I, fault).await;
-        assert_eq!(daemon.run(&["whoami"]).code, code, "{fault:?}");
+        assert_eq!(daemon.run(&["auth", "status"]).code, code, "{fault:?}");
     }
     daemon
         .break_github(WHO_AM_I, GithubFault::Unspecified)
         .await;
-    assert_eq!(daemon.run(&["whoami"]).code, 0);
-}
-
-#[test]
-fn a_real_daemon_is_not_asked_where_github_is() {
-    // It answers nothing but `GetInfo`, and says that it is not simulated.
-    let daemon = ScriptedDaemon::with_version(env!("CARGO_PKG_VERSION"));
-    let shown = fartlek(&["whoami"]).socket(&daemon.socket()).run();
-    assert_eq!(shown.code, 1);
-    assert!(shown.stderr.contains("cannot sign in to github.com yet"));
+    assert_eq!(daemon.run(&["auth", "status"]).code, 0);
 }
 
 /// Watches every file and socket that a simulated daemon and its clients name, from the first
@@ -244,7 +235,7 @@ mod escape {
         ];
         let commands: [(&[&str], i32); 5] = [
             (&["version"], 0),
-            (&["whoami"], 0),
+            (&["auth", "status"], 0),
             (&["pretend", "thing", "--step-time", "0"], 0),
             (&fails, 1),
             (&["follow", "1"], 0),

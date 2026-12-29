@@ -1,11 +1,12 @@
-//! Which GitHub a command talks to.
+//! Which GitHub a command talks to, and with whose token.
 
 use std::path::Path;
 use std::time::Duration;
 
 use fartlek_api::simulation::v1::GetFakeGithubRequest;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
-use fartlek_github::{Error, GitHub};
+use fartlek_core::Host;
+use fartlek_github::{Error, FindError, Found, GitHub, Source, find_token};
 
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
@@ -14,23 +15,109 @@ use crate::output::Output;
 /// How long the daemon gets to say where its fake GitHub is.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// The GitHub that belongs to this daemon. For a simulated one it is the fake, always: the
-/// person's own token is not even looked for.
+/// GitHub, and where the token it is asked with came from.
+pub struct Connection {
+    pub github: GitHub,
+    /// `None` for the fake GitHub, whose token is nobody's.
+    pub source: Option<Source>,
+}
+
+impl Connection {
+    /// Turns a call that failed into a failure of the command. A token that GitHub does not
+    /// accept has to be replaced where it came from.
+    ///
+    /// `what` completes "Could not …".
+    pub fn failure(&self, what: &str, error: &Error) -> Failure {
+        let failure = failure(what, error);
+        match (&self.source, error) {
+            (Some(source), Error::BadToken) => Failure {
+                why: format!(
+                    "GitHub does not accept the token from {source}, which may have expired"
+                ),
+                next: match source {
+                    Source::Variable(name) => format!(
+                        "Put a new token in {name}, or unset it to use one saved with `fartlek \
+                         auth login --with-token`. New ones are made at \
+                         https://github.com/settings/tokens."
+                    ),
+                    Source::Saved(_) => failure.next,
+                    Source::Gh => "Sign in again with `gh auth login`.".to_owned(),
+                },
+                ..failure
+            },
+            _ => failure,
+        }
+    }
+}
+
+/// The GitHub that a command talks to. For a simulated daemon it is the fake, always: the
+/// person's own token is not even looked for. Otherwise it is github.com with the person's
+/// token, and without one the command fails here (GH-6).
 ///
 /// Only a daemon that says it is simulated is asked where GitHub is. Otherwise a daemon could
 /// send a client, and the token it carries, anywhere.
 ///
-/// `what` completes "Could not …".
-pub async fn connect(output: &Output, client: &Client, what: &str) -> Result<GitHub, Failure> {
-    if !client.info.simulated {
-        // F-011 finds the person's token here and uses github.com.
-        return Err(Failure {
-            exit: Exit::CommandFailed,
-            what: what.to_owned(),
-            why: "this version of Fartlek cannot sign in to github.com yet".to_owned(),
-            next: "Try it on a pretend machine, with `fartlek daemon run --simulate`.".to_owned(),
+/// `client` is `None` for a command that needs no daemon. `what` completes "Could not …".
+pub async fn connect(
+    output: &Output,
+    client: Option<&Client>,
+    what: &str,
+) -> Result<Connection, Failure> {
+    if let Some(client) = client.filter(|client| client.info.simulated) {
+        let github = fake(output, client, what).await?;
+        return Ok(Connection {
+            github,
+            source: None,
         });
     }
+    let env = |name: &str| std::env::var_os(name);
+    let note = |text: &str| output.detail(text);
+    let found = find_token(&env, &fartlek_platform::keychain(), &note).await;
+    let found = found.map_err(|error| match error {
+        FindError::NotAToken(source) => Failure {
+            exit: Exit::SignIn,
+            what: what.to_owned(),
+            why: format!("what is in {source} is not a token"),
+            next: "Put a token there, or unset it.".to_owned(),
+        },
+        FindError::Keychain(error) => cannot_use_keychain(what, &error),
+    })?;
+    let Found { token, source } = found.ok_or_else(|| no_token(what))?;
+    output.detail(&format!("Using the token from {source}."));
+    let github = GitHub::new(Host::GitHubCom, token);
+    Ok(Connection {
+        github: github.map_err(|error| failure(what, &error))?,
+        source: Some(source),
+    })
+}
+
+/// The one place that says how to sign in (GH-6).
+fn no_token(what: &str) -> Failure {
+    Failure {
+        exit: Exit::SignIn,
+        what: what.to_owned(),
+        why: "no GitHub token was found".to_owned(),
+        next: "Sign in with `gh auth login`, pipe a token into `fartlek auth login \
+               --with-token`, or put one in `FARTLEK_GITHUB_TOKEN`."
+            .to_owned(),
+    }
+}
+
+pub fn cannot_use_keychain(what: &str, error: &fartlek_platform::Error) -> Failure {
+    use fartlek_platform::Error;
+    let why = match error {
+        Error::Failed { what, why } => format!("Fartlek could not {what}: {why}"),
+        error => error.to_string().trim_end_matches('.').to_owned(),
+    };
+    Failure {
+        exit: Exit::CommandFailed,
+        what: what.to_owned(),
+        why,
+        next: "Put that right, or use a token in `FARTLEK_GITHUB_TOKEN` instead.".to_owned(),
+    }
+}
+
+async fn fake(output: &Output, client: &Client, what: &str) -> Result<GitHub, Failure> {
     let mut simulation = SimulationServiceClient::new(client.channel.clone());
     let asked = simulation.get_fake_github(GetFakeGithubRequest {});
     let answer = tokio::time::timeout(PATIENCE, asked).await;

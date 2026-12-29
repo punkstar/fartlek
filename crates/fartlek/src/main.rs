@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use fartlek_core::looks_like_token;
 use fartlek_daemon::LogFormat;
 
 mod checklist;
@@ -20,11 +21,11 @@ mod running;
 mod table;
 mod terminal;
 
+use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
 use commands::follow::{self, FollowArgs};
 use commands::pretend::{self, PretendArgs};
 use commands::version::{self, VersionArgs};
-use commands::whoami::{self, WhoamiArgs};
 use failure::{Exit, Failure};
 use output::{Output, Volume};
 use terminal::When;
@@ -47,9 +48,9 @@ enum Command {
     /// Try following an operation that does nothing.
     #[command(hide = true)]
     Pretend(PretendArgs),
-    /// Show who you are on the fake GitHub.
-    #[command(hide = true)]
-    Whoami(WhoamiArgs),
+    /// Manage how you are signed in to GitHub.
+    #[command(subcommand)]
+    Auth(AuthCommand),
     /// Show the versions of this program and of the daemon.
     Version(VersionArgs),
     /// Print a script that completes commands and flags in your shell.
@@ -159,7 +160,7 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(answer) => {
             let output = Output::new(color_asked_for(&args), Volume::Normal);
-            return match output.usage(&answer) {
+            return match output.usage(&answer, &tokens_in(&args)) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(exit) => exit.into(),
             };
@@ -179,8 +180,8 @@ fn main() -> ExitCode {
         Some(Command::Pretend(args)) => {
             wait_for(pretend::run(&output, cli.global.socket.as_deref(), args))
         }
-        Some(Command::Whoami(args)) => {
-            wait_for(whoami::run(&output, cli.global.socket.as_deref(), args))
+        Some(Command::Auth(command)) => {
+            wait_for(auth::run(&output, cli.global.socket.as_deref(), command))
         }
         Some(Command::Completions(args)) => completions::run(&output, args),
         // The TUI opens here, on a terminal, once it exists.
@@ -204,6 +205,16 @@ fn wait_for(command: impl Future<Output = Result<(), Failure>>) -> Result<(), Fa
             next: "Close some programs, then run the command again.".to_owned(),
         })?
         .block_on(command)
+}
+
+/// Finds the tokens that someone put on the command line, where none belongs. The parser quotes
+/// what it does not understand, and a token must not be printed (GH-7).
+fn tokens_in(args: &[OsString]) -> Vec<&str> {
+    args.iter()
+        .filter_map(|arg| arg.to_str())
+        .flat_map(|arg| arg.split('='))
+        .filter(|part| looks_like_token(part))
+        .collect()
 }
 
 /// Finds what a command line that could not be parsed says about colour, so that the message

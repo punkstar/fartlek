@@ -11,6 +11,7 @@ Usage: fartlek [OPTIONS] [COMMAND]
 
 Commands:
   follow       Follow an operation until it has ended, and show its result
+  auth         Manage how you are signed in to GitHub
   version      Show the versions of this program and of the daemon
   completions  Print a script that completes commands and flags in your shell
   daemon       Manage the daemon, which does Fartlek's work

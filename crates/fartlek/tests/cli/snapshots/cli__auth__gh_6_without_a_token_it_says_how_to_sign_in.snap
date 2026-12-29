@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: "fartlek(&[\"auth\", \"status\"]).home(home.path()).run()"
+---
+$ fartlek auth status
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not ask GitHub who you are, because no GitHub token was found.
+  Sign in with `gh auth login`, pipe a token into `fartlek auth login --with-token`, or put one in `FARTLEK_GITHUB_TOKEN`.

@@ -1,10 +1,10 @@
 ---
 source: crates/fartlek/tests/cli/simulation.rs
-expression: "daemon.run(&[\"whoami\"])"
+expression: "daemon.run(&[\"auth\", \"status\"])"
 ---
-$ fartlek whoami
+$ fartlek auth status
 exit code 0
 --- standard output
-LOGIN
-pretend-person
+LOGIN           TOKEN FROM
+pretend-person  the simulation
 --- standard error: nothing
