@@ -49,12 +49,28 @@ pub enum Next {
 #[derive(Clone)]
 pub struct Reader {
     log: PathBuf,
+    /// What the shim does between two steps of the reader.
+    #[cfg(test)]
+    meanwhile: Option<tests::Meanwhile>,
 }
 
 impl Reader {
     /// There may be no log in this directory yet.
     pub fn new(log: PathBuf) -> Self {
-        Self { log }
+        Self {
+            log,
+            #[cfg(test)]
+            meanwhile: None,
+        }
+    }
+
+    /// Stands wherever something that the shim does could make a difference. Only tests do
+    /// anything here.
+    fn meanwhile(&self) {
+        #[cfg(test)]
+        if let Some(meanwhile) = &self.meanwhile {
+            meanwhile.lock().unwrap()();
+        }
     }
 
     /// The beginning of the oldest that there is.
@@ -146,7 +162,9 @@ impl Reader {
         loop {
             // Asked first. If it was finished before it is read, nothing comes after what is read.
             let is_finished = self.file(at.number + 1)?.is_some();
+            self.meanwhile();
             let Some(mut read) = self.read(*at)? else {
+                self.meanwhile();
                 let later = self.numbers()?.into_iter().filter(|n| *n > at.number);
                 return Ok(match later.min() {
                     Some(oldest) => {
@@ -179,6 +197,7 @@ impl Reader {
         let Some(file) = self.file(at.number)? else {
             return Ok(None);
         };
+        self.meanwhile();
         let mut read = vec![0; AT_ONCE];
         let mut length = 0;
         while length < AT_ONCE {
@@ -190,6 +209,7 @@ impl Reader {
             }
         }
         read.truncate(length);
+        self.meanwhile();
         // While it was read, the shim may have begun another in its place.
         let is_same = number_of(&file)? == Some(at.number);
         Ok(is_same.then_some(read))
@@ -229,6 +249,7 @@ pub fn piece(line: &[u8]) -> Option<Piece<'_>> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, UNIX_EPOCH};
 
     use fartlek_core::runner::log::{file_name, file_names, header};
@@ -236,6 +257,8 @@ mod tests {
 
     use super::super::Writer;
     use super::*;
+
+    pub type Meanwhile = Arc<Mutex<dyn FnMut() + Send>>;
 
     struct Log {
         dir: TempDir,
@@ -357,57 +380,60 @@ mod tests {
         assert_eq!(log.from(Some(3), None), [4, 5]);
     }
 
-    /// What another process does between any two reads: files are finished, begun and emptied.
+    /// The shim writes any number of lines at any moment, so files are finished, begun and emptied
+    /// between any two steps of the reader. With more steps between two writes, the reader is at the
+    /// end of what there is when the next one comes.
     #[test]
     fn run_71_nothing_is_lost_or_mixed_up_while_the_log_is_written() {
-        const LINES: u64 = 30_000;
-        let Log {
-            dir: _dir,
-            writer: _,
-            reader,
-        } = log();
-        let mut writer = Writer::with_largest(&reader.log, 2_000).unwrap();
-        let mut at = reader.oldest().unwrap();
-        std::thread::scope(|scope| {
-            scope.spawn(move || {
-                for line in 0..LINES {
-                    let time = UNIX_EPOCH + Duration::from_millis(line);
-                    writer.take(format!("line {line}\n").as_bytes(), time);
-                }
-            });
-            let mut expected = 0;
-            while expected < LINES {
-                match reader.next(&mut at).unwrap() {
-                    Next::Lines(lines) => {
-                        for line in lines.split_inclusive(|c| *c == b'\n') {
-                            let piece = piece(line).expect("a whole piece");
-                            let number = piece.time;
-                            assert_eq!(piece.text, format!("line {number}").as_bytes());
-                            assert_eq!(number, expected);
-                            expected = number + 1;
-                        }
-                    }
-                    Next::Missed => {
-                        // The next one can be any that is later.
-                        let oldest = loop {
-                            match reader.next(&mut at).unwrap() {
-                                Next::Lines(lines) => break lines,
-                                Next::Missed | Next::Nothing => {}
-                            }
-                        };
-                        let mut last = None;
-                        for line in oldest.split_inclusive(|c| *c == b'\n') {
-                            let number = piece(line).expect("a whole piece").time;
-                            assert!(number >= expected);
-                            assert!(last.is_none_or(|last| last + 1 == number));
-                            last = Some(number);
-                        }
-                        expected = last.unwrap() + 1;
-                    }
-                    Next::Nothing => std::thread::yield_now(),
+        for lines in [1, 2, 4, 14, 16] {
+            for every in [1, 5, 8] {
+                for first in 0..12 {
+                    read_meanwhile(lines, every, first);
                 }
             }
-        });
+        }
+    }
+
+    /// Reads a log to which so many lines are added at every so many steps, from the first of them.
+    fn read_meanwhile(at_once: u64, every: usize, first: usize) {
+        const LINES: u64 = 99;
+        let how = format!("{at_once} lines every {every} steps from {first}");
+        let mut log = log();
+        log.write(0..3);
+        let mut at = log.reader.oldest().unwrap();
+        let mut reader = log.reader.clone();
+        let (mut steps, mut written) = (0, 3);
+        let meanwhile = move || {
+            if steps >= first && (steps - first).is_multiple_of(every) {
+                let until = (written + at_once).min(LINES);
+                log.write(written..until);
+                written = until;
+            }
+            steps += 1;
+        };
+        reader.meanwhile = Some(Arc::new(Mutex::new(meanwhile)));
+
+        let mut expected = 0;
+        let mut missed = false;
+        while expected < LINES {
+            let lines = match reader.next(&mut at).unwrap() {
+                Next::Lines(lines) => lines,
+                Next::Missed => {
+                    missed = true;
+                    continue;
+                }
+                Next::Nothing => continue,
+            };
+            for line in lines.split_inclusive(|c| *c == b'\n') {
+                let piece = piece(line).expect("a whole piece");
+                let number = piece.time;
+                assert_eq!(piece.text, format!("line{number:02}").as_bytes(), "{how}");
+                assert!(number >= expected, "{how}: {number} came twice");
+                assert!(number == expected || missed, "{how}: {expected} is missing");
+                missed = false;
+                expected = number + 1;
+            }
+        }
     }
 
     /// The daemon reads as root, so a link could show anyone anything.
