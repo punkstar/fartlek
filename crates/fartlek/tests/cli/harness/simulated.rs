@@ -7,6 +7,7 @@ use fartlek_api::simulation::v1::{
     AddPretendRunnerRequest, GithubFault, RemovePretendUserRequest, SetGithubFaultRequest,
     SetPretendUserRequest,
 };
+use fartlek_github::GitHub;
 use rustix::process::Signal;
 use tempfile::TempDir;
 use tonic::Status;
@@ -151,6 +152,23 @@ impl SimulatedDaemon {
         };
         let mut client = SimulationServiceClient::new(self.connect().await);
         client.set_github_fault(request).await.expect("a fault set");
+    }
+
+    /// Makes a call to its fake GitHub take this long every time.
+    pub async fn slow_github(&self, call: &str, milliseconds: u32) {
+        let request = SetGithubFaultRequest {
+            call: call.to_owned(),
+            fault: GithubFault::Slow.into(),
+            slow_milliseconds: milliseconds,
+            always: true,
+        };
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        client.set_github_fault(request).await.expect("a fault set");
+    }
+
+    /// Its fake GitHub, as its clients use it.
+    pub fn github(&self) -> GitHub {
+        GitHub::fake(&self.dir.join("github.sock")).expect("a GitHub")
     }
 
     /// Makes a user on its machine, or changes one.

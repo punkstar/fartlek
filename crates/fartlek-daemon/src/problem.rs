@@ -6,6 +6,8 @@ use fartlek_core::account::{Refusal, Refused, UserName, in_use};
 use fartlek_core::runner::RunnerName;
 use tonic::{Code, Status};
 
+use crate::accounts::Unusable;
+
 #[derive(Debug)]
 pub enum Problem {
     Invalid(Invalid),
@@ -18,6 +20,8 @@ pub enum Problem {
     AccountInUse(Vec<RunnerName>),
     /// The operating system has no such user.
     NoSuchUser(UserName),
+    /// The user of an account does not exist any more.
+    UserGone(UserName),
     /// The user may not be an account.
     Refused(Refusal),
     Stopping,
@@ -27,6 +31,17 @@ pub enum Problem {
     Platform(fartlek_platform::Error),
     /// The daemon is wrong. This never says more, because it cannot know what is safe to say.
     Mistake,
+}
+
+impl From<Unusable> for Problem {
+    fn from(unusable: Unusable) -> Self {
+        match unusable {
+            Unusable::NoSuchAccount => Self::NoSuchAccount,
+            Unusable::UserGone(user) => Self::UserGone(user),
+            Unusable::Refused(refusal) => Self::Refused(refusal),
+            Unusable::Platform(error) => Self::Platform(error),
+        }
+    }
 }
 
 impl From<Invalid> for Problem {
@@ -112,6 +127,10 @@ impl Problem {
                  `fartlek account create <name>`."
                     .to_owned(),
             ),
+            Self::UserGone(user) => {
+                let (why, next) = user_gone(&user);
+                (Code::NotFound, Reason::NoSuchUser, why, next)
+            }
             Self::Refused(Refusal { reason, why, next }) => {
                 let reason = match reason {
                     Refused::Root => Reason::UserIsRoot,
@@ -169,4 +188,13 @@ impl Problem {
         }
         .into_status(code)
     }
+}
+
+/// What to say when an account's user does not exist any more: why, and what to do.
+pub fn user_gone(user: &UserName) -> (String, String) {
+    (
+        format!("the account's user `{user}` does not exist any more"),
+        "Create that user again, or use another account. `fartlek account ls` shows them all."
+            .to_owned(),
+    )
 }

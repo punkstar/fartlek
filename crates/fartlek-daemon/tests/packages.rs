@@ -348,7 +348,10 @@ async fn every_failure_says_why_and_what_to_do() {
     machine.edit(|package| package.content[0] ^= 1);
     let Failure { why, next, .. } = machine.error().await.into();
     assert!(why.contains("not the file that GitHub published"), "{why}");
-    assert!(next.starts_with("Run the command again"), "{next}");
+    assert!(
+        next.starts_with("Trying again downloads it afresh"),
+        "{next}"
+    );
     // Nothing about a token, because there is none.
     machine.github.fault_next(Call::Release, Fault::Refuse);
     let refused = machine.packages.get(Some(version("1.0.0"))).await;

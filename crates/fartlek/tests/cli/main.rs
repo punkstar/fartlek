@@ -4,6 +4,7 @@
 mod harness;
 
 mod accounts;
+mod adding;
 mod auth;
 mod completions;
 mod daemon;

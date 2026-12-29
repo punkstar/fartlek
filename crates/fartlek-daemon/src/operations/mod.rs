@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use fartlek_core::Secret;
-use fartlek_core::operation::{KEPT_FOR, Next, Operation, OperationState, RequestedBy};
+use fartlek_core::operation::{KEPT_FOR, Next, Operation, OperationState, Reason, RequestedBy};
 use fartlek_store::Store;
 use tokio::sync::{mpsc, watch};
 
@@ -75,7 +75,15 @@ impl Operations {
             let restore = kinds.get(operation.kind.as_str());
             let work = restore.and_then(|restore| restore(&operation.request));
             match &work {
-                Some(_) => operation.after_restart(now),
+                Some(work) => {
+                    operation.after_restart(now);
+                    if let Some(failure) = &mut operation.failure
+                        && failure.reason == Reason::SecretLost
+                        && let Some(next) = work.after_lost_secret()
+                    {
+                        failure.next = next;
+                    }
+                }
                 None => operation.abandon(now),
             }
             store.save_operation(operation).await?;
@@ -165,6 +173,23 @@ impl Operations {
         secret: Option<Secret>,
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
+        let store = self.0.store.clone();
+        let save = async move |operation| Ok(store.save_operation(&operation).await?);
+        self.start_with(work, secret, requested_by, save).await
+    }
+
+    /// The same for an operation whose record has to be stored together with something else.
+    /// `save` stores both or neither. If it fails, nothing happens.
+    pub async fn start_with<S>(
+        &self,
+        work: Arc<dyn Work>,
+        secret: Option<Secret>,
+        requested_by: RequestedBy,
+        save: impl FnOnce(Operation) -> S + Send + 'static,
+    ) -> Result<u64, Problem>
+    where
+        S: Future<Output = Result<(), Problem>> + Send,
+    {
         let alive = self.0.alive.lock();
         let alive = alive.unwrap_or_else(PoisonError::into_inner).clone();
         let alive = alive.ok_or(Problem::Stopping)?;
@@ -177,7 +202,7 @@ impl Operations {
             let claim = this.0.claims.take(&plan.subject, Some(id));
             let claim = claim.map_err(|Taken(holder)| Problem::Busy(holder))?;
             let operation = Operation::start(id, plan, requested_by, SystemTime::now());
-            this.0.store.save_operation(&operation).await?;
+            save(operation.clone()).await?;
             tracing::info!(
                 operation = id,
                 kind = operation.kind,

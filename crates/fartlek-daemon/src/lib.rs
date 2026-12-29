@@ -21,6 +21,7 @@ use tonic::transport::Server;
 
 mod access;
 mod accounts;
+mod adding;
 mod api;
 mod error;
 mod files;
@@ -43,10 +44,11 @@ pub use log::LogFormat;
 
 use access::Gate;
 use accounts::{Accounts, Adoption};
+use adding::Adder;
 use api::Api;
 use files::Lock;
 use hub::Hub;
-use operations::{Kinds, Operations};
+use operations::Operations;
 use packages::Packages;
 use runners::Runners;
 use simulation::Simulation;
@@ -136,6 +138,7 @@ pub struct Daemon {
     operations: Operations,
     accounts: Accounts,
     runners: Runners,
+    adder: Adder,
     processor_cores: u32,
     packages: Packages,
     gate: Gate,
@@ -179,12 +182,18 @@ impl Daemon {
         let machine = platform.hardware.kind()?;
         let processor_cores = platform.hardware.cores()?;
         let packages = Packages::new(releases, machine, &paths.default_storage_root());
-        let kinds = simulation
-            .as_ref()
-            .map_or_else(Kinds::new, Simulation::kinds);
         let (listener, socket) = socket::listen(&paths.socket, control_group.gid).await?;
         let hub = Hub::new(store.accounts().await?, store.runners().await?);
         let runners = Runners::new(store.clone(), hub.clone());
+        let storage_root = paths.default_storage_root();
+        let adder = Adder::new(
+            runners.clone(),
+            platform.clone(),
+            packages.clone(),
+            &storage_root,
+        );
+        let mut kinds = adder.kinds();
+        kinds.extend(simulation.iter().flat_map(Simulation::kinds));
         // Last, because it starts to work.
         let operations = Operations::resume(store.clone(), hub, &kinds).await?;
         let users = platform.accounts.clone();
@@ -197,6 +206,7 @@ impl Daemon {
             operations,
             accounts,
             runners,
+            adder,
             processor_cores,
             packages,
             gate: Gate::new(platform.accounts),
@@ -244,6 +254,7 @@ impl Daemon {
             operations,
             accounts,
             runners,
+            adder,
             processor_cores,
             packages: _,
             gate,
@@ -270,7 +281,11 @@ impl Daemon {
                 hub: operations.hub().clone(),
             }))
             .add_service(AccountsServiceServer::new(accounts.clone()))
-            .add_service(RunnersServiceServer::new(runners.clone()))
+            .add_service(RunnersServiceServer::new(runners::Service {
+                runners: runners.clone(),
+                adder,
+                operations: operations.clone(),
+            }))
             .add_optional_service(
                 simulation
                     .map(|simulation| simulation.serve(operations.clone(), accounts, runners)),

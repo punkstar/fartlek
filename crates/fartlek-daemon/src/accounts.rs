@@ -9,7 +9,8 @@ use std::time::{Duration, SystemTime};
 use fartlek_api::accounts::v1 as api;
 use fartlek_api::accounts::v1::accounts_service_server::AccountsService;
 use fartlek_core::account::{
-    Account, AccountKind, AccountName, ControlGroup, Rights, UserName, UserStatus, check_user,
+    Account, AccountKind, AccountName, ControlGroup, Refusal, Rights, UserName, UserStatus,
+    check_user,
 };
 use fartlek_core::operation::{RequestedBy, Subject, SubjectKind};
 use fartlek_core::runner::RunnerName;
@@ -68,11 +69,7 @@ impl Accounts {
         let _claim = self.claim(&name)?;
         let found = self.users.user(user.as_str()).await?;
         let found = found.ok_or_else(|| Problem::NoSuchUser(user.clone()))?;
-        let group = self.users.control_group().await?;
-        let group = ControlGroup {
-            name: group.name,
-            makes_administrators: group.makes_administrators,
-        };
+        let group = control_group(&*self.users).await?;
         let rights = rights(&found);
         check_user(&user, rights, &group, allow_administrator).map_err(Problem::Refused)?;
 
@@ -198,6 +195,50 @@ impl Accounts {
         }
         Ok(())
     }
+}
+
+/// Looks up the user that an account's programs run as. To be asked right before anything runs,
+/// because what the user may do can have changed since it was adopted. Then root and whoever
+/// controls the daemon are refused again (ACC-10, ACC-12). An administrator is not: whoever
+/// adopted one may have allowed that, and is warned at every list.
+pub async fn usable_user(
+    users: &dyn fartlek_platform::Accounts,
+    hub: &Hub,
+    name: &AccountName,
+) -> Result<User, Unusable> {
+    let known = hub.account(name).ok_or(Unusable::NoSuchAccount)?;
+    let user = &known.account.user;
+    let found = users.user(user.as_str()).await?;
+    let found = found.ok_or_else(|| Unusable::UserGone(user.clone()))?;
+    let group = control_group(users).await?;
+    check_user(user, rights(&found), &group, true).map_err(Unusable::Refused)?;
+    Ok(found)
+}
+
+/// Why nothing can run as an account now.
+#[derive(Debug)]
+pub enum Unusable {
+    NoSuchAccount,
+    /// The account is there, and its user is not.
+    UserGone(UserName),
+    Refused(Refusal),
+    Platform(fartlek_platform::Error),
+}
+
+impl From<fartlek_platform::Error> for Unusable {
+    fn from(error: fartlek_platform::Error) -> Self {
+        Self::Platform(error)
+    }
+}
+
+async fn control_group(
+    users: &dyn fartlek_platform::Accounts,
+) -> fartlek_platform::Result<ControlGroup> {
+    let group = users.control_group().await?;
+    Ok(ControlGroup {
+        name: group.name,
+        makes_administrators: group.makes_administrators,
+    })
 }
 
 fn rights(user: &User) -> Rights {
