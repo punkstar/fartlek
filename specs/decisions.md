@@ -1,0 +1,159 @@
+# Decisions
+
+Each decision has a number, a status and the reason it was made. A decision is changed by
+adding a new one that supersedes it, never by rewriting the old one. Nick approves every
+decision by merging the pull request that adds it.
+
+| # | Decision | Status |
+|---|---|---|
+| D-001 | Rust, one binary | Accepted 2026-12-29 |
+| D-002 | macOS first, Linux second | Accepted 2026-12-29 |
+| D-003 | MIT licence, and mac-runner is a feature reference only | Accepted 2026-12-29 |
+| D-004 | Fable plans, Opus implements, Nick merges | Accepted 2026-12-29 |
+| D-005 | No Takumi for now; the plan lives in this repository | Accepted 2026-12-29 |
+| D-006 | A root daemon behind one Protobuf API | Proposed |
+| D-007 | The daemon keeps no GitHub credentials | Proposed |
+| D-008 | The operating system supervises runners | Proposed |
+| D-009 | Persistent runners first, scale sets later | Proposed |
+| D-010 | State in SQLite, configuration in TOML | Proposed |
+| D-011 | Simulation mode is a first-class part of the product | Proposed |
+
+"Accepted" decisions were made by Nick in conversation. "Proposed" decisions are the
+planner's and become accepted when this pull request merges.
+
+## D-001 Rust, one binary
+
+Fartlek is written in Rust and ships as one executable named `fartlek`. That executable is
+the daemon, the CLI and the TUI.
+
+- Rust matches Takumi, so the toolchain, the crate layout and the conventions carry over.
+- Strict types suit a privileged daemon that creates accounts and starts processes.
+- One binary means one thing to install, sign and upgrade, and the client can never be
+  a different build from the daemon it ships with.
+
+The libraries are named in [architecture.md](architecture.md). Go with Charm's libraries
+was the alternative considered.
+
+## D-002 macOS first, Linux second
+
+Every capability is built and proven on macOS before its Linux version starts. Linux
+follows once the MVP is running on macOS. Windows is not planned.
+
+- Everything that differs between operating systems sits behind the platform seam
+  (see [architecture.md](architecture.md)), so Linux is an added implementation and not a rewrite.
+- The code compiles and its platform-independent tests pass on Linux from the first day,
+  because that is where most development sessions and CI jobs run.
+
+## D-003 MIT licence, and mac-runner is a feature reference only
+
+Fartlek is released under the MIT licence.
+
+Fartlek rebuilds the idea of [mac-runner](https://github.com/ditto-assistant/mac-runner),
+which is under the Business Source License 1.1 until 2030-12-21. Work derived from its
+code would stay under that licence. So:
+
+- Nobody working on Fartlek copies, ports or paraphrases mac-runner's source code.
+- Implementers do not read mac-runner's source at all. The specs in this repository are
+  the only description of what to build.
+- The specs were written from mac-runner's public feature list, from the source of
+  GitHub's own runner (MIT), from GitHub's documentation and from first principles. They
+  describe a different design: a root daemon, operating-system services, no sudoers
+  rule and no dependency on the `gh` tool.
+
+This is the cautious reading of the licence, not legal advice.
+
+## D-004 Fable plans, Opus implements, Nick merges
+
+- **Fable plans.** It writes and changes the specs, the decisions and the plan.
+- **Opus implements.** It writes code and tests for one work item at a time, from the
+  specs.
+- **Nick merges.** Nothing reaches `main` without him. Nobody merges their own pull
+  request.
+
+An implementer who finds a spec wrong or unclear does not quietly build something else.
+[CLAUDE.md](../CLAUDE.md) says what to do instead.
+
+## D-005 No Takumi for now; the plan lives in this repository
+
+Work is not tracked in Takumi yet. [plan.md](plan.md) is the tracker: it lists every work
+item and its state. A pull request's description is its handoff note. When Fartlek moves
+into Takumi, the plan's charter becomes an objective and its work items become threads.
+
+## D-006 A root daemon behind one Protobuf API
+
+A daemon running as root owns all of Fartlek's state and does all of its work. The CLI
+and the TUI are clients. They talk to the daemon through one gRPC API, defined in
+Protobuf, over a local socket.
+
+- Creating accounts, starting processes as another user and managing system services
+  all need root. Doing that work in one long-lived daemon with a small, typed API is
+  safer than giving a user's shell a sudoers rule.
+- Clients and any later front end (a menu bar app, an MCP server) see the same daemon
+  through the same interface.
+- Whoever can call the API can run code as a runner account and create accounts, so the
+  socket is open only to root and to members of one control group. See
+  [daemon/spec.md](daemon/spec.md).
+
+Consequence: installing Fartlek needs an administrator once, to install the daemon.
+
+## D-007 The daemon keeps no GitHub credentials
+
+The daemon never stores a GitHub token. The CLI or the TUI, running as the person using
+it, asks GitHub for a short-lived registration or removal token and hands it to the
+daemon for one operation.
+
+- A long-lived token with rights over repositories and organisations does not sit in a
+  root-owned store on a machine that runs other people's code.
+- The daemon cannot be turned against GitHub by a job that escapes its account.
+
+Consequences:
+
+- Adding and removing runners needs a person, or a script with a token, at the keyboard.
+- The daemon cannot repair a lost registration by itself. It reports it and waits.
+- Anything that needs a credential at rest, such as scale sets (D-009), will be a
+  separate, explicit decision.
+
+## D-008 The operating system supervises runners
+
+Each runner is a service of the operating system's own service manager: launchd on macOS,
+systemd on Linux. The daemon creates, starts, stops and removes those services. It does
+not parent runner processes itself.
+
+- Runners keep working while the daemon restarts or is upgraded.
+- The operating system already knows how to start a process as another user, in the
+  right session, and restart it when it dies.
+
+The service runs a small part of `fartlek` itself, the shim, which starts GitHub's runner
+and stays alive as its parent. See [runners/spec.md](runners/spec.md). Which launchd
+domain a runner's service belongs to is settled by spike S-1.
+
+## D-009 Persistent runners first, scale sets later
+
+The MVP registers ordinary, long-lived runners with GitHub's registration tokens. Each
+runner listens for one repository or one organisation and runs one job at a time.
+
+GitHub's scale set API would let one daemon share a few slots between many repositories
+and start a one-job runner on demand. It is the more interesting model for personal
+repositories, which cannot share an organisation-level runner. It is left for later because
+its client is a public preview, it needs a credential at rest (D-007), and whether it
+works for repositories under a personal account is unconfirmed.
+
+## D-010 State in SQLite, configuration in TOML
+
+The daemon keeps what it manages in a SQLite database that only it reads and writes.
+People describe what they want in a TOML file, `fartlek.toml`, and `fartlek apply` makes
+the machine match it. The file is an input, not the store: runners added with
+`fartlek add` are just as real as runners applied from a file, and `fartlek export`
+writes the current state back out as TOML.
+
+## D-011 Simulation mode is a first-class part of the product
+
+The daemon can run with a fake operating system and a fake GitHub. In that mode it needs
+no privileges, touches nothing outside a temporary directory and behaves like a machine
+with runners on it.
+
+- Most of Fartlek can then be built and tested on any machine, including Linux
+  containers, although the first real platform is macOS.
+- The CLI's and the TUI's tests, and the recorded demos, run against it.
+
+Simulation mode is built in the first milestone and every capability keeps it working.

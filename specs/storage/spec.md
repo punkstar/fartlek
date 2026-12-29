@@ -1,0 +1,112 @@
+# Storage
+
+**Status:** draft for review · **Capability:** `storage` · **API:** `fartlek.storage.v1`
+
+The storage root is the one directory that holds everything runners produce: their
+installations, their workspaces, their caches and their logs. It can be on the machine's
+own disk or on an external volume. Supporting an external volume properly is the point
+of this spec, because a volume can be absent, can mount late and can ignore file
+ownership.
+
+## Layout
+
+```
+<storage root>/
+  .fartlek-storage        marker: identifies this directory as a storage root
+  runners/<runner>/       one runner's installation and its _work directory
+  homes/<account>/        a managed account's home
+  cache/runner/<version>/ verified runner packages
+  logs/<runner>/          captured runner output
+```
+
+- **STO-1** There is one storage root per machine. The default is `data` inside the
+  daemon's state directory.
+- **STO-2** The storage root and the directories directly inside it belong to root. A
+  runner's directory and an account's home belong to that account and nobody else can
+  read them.
+- **STO-3** A managed account's home is `homes/<account>` inside the storage root.
+- **STO-4** Fartlek writes runner data nowhere else. Jobs can still write wherever their
+  account is allowed to; that is the account's business, not storage's.
+
+## Choosing the storage root
+
+- **STO-10** `fartlek storage init <path>` makes `<path>` the storage root. The path must
+  be absolute, must already exist as a directory, and must be empty or already be a
+  Fartlek storage root.
+- **STO-11** Initialising writes the marker file, containing an id generated for this
+  storage root, and records in the store that id, the path, and the identity of the
+  volume the path is on.
+- **STO-12** Initialising refuses a filesystem that cannot keep ownership and
+  permissions (FAT, exFAT, NTFS), a network share, and a volume mounted with ownership
+  ignored. The message says how to fix the last one.
+- **STO-13** Initialising warns, and asks, when the path contains a space, because many
+  build tools mishandle one.
+- **STO-14** The storage root can be changed only while no runner and no managed account
+  exists. Moving existing data to a new root comes after the MVP.
+
+## Availability
+
+A storage root on an external volume may not be there. Fartlek never guesses.
+
+- **STO-20** The storage root is **available** when the marker file at its path holds
+  the id in the store. Otherwise it is **unavailable**, whatever else is at that path.
+- **STO-21** The daemon never creates the storage root or any directory above it. In
+  particular it never creates a directory where a volume should be mounted. Doing so
+  would quietly put runner data on the wrong disk and stop the real volume mounting at
+  that path.
+- **STO-22** While storage is unavailable, no runner starts and no operation touches
+  runner data. Runners that should be running are `blocked` with `storage-unavailable`.
+- **STO-23** When storage becomes available, blocked runners start by themselves. The
+  daemon learns of it from the operating system's mount events and also checks every
+  10 seconds.
+- **STO-24** When storage becomes unavailable while runners are running, the daemon
+  stops their services and marks them `blocked`. Jobs in flight are lost, and the log
+  says so.
+- **STO-25** Starting the daemon before the volume has mounted is normal, not an error.
+  The daemon waits for as long as it takes.
+
+## Checks
+
+`fartlek storage status` and `fartlek doctor` run these and show each result with what
+to do about it.
+
+- **STO-30** Is the storage root available.
+- **STO-31** Does its filesystem honour ownership.
+- **STO-32** Will its volume mount at boot before anyone signs in. On macOS, an external
+  volume does not unless the system is set to mount disks without a login.
+- **STO-33** Can the daemon, and can a runner's account, actually read and write it. On
+  macOS the privacy system can refuse even root. When it does, the check says exactly
+  which permission to grant and to what.
+- **STO-34** Is there less free space than a threshold, 20 GB by default.
+- **STO-35** Is the volume encrypted in a way that needs unlocking by a person after a
+  restart.
+
+In the MVP these checks report. They do not change system settings. A later version may
+offer to fix what it safely can.
+
+## Out of scope for the MVP
+
+- More than one storage root, or a root per runner.
+- Moving data between roots.
+- Cleaning up workspaces and caches, and quotas.
+- Network filesystems.
+
+## To be checked
+
+All by spike S-2, on the Mac mini with the real external volume:
+
+- Whether a service started by launchd, as root and as a runner's account, can use an
+  external volume at all without a privacy permission; if not, what must be granted, to
+  which executable, and whether the grant survives an upgrade of `fartlek`. Reports from
+  other people suggest this is the hardest part of the whole MVP, and that granting
+  access to a bare command-line program may not work on recent macOS.
+- Whether the "mount disks without a login" setting works on the current macOS, and
+  whether it needs FileVault to be off.
+- How to detect a volume mounted with ownership ignored, and the reliable way to turn
+  ownership on.
+- How to identify a volume so that the same volume is recognised after it is unplugged
+  and plugged back in.
+
+Until S-2 reports, STO-32 and STO-33 describe what must be true, not how. If S-2 finds
+that Fartlek cannot do better than today's workaround of granting Full Disk Access to a
+shell, the spec will say so and the workaround will be documented, not hidden.

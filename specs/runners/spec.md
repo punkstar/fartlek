@@ -1,0 +1,210 @@
+# Runners
+
+**Status:** draft for review · **Capability:** `runners` · **API:** `fartlek.runners.v1`
+
+A runner is one copy of GitHub's runner, registered with one repository or organisation,
+running under one account, able to run one job at a time. This spec covers a runner's
+whole life: installing, registering, running, stopping and removing it, and what Fartlek
+records about its logs and jobs.
+
+Facts about GitHub's runner that this spec leans on are in [upstream.md](upstream.md).
+
+## What a runner is
+
+| Field | Meaning |
+|---|---|
+| `name` | Unique on this machine. Lower-case letters, digits, `.`, `_` and `-`; starts with a letter or digit; at most 63 characters |
+| `target` | A repository (`owner/name`) or an organisation (`name`) on github.com |
+| `account` | The account it runs as ([accounts/spec.md](../accounts/spec.md)) |
+| `labels` | Extra labels, on top of the ones GitHub's runner adds by itself |
+| `group` | For an organisation: the runner group. Defaults to the organisation's default group |
+| `run` | Whether it should be running or stopped |
+| `env` | Extra environment variables for its jobs |
+| `pool` | The name it was expanded from, when it is one of several ([config/spec.md](../config/spec.md)) |
+
+- **RUN-1** A runner's name is also its name on GitHub. Two runners on one machine never
+  share a name, whatever their targets.
+- **RUN-2** A runner's `name`, `target`, `account` and `group` never change after it is
+  created. Changing one means removing the runner and adding it again, and
+  `fartlek apply` says so before it does it.
+- **RUN-3** `labels`, `env` and `run` can change at any time. A change to `env` takes
+  effect the next time the runner starts.
+- **RUN-4** A label contains no comma and no whitespace. An `env` name is letters, digits
+  and `_`, and does not start with `ACTIONS_`, `GITHUB_` or `RUNNER_`, which belong to
+  GitHub's runner.
+
+## States
+
+A runner is in exactly one state.
+
+| State | Meaning |
+|---|---|
+| `installing` | Its package is being fetched or unpacked |
+| `registering` | It is being registered with GitHub |
+| `stopped` | Registered, and meant to be stopped |
+| `starting` | Its service is starting and has not yet reported that it is listening |
+| `idle` | Listening for jobs |
+| `busy` | Running a job |
+| `draining` | Running a job, and will stop when it ends |
+| `blocked` | Meant to be running, but something outside the runner prevents it. The reason is one of: `storage-unavailable`, `account-missing`, `session-required` |
+| `failed` | An operation on it failed, or its service keeps dying. The reason and what to do next are recorded |
+| `removing` | Being removed |
+
+- **RUN-5** Every state a runner can be in has a way out that a person can take with one
+  command, and `fartlek status <name>` names that command.
+- **RUN-6** `blocked` is never an error. A blocked runner starts by itself as soon as the
+  reason clears.
+
+The lifecycle is modelled in TLA+ before the code that implements it is written
+(plan item P-1). The model checks at least: a runner never has two services; a removed
+runner never has a service or a directory; an operation interrupted at any step leaves a
+state from which removal succeeds.
+
+## Installing
+
+- **RUN-10** Fartlek installs the newest released version of GitHub's runner for this
+  machine's operating system and processor. The newest version is looked up at most once
+  an hour. A runner may instead be pinned to a version.
+- **RUN-11** A package is used only if its SHA-256 matches the one GitHub published for
+  that asset. A mismatch, or no published checksum, is a hard failure: the file is
+  deleted and nothing is unpacked.
+- **RUN-12** A verified package is kept in the storage root's cache and reused by every
+  runner on that version. Two runners installing at once download it once.
+- **RUN-13** The cache keeps the two newest versions and deletes the rest.
+- **RUN-14** A package is unpacked into the runner's directory by a process running as
+  the runner's account, never as root. The directory is owned by that account and no
+  other account can read it.
+- **RUN-15** The daemon needs no GitHub credential to install. It reads only public
+  release information.
+
+## Registering
+
+- **RUN-20** Registration uses a registration token that the client obtained from GitHub
+  and passed to the daemon for this one operation (D-007).
+- **RUN-21** The runner's configuration script runs as the runner's account, unattended,
+  with every input given through the environment. The token never appears in a command
+  line, a log, the store or an error message.
+- **RUN-22** If GitHub already has a runner with that name for that target, registration
+  fails and says so. `--replace` takes the name over.
+- **RUN-23** If registration fails, what was unpacked is removed and the runner's record
+  shows `failed` with GitHub's reason. Nothing is left registered.
+- **RUN-24** The runner is registered to update itself, as GitHub's runner does by
+  default. Fartlek does not manage runner versions after installation in the MVP.
+
+## Running
+
+- **RUN-30** Each runner is one service of the operating system's service manager,
+  running as the runner's account (D-008). On macOS its label is
+  `tech.nickjones.fartlek.runner.<name>`.
+- **RUN-31** The service runs the shim: `fartlek shim <name>`. The shim starts GitHub's
+  runner as its child, passes signals on to it, and exits when it exits, with the same
+  code. The shim never runs as root and refuses to start if it is.
+- **RUN-32** A runner that should be running starts at boot, without anyone signing in.
+- **RUN-33** A runner starts with a clean environment built by Fartlek: `HOME`, `USER`,
+  `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, a `PATH`, and the runner's `env`. Nothing leaks in
+  from the daemon's or the calling person's environment.
+- **RUN-34** The default `PATH` on macOS is
+  `/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
+  An account may set its own ([accounts/spec.md](../accounts/spec.md), ACC-30).
+- **RUN-35** When the runner's process dies unexpectedly, the service manager starts it
+  again, waiting at least 10 seconds between attempts. After 5 deaths within 10 minutes
+  the daemon stops the service and marks the runner `failed`.
+- **RUN-36** A runner whose storage is unavailable, or whose account no longer exists, is
+  not started. It is `blocked` with the reason.
+
+## Reconciling
+
+- **RUN-40** The daemon continuously compares what the store says with what the service
+  manager and the filesystem report, and corrects the difference: a runner that should be
+  running and is not gets started; a service with no runner behind it is removed.
+- **RUN-41** Reconciling never registers or deregisters anything with GitHub. It has no
+  credential to do so (D-007).
+- **RUN-42** A runner whose local registration files are missing or rejected by GitHub is
+  marked `failed` with the reason `registration-lost`. The way out is
+  `fartlek repair <name>`, which registers it again with a fresh token.
+- **RUN-43** The daemon touches only services whose label starts with its own prefix and
+  only directories under its storage root. It never changes a runner that Fartlek did
+  not create.
+
+## Stopping and restarting
+
+- **RUN-50** `stop` waits for the current job to finish and then stops the runner. While
+  it waits the runner is `draining`. `--now` stops it at once and the job is cancelled.
+- **RUN-51** A drain has a time limit, 6 hours by default. When it passes, the runner is
+  left running and the stop is reported as timed out. `--now` is the way to force it.
+- **RUN-52** There is no way to tell GitHub to stop sending jobs to a registered runner,
+  so a new job can arrive in the instant between one job ending and the runner stopping.
+  When that happens the runner goes on draining.
+- **RUN-53** Stopping asks the runner to stop and gives it 30 seconds before the service
+  manager kills it.
+- **RUN-54** `restart` is `stop` followed by `start`, with the same choice of waiting or
+  not.
+
+## Removing
+
+- **RUN-60** Removing a runner stops it, removes its registration from GitHub, deletes its
+  service, deletes its directory, and deletes its record, in that order.
+- **RUN-61** Deregistration uses a removal token the client passed in, under the same
+  rules as RUN-20 and RUN-21.
+- **RUN-62** If GitHub no longer knows the runner, removal carries on.
+- **RUN-63** If GitHub cannot be reached, removal stops before anything is deleted and
+  the runner is left as it was. `--local` removes everything on this machine anyway and
+  prints the registration it left behind on GitHub.
+- **RUN-64** A runner's directory is deleted by a process running as the runner's
+  account. Root then removes only the empty directory itself. Root never follows a path
+  inside a directory that a job could write to.
+- **RUN-65** Removing a runner that is busy is refused unless `--now` is given.
+- **RUN-66** Removal can be run again after any failure and picks up where it stopped.
+
+## Logs
+
+- **RUN-70** The shim's output is captured to a log file per runner under the storage
+  root. Files rotate at 10 MB and the 5 newest are kept.
+- **RUN-71** `fartlek logs <name>` prints a runner's log; `--follow` keeps printing as it
+  grows; `--since` and `--lines` choose where to start. The API streams the same thing.
+- **RUN-72** Log lines are shown as written. Fartlek adds nothing to them but, on
+  request, the runner's name.
+- **RUN-73** The runner's own diagnostic logs stay where the runner writes them. Fartlek
+  does not parse them.
+
+## Jobs
+
+- **RUN-80** The daemon reads each runner's output for the lines that announce a job
+  starting and ending ([upstream.md](upstream.md)). From them it keeps a history: the
+  runner, the job's name, when it started, when it ended and its result.
+- **RUN-81** A runner is `busy` between a start line and its end line, and `idle` after
+  it reports that it is listening.
+- **RUN-82** A line Fartlek does not recognise is ignored. If the format changes and no
+  job lines are recognised, runners still work; they show `idle` while running jobs, and
+  history stops. `fartlek doctor` notices a runner that has produced output but no
+  recognised lines.
+- **RUN-83** Job history is kept for 90 days.
+- **RUN-84** History is what the runner said, not what GitHub says. Fartlek does not ask
+  GitHub about jobs in the MVP.
+
+## Several runners
+
+- **RUN-90** Any number of runners can exist. Each is independent: its own directory,
+  service, log and state.
+- **RUN-91** Several runners may share a target and an account. Several runners for one
+  target is how one repository gets more than one job at a time.
+- **RUN-92** Operations on different runners run at the same time, at most 4 at once by
+  default.
+- **RUN-93** Listing runners warns when more runners should be running than the machine
+  has processor cores.
+
+## Out of scope for the MVP
+
+- Ephemeral and just-in-time runners, and scale sets (D-009).
+- Pausing on a schedule or on battery power.
+- Cleaning up workspaces and caches.
+- Managing runner versions after installation.
+- Asking GitHub for a runner's status or its jobs.
+- GitHub Enterprise Server and other hosts.
+
+## To be checked
+
+- Which launchd domain a runner's service belongs to, and which service keys it needs,
+  so that RUN-32 holds and jobs can use the tools they expect. Spike S-1.
+- Whether the shim must stay the parent, or may replace itself with the runner, for
+  privacy permissions to attach to `fartlek`. Spike S-2.
