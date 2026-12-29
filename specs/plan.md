@@ -266,6 +266,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 - **Goal:** DMN-10 and STO-1 no longer contradict each other.
 - **Depends on:** nothing. Found by F-005.
 - **Done when:** DMN-12 replaces DMN-10, and the items that implement it name it.
+- **PR:** #7
 
 ### P-3 The plan amended for one stack
 - **Goal:** The plan and [CLAUDE.md](../CLAUDE.md) say how the MVP is built as one stack
