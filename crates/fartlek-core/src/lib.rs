@@ -4,6 +4,7 @@ mod invalid;
 pub mod operation;
 pub mod package;
 pub mod pretend;
+pub mod runner;
 mod secret;
 mod target;
 mod token;
