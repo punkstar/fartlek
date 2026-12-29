@@ -14,9 +14,9 @@ use fartlek_core::package::MachineKind;
 use tokio::time::Instant;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Hardware, Keychain, Layout, Output, Paths, Platform,
-    ProcessIds, RESTART_DELAY, Result, ServiceName, ServiceSpec, ServiceState, ServiceStatus,
-    Supervisor, User, token_file::TokenFile,
+    Accounts, Command, Error, Exec, Group, Hardware, Keychain, Layout, OperatingSystem, Output,
+    Paths, Platform, ProcessIds, RESTART_DELAY, Result, ServiceName, ServiceSpec, ServiceState,
+    ServiceStatus, Supervisor, User, token_file::TokenFile,
 };
 
 /// A keychain that is a file in this directory, so that a second one finds what a first one
@@ -43,6 +43,8 @@ struct Machine {
     users: BTreeMap<String, User>,
     /// The control group's id, where it is not [`CONTROL_GID`].
     control_gid: Option<u32>,
+    /// Whether the control group is the administrators' own, as on macOS.
+    administrators_control: bool,
     programs: HashMap<PathBuf, Program>,
     services: BTreeMap<ServiceName, Service>,
     faults: HashMap<Call, Fault>,
@@ -57,6 +59,7 @@ impl Default for Machine {
             cores: 8,
             users: BTreeMap::new(),
             control_gid: None,
+            administrators_control: false,
             programs: HashMap::new(),
             services: BTreeMap::new(),
             faults: HashMap::new(),
@@ -150,7 +153,11 @@ impl FakePlatform {
     pub fn add_user(&self, name: &str) -> User {
         let mut machine = self.machine();
         let highest = machine.users.values().map(|user| user.uid).max();
-        let uid = highest.map_or(FIRST_UID, |uid| FIRST_UID.max(uid.saturating_add(1)));
+        let mut uid = highest.map_or(FIRST_UID, |uid| FIRST_UID.max(uid.saturating_add(1)));
+        // That one is for the person running this, who may be added later.
+        if uid == ProcessIds::current().uid {
+            uid += 1;
+        }
         let user = User {
             name: name.to_owned(),
             uid,
@@ -197,6 +204,17 @@ impl FakePlatform {
     /// Changes the control group's id. Who is a member stays as it is.
     pub fn set_control_gid(&self, gid: u32) {
         self.machine().control_gid = Some(gid);
+    }
+
+    /// Makes the control group the one that administrators are in, as on macOS. Who is a member
+    /// of what stays as it is.
+    pub fn let_administrators_control(&self) {
+        self.machine().administrators_control = true;
+    }
+
+    /// Every user there is.
+    pub fn users(&self) -> Vec<User> {
+        self.machine().users.values().cloned().collect()
     }
 
     pub fn remove_user(&self, name: &str) {
@@ -360,9 +378,14 @@ impl Accounts for FakePlatform {
 
     async fn control_group(&self) -> Result<Group> {
         let machine = self.call(Call::ControlGroup)?;
+        let group = match machine.administrators_control {
+            true => OperatingSystem::MacOs.control_group(),
+            false => CONTROL_GROUP,
+        };
         Ok(Group {
-            name: CONTROL_GROUP.to_owned(),
+            name: group.to_owned(),
             gid: machine.control_gid.unwrap_or(CONTROL_GID),
+            makes_administrators: machine.administrators_control,
         })
     }
 }

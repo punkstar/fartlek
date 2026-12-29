@@ -8,16 +8,16 @@
 //!   registered (RUN-68).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
+use crate::account::AccountName;
+use crate::name::{plain_name, text};
 use crate::{Invalid, Target};
 
 mod state;
 
 pub use state::{Blocked, Failed, Rec, State, WayOut};
 
-const LONGEST_NAME: usize = 63;
 /// Far more than a real one has. It keeps a request that makes no sense out of the store.
 const LONGEST_GROUP: usize = 256;
 
@@ -28,11 +28,6 @@ const RESERVED: [&str; 3] = ["ACTIONS_", "GITHUB_", "RUNNER_"];
 /// name and as a word in a shell.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RunnerName(String);
-
-/// The name of the account a runner runs as. Whether there is such an account is not known
-/// here.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AccountName(String);
 
 /// The name that several runners were made from.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -49,23 +44,7 @@ pub struct Label(String);
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct EnvName(String);
 
-macro_rules! text {
-    ($($name:ident),+) => {$(
-        impl $name {
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
-        }
-
-        impl fmt::Display for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(&self.0)
-            }
-        }
-    )+};
-}
-
-text!(RunnerName, AccountName, PoolName, GroupName, Label, EnvName);
+text!(RunnerName, PoolName, GroupName, Label, EnvName);
 
 impl RunnerName {
     pub fn parse(text: &str) -> Result<Self, Invalid> {
@@ -80,12 +59,6 @@ impl RunnerName {
             why: format!("this machine already has a runner called `{self}`"),
             next: "Choose another name. `fartlek ls` shows the ones in use.".to_owned(),
         }
-    }
-}
-
-impl AccountName {
-    pub fn parse(text: &str) -> Result<Self, Invalid> {
-        plain_name("account", "an account's name", text).map(Self)
     }
 }
 
@@ -150,25 +123,6 @@ impl EnvName {
         }
         Ok(Self(text.to_owned()))
     }
-}
-
-/// Lower-case letters, digits, `.`, `_` and `-`, starting with a letter or a digit.
-fn plain_name(field: &'static str, what: &str, text: &str) -> Result<String, Invalid> {
-    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-    let usable = text.len() <= LONGEST_NAME
-        && text.starts_with(plain)
-        && text.chars().all(|c| plain(c) || "._-".contains(c));
-    if usable {
-        return Ok(text.to_owned());
-    }
-    Err(Invalid {
-        field,
-        why: format!("{text:?} cannot be {what}"),
-        next: format!(
-            "Use 1 to {LONGEST_NAME} lower-case letters, digits, `.`, `_` and `-`, starting \
-             with a letter or a digit."
-        ),
-    })
 }
 
 /// What makes a runner this one and not another. It never changes (RUN-2): there is no way to
@@ -356,6 +310,28 @@ impl Runner {
         }
     }
 
+    /// Takes in whether the user of its account exists (ACC-13). Returns whether that changes
+    /// its state.
+    ///
+    /// Without the user, a runner that is meant to be running is blocked. Once the user is
+    /// back it starts by itself (RUN-6). One that an operation is working on, that has failed
+    /// or that is meant to be stopped is left alone.
+    pub fn notice_user(&mut self, exists: bool, now: SystemTime) -> bool {
+        let missing = State::Blocked(Blocked::AccountMissing);
+        let runs = matches!(
+            self.state,
+            State::Starting | State::Idle | State::Busy { .. } | State::Blocked(_)
+        );
+        let state = match exists {
+            true if self.state == missing => State::Starting,
+            false if self.settings.run == Run::Running && runs => missing,
+            _ => return false,
+        };
+        let changes = self.state != state;
+        self.enter(state, now);
+        changes
+    }
+
     /// The one command that leads out of its state (RUN-5).
     pub fn way_out(&self) -> WayOut {
         self.state.way_out(self.name())
@@ -460,6 +436,46 @@ mod tests {
 
         assert_eq!(runner.settings.labels.first().unwrap().as_str(), "gpu");
         assert_eq!(runner.identity(), &identity);
+    }
+
+    #[test]
+    fn acc_13_a_runner_whose_user_is_gone_is_blocked_until_the_user_is_back() {
+        let missing = State::Blocked(Blocked::AccountMissing);
+        let job = || "build".to_owned();
+        let runner = |state, run| {
+            let settings = Settings::new([], [], run).unwrap();
+            Runner::new(identity("acme/web", None).unwrap(), settings, state, NOW, 1)
+        };
+        for state in [
+            State::Starting,
+            State::Idle,
+            State::Busy { job: job() },
+            State::Blocked(Blocked::SessionRequired),
+        ] {
+            let mut runner = runner(state.clone(), Run::Running);
+            assert!(!runner.notice_user(true, NOW), "nothing is wrong");
+            assert_eq!(runner.state(), &state);
+            assert!(runner.notice_user(false, NOW));
+            assert_eq!(runner.state(), &missing);
+            assert!(!runner.notice_user(false, NOW), "it is known already");
+            assert!(runner.notice_user(true, NOW));
+            assert_eq!(runner.state(), &State::Starting);
+        }
+        let failed = State::Failed {
+            reason: Failed::KeepsDying,
+            why: "it died".to_owned(),
+        };
+        for (state, run) in [
+            (State::Stopped, Run::Stopped),
+            (State::Draining { job: job() }, Run::Stopped),
+            (State::Installing, Run::Running),
+            (State::Removing, Run::Running),
+            (failed, Run::Running),
+        ] {
+            let mut runner = runner(state.clone(), run);
+            assert!(!runner.notice_user(false, NOW));
+            assert_eq!(runner.state(), &state);
+        }
     }
 
     #[test]

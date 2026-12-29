@@ -4,7 +4,8 @@ use async_trait::async_trait;
 
 use crate::Result;
 
-/// The operating system's users. It only reads: nothing here changes a user.
+/// The operating system's users. It only reads: nothing here changes a user, so whoever is
+/// given this and no more cannot either (ACC-2).
 #[async_trait]
 pub trait Accounts: Send + Sync {
     /// Finds a user by name. `None` means there is no such user.
@@ -42,4 +43,7 @@ impl User {
 pub struct Group {
     pub name: String,
     pub gid: u32,
+    /// Whether being in it is also what makes someone an administrator. That is so on macOS,
+    /// where the control group is `admin` (ACC-12).
+    pub makes_administrators: bool,
 }

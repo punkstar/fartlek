@@ -1,7 +1,9 @@
 //! The rules: types, validation, state machines and planning. No I/O, no async, no clock.
 
+pub mod account;
 mod duration;
 mod invalid;
+mod name;
 pub mod operation;
 pub mod package;
 pub mod pretend;
