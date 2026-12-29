@@ -1,2 +1,71 @@
 //! The platform seam: the only code that calls operating-system facilities for accounts,
 //! services, mounts and sessions.
+//!
+//! The daemon holds a [`Platform`] and never asks which one it is. [`native`] gives the
+//! one for this machine. [`fake::FakePlatform`] gives a pretend machine, which is what
+//! simulation mode and most tests run against.
+//!
+//! What a trait's documentation promises holds for every implementation, so the daemon can
+//! be proven against the fake.
+
+use std::sync::Arc;
+
+mod accounts;
+mod error;
+mod exec;
+mod layout;
+mod supervisor;
+
+pub mod fake;
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod macos;
+
+pub use accounts::{Accounts, Group, User};
+pub use error::{Error, Result};
+pub use exec::{Command, Environment, Exec, Output};
+pub use layout::{Layout, Paths};
+pub use supervisor::{
+    RESTART_DELAY, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor,
+};
+
+/// Everything the daemon asks of an operating system. Cloning it is cheap.
+#[derive(Clone)]
+pub struct Platform {
+    pub layout: Arc<dyn Layout>,
+    pub accounts: Arc<dyn Accounts>,
+    pub exec: Arc<dyn Exec>,
+    pub supervisor: Arc<dyn Supervisor>,
+}
+
+impl Platform {
+    /// Uses one value for every part of the seam.
+    fn from_one<P>(platform: P) -> Self
+    where
+        P: Layout + Accounts + Exec + Supervisor + 'static,
+    {
+        let platform = Arc::new(platform);
+        Self {
+            layout: platform.clone(),
+            accounts: platform.clone(),
+            exec: platform.clone(),
+            supervisor: platform,
+        }
+    }
+}
+
+/// The platform of the machine this was built for.
+#[cfg(target_os = "macos")]
+pub fn native() -> Platform {
+    Platform::from_one(macos::MacOs)
+}
+
+/// The platform of the machine this was built for.
+#[cfg(target_os = "linux")]
+pub fn native() -> Platform {
+    Platform::from_one(linux::Linux)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+compile_error!("Fartlek supports macOS and Linux only (D-002).");

@@ -212,6 +212,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - `Layout`, `Accounts`, `Exec` and `Supervisor` exist with only the methods M1 needs.
   - `fake` implements them under one directory and can be told to fail any call.
   - `macos` and `linux` exist as modules that compile and return "not implemented".
+- **PR:** #6
 
 ### F-006 Store
 - **Goal:** The database, its migrations and nothing in it yet.

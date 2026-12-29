@@ -19,6 +19,7 @@ unsafe_code = "forbid"
 unwrap_used = "warn"
 
 [workspace.dependencies]
+async-trait = "0.1.95"
 clap = { version = "4.6.10", features = ["derive"] }
 prost = "0.14.6"
 prost-types = "0.14.6"

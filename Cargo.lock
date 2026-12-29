@@ -203,6 +203,11 @@ version = "0.1.0"
 [[package]]
 name = "fartlek-platform"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "fartlek-store"

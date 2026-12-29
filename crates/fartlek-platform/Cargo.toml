@@ -8,6 +8,14 @@ repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[dependencies]
+async-trait.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+
 # This crate alone may use `unsafe`, so it cannot inherit the workspace's lints, which
 # forbid it. Every other lint here matches the workspace's.
 [lints.rust]
