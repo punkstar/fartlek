@@ -36,6 +36,7 @@ mod pretend_runner;
 mod problem;
 mod programs;
 mod runners;
+mod running;
 mod shim;
 mod simulation;
 mod socket;
@@ -55,6 +56,7 @@ use hub::Hub;
 use operations::Operations;
 use packages::Packages;
 use runners::Runners;
+use running::Services;
 use simulation::Simulation;
 use socket::SocketFile;
 
@@ -113,6 +115,7 @@ async fn run_until_signalled(mode: Mode, ready: impl FnOnce(&Path)) -> Result<St
                 fake.add_user(user);
             }
             fake.add_person_running_this();
+            fake.run_services()?;
             (Daemon::start(fake.platform(), Some(fake)).await?, empty)
         }
     };
@@ -143,6 +146,7 @@ pub struct Daemon {
     accounts: Accounts,
     runners: Runners,
     adder: Adder,
+    services: Services,
     processor_cores: u32,
     packages: Packages,
     gate: Gate,
@@ -190,13 +194,24 @@ impl Daemon {
         let hub = Hub::new(store.accounts().await?, store.runners().await?);
         let runners = Runners::new(store.clone(), hub.clone());
         let storage_root = paths.default_storage_root();
+        let program = std::env::current_exe()
+            .map_err(|error| Error::failed("find the program that is running", error))?;
+        let services = Services::new(
+            runners.clone(),
+            platform.clone(),
+            machine,
+            storage_root.clone(),
+            program,
+        );
         let adder = Adder::new(
             runners.clone(),
             platform.clone(),
             packages.clone(),
+            services.clone(),
             &storage_root,
         );
         let mut kinds = adder.kinds();
+        kinds.extend(services.kinds());
         kinds.extend(simulation.iter().flat_map(Simulation::kinds));
         // Last, because it starts to work.
         let operations = Operations::resume(store.clone(), hub, &kinds).await?;
@@ -204,6 +219,7 @@ impl Daemon {
         let accounts = Accounts::new(users, store, &operations);
         accounts.look().await;
         accounts.keep_looking(&operations);
+        services.keep_looking(&operations);
         Ok(Self {
             listener,
             socket,
@@ -211,6 +227,7 @@ impl Daemon {
             accounts,
             runners,
             adder,
+            services,
             processor_cores,
             packages,
             gate: Gate::new(platform.accounts),
@@ -259,6 +276,7 @@ impl Daemon {
             accounts,
             runners,
             adder,
+            services,
             processor_cores,
             packages: _,
             gate,
@@ -288,12 +306,12 @@ impl Daemon {
             .add_service(RunnersServiceServer::new(runners::Service {
                 runners: runners.clone(),
                 adder,
+                services: services.clone(),
                 operations: operations.clone(),
             }))
-            .add_optional_service(
-                simulation
-                    .map(|simulation| simulation.serve(operations.clone(), accounts, runners)),
-            )
+            .add_optional_service(simulation.map(|simulation| {
+                simulation.serve(operations.clone(), accounts, runners, services)
+            }))
             .serve_with_incoming_shutdown(socket::connections(listener), async {
                 // An error means the sender is gone, which is a reason to stop as well.
                 let _ = told.await;

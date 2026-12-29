@@ -22,6 +22,7 @@ use crate::api::requested_by;
 use crate::hub::Hub;
 use crate::operations::Operations;
 use crate::problem::Problem;
+use crate::running::{Change, Services};
 
 /// Every runner of this daemon. Clones are the same ones.
 #[derive(Clone)]
@@ -103,6 +104,7 @@ impl Runners {
 pub struct Service {
     pub runners: Runners,
     pub adder: Adder,
+    pub services: Services,
     pub operations: Operations,
 }
 
@@ -117,19 +119,37 @@ impl Service {
         } = request.into_inner();
         let identity = identity(&who.unwrap_or_default())?;
         let settings = settings(&wanted.unwrap_or_default())?;
-        // Until F-016a.
-        if settings.run == Run::Running {
-            return Err(Problem::Invalid(Invalid {
-                field: "run",
-                why: "this version of Fartlek cannot start runners yet".to_owned(),
-                next: "Add it as one that is to be stopped.".to_owned(),
-            }));
-        }
         let token = token(registration_token)?;
         let now = SystemTime::now();
         let runner = Runner::new(identity, settings, State::Installing, now, 0);
         self.adder
             .start(&self.operations, runner, replace, token, requested_by)
+            .await
+    }
+}
+
+impl Service {
+    async fn start(&self, request: Request<api::StartRunnerRequest>) -> Result<u64, Problem> {
+        let requested_by = requested_by(&request)?;
+        let name = &request.get_ref().name;
+        self.services
+            .change(&self.operations, name, Change::Start, requested_by)
+            .await
+    }
+
+    async fn stop(&self, request: Request<api::StopRunnerRequest>) -> Result<u64, Problem> {
+        let requested_by = requested_by(&request)?;
+        let api::StopRunnerRequest { name, now } = request.get_ref();
+        // Until F-018.
+        if !now {
+            return Err(Problem::Invalid(Invalid {
+                field: "now",
+                why: "this version of Fartlek cannot wait for a job to end".to_owned(),
+                next: "Stop it at once, which cancels its job.".to_owned(),
+            }));
+        }
+        self.services
+            .change(&self.operations, name, Change::Stop, requested_by)
             .await
     }
 }
@@ -180,6 +200,26 @@ impl RunnersService for Service {
         let started = self.create(request).await;
         let operation_id = started.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::CreateRunnerResponse { operation_id }))
+    }
+
+    async fn start_runner(
+        &self,
+        request: Request<api::StartRunnerRequest>,
+    ) -> Result<Response<api::StartRunnerResponse>, Status> {
+        let what = format!("start the runner {:?}", request.get_ref().name);
+        let started = self.start(request).await;
+        let operation_id = started.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::StartRunnerResponse { operation_id }))
+    }
+
+    async fn stop_runner(
+        &self,
+        request: Request<api::StopRunnerRequest>,
+    ) -> Result<Response<api::StopRunnerResponse>, Status> {
+        let what = format!("stop the runner {:?}", request.get_ref().name);
+        let started = self.stop(request).await;
+        let operation_id = started.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::StopRunnerResponse { operation_id }))
     }
 }
 

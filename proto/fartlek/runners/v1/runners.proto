@@ -14,15 +14,31 @@ service RunnersService {
   // One runner, by its name. Fails with REASON_NO_SUCH_RUNNER if there is none.
   rpc GetRunner(GetRunnerRequest) returns (GetRunnerResponse);
 
-  // Records a new runner and starts the operation that installs it and registers it with
-  // GitHub. Once that has succeeded, the runner is stopped.
+  // Records a new runner and starts the operation that installs it, registers it with GitHub
+  // and, with RUN_RUNNING, starts it.
   //
-  // If it fails, the runner stays, in the state RUNNER_STATE_FAILED, which says why.
+  // If it fails, the runner stays, in the state RUNNER_STATE_FAILED, which says why. If only
+  // starting it failed, it is registered, and in the state RUNNER_STATE_STOPPED.
   //
   // Fails, and changes nothing, with REASON_NO_SUCH_ACCOUNT, with REASON_NO_SUCH_USER if the
   // account's user is gone, and with REASON_USER_IS_ROOT or REASON_USER_CONTROLS_DAEMON if
   // the user got rights since that no account may have.
   rpc CreateRunner(CreateRunnerRequest) returns (CreateRunnerResponse);
+
+  // Starts the operation that starts a runner, now and whenever the machine starts, until it is
+  // stopped. Its settings say so from then on. For a runner that is running, nothing changes.
+  //
+  // If the account's user is gone, the operation succeeds and the runner is
+  // RUNNER_STATE_BLOCKED. It starts by itself once the user is back.
+  //
+  // Fails with REASON_RUNNER_NOT_READY if the runner is not registered or is being removed.
+  rpc StartRunner(StartRunnerRequest) returns (StartRunnerResponse);
+
+  // Starts the operation that stops a runner. Its settings say from then on that it is to be
+  // stopped. For a runner that is stopped, nothing changes.
+  //
+  // Fails with REASON_RUNNER_NOT_READY as StartRunner does.
+  rpc StopRunner(StopRunnerRequest) returns (StopRunnerResponse);
 }
 
 message ListRunnersRequest {}
@@ -42,7 +58,6 @@ message GetRunnerResponse {
 message CreateRunnerRequest {
   RunnerIdentity identity = 1;
 
-  // `run` has to be RUN_STOPPED: this version cannot start a runner.
   RunnerSettings settings = 2;
 
   // Whether to take the runner's name over if GitHub has a runner with that name for the
@@ -54,6 +69,28 @@ message CreateRunnerRequest {
 }
 
 message CreateRunnerResponse {
+  // To be followed with WatchOperation in fartlek.daemon.v1.
+  uint64 operation_id = 1;
+}
+
+message StartRunnerRequest {
+  string name = 1;
+}
+
+message StartRunnerResponse {
+  // To be followed with WatchOperation in fartlek.daemon.v1.
+  uint64 operation_id = 1;
+}
+
+message StopRunnerRequest {
+  string name = 1;
+
+  // Whether to stop it at once, which cancels its job. This has to be true: this version cannot
+  // wait for a job to end.
+  bool now = 2;
+}
+
+message StopRunnerResponse {
   // To be followed with WatchOperation in fartlek.daemon.v1.
   uint64 operation_id = 1;
 }

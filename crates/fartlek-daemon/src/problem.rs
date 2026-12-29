@@ -15,6 +15,11 @@ pub enum Problem {
     Busy(Option<u64>),
     NoSuchOperation(u64),
     NoSuchRunner,
+    /// The runner is not registered, or is being removed.
+    NotReady {
+        why: String,
+        next: String,
+    },
     NoSuchAccount,
     /// These runners use the account.
     AccountInUse(Vec<RunnerName>),
@@ -107,6 +112,9 @@ impl Problem {
                 "this machine has no runner with that name".to_owned(),
                 "Run `fartlek ls` to see every runner.".to_owned(),
             ),
+            Self::NotReady { why, next } => {
+                (Code::FailedPrecondition, Reason::RunnerNotReady, why, next)
+            }
             Self::NoSuchAccount => (
                 Code::NotFound,
                 Reason::NoSuchAccount,

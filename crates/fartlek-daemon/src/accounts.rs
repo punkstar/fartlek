@@ -12,7 +12,7 @@ use fartlek_core::account::{
     Account, AccountKind, AccountName, ControlGroup, Refusal, Rights, UserName, UserStatus,
     check_user,
 };
-use fartlek_core::operation::{RequestedBy, Subject, SubjectKind};
+use fartlek_core::operation::{Failure, Reason, RequestedBy, Subject, SubjectKind};
 use fartlek_core::runner::RunnerName;
 use fartlek_platform::User;
 use fartlek_store::{AccountAdded, AccountRemoved, Store};
@@ -21,7 +21,7 @@ use tonic::{Request, Response, Status};
 use crate::api::requested_by;
 use crate::hub::{Hub, KnownAccount};
 use crate::operations::{Claim, Claims, Operations, Taken};
-use crate::problem::Problem;
+use crate::problem::{Problem, user_gone};
 
 /// How often the daemon looks whether the users are still there.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
@@ -223,6 +223,24 @@ pub enum Unusable {
     UserGone(UserName),
     Refused(Refusal),
     Platform(fartlek_platform::Error),
+}
+
+impl Unusable {
+    /// What an operation on this runner fails with. `again` says how to try it again.
+    pub fn failure(self, runner: &RunnerName, again: &str) -> Failure {
+        let (why, next) = match self {
+            Self::UserGone(user) => user_gone(&user),
+            Self::Refused(refusal) => (refusal.why, refusal.next),
+            Self::NoSuchAccount => ("its account is gone".to_owned(), again.to_owned()),
+            Self::Platform(error) => {
+                tracing::error!(%runner, "{error}");
+                let why = "the operating system did not say who its account's user is";
+                (why.to_owned(), again.to_owned())
+            }
+        };
+        let reason = Reason::StepFailed;
+        Failure { reason, why, next }
+    }
 }
 
 impl From<fartlek_platform::Error> for Unusable {

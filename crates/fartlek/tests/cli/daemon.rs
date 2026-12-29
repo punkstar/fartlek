@@ -89,7 +89,8 @@ async fn dmn_24_the_socket_of_a_daemon_that_was_killed_is_replaced() {
     info(&SimulatedDaemon::start_in(dir.path())).await;
 }
 
-/// The socket and the state directory are where `Layout` says, and nothing else appears.
+/// The socket and the state directory are where `Layout` says. Nothing else appears but what is
+/// the pretend machine's own: its GitHub and its service manager.
 #[test]
 fn dmn_11_dmn_12_files_are_where_the_layout_says_and_private() {
     let dir = tempfile::tempdir().unwrap();
@@ -100,11 +101,12 @@ fn dmn_11_dmn_12_files_are_where_the_layout_says_and_private() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     names.sort_unstable();
-    assert_eq!(names, ["daemon.sock", "github.sock", "state"]);
+    assert_eq!(names, ["daemon.sock", "github.sock", "services", "state"]);
 
     let mode = |path: &Path| std::fs::metadata(path).unwrap().mode() & 0o7777;
     let state = dir.path().join("state");
     assert_eq!(mode(&dir.path().join("daemon.sock")), 0o660);
+    assert_eq!(mode(&dir.path().join("services")), 0o700);
     assert_eq!(mode(&state), 0o711);
     let mut files = 0;
     for entry in std::fs::read_dir(&state).unwrap() {

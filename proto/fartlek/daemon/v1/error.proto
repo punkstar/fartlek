@@ -86,4 +86,8 @@ enum Reason {
   // A step of the operation ended in a way that does not say whether it did its work, such as
   // a registration that GitHub may or may not have made.
   REASON_OUTCOME_UNKNOWN = 17;
+
+  // The runner is not registered, or it is being removed, so it can be neither started nor
+  // stopped.
+  REASON_RUNNER_NOT_READY = 18;
 }

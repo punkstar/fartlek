@@ -25,7 +25,7 @@ fn app() -> Repository {
 }
 
 /// A request that works.
-async fn request(daemon: &SimulatedDaemon, name: &str) -> CreateRunnerRequest {
+pub async fn request(daemon: &SimulatedDaemon, name: &str) -> CreateRunnerRequest {
     let token = daemon
         .github()
         .registration_token(&app())
@@ -52,13 +52,13 @@ async fn request(daemon: &SimulatedDaemon, name: &str) -> CreateRunnerRequest {
     }
 }
 
-async fn create(daemon: &SimulatedDaemon, request: CreateRunnerRequest) -> Result<u64, Status> {
+pub async fn create(daemon: &SimulatedDaemon, request: CreateRunnerRequest) -> Result<u64, Status> {
     let mut client = RunnersServiceClient::new(daemon.connect().await);
     let answer = client.create_runner(request).await?;
     Ok(answer.into_inner().operation_id)
 }
 
-async fn runner(daemon: &SimulatedDaemon, name: &str) -> Option<Runner> {
+pub async fn runner(daemon: &SimulatedDaemon, name: &str) -> Option<Runner> {
     let mut client = RunnersServiceClient::new(daemon.connect().await);
     let name = name.to_owned();
     let answer = client.get_runner(GetRunnerRequest { name }).await;
@@ -66,7 +66,7 @@ async fn runner(daemon: &SimulatedDaemon, name: &str) -> Option<Runner> {
 }
 
 /// Follows an operation to its end.
-async fn end(daemon: &SimulatedDaemon, operation_id: u64) -> Operation {
+pub async fn end(daemon: &SimulatedDaemon, operation_id: u64) -> Operation {
     let mut client = DaemonServiceClient::new(daemon.connect().await);
     let request = WatchOperationRequest { operation_id };
     let mut stream = client
@@ -98,7 +98,7 @@ async fn until_registering(daemon: &SimulatedDaemon, name: &str) {
     }
 }
 
-fn error(status: &Status) -> Error {
+pub fn error(status: &Status) -> Error {
     Error::from_status(status).expect("a reason")
 }
 
@@ -135,14 +135,11 @@ async fn run_20_a_runner_is_created_through_the_api() {
 async fn dmn_31_a_request_that_cannot_work_leaves_no_runner() {
     type Change = fn(&mut CreateRunnerRequest);
     let daemon = SimulatedDaemon::start_with_account();
-    let wrong: [(&str, Change); 6] = [
+    let wrong: [(&str, Change); 5] = [
         ("name", |request| {
             request.identity.as_mut().unwrap().name = "../web".to_owned();
         }),
         ("name", |request| request.identity = None),
-        ("run", |request| {
-            request.settings.as_mut().unwrap().run = Run::Running.into();
-        }),
         ("run", |request| request.settings = None),
         ("registration_token", |request| {
             request.registration_token = None

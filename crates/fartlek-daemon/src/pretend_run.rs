@@ -18,7 +18,10 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::programs::LOCAL_REGISTRATION;
 
 /// Holds one [`Order`]. The runner deletes the file once it has done what it says.
-pub const ORDERS: &str = ".pretend-order";
+const ORDERS: &str = ".pretend-order";
+
+/// How long a runner gets to do what it is told.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How often it looks whether there is an order.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
@@ -45,6 +48,25 @@ pub fn run(script: &Path) -> ExitCode {
         .build();
     let ended = runtime.and_then(|runtime| runtime.block_on(listen(script)));
     ended.map_or(ExitCode::FAILURE, ExitCode::from)
+}
+
+/// Gives an order to the runner in this directory, and waits until it was carried out.
+pub async fn tell(dir: &Path, order: &Order) -> io::Result<()> {
+    let orders = dir.join(ORDERS);
+    // In one piece, so that the runner never reads half of it.
+    let new = dir.join(".pretend-order.new");
+    fs::write(&new, order.line())?;
+    fs::rename(new, &orders)?;
+    let done = async {
+        while orders.exists() {
+            tokio::time::sleep(LOOK_EVERY).await;
+        }
+    };
+    if tokio::time::timeout(PATIENCE, done).await.is_err() {
+        fs::remove_file(orders)?;
+        return Err(io::Error::other("it does not do what it is told"));
+    }
+    Ok(())
 }
 
 async fn listen(script: &Path) -> io::Result<u8> {

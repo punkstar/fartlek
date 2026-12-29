@@ -1,0 +1,232 @@
+//! Running runners, on a simulated daemon in a process of its own. Each runner is a real process:
+//! the shim, and the pretend runner that it starts.
+
+use std::time::{Duration, Instant};
+
+use fartlek_api::daemon::v1::{Operation, OperationState, Reason};
+use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
+use fartlek_api::runners::v1::{
+    BlockedReason, FailedReason, Run, RunnerState, RunnerStatus, StartRunnerRequest,
+    StopRunnerRequest,
+};
+use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
+use fartlek_api::simulation::v1::{PrintEnvironment, RefuseToStop};
+use rustix::process::Signal;
+use tonic::{Code, Status};
+
+use crate::adding::{create, end, error, request, runner};
+use crate::harness::SimulatedDaemon;
+
+const LISTENING: &str = "Listening for Jobs";
+
+async fn start(daemon: &SimulatedDaemon, name: &str) -> Result<u64, Status> {
+    let mut client = RunnersServiceClient::new(daemon.connect().await);
+    let name = name.to_owned();
+    let answer = client.start_runner(StartRunnerRequest { name }).await?;
+    Ok(answer.into_inner().operation_id)
+}
+
+async fn stop(daemon: &SimulatedDaemon, name: &str, now: bool) -> Result<u64, Status> {
+    let mut client = RunnersServiceClient::new(daemon.connect().await);
+    let name = name.to_owned();
+    let answer = client.stop_runner(StopRunnerRequest { name, now }).await?;
+    Ok(answer.into_inner().operation_id)
+}
+
+async fn succeeds(daemon: &SimulatedDaemon, operation: Result<u64, Status>) -> Operation {
+    let ended = end(daemon, operation.expect("an operation")).await;
+    assert_eq!(ended.state(), OperationState::Succeeded, "{ended:?}");
+    ended
+}
+
+async fn status(daemon: &SimulatedDaemon) -> RunnerStatus {
+    let web = runner(daemon, "web").await.expect("a runner");
+    web.status.expect("a status")
+}
+
+async fn wait_until(what: &str, is_so: impl AsyncFn() -> bool) {
+    let given_up = Instant::now() + Duration::from_secs(30);
+    while !is_so().await {
+        assert!(Instant::now() < given_up, "it never came to {what:?}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Waits until the runner has said this so many times.
+async fn wait_for(daemon: &SimulatedDaemon, text: &str, times: usize) {
+    let said = async || daemon.runner_log("web").matches(text).count() >= times;
+    wait_until(text, said).await;
+}
+
+/// Adds the runner `web`, which starts.
+async fn add_web(daemon: &SimulatedDaemon) {
+    let mut request = request(daemon, "web").await;
+    let settings = request.settings.as_mut().expect("settings");
+    settings.run = Run::Running.into();
+    settings.env.insert("MINE".to_owned(), "1".to_owned());
+    let added = succeeds(daemon, create(daemon, request).await).await;
+    let steps: Vec<_> = added.steps.iter().map(|step| &*step.name).collect();
+    let expected = ["add.unpack", "add.register", "add.creds", "add.service"];
+    assert_eq!(steps, expected);
+    wait_for(daemon, LISTENING, 1).await;
+}
+
+#[tokio::test]
+async fn run_30_run_31_a_runner_is_added_running_and_can_be_stopped_and_started() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add_web(&daemon).await;
+    assert_eq!(status(&daemon).await.state(), RunnerState::Starting);
+    let job = Order::StartJob("build".to_owned());
+    daemon.tell("web", job).await;
+
+    let stopped = succeeds(&daemon, stop(&daemon, "web", true).await).await;
+    assert_eq!(stopped.steps[0].name, "stop");
+    assert_eq!(status(&daemon).await.state(), RunnerState::Stopped);
+    // It was asked to end, and not killed.
+    let log = daemon.runner_log("web");
+    assert!(log.contains("Running job: build\nExiting...\n"), "{log}");
+    assert!(
+        log.contains("Job build completed with result: Canceled"),
+        "{log}"
+    );
+    assert!(log.ends_with("Exiting runner...\n"), "{log}");
+
+    let started = succeeds(&daemon, start(&daemon, "web").await).await;
+    assert_eq!(started.steps[0].name, "start");
+    // What it prints is added to what it printed.
+    wait_for(&daemon, LISTENING, 2).await;
+}
+
+#[tokio::test]
+async fn run_33_a_job_sees_the_runner_s_environment_and_nothing_of_the_daemon_s() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = dir.path().to_str().unwrap();
+    let args = ["daemon", "run", "--simulate", "--empty", "--dir", name];
+    let command = crate::harness::fartlek(&args)
+        .env("LEAKED_FROM_THE_DAEMON", "1")
+        .env("LANG", "xx_XX");
+    let daemon = SimulatedDaemon::start_as(command, dir.path());
+    daemon.adopt_ci();
+    add_web(&daemon).await;
+    let print = Order::PrintEnvironment(PrintEnvironment {});
+    daemon.tell("web", print).await;
+    let log = daemon.runner_log("web");
+    let variables = log.lines().filter_map(|line| line.split_once('='));
+    let mut names: Vec<_> = variables.map(|(name, _)| name).collect();
+    names.sort_unstable();
+    let expected = [
+        "HOME", "LANG", "LOGNAME", "MINE", "PATH", "SHELL", "TMPDIR", "USER",
+    ];
+    assert_eq!(names, expected, "{log}");
+    assert!(log.contains("LANG=en_US.UTF-8\n"), "{log}");
+}
+
+#[tokio::test]
+async fn run_53_a_runner_that_refuses_to_stop_is_killed_when_its_time_is_up() {
+    let daemon = SimulatedDaemon::start_with_account();
+    daemon.set_pace(10_000, 500).await;
+    add_web(&daemon).await;
+    let refuse = Order::RefuseToStop(RefuseToStop {});
+    daemon.tell("web", refuse).await;
+    let asked = Instant::now();
+    succeeds(&daemon, stop(&daemon, "web", true).await).await;
+    assert!(asked.elapsed() >= Duration::from_millis(500));
+    let log = daemon.runner_log("web");
+    assert!(log.ends_with("It was told to refuse to stop.\n"), "{log}");
+}
+
+#[tokio::test]
+async fn run_35_a_runner_that_keeps_dying_is_started_again_and_then_given_up_on() {
+    let daemon = SimulatedDaemon::start_with_account();
+    daemon.set_pace(50, 30_000).await;
+    add_web(&daemon).await;
+    for deaths in 1..=5 {
+        daemon.tell("web", Order::End(1)).await;
+        if deaths < 5 {
+            wait_for(&daemon, LISTENING, deaths + 1).await;
+            assert_eq!(status(&daemon).await.state(), RunnerState::Starting);
+        }
+    }
+    let failed = async || status(&daemon).await.state() == RunnerState::Failed;
+    wait_until("failing", failed).await;
+    let status = self::status(&daemon).await;
+    assert_eq!(status.failed_reason(), FailedReason::KeepsDying);
+    assert_eq!(status.way_out.unwrap().command, "fartlek start web");
+    // It stays stopped.
+    let log = daemon.runner_log("web");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(daemon.runner_log("web"), log);
+
+    succeeds(&daemon, start(&daemon, "web").await).await;
+    let before = log.matches(LISTENING).count();
+    wait_for(&daemon, LISTENING, before + 1).await;
+}
+
+/// Stops the daemon in both ways it can end. The runner is the same process before, between and
+/// after.
+#[tokio::test]
+async fn dmn_6_a_runner_goes_on_without_the_daemon_and_the_next_one_finds_it() {
+    for signal in [Signal::TERM, Signal::KILL] {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = SimulatedDaemon::start_in(dir.path());
+        daemon.adopt_ci();
+        add_web(&daemon).await;
+        let before = runner(&daemon, "web").await;
+        daemon.end(signal);
+
+        // It still does what it is told, which only a process that runs can.
+        let order = dir.path().join("state/data/runners/web/.pretend-order");
+        std::fs::write(&order, "start-job between").unwrap();
+        wait_until("running the job", async || !order.exists()).await;
+
+        let daemon = SimulatedDaemon::start_in(dir.path());
+        assert_eq!(runner(&daemon, "web").await, before, "{signal:?}");
+        let finish = Order::FinishJob("Succeeded".to_owned());
+        daemon.tell("web", finish).await;
+        let log = daemon.runner_log("web");
+        assert!(log.contains("Job between completed"), "{log}");
+        assert_eq!(log.matches(LISTENING).count(), 1, "{log}");
+        // And it can be stopped by a daemon that did not start it.
+        succeeds(&daemon, stop(&daemon, "web", true).await).await;
+        assert!(daemon.runner_log("web").ends_with("Exiting runner...\n"));
+    }
+}
+
+#[tokio::test]
+async fn run_36_a_runner_without_its_user_is_not_started() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add_web(&daemon).await;
+    daemon.remove_user("ci").await;
+    let status = status(&daemon).await;
+    assert_eq!(status.state(), RunnerState::Blocked);
+    assert_eq!(status.blocked_reason(), BlockedReason::AccountMissing);
+    assert!(daemon.runner_log("web").ends_with("Exiting runner...\n"));
+
+    // Starting it is no mistake, and changes nothing.
+    succeeds(&daemon, start(&daemon, "web").await).await;
+    assert_eq!(self::status(&daemon).await.state(), RunnerState::Blocked);
+    assert_eq!(daemon.runner_log("web").matches(LISTENING).count(), 1);
+
+    daemon.set_user("ci", false, false).await;
+    assert_eq!(self::status(&daemon).await.state(), RunnerState::Starting);
+    wait_for(&daemon, LISTENING, 2).await;
+}
+
+#[tokio::test]
+async fn dmn_31_what_cannot_be_started_or_stopped_is_refused() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    let refused = start(&daemon, "absent").await.unwrap_err();
+    assert_eq!(error(&refused).reason(), Reason::NoSuchRunner);
+    // One whose registration is lost.
+    for refused in [
+        start(&daemon, "api").await,
+        stop(&daemon, "api", true).await,
+    ] {
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.code(), Code::FailedPrecondition);
+        assert_eq!(error(&refused).reason(), Reason::RunnerNotReady);
+        assert!(error(&refused).next.contains("`fartlek repair api`"));
+    }
+    let refused = stop(&daemon, "web", false).await.unwrap_err();
+    assert_eq!(error(&refused).field, "now");
+}
