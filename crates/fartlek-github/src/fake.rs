@@ -3,6 +3,9 @@
 //! It is served on a Unix domain socket, so it opens no network port.
 //!
 //! To add a call: add it to [`Call`], and add its route in [`FakeGitHub::router`].
+//!
+//! GitHub's own runner talks to GitHub too. The pretend one does so by calling
+//! [`FakeGitHub::register`].
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -63,10 +66,12 @@ pub enum Call {
     NewestRelease,
     Release,
     Download,
+    /// Only GitHub's runner makes it. Here it is no HTTP call, but [`FakeGitHub::register`].
+    RegisterRunner,
 }
 
 impl Call {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::WhoAmI,
         Self::Repositories,
         Self::Repository,
@@ -78,6 +83,7 @@ impl Call {
         Self::NewestRelease,
         Self::Release,
         Self::Download,
+        Self::RegisterRunner,
     ];
 
     /// Its name, as the GitHub spec writes it.
@@ -96,12 +102,18 @@ impl Call {
             Self::NewestRelease => "GET /repos/actions/runner/releases/latest",
             Self::Release => "GET /repos/actions/runner/releases/tags/{tag}",
             Self::Download => "GET /actions/runner/releases/download/{tag}/{name}",
+            Self::RegisterRunner => "POST /actions/runner-registration",
         }
+    }
+
+    /// Whether Fartlek makes it. GitHub's runner makes the others.
+    pub const fn is_fartleks(self) -> bool {
+        !matches!(self, Self::RegisterRunner)
     }
 
     /// Whether only someone who is signed in may make it.
     pub const fn needs_token(self) -> bool {
-        !matches!(self, Self::NewestRelease | Self::Release | Self::Download)
+        self.is_fartleks() && !matches!(self, Self::NewestRelease | Self::Release | Self::Download)
     }
 
     /// What GitHub says that a fine-grained token needs for it.
@@ -114,6 +126,8 @@ impl Call {
                 "administration=write"
             }
             Self::NewestRelease | Self::Release | Self::Download => "contents=read",
+            // It takes a registration token, which has no permissions.
+            Self::RegisterRunner => "",
         }
     }
 }
@@ -150,6 +164,15 @@ pub struct Asked {
     pub with_token: bool,
 }
 
+/// Why a runner was not registered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotRegistered {
+    /// GitHub answered with this status, such as 404 for a token it does not know.
+    Refused(u16),
+    /// It has a runner with that name, and was not asked to replace it.
+    NameTaken,
+}
+
 /// The pretend GitHub. Clones are the same one, so a test keeps one to change things while
 /// another is served.
 #[derive(Clone)]
@@ -166,6 +189,8 @@ struct World {
     renamed: Vec<(Repository, Repository)>,
     /// Oldest first.
     releases: Vec<PretendRelease>,
+    /// Which repository each registration token is for.
+    registration_tokens: HashMap<String, Repository>,
     /// How many runners and tokens it has made. Each gets the next number.
     made: u64,
 }
@@ -330,6 +355,60 @@ impl FakeGitHub {
         Some(id)
     }
 
+    /// Registers a runner, as GitHub's runner does when it is configured. The token has to be a
+    /// registration token for this very repository.
+    pub async fn register(
+        &self,
+        to: &Repository,
+        token: &str,
+        name: &str,
+        labels: &[&str],
+        replace: bool,
+    ) -> Result<u64, NotRegistered> {
+        match self.take_fault(Call::RegisterRunner) {
+            None => {}
+            Some(Fault::Slow(time)) => tokio::time::sleep(time).await,
+            Some(Fault::BadToken) => return Err(NotRegistered::Refused(401)),
+            Some(Fault::Hide) => return Err(NotRegistered::Refused(404)),
+            Some(Fault::RateLimit(_)) => return Err(NotRegistered::Refused(429)),
+            Some(Fault::BreakOff | Fault::Fail) => return Err(NotRegistered::Refused(503)),
+            Some(Fault::Refuse | Fault::LackScope | Fault::NeedSingleSignOn) => {
+                return Err(NotRegistered::Refused(403));
+            }
+        }
+        let refused = NotRegistered::Refused(404);
+        let mut world = self.world();
+        if world.registration_tokens.get(token) != Some(to) {
+            return Err(refused);
+        }
+        let id = world.next_number();
+        let runners = &mut world.known(to).ok_or(refused)?.runners;
+        let labels = labels.iter().map(|&label| label.to_owned()).collect();
+        if let Some(taken) = runners.iter_mut().find(|runner| runner.name == name) {
+            if !replace {
+                return Err(NotRegistered::NameTaken);
+            }
+            taken.labels = labels;
+            return Ok(taken.id);
+        }
+        let name = name.to_owned();
+        runners.push(KnownRunner { id, name, labels });
+        Ok(id)
+    }
+
+    /// The names of the runners that a repository has.
+    pub fn runner_names(&self, of: &Repository) -> Vec<String> {
+        let mut world = self.world();
+        let runners = world.known(of).map(|known| &known.runners);
+        let names = runners.into_iter().flatten();
+        names.map(|runner| runner.name.clone()).collect()
+    }
+
+    /// Makes a registration token, as if somebody had asked for one.
+    pub fn make_registration_token(&self, to: &Repository) -> String {
+        self.world().registration_token(to)
+    }
+
     /// Publishes another version of GitHub's runner. It is the newest from now on.
     pub fn publish(&self, version: RunnerVersion) {
         self.world().releases.push(PretendRelease::new(version));
@@ -448,6 +527,16 @@ impl World {
     fn next_number(&mut self) -> u64 {
         self.made += 1;
         self.made
+    }
+
+    fn runner_token(&mut self, kind: &str) -> String {
+        format!("pretend-{kind}-token-{}", self.next_number())
+    }
+
+    fn registration_token(&mut self, to: &Repository) -> String {
+        let token = self.runner_token("registration");
+        self.registration_tokens.insert(token.clone(), to.clone());
+        token
     }
 
     fn known(&mut self, repository: &Repository) -> Option<&mut Known> {
@@ -624,12 +713,17 @@ async fn repository(
     Ok(Json(world.repositories[index].json()))
 }
 
+/// No two tokens are the same, so a test can see that none is used twice.
 async fn registration_token(
     State(fake): State<FakeGitHub>,
     Path(place): Path<Place>,
     uri: Uri,
 ) -> Result<impl IntoResponse, Response> {
-    runner_token(&fake, &place, &uri, "registration")
+    let token = fake.administer(&place, &uri, |world, index| {
+        let to = world.repositories[index].repository.clone();
+        world.registration_token(&to)
+    })?;
+    Ok(runner_token(&token))
 }
 
 async fn removal_token(
@@ -637,20 +731,13 @@ async fn removal_token(
     Path(place): Path<Place>,
     uri: Uri,
 ) -> Result<impl IntoResponse, Response> {
-    runner_token(&fake, &place, &uri, "removal")
+    let token = fake.administer(&place, &uri, |world, _| world.runner_token("removal"))?;
+    Ok(runner_token(&token))
 }
 
-/// No two are the same, so a test can see that none is used twice.
-fn runner_token(
-    fake: &FakeGitHub,
-    place: &Place,
-    uri: &Uri,
-    kind: &str,
-) -> Result<(StatusCode, Json<Value>), Response> {
-    let number = fake.administer(place, uri, |world, _| world.next_number())?;
-    let token = format!("pretend-{kind}-token-{number}");
+fn runner_token(token: &str) -> (StatusCode, Json<Value>) {
     let answer = json!({ "token": token, "expires_at": "2099-01-01T00:00:00Z" });
-    Ok((StatusCode::CREATED, Json(answer)))
+    (StatusCode::CREATED, Json(answer))
 }
 
 async fn list_runners(
