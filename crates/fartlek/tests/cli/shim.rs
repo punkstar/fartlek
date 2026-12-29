@@ -117,6 +117,9 @@ fn run_31_the_shim_ends_when_the_runner_does_with_the_same_code() {
 
 /// Three processes that wait for each other as GitHub's do: `run.sh`, `run-helper.sh` and the
 /// listener. Only the last knows what to do with a SIGINT, and it takes a while.
+///
+/// The real listener has to connect to GitHub before it listens. This one waits a moment too: a
+/// shell that has started a program and does not yet wait for it is ended by a SIGINT.
 const LIKE_GITHUB_S: &str = r#"#!/bin/bash
 cat > helper.sh <<'HELPER'
 #!/bin/bash
@@ -125,6 +128,7 @@ echo "the listener ended with $?"
 HELPER
 cat > listener.sh <<'LISTENER'
 trap 'echo Exiting...; sleep 0.2; echo ended its session; exit 0' INT
+sleep 0.5
 echo Listening
 while :; do sleep 0.05; done
 LISTENER
