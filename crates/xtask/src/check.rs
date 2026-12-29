@@ -144,4 +144,28 @@ mod tests {
         }
         assert_eq!(opted_out, ["fartlek-platform"]);
     }
+
+    /// Only the platform seam's `Layout` says where files go. Tests and messages count too.
+    #[test]
+    fn dmn_11_only_the_platform_spells_out_system_paths() {
+        // In two parts, so that this file does not find itself.
+        let system_paths = ["db", "lib", "log", "run"].map(|dir| format!("{dir}/{}", "fartlek"));
+        let mut to_visit = vec![workspace_root().join("crates")];
+        while let Some(path) = to_visit.pop() {
+            if path.is_dir() {
+                if !path.ends_with("fartlek-platform") && !path.ends_with("node_modules") {
+                    to_visit.extend(
+                        fs::read_dir(path)
+                            .unwrap()
+                            .map(|entry| entry.unwrap().path()),
+                    );
+                }
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let source = fs::read_to_string(&path).unwrap();
+                for system_path in &system_paths {
+                    assert!(!source.contains(system_path), "{path:?} has {system_path}");
+                }
+            }
+        }
+    }
 }

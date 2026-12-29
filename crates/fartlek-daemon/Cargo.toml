@@ -8,5 +8,23 @@ repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[dependencies]
+fartlek-api = { path = "../fartlek-api" }
+fartlek-platform = { path = "../fartlek-platform" }
+fartlek-store = { path = "../fartlek-store" }
+http.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream = { workspace = true, features = ["net"] }
+tonic = { workspace = true, features = ["router", "server"] }
+tower.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tonic-prost.workspace = true
+rustix = { workspace = true, features = ["process"] }
+serde_json.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true
