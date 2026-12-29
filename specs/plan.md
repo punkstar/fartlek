@@ -374,6 +374,7 @@ On the Mac mini, with an existing account and the default storage root:
   GitHub, the daemon unpacks and configures as the account, and the runner is listed as
   `stopped`; the token appears in no file, log or process list, checked by a test; a
   refused registration leaves nothing behind.
+- **PR:** #22
 
 ### F-016 Services on macOS
 - **Goal:** A registered runner runs as a launchd service, through the shim.
