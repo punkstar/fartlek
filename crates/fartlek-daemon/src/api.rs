@@ -50,6 +50,7 @@ impl DaemonService for Api {
         request: Request<api::WatchOperationRequest>,
     ) -> Result<Response<Self::WatchOperationStream>, Status> {
         const WHAT: &str = "follow the operation";
+        let peer = request.extensions().get().cloned();
         let id = request.into_inner().operation_id;
         let subscription = self.operations.hub().subscribe();
         let now = subscription.operations.iter().find(|now| now.id == id);
@@ -69,10 +70,40 @@ impl DaemonService for Api {
         let first = tell(now.clone());
         Ok(Response::new(follow(
             WHAT,
-            first,
+            peer,
+            std::iter::once(first),
             subscription,
             move |change| match change {
                 Change::Operation(operation) => tell(operation),
+                Change::OperationDeleted(_) => Tell::Nothing,
+            },
+        )))
+    }
+
+    type WatchStream = Messages<api::WatchResponse>;
+
+    async fn watch(
+        &self,
+        request: Request<api::WatchRequest>,
+    ) -> Result<Response<Self::WatchStream>, Status> {
+        use api::watch_response::Event;
+        let tell = |event| Tell::This(api::WatchResponse { event: Some(event) });
+        let peer = request.extensions().get().cloned();
+        let mut subscription = self.operations.hub().subscribe();
+        let operations = std::mem::take(&mut subscription.operations).into_iter();
+        let snapshot = operations
+            .map(|now| Event::Operation(operation(&now)))
+            .chain([Event::SnapshotComplete(api::SnapshotComplete {})]);
+        Ok(Response::new(follow(
+            "go on watching",
+            peer,
+            snapshot.map(tell),
+            subscription,
+            move |change| {
+                tell(match change {
+                    Change::Operation(now) => Event::Operation(operation(&now)),
+                    Change::OperationDeleted(id) => Event::DeletedOperationId(id),
+                })
             },
         )))
     }

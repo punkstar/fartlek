@@ -30,6 +30,8 @@ struct Client {
 pub enum Change {
     /// It is new, or it is not what it was.
     Operation(Arc<Operation>),
+    /// It was kept long enough.
+    OperationDeleted(u64),
 }
 
 /// Why a client gets no more changes.
@@ -62,6 +64,15 @@ impl Hub {
         let mut state = self.state();
         state.operations.insert(operation.id, operation.clone());
         state.announce(&Change::Operation(operation));
+    }
+
+    /// Announces that operations are gone, after they were deleted from the store.
+    pub fn delete(&self, ids: &[u64]) {
+        let mut state = self.state();
+        for id in ids {
+            state.operations.remove(id);
+            state.announce(&Change::OperationDeleted(*id));
+        }
     }
 
     pub fn subscribe(&self) -> Subscription {
@@ -107,5 +118,63 @@ impl State {
                 Err(mpsc::error::TrySendError::Closed(_)) => drop(clients.swap_remove(index)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fartlek_core::operation::{Plan, RequestedBy, Subject, SubjectKind};
+    use std::time::SystemTime;
+
+    fn operation(id: u64) -> Operation {
+        let plan = Plan {
+            kind: "test",
+            request: String::new(),
+            what: "test".to_owned(),
+            subject: Subject {
+                kind: SubjectKind::Pretend,
+                name: id.to_string(),
+            },
+            steps: vec![],
+        };
+        let nick = RequestedBy {
+            uid: 501,
+            name: "nick".to_owned(),
+        };
+        Operation::start(id, plan, nick, SystemTime::UNIX_EPOCH)
+    }
+
+    #[tokio::test]
+    async fn dmn_50_a_change_is_in_the_snapshot_or_after_it_and_never_both() {
+        let hub = Hub::new(&[operation(1)]);
+        hub.put(&operation(2));
+        let mut subscription = hub.subscribe();
+        hub.put(&operation(3));
+        hub.delete(&[1]);
+
+        let ids = |hub: &Subscription| hub.operations.iter().map(|o| o.id).collect::<Vec<_>>();
+        assert_eq!(ids(&subscription), [1, 2]);
+        let change = subscription.changes.recv().await;
+        assert!(matches!(change, Some(Change::Operation(new)) if new.id == 3));
+        let change = subscription.changes.recv().await;
+        assert!(matches!(change, Some(Change::OperationDeleted(1))));
+        assert!(subscription.changes.try_recv().is_err());
+        assert_eq!(ids(&hub.subscribe()), [2, 3]);
+    }
+
+    #[tokio::test]
+    async fn dmn_51_only_the_client_that_does_not_read_is_dropped() {
+        let hub = Hub::new(&[]);
+        let slow = hub.subscribe();
+        let mut quick = hub.subscribe();
+        // Nothing here waits, whatever the slow one does.
+        for id in 1..=QUEUE as u64 + 1 {
+            hub.put(&operation(id));
+            assert!(quick.changes.recv().await.is_some());
+        }
+        assert_eq!(slow.end.await, Ok(End::FellBehind));
+        assert_eq!(slow.changes.len(), QUEUE);
+        assert!(quick.end.try_recv().is_err());
     }
 }

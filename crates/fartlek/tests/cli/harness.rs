@@ -15,7 +15,8 @@ use std::thread::{JoinHandle, spawn};
 
 use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
 use fartlek_api::daemon::v1::{
-    GetInfoRequest, GetInfoResponse, WatchOperationRequest, WatchOperationResponse,
+    GetInfoRequest, GetInfoResponse, WatchOperationRequest, WatchOperationResponse, WatchRequest,
+    WatchResponse,
 };
 use rustix::fs::{Mode, OFlags};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
@@ -270,6 +271,15 @@ impl DaemonService for Script {
         &self,
         _request: Request<WatchOperationRequest>,
     ) -> Result<Response<Self::WatchOperationStream>, Status> {
+        Err(Status::unimplemented(""))
+    }
+
+    type WatchStream = tokio_stream::Empty<Result<WatchResponse, Status>>;
+
+    async fn watch(
+        &self,
+        _request: Request<WatchRequest>,
+    ) -> Result<Response<Self::WatchStream>, Status> {
         Err(Status::unimplemented(""))
     }
 }

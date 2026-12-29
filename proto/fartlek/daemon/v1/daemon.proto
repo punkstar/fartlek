@@ -14,6 +14,14 @@ service DaemonService {
   // step starts or ends, and the last is the result. An operation that failed is a result,
   // not an error of this call.
   rpc WatchOperation(WatchOperationRequest) returns (stream WatchOperationResponse);
+
+  // Follows everything the daemon manages. The first answers are how things are now, and
+  // `snapshot_complete` ends them. After it comes every change, for as long as the client
+  // stays.
+  //
+  // A client that falls too far behind is disconnected, with REASON_FELL_BEHIND if it reads
+  // that far. It asks again, drops what it knew, and starts from the new snapshot.
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
 }
 
 message GetInfoRequest {}
@@ -52,3 +60,21 @@ message WatchOperationResponse {
   // The whole operation, as it is now.
   Operation operation = 1;
 }
+
+message WatchRequest {}
+
+// One thing that exists, changed or went away. A client skips what it does not know.
+message WatchResponse {
+  oneof event {
+    // An operation as it is now, in place of what was known of it.
+    Operation operation = 1;
+
+    // An operation that finished more than 7 days ago is gone.
+    uint64 deleted_operation_id = 2;
+
+    // Everything that exists has been sent. What follows are changes.
+    SnapshotComplete snapshot_complete = 3;
+  }
+}
+
+message SnapshotComplete {}

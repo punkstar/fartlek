@@ -4,6 +4,7 @@ use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
 use fartlek_api::daemon::v1::{
     GetInfoRequest, GetInfoResponse, Platform, WatchOperationRequest, WatchOperationResponse,
+    WatchRequest, WatchResponse,
 };
 use prost_types::Timestamp;
 use tokio_stream::Empty;
@@ -26,6 +27,15 @@ impl DaemonService for Daemon {
         &self,
         _request: Request<WatchOperationRequest>,
     ) -> Result<Response<Self::WatchOperationStream>, Status> {
+        Err(Status::unimplemented(""))
+    }
+
+    type WatchStream = Empty<Result<WatchResponse, Status>>;
+
+    async fn watch(
+        &self,
+        _request: Request<WatchRequest>,
+    ) -> Result<Response<Self::WatchStream>, Status> {
         Err(Status::unimplemented(""))
     }
 }
