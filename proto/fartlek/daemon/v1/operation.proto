@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package fartlek.daemon.v1;
+
+import "fartlek/daemon/v1/error.proto";
+import "google/protobuf/timestamp.proto";
+
+// Work that takes more than a moment. A call that starts one returns its number at once.
+message Operation {
+  // Never used twice.
+  uint64 id = 1;
+
+  // What it does. Completes "Could not …", such as "add the runner ios-app".
+  string what = 2;
+
+  // What it changes. Only one operation at a time may change it.
+  Subject subject = 3;
+
+  RequestedBy requested_by = 4;
+
+  OperationState state = 5;
+
+  // Every step, in the order they run. If one fails, the ones that ran are undone in
+  // reverse order.
+  repeated Step steps = 6;
+
+  // Set as soon as the operation cannot succeed any more.
+  Error error = 7;
+
+  // The name of the step that failed, if one did.
+  string failed_step = 8;
+
+  google.protobuf.Timestamp started_at = 9;
+
+  // Set once it has succeeded or failed.
+  google.protobuf.Timestamp finished_at = 10;
+}
+
+// The one thing an operation changes.
+message Subject {
+  SubjectKind kind = 1;
+  string name = 2;
+}
+
+enum SubjectKind {
+  SUBJECT_KIND_UNSPECIFIED = 0;
+
+  // Something that exists only in simulation mode, to try operations on.
+  SUBJECT_KIND_PRETEND = 1;
+}
+
+// The user who asked for something, as the operating system knows them.
+message RequestedBy {
+  uint32 uid = 1;
+  string name = 2;
+}
+
+enum OperationState {
+  OPERATION_STATE_UNSPECIFIED = 0;
+  OPERATION_STATE_RUNNING = 1;
+
+  // It failed, and what it did is being undone.
+  OPERATION_STATE_UNDOING = 2;
+
+  OPERATION_STATE_SUCCEEDED = 3;
+  OPERATION_STATE_FAILED = 4;
+}
+
+message Step {
+  // What a program calls it. It is stable.
+  string name = 1;
+
+  // What a person reads, such as "Unpack the runner".
+  string title = 2;
+
+  StepState state = 3;
+
+  google.protobuf.Timestamp started_at = 4;
+
+  // When it was done, failed or was undone, whichever was last.
+  google.protobuf.Timestamp ended_at = 5;
+}
+
+enum StepState {
+  STEP_STATE_UNSPECIFIED = 0;
+  STEP_STATE_PENDING = 1;
+  STEP_STATE_RUNNING = 2;
+  STEP_STATE_DONE = 3;
+  STEP_STATE_FAILED = 4;
+  STEP_STATE_UNDOING = 5;
+  STEP_STATE_UNDONE = 6;
+}

@@ -1,0 +1,158 @@
+//! `fartlek.daemon.v1`, and turning the daemon's own types into the API's.
+
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use fartlek_api::API_VERSION;
+use fartlek_api::daemon::v1 as api;
+use fartlek_api::daemon::v1::daemon_service_server::DaemonService;
+use fartlek_core::operation::{
+    Failure, Operation, OperationState, Reason, RequestedBy, Step, StepState, SubjectKind,
+};
+use fartlek_platform::OperatingSystem;
+use tonic::{Request, Response, Status};
+
+use crate::access::Caller;
+use crate::follow::{Messages, Tell, follow};
+use crate::operations::{Change, Operations};
+use crate::problem::Problem;
+
+/// Answers for the daemon itself.
+pub struct Api {
+    pub simulated: bool,
+    pub started_at: SystemTime,
+    pub operations: Operations,
+}
+
+#[tonic::async_trait]
+impl DaemonService for Api {
+    async fn get_info(
+        &self,
+        _request: Request<api::GetInfoRequest>,
+    ) -> Result<Response<api::GetInfoResponse>, Status> {
+        let platform = match OperatingSystem::CURRENT {
+            OperatingSystem::MacOs => api::Platform::Macos,
+            OperatingSystem::Linux => api::Platform::Linux,
+        };
+        Ok(Response::new(api::GetInfoResponse {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            api_version: API_VERSION.to_owned(),
+            platform: platform.into(),
+            simulated: self.simulated,
+            started_at: Some(self.started_at.into()),
+        }))
+    }
+
+    type WatchOperationStream = Messages<api::WatchOperationResponse>;
+
+    async fn watch_operation(
+        &self,
+        request: Request<api::WatchOperationRequest>,
+    ) -> Result<Response<Self::WatchOperationStream>, Status> {
+        const WHAT: &str = "follow the operation";
+        let id = request.into_inner().operation_id;
+        let subscription = self.operations.hub().subscribe();
+        let now = subscription.operations.iter().find(|now| now.id == id);
+        let now = now.ok_or_else(|| Problem::NoSuchOperation(id).status(WHAT))?;
+        let tell = move |operation: Arc<Operation>| {
+            let message = api::WatchOperationResponse {
+                operation: Some(self::operation(&operation)),
+            };
+            if operation.id != id {
+                Tell::Nothing
+            } else if operation.state.is_finished() {
+                Tell::Last(message)
+            } else {
+                Tell::This(message)
+            }
+        };
+        let first = tell(now.clone());
+        Ok(Response::new(follow(
+            WHAT,
+            first,
+            subscription,
+            move |change| match change {
+                Change::Operation(operation) => tell(operation),
+            },
+        )))
+    }
+}
+
+/// Who made a request, to be recorded with what it changes (DMN-23).
+pub fn requested_by<T>(request: &Request<T>) -> Result<RequestedBy, Problem> {
+    // The gate puts one in every request it lets through.
+    let caller = request.extensions().get::<Caller>();
+    let Caller { uid, name } = caller.ok_or(Problem::Mistake)?;
+    Ok(RequestedBy {
+        uid: *uid,
+        name: name.clone(),
+    })
+}
+
+pub fn operation(operation: &Operation) -> api::Operation {
+    let state = match operation.state {
+        OperationState::Running => api::OperationState::Running,
+        OperationState::Undoing => api::OperationState::Undoing,
+        OperationState::Succeeded => api::OperationState::Succeeded,
+        OperationState::Failed => api::OperationState::Failed,
+    };
+    let subject_kind = match operation.subject.kind {
+        SubjectKind::Pretend => api::SubjectKind::Pretend,
+    };
+    api::Operation {
+        id: operation.id,
+        what: operation.what.clone(),
+        subject: Some(api::Subject {
+            kind: subject_kind.into(),
+            name: operation.subject.name.clone(),
+        }),
+        requested_by: Some(api::RequestedBy {
+            uid: operation.requested_by.uid,
+            name: operation.requested_by.name.clone(),
+        }),
+        state: state.into(),
+        steps: operation.steps.iter().map(step).collect(),
+        error: operation
+            .failure
+            .as_ref()
+            .map(|failure| error(&operation.what, failure)),
+        failed_step: operation.failed_step.clone().unwrap_or_default(),
+        started_at: Some(operation.started_at.into()),
+        finished_at: operation.finished_at.map(Into::into),
+    }
+}
+
+fn step(step: &Step) -> api::Step {
+    let state = match step.state {
+        StepState::Pending => api::StepState::Pending,
+        StepState::Running => api::StepState::Running,
+        StepState::Done => api::StepState::Done,
+        StepState::Failed => api::StepState::Failed,
+        StepState::Undoing => api::StepState::Undoing,
+        StepState::Undone => api::StepState::Undone,
+    };
+    api::Step {
+        name: step.name.clone(),
+        title: step.title.clone(),
+        state: state.into(),
+        started_at: step.started_at.map(Into::into),
+        ended_at: step.ended_at.map(Into::into),
+    }
+}
+
+fn error(what: &str, failure: &Failure) -> api::Error {
+    let reason = match failure.reason {
+        Reason::StepFailed => api::Reason::StepFailed,
+        Reason::SecretLost => api::Reason::SecretLost,
+        Reason::UnknownOperation => api::Reason::UnknownOperation,
+        Reason::Internal => api::Reason::Internal,
+    };
+    api::Error {
+        reason: reason.into(),
+        what: what.to_owned(),
+        why: failure.why.clone(),
+        next: failure.next.clone(),
+        field: String::new(),
+        operation_id: 0,
+    }
+}

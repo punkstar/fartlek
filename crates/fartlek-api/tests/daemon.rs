@@ -2,8 +2,11 @@
 
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
-use fartlek_api::daemon::v1::{GetInfoRequest, GetInfoResponse, Platform};
+use fartlek_api::daemon::v1::{
+    GetInfoRequest, GetInfoResponse, Platform, WatchOperationRequest, WatchOperationResponse,
+};
 use prost_types::Timestamp;
+use tokio_stream::Empty;
 use tonic::{Request, Response, Status};
 
 struct Daemon(GetInfoResponse);
@@ -15,6 +18,15 @@ impl DaemonService for Daemon {
         _request: Request<GetInfoRequest>,
     ) -> Result<Response<GetInfoResponse>, Status> {
         Ok(Response::new(self.0.clone()))
+    }
+
+    type WatchOperationStream = Empty<Result<WatchOperationResponse, Status>>;
+
+    async fn watch_operation(
+        &self,
+        _request: Request<WatchOperationRequest>,
+    ) -> Result<Response<Self::WatchOperationStream>, Status> {
+        Err(Status::unimplemented(""))
     }
 }
 

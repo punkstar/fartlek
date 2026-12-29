@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 use fartlek_api::daemon::v1::daemon_service_server::DaemonServiceServer;
+use fartlek_api::simulation::v1::simulation_service_server::SimulationServiceServer;
 use fartlek_platform::fake::FakePlatform;
 use fartlek_platform::{Platform, ProcessIds};
 use fartlek_store::Store;
@@ -15,10 +16,14 @@ use tokio::sync::oneshot;
 use tonic::transport::Server;
 
 mod access;
+mod api;
 mod error;
 mod files;
-mod info;
+mod follow;
 mod log;
+mod operations;
+mod pretend;
+mod problem;
 mod socket;
 
 pub use access::Caller;
@@ -26,8 +31,10 @@ pub use error::Error;
 pub use log::LogFormat;
 
 use access::Gate;
+use api::Api;
 use files::Lock;
-use info::Info;
+use operations::{Kinds, Operations};
+use pretend::Pretender;
 use socket::SocketFile;
 
 /// How long calls in progress get to finish once the daemon is told to stop.
@@ -97,9 +104,11 @@ fn stop_signal() -> io::Result<impl Future<Output = ()>> {
 pub struct Daemon {
     listener: UnixListener,
     socket: SocketFile,
-    store: Store,
+    operations: Operations,
     gate: Gate,
-    info: Info,
+    started_at: SystemTime,
+    /// Only in simulation mode.
+    pretender: Option<Pretender>,
     /// Last, so that it is let go of last: the next daemon may start once it is free.
     lock: Lock,
 }
@@ -120,17 +129,19 @@ impl Daemon {
         files::prepare_directories(&paths)?;
         let lock = Lock::take(&paths.state_dir)?;
         let store = Store::open(&paths.state_dir).await?;
+        let pretender = simulated.then(|| Pretender::new(&paths.state_dir));
+        let kinds = pretender.as_ref().map_or_else(Kinds::new, Pretender::kinds);
         let control_group = platform.accounts.control_group().await?;
         let (listener, socket) = socket::listen(&paths.socket, control_group.gid).await?;
+        // Last, because it starts to work.
+        let operations = Operations::resume(store, &kinds).await?;
         Ok(Self {
             listener,
             socket,
-            store,
+            operations,
             gate: Gate::new(platform.accounts),
-            info: Info {
-                simulated,
-                started_at,
-            },
+            started_at,
+            pretender,
             lock,
         })
     }
@@ -140,14 +151,16 @@ impl Daemon {
         let Self {
             listener,
             socket,
-            store,
+            operations,
             gate,
-            info,
+            started_at,
+            pretender,
             lock,
         } = self;
+        let simulated = pretender.is_some();
         tracing::info!(
             version = env!("CARGO_PKG_VERSION"),
-            simulated = info.simulated,
+            simulated,
             socket = &*socket.path().to_string_lossy(),
             "The daemon is listening."
         );
@@ -156,7 +169,14 @@ impl Daemon {
         // The gate goes around everything: a service added here is behind it too.
         let server = Server::builder()
             .layer(gate)
-            .add_service(DaemonServiceServer::new(info))
+            .add_service(DaemonServiceServer::new(Api {
+                simulated,
+                started_at,
+                operations: operations.clone(),
+            }))
+            .add_optional_service(pretender.map(|pretender| {
+                SimulationServiceServer::new(pretender.service(operations.clone()))
+            }))
             .serve_with_incoming_shutdown(socket::connections(listener), async {
                 // An error means the sender is gone, which is a reason to stop as well.
                 let _ = told.await;
@@ -168,15 +188,54 @@ impl Daemon {
             () = stop => {
                 tracing::info!("The daemon is stopping.");
                 let _ = tell_server.send(());
+                // Ends the calls that would go on for ever.
+                operations.begin_to_stop();
                 // A client that stays connected does not keep the daemon alive.
                 tokio::time::timeout(STOP_GRACE, server).await.unwrap_or(Ok(()))
             }
         };
 
         drop(socket);
-        drop(store);
+        operations.stop().await;
         result.map_err(|error| Error::failed("go on answering callers", error))?;
         tracing::info!("The daemon has stopped.");
         Ok(Stopped { _lock: lock })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fartlek_api::simulation::v1::StartPretendOperationRequest;
+    use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
+
+    /// Only root can start a daemon that is not simulated. For anyone else this one is
+    /// simulated without what a simulated daemon has more of.
+    #[tokio::test]
+    async fn dmn_4_a_daemon_that_is_not_simulated_cannot_be_asked_to_pretend() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = FakePlatform::new(dir.path()).unwrap();
+        fake.add_person_running_this();
+        let real = ProcessIds::current().is_root();
+        let mut daemon = Daemon::start(fake.platform(), !real).await.unwrap();
+        assert_eq!(daemon.pretender.is_none(), real);
+        daemon.pretender = None;
+        let (stop, stopped) = oneshot::channel::<()>();
+        let daemon = tokio::spawn(daemon.serve(async {
+            let _ = stopped.await;
+        }));
+
+        let socket = dir.path().join("daemon.sock");
+        let channel = fartlek_api::connect(&socket).await.unwrap();
+        let mut client = SimulationServiceClient::new(channel);
+        let request = StartPretendOperationRequest {
+            name: "a".to_owned(),
+            ..Default::default()
+        };
+        let refused = client.start_pretend_operation(request).await.unwrap_err();
+
+        assert_eq!(refused.code(), tonic::Code::Unimplemented);
+        stop.send(()).unwrap();
+        daemon.await.unwrap().unwrap();
     }
 }

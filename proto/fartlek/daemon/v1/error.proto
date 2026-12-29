@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package fartlek.daemon.v1;
+
+// Why a call or an operation failed.
+//
+// A call that fails carries one in its gRPC status: the status's details are a
+// google.rpc.Status, as usual, and this is the first of its details. The status's own
+// message says the same in one text.
+//
+// Two failures carry none. A caller who may not use the API is told PERMISSION_DENIED and
+// nothing more. A call the daemon does not know is answered with UNIMPLEMENTED.
+message Error {
+  // What to decide by. It is stable, and the sentences are not.
+  Reason reason = 1;
+
+  // For people. They read "Could not {what}, because {why}. {next}", and `next` is one or
+  // more whole sentences.
+  string what = 2;
+  string why = 3;
+  string next = 4;
+
+  // The request's field that is wrong. Set with REASON_INVALID_FIELD.
+  string field = 5;
+
+  // The operation that is in the way. Set with REASON_OPERATION_IN_PROGRESS, except when it
+  // is the daemon's own upkeep, which has no number.
+  uint64 operation_id = 6;
+}
+
+// Why something failed, for programs. A client that gets one it does not know treats it as
+// a plain failure and shows the sentences.
+enum Reason {
+  REASON_UNSPECIFIED = 0;
+
+  // A request's field has a value that cannot be used. Nothing was changed.
+  REASON_INVALID_FIELD = 1;
+
+  // Another operation is changing the same thing. Nothing was changed.
+  REASON_OPERATION_IN_PROGRESS = 2;
+
+  // There is no operation with that number. Finished ones are deleted after 7 days.
+  REASON_NO_SUCH_OPERATION = 3;
+
+  // The daemon is stopping. Operations in progress go on when it starts again.
+  REASON_DAEMON_STOPPING = 4;
+
+  // The daemon itself is wrong or broken. Its log says more.
+  REASON_INTERNAL = 5;
+
+  // A step of the operation could not do its work.
+  REASON_STEP_FAILED = 6;
+
+  // The operation needed a secret, such as a registration token, and the daemon that held
+  // it stopped. Running the command again starts it with a new one.
+  REASON_SECRET_LOST = 7;
+
+  // An older or newer daemon started the operation, and this one does not know it.
+  REASON_UNKNOWN_OPERATION = 8;
+
+  // The client did not read a stream fast enough. Asking again starts with the current
+  // state.
+  REASON_FELL_BEHIND = 9;
+}
