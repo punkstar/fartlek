@@ -38,6 +38,31 @@ If you must stop before the item is done, push what you have, write the handoff 
 leave the pull request as a draft, and stop. Whoever picks it up needs the pull request
 and nothing else.
 
+### When the item is in the stack
+
+The MVP is built as one stack ([D-012](specs/decisions.md)). The stack's order is in
+[specs/plan.md](specs/plan.md). For an item in the stack, the steps above change in four
+ways:
+
+- **Step 1.** Its dependencies need not have merged. They must be below it in the stack.
+- **Step 3.** The pace limit does not apply.
+- **Step 4.** Branch from the branch of the item below it, not from `main`. If you were
+  not told which branch that is, find the open pull request of the item below and use its
+  head branch.
+- **Step 5.** The draft pull request's base is that same branch, not `main`.
+
+Never force-push a branch in the stack, and never rebase one. To bring in a fix from
+below, merge the branch below into yours.
+
+### Opening a pull request from a cloud session
+
+`gh pr create` does not work in cloud sessions. Use the REST API:
+
+- Open a draft:
+  `gh api repos/punkstar/fartlek/pulls -f title='<title>' -f head='<branch>' -f base='<base>' -F body=@<file> -F draft=true`
+- Change the description: `gh api -X PATCH repos/punkstar/fartlek/pulls/<n> -F body=@<file>`
+- Mark it ready: `gh api -X POST repos/punkstar/fartlek/pulls/<n>/ccr/ready_for_review`
+
 ## What a pull request says
 
 ```
