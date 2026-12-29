@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::Status;
 
-use crate::operations::{Change, End, Subscription};
+use crate::hub::{Change, End, Subscription};
 use crate::problem::Problem;
 use crate::socket::Peer;
 
@@ -102,6 +102,7 @@ mod tests {
         let (end, has_ended) = oneshot::channel();
         let subscription = Subscription {
             operations: vec![],
+            runners: vec![],
             changes,
             end: has_ended,
         };

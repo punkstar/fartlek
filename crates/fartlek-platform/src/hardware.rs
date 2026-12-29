@@ -7,6 +7,19 @@ pub trait Hardware: Send + Sync {
     /// Its operating system and processor, which decide what GitHub's runner has to be built
     /// for (RUN-10).
     fn kind(&self) -> Result<MachineKind>;
+
+    /// How many processor cores it has: how many things it can do at once (RUN-93).
+    fn cores(&self) -> Result<u32>;
+}
+
+/// How many cores the system lets this program use, which is all of them unless somebody set
+/// a limit.
+pub(crate) fn native_cores() -> Result<u32> {
+    let cores = std::thread::available_parallelism().map_err(|error| Error::Failed {
+        what: "count this machine's processor cores".to_owned(),
+        why: error.to_string(),
+    })?;
+    Ok(u32::try_from(cores.get()).unwrap_or(u32::MAX))
 }
 
 /// The kind of machine this program was built for.

@@ -13,15 +13,14 @@ use fartlek_store::Store;
 use tokio::sync::{mpsc, watch};
 
 mod claims;
-mod hub;
 #[cfg(test)]
 mod tests;
 mod work;
 
 pub use claims::{Claim, Claims, Taken};
-pub use hub::{Change, End, Hub, Subscription};
 pub use work::{Kinds, Work};
 
+use crate::hub::Hub;
 use crate::problem::Problem;
 
 /// How long the daemon waits before it tries again to store a record: at first, and at most.
@@ -56,7 +55,12 @@ struct Job {
 
 impl Operations {
     /// Reads what the last daemon left, and goes on with what it had not finished (DMN-42).
-    pub async fn resume(store: Store, kinds: &Kinds) -> Result<Self, fartlek_store::Error> {
+    /// What it finds is announced through `hub`.
+    pub async fn resume(
+        store: Store,
+        hub: Hub,
+        kinds: &Kinds,
+    ) -> Result<Self, fartlek_store::Error> {
         let now = SystemTime::now();
         store
             .delete_operations_finished_before(now - KEPT_FOR)
@@ -89,9 +93,12 @@ impl Operations {
             }
         }
 
+        for operation in &operations {
+            hub.put(operation);
+        }
         let (alive, all_ended) = mpsc::channel(1);
         let this = Self(Arc::new(Inner {
-            hub: Hub::new(&operations),
+            hub,
             claims,
             last_id: AtomicU64::new(store.last_operation_id().await?),
             stopping: watch::Sender::new(false),

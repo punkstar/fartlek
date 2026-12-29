@@ -5,6 +5,16 @@ pub mod fartlek {
             include!("fartlek.daemon.v1.rs");
         }
     }
+    pub mod runners {
+        pub mod v1 {
+            include!("fartlek.runners.v1.rs");
+        }
+    }
+    pub mod secret {
+        pub mod v1 {
+            include!("fartlek.secret.v1.rs");
+        }
+    }
     pub mod simulation {
         pub mod v1 {
             include!("fartlek.simulation.v1.rs");

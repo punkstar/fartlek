@@ -125,7 +125,7 @@ fn generated_from(proto_dir: &Path) -> Result<Files, String> {
         .build_transport(false)
         .emit_rerun_if_changed(false)
         // `fartlek-api` writes this one by hand, so that it does not show the secret.
-        .skip_debug([".fartlek.daemon.v1.Secret"])
+        .skip_debug([".fartlek.secret.v1.Secret"])
         .out_dir(out.path())
         .include_file("mod.rs")
         .compile_with_config(config, &definitions, &[proto_dir.to_owned(), include])

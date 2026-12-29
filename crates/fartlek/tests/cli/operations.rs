@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::{
-    Error, GetInfoRequest, Operation, OperationState, Reason, Secret, StepState,
-    WatchOperationRequest, WatchOperationResponse, WatchRequest, WatchResponse,
-    watch_response::Event,
+    Error, GetInfoRequest, Operation, OperationState, Reason, StepState, WatchOperationRequest,
+    WatchOperationResponse, WatchRequest, WatchResponse, watch_response::Event,
 };
+use fartlek_api::secret::v1::Secret;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
 use fartlek_api::simulation::v1::{Hold, Moment, StartPretendOperationRequest};
 use rustix::process::Signal;

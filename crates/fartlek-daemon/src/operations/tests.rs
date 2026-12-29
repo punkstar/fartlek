@@ -1,4 +1,5 @@
 use super::*;
+use crate::hub::Change;
 use fartlek_core::operation::{Failure, Plan, Reason, StepPlan, StepState, Subject, SubjectKind};
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
@@ -65,7 +66,9 @@ fn kinds() -> Kinds {
 
 async fn open(dir: &TempDir, kinds: &Kinds) -> Operations {
     let store = Store::open(dir.path()).await.unwrap();
-    Operations::resume(store, kinds).await.unwrap()
+    Operations::resume(store, Hub::new(vec![]), kinds)
+        .await
+        .unwrap()
 }
 
 async fn finished(operations: &Operations, id: u64) -> Operation {

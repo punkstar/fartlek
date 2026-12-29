@@ -8,7 +8,7 @@ pub struct StartPretendOperationRequest {
     pub name: ::prost::alloc::string::String,
     /// If it is set, the steps up to and including "register" need it.
     #[prost(message, optional, tag = "2")]
-    pub secret: ::core::option::Option<super::super::daemon::v1::Secret>,
+    pub secret: ::core::option::Option<super::super::secret::v1::Secret>,
     /// How long each step takes, at most 60000.
     #[prost(uint32, tag = "3")]
     pub step_milliseconds: u32,
@@ -33,6 +33,27 @@ pub struct Hold {
 pub struct StartPretendOperationResponse {
     #[prost(uint64, tag = "1")]
     pub operation_id: u64,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AddPretendRunnerRequest {
+    #[prost(message, optional, tag = "1")]
+    pub identity: ::core::option::Option<super::super::runners::v1::RunnerIdentity>,
+    #[prost(message, optional, tag = "2")]
+    pub settings: ::core::option::Option<super::super::runners::v1::RunnerSettings>,
+    /// Its `why` counts only for a runner that has failed, and its `way_out` never does. Without
+    /// `since` the runner has just entered its state.
+    #[prost(message, optional, tag = "3")]
+    pub status: ::core::option::Option<super::super::runners::v1::RunnerStatus>,
+    #[prost(uint32, tag = "4")]
+    pub registrations: u32,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AddPretendRunnerResponse {
+    /// The runner as it is recorded.
+    #[prost(message, optional, tag = "1")]
+    pub runner: ::core::option::Option<super::super::runners::v1::Runner>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -275,6 +296,38 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Makes the record of a runner, in any state, and nothing else: nothing is installed,
+        /// registered or started. A real daemon has no such call, because there nothing would ever
+        /// come of the record.
+        pub async fn add_pretend_runner(
+            &mut self,
+            request: impl tonic::IntoRequest<super::AddPretendRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::AddPretendRunnerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/AddPretendRunner",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "AddPretendRunner",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
         /// github.com or the person's own token.
         pub async fn get_fake_github(
@@ -361,6 +414,16 @@ pub mod simulation_service_server {
             request: tonic::Request<super::StartPretendOperationRequest>,
         ) -> std::result::Result<
             tonic::Response<super::StartPretendOperationResponse>,
+            tonic::Status,
+        >;
+        /// Makes the record of a runner, in any state, and nothing else: nothing is installed,
+        /// registered or started. A real daemon has no such call, because there nothing would ever
+        /// come of the record.
+        async fn add_pretend_runner(
+            &self,
+            request: tonic::Request<super::AddPretendRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::AddPretendRunnerResponse>,
             tonic::Status,
         >;
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
@@ -493,6 +556,55 @@ pub mod simulation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = StartPretendOperationSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/AddPretendRunner" => {
+                    #[allow(non_camel_case_types)]
+                    struct AddPretendRunnerSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::AddPretendRunnerRequest>
+                    for AddPretendRunnerSvc<T> {
+                        type Response = super::AddPretendRunnerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::AddPretendRunnerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::add_pretend_runner(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = AddPretendRunnerSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

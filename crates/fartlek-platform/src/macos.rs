@@ -29,6 +29,10 @@ impl Hardware for MacOs {
     fn kind(&self) -> Result<MachineKind> {
         hardware::native()
     }
+
+    fn cores(&self) -> Result<u32> {
+        hardware::native_cores()
+    }
 }
 
 impl Keychain for MacOs {

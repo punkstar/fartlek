@@ -62,6 +62,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     match call {
         Call::Paths => platform.layout.paths().map(drop),
         Call::MachineKind => platform.hardware.kind().map(drop),
+        Call::Cores => platform.hardware.cores().map(drop),
         Call::User => platform.accounts.user("ci").await.map(drop),
         Call::UserById => platform.accounts.user_by_id(0).await.map(drop),
         Call::ControlGroup => platform.accounts.control_group().await.map(drop),
@@ -81,9 +82,10 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 12] = [
+const EVERY_CALL: [Call; 13] = [
     Call::Paths,
     Call::MachineKind,
+    Call::Cores,
     Call::User,
     Call::UserById,
     Call::ControlGroup,
@@ -383,4 +385,13 @@ fn run_10_it_is_a_mac_with_apple_silicon_until_told_otherwise() {
         fake.set_kind(kind);
         assert_eq!(hardware.kind(), Ok(kind));
     }
+}
+
+#[test]
+fn run_93_it_has_eight_cores_until_told_otherwise() {
+    let (_dir, fake) = machine();
+    let hardware = fake.platform().hardware;
+    assert_eq!(hardware.cores(), Ok(8));
+    fake.set_cores(2);
+    assert_eq!(hardware.cores(), Ok(2));
 }

@@ -1,0 +1,276 @@
+//! `fartlek.runners.v1`: the runners the daemon has a record of.
+//!
+//! Nothing here makes a runner of a record. A real daemon has no way to record one yet: only
+//! the simulation's service and a new pretend machine add any.
+
+use fartlek_api::runners::v1 as api;
+use fartlek_api::runners::v1::runners_service_server::RunnersService;
+use fartlek_api::runners::v1::target::Kind;
+use fartlek_core::operation::RequestedBy;
+use fartlek_core::runner::{
+    AccountName, Blocked, Failed, GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings,
+    State,
+};
+use fartlek_core::{Host, Invalid, Organisation, Repository, Target};
+use fartlek_store::Store;
+use tonic::{Request, Response, Status};
+
+use crate::hub::Hub;
+use crate::problem::Problem;
+
+/// Every runner of this daemon. Clones are the same ones.
+#[derive(Clone)]
+pub struct Runners {
+    store: Store,
+    hub: Hub,
+}
+
+impl Runners {
+    pub fn new(store: Store, hub: Hub) -> Self {
+        Self { store, hub }
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// Records a new runner for someone. Its name must be free (RUN-1).
+    pub async fn add(&self, runner: Runner, requested_by: RequestedBy) -> Result<Runner, Problem> {
+        let this = self.clone();
+        // In a task of its own, because this future is dropped when the caller hangs up. What
+        // was stored must also be announced.
+        let added = tokio::spawn(async move {
+            if !this.record(runner.clone()).await? {
+                return Err(runner.name().taken().into());
+            }
+            tracing::info!(
+                runner = %runner.name(),
+                uid = requested_by.uid,
+                user = requested_by.name,
+                "A runner was recorded."
+            );
+            Ok(runner)
+        });
+        // It fails only if it panicked or if the daemon is going away.
+        added.await.unwrap_or(Err(Problem::Mistake))
+    }
+
+    /// Stores a new runner and then announces it. Returns `false` if its name is taken.
+    pub async fn record(&self, runner: Runner) -> Result<bool, fartlek_store::Error> {
+        let added = self.store.add_runner(&runner).await?;
+        if added {
+            self.hub.put_runner(runner);
+        }
+        Ok(added)
+    }
+}
+
+#[tonic::async_trait]
+impl RunnersService for Runners {
+    async fn list_runners(
+        &self,
+        _request: Request<api::ListRunnersRequest>,
+    ) -> Result<Response<api::ListRunnersResponse>, Status> {
+        let runners = self.hub.runners();
+        Ok(Response::new(api::ListRunnersResponse {
+            runners: runners.iter().map(|runner| to_api(runner)).collect(),
+        }))
+    }
+
+    async fn get_runner(
+        &self,
+        request: Request<api::GetRunnerRequest>,
+    ) -> Result<Response<api::GetRunnerResponse>, Status> {
+        let name = request.into_inner().name;
+        let runner = self.hub.runner(&name);
+        let runner = runner
+            .ok_or_else(|| Problem::NoSuchRunner.status(&format!("find the runner {name:?}")))?;
+        Ok(Response::new(api::GetRunnerResponse {
+            runner: Some(to_api(&runner)),
+        }))
+    }
+}
+
+/// Checks what a request says a new runner is (RUN-1, RUN-2).
+pub fn identity(identity: &api::RunnerIdentity) -> Result<Identity, Invalid> {
+    let given = |text: &'_ str| (!text.is_empty()).then(|| text.to_owned());
+    Identity::new(
+        RunnerName::parse(&identity.name)?,
+        target(identity.target.as_ref())?,
+        AccountName::parse(&identity.account)?,
+        given(&identity.group)
+            .map(|group| GroupName::parse(&group))
+            .transpose()?,
+        given(&identity.pool)
+            .map(|pool| PoolName::parse(&pool))
+            .transpose()?,
+    )
+}
+
+fn target(target: Option<&api::Target>) -> Result<Target, Invalid> {
+    let missing = || Invalid {
+        field: "target",
+        why: "it does not say what to register the runner with".to_owned(),
+        next: "Name a repository or an organisation.".to_owned(),
+    };
+    let target = target.ok_or_else(missing)?;
+    Host::named(&target.host)?;
+    match target.kind.as_ref().ok_or_else(missing)? {
+        Kind::Repository(text) => Repository::parse(text).map(Target::Repository),
+        Kind::Organisation(text) => Organisation::parse(text).map(Target::Organisation),
+    }
+}
+
+/// Checks what a request wants of a runner (RUN-3, RUN-4).
+pub fn settings(settings: &api::RunnerSettings) -> Result<Settings, Invalid> {
+    let run = match settings.run() {
+        api::Run::Running => Run::Running,
+        api::Run::Stopped => Run::Stopped,
+        api::Run::Unspecified => {
+            return Err(Invalid {
+                field: "run",
+                why: "it does not say whether the runner should run".to_owned(),
+                next: "Say that it should be running or stopped.".to_owned(),
+            });
+        }
+    };
+    let env = settings.env.iter().map(|(name, value)| (&**name, &**value));
+    Settings::new(settings.labels.iter().map(String::as_str), env, run)
+}
+
+pub fn to_api(runner: &Runner) -> api::Runner {
+    let text = |text: Option<&str>| text.unwrap_or_default().to_owned();
+    let identity = runner.identity();
+    let (host, kind) = match identity.target() {
+        Target::Repository(to) => (to.host(), Kind::Repository(to.to_string())),
+        Target::Organisation(to) => (to.host(), Kind::Organisation(to.to_string())),
+    };
+    let run = match runner.settings.run {
+        Run::Running => api::Run::Running,
+        Run::Stopped => api::Run::Stopped,
+    };
+    let labels = runner.settings.labels.iter();
+    let env = runner.settings.env.iter();
+    api::Runner {
+        identity: Some(api::RunnerIdentity {
+            name: identity.name().to_string(),
+            target: Some(api::Target {
+                host: host.name().to_owned(),
+                kind: Some(kind),
+            }),
+            account: identity.account().to_string(),
+            group: text(identity.group().map(GroupName::as_str)),
+            pool: text(identity.pool().map(PoolName::as_str)),
+        }),
+        settings: Some(api::RunnerSettings {
+            labels: labels.map(ToString::to_string).collect(),
+            env: env
+                .map(|(name, value)| (name.to_string(), value.clone()))
+                .collect(),
+            run: run.into(),
+        }),
+        status: Some(status(runner)),
+        registrations: runner.registrations,
+    }
+}
+
+fn status(runner: &Runner) -> api::RunnerStatus {
+    let state = runner.state();
+    let mut blocked_reason = api::BlockedReason::Unspecified;
+    let mut failed_reason = api::FailedReason::Unspecified;
+    let in_api = match state {
+        State::Installing => api::RunnerState::Installing,
+        State::Registering => api::RunnerState::Registering,
+        State::Stopped => api::RunnerState::Stopped,
+        State::Starting => api::RunnerState::Starting,
+        State::Idle => api::RunnerState::Idle,
+        State::Busy { .. } => api::RunnerState::Busy,
+        State::Draining { .. } => api::RunnerState::Draining,
+        State::Blocked(reason) => {
+            blocked_reason = match reason {
+                Blocked::StorageUnavailable => api::BlockedReason::StorageUnavailable,
+                Blocked::AccountMissing => api::BlockedReason::AccountMissing,
+                Blocked::SessionRequired => api::BlockedReason::SessionRequired,
+            };
+            api::RunnerState::Blocked
+        }
+        State::Failed { reason, .. } => {
+            failed_reason = match reason {
+                Failed::InstallationFailed => api::FailedReason::InstallationFailed,
+                Failed::RegistrationRefused => api::FailedReason::RegistrationRefused,
+                Failed::RegistrationInterrupted => api::FailedReason::RegistrationInterrupted,
+                Failed::RegistrationLost => api::FailedReason::RegistrationLost,
+                Failed::KeepsDying => api::FailedReason::KeepsDying,
+            };
+            api::RunnerState::Failed
+        }
+        State::Removing => api::RunnerState::Removing,
+    };
+    let way_out = runner.way_out();
+    api::RunnerStatus {
+        state: in_api.into(),
+        since: Some(runner.since().into()),
+        job: state.job().unwrap_or_default().to_owned(),
+        blocked_reason: blocked_reason.into(),
+        failed_reason: failed_reason.into(),
+        why: state.why().unwrap_or_default().to_owned(),
+        way_out: Some(api::WayOut {
+            advice: way_out.advice,
+            command: way_out.command,
+        }),
+    }
+}
+
+/// `registration-lost` for `FAILED_REASON_REGISTRATION_LOST`: the name that the rest of
+/// Fartlek uses.
+pub fn word(name: &str, prefix: &str) -> String {
+    let word = name.strip_prefix(prefix).unwrap_or(name);
+    word.to_lowercase().replace('_', "-")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A value for every state and reason, which `status` maps by hand.
+    #[test]
+    fn run_5_the_api_calls_each_state_and_reason_by_its_name() {
+        let web = api::RunnerIdentity {
+            name: "web".to_owned(),
+            target: Some(api::Target {
+                host: "github.com".to_owned(),
+                kind: Some(Kind::Repository("acme/web".to_owned())),
+            }),
+            account: "ci".to_owned(),
+            ..Default::default()
+        };
+        let web = identity(&web).unwrap();
+        let wanted = Settings::new([], [], Run::Running).unwrap();
+        let names = [
+            ("installing", None),
+            ("registering", None),
+            ("stopped", None),
+            ("starting", None),
+            ("idle", None),
+            ("busy", None),
+            ("draining", None),
+            ("removing", None),
+        ];
+        let blocked = Blocked::ALL.map(|reason| ("blocked", Some(reason.name())));
+        let failed = Failed::ALL.map(|reason| ("failed", Some(reason.name())));
+        for (name, reason) in names.into_iter().chain(blocked).chain(failed) {
+            let text = || Some("text".to_owned());
+            let state = State::from_parts(name, reason, text(), text()).unwrap();
+            let now = std::time::SystemTime::now();
+            let runner = Runner::new(web.clone(), wanted.clone(), state, now, 0);
+            let status = to_api(&runner).status.unwrap();
+            assert_eq!(word(status.state().as_str_name(), "RUNNER_STATE_"), name);
+            let reasons = [
+                word(status.blocked_reason().as_str_name(), "BLOCKED_REASON_"),
+                word(status.failed_reason().as_str_name(), "FAILED_REASON_"),
+            ];
+            let expected = reason.unwrap_or("unspecified");
+            assert!(reasons.contains(&expected.to_owned()), "{reasons:?}");
+        }
+    }
+}

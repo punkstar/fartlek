@@ -32,6 +32,10 @@ impl Hardware for Linux {
     fn kind(&self) -> Result<MachineKind> {
         hardware::native()
     }
+
+    fn cores(&self) -> Result<u32> {
+        hardware::native_cores()
+    }
 }
 
 /// Linux may have no keychain, so a token is saved in a file only the user can read (GH-3).

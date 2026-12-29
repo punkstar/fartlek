@@ -61,4 +61,7 @@ enum Reason {
   // The client did not read a stream fast enough. Asking again starts with the current
   // state.
   REASON_FELL_BEHIND = 9;
+
+  // There is no runner with that name.
+  REASON_NO_SUCH_RUNNER = 10;
 }

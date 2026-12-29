@@ -6,7 +6,7 @@ mod client;
 mod error;
 #[rustfmt::skip]
 mod generated;
-mod secret;
+mod secret_debug;
 
 pub use client::{ConnectError, connect};
 pub use generated::fartlek::*;

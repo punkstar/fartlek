@@ -19,6 +19,11 @@ fn run_10_this_machine_is_of_the_kind_this_was_built_for() {
     assert_eq!(kind.ends_with("-arm64"), arm, "{kind}");
 }
 
+#[test]
+fn run_93_this_machine_has_at_least_one_core() {
+    assert!(native().hardware.cores().unwrap() > 0);
+}
+
 #[tokio::test]
 async fn the_other_calls_say_that_they_are_not_implemented() {
     let platform = native();

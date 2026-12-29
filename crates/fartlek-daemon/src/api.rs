@@ -14,14 +14,16 @@ use tonic::{Request, Response, Status};
 
 use crate::access::Caller;
 use crate::follow::{Messages, Tell, follow};
-use crate::operations::{Change, Operations};
+use crate::hub::{Change, Hub};
 use crate::problem::Problem;
+use crate::runners;
 
 /// Answers for the daemon itself.
 pub struct Api {
     pub simulated: bool,
     pub started_at: SystemTime,
-    pub operations: Operations,
+    pub processor_cores: u32,
+    pub hub: Hub,
 }
 
 #[tonic::async_trait]
@@ -40,6 +42,7 @@ impl DaemonService for Api {
             platform: platform.into(),
             simulated: self.simulated,
             started_at: Some(self.started_at.into()),
+            processor_cores: self.processor_cores,
         }))
     }
 
@@ -52,7 +55,7 @@ impl DaemonService for Api {
         const WHAT: &str = "follow the operation";
         let peer = request.extensions().get().cloned();
         let id = request.into_inner().operation_id;
-        let subscription = self.operations.hub().subscribe();
+        let subscription = self.hub.subscribe();
         let now = subscription.operations.iter().find(|now| now.id == id);
         let now = now.ok_or_else(|| Problem::NoSuchOperation(id).status(WHAT))?;
         let tell = move |operation: Arc<Operation>| {
@@ -75,7 +78,7 @@ impl DaemonService for Api {
             subscription,
             move |change| match change {
                 Change::Operation(operation) => tell(operation),
-                Change::OperationDeleted(_) => Tell::Nothing,
+                Change::OperationDeleted(_) | Change::Runner(_) => Tell::Nothing,
             },
         )))
     }
@@ -89,10 +92,12 @@ impl DaemonService for Api {
         use api::watch_response::Event;
         let tell = |event| Tell::This(api::WatchResponse { event: Some(event) });
         let peer = request.extensions().get().cloned();
-        let mut subscription = self.operations.hub().subscribe();
+        let mut subscription = self.hub.subscribe();
         let operations = std::mem::take(&mut subscription.operations).into_iter();
+        let runners = std::mem::take(&mut subscription.runners).into_iter();
         let snapshot = operations
             .map(|now| Event::Operation(operation(&now)))
+            .chain(runners.map(|now| Event::Runner(runners::to_api(&now))))
             .chain([Event::SnapshotComplete(api::SnapshotComplete {})]);
         Ok(Response::new(follow(
             "go on watching",
@@ -103,6 +108,7 @@ impl DaemonService for Api {
                 tell(match change {
                     Change::Operation(now) => Event::Operation(operation(&now)),
                     Change::OperationDeleted(id) => Event::DeletedOperationId(id),
+                    Change::Runner(now) => Event::Runner(runners::to_api(&now)),
                 })
             },
         )))
