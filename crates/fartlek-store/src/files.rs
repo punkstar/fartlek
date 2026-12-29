@@ -81,7 +81,7 @@ fn keep_copy(state_dir: &Path, unfinished: &Path, schema: u32) -> io::Result<()>
     )?;
     File::open(state_dir)?.sync_all()?;
 
-    // An update that keeps failing takes the same copy at every start. Without this, those
+    // An upgrade that keeps failing takes the same copy at every start. Without this, those
     // would push out the older ones.
     let (same, mut older): (Vec<_>, Vec<_>) =
         copies.drain(..).partition(|copy| copy.schema == schema);

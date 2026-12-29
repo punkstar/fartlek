@@ -34,8 +34,8 @@ pub fn refuse_newer(connection: &Connection, path: &Path, migrations: &[&str]) -
     Ok(())
 }
 
-/// Runs the migrations that have not run yet, each in a transaction of its own and each
-/// after a copy (DMN-71, DMN-72).
+/// Runs the migrations that have not run yet, each in a transaction of its own (DMN-71). If
+/// there are any, the database is copied once, before the first of them (DMN-72).
 ///
 /// Foreign keys must be off. SQLite cannot turn them off inside a transaction, and a
 /// migration that rebuilds a table needs them off. They are checked before each commit.
@@ -56,10 +56,10 @@ pub fn migrate(connection: &mut Connection, state_dir: &Path, migrations: &[&str
     // A database that is only now being created has nothing in it to copy.
     let new = current == 0 && is_empty(connection).map_err(unreadable)?;
 
+    if !new && current < migrations.len() as u32 {
+        files::copy_database(state_dir, connection, current)?;
+    }
     for (number, sql) in (1..).zip(migrations).skip(current as usize) {
-        if !new {
-            files::copy_database(state_dir, connection, number - 1)?;
-        }
         let broken_links = run(connection, number, sql).map_err(|error| failed(number, &error))?;
         if broken_links > 0 {
             let why = format!("{broken_links} rows would point at rows that do not exist");

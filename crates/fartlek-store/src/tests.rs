@@ -12,6 +12,7 @@ const TWO: &str = "INSERT INTO fruit VALUES ('banana');";
 const THREE: &str = "INSERT INTO fruit VALUES ('cherry');";
 const FOUR: &str = "INSERT INTO fruit VALUES ('damson');";
 const FIVE: &str = "INSERT INTO fruit VALUES ('elderberry');";
+const SIX: &str = "INSERT INTO fruit VALUES ('fig');";
 const BROKEN: &str = "INSERT INTO fruit VALUES ('bad'); INSERT INTO nowhere VALUES (1);";
 
 async fn fruit(store: &Store) -> Vec<String> {
@@ -181,7 +182,7 @@ async fn dmn_71_a_migration_cannot_leave_rows_that_point_at_nothing() {
 }
 
 #[tokio::test]
-async fn dmn_72_a_copy_is_taken_before_each_migration_and_three_are_kept() {
+async fn dmn_72_one_copy_is_taken_before_each_upgrade_and_three_are_kept() {
     let dir = TempDir::new().unwrap();
     // A database that is being created has nothing to copy.
     let store = Store::open_with(dir.path(), &[ONE]).await.unwrap();
@@ -201,23 +202,37 @@ async fn dmn_72_a_copy_is_taken_before_each_migration_and_three_are_kept() {
     Store::open_with(dir.path(), &[ONE, TWO]).await.unwrap();
     assert_eq!(copies(&dir), ["store.db.copy-1-v1"]);
 
+    // Several migrations in one start are one upgrade: one copy, from before the first.
+    Store::open_with(dir.path(), &[ONE, TWO, THREE, FOUR])
+        .await
+        .unwrap();
+    assert_eq!(copies(&dir), ["store.db.copy-1-v1", "store.db.copy-2-v2"]);
+    let copy = Connection::open(dir.path().join("store.db.copy-2-v2")).unwrap();
+    assert_eq!(names(&copy).unwrap(), ["apple", "banana", "zucchini"]);
+    drop(copy);
+
     Store::open_with(dir.path(), &[ONE, TWO, THREE, FOUR, FIVE])
+        .await
+        .unwrap();
+    Store::open_with(dir.path(), &[ONE, TWO, THREE, FOUR, FIVE, SIX])
         .await
         .unwrap();
     assert_eq!(
         copies(&dir),
         [
             "store.db.copy-2-v2",
-            "store.db.copy-3-v3",
-            "store.db.copy-4-v4"
+            "store.db.copy-3-v4",
+            "store.db.copy-4-v5"
         ]
     );
 }
 
 #[tokio::test]
-async fn dmn_72_a_migration_that_keeps_failing_does_not_push_out_older_copies() {
+async fn dmn_72_an_upgrade_that_keeps_failing_does_not_push_out_older_copies() {
     let dir = TempDir::new().unwrap();
     Store::open_with(dir.path(), &[ONE]).await.unwrap();
+    Store::open_with(dir.path(), &[ONE, TWO]).await.unwrap();
+    // The first of these starts gets as far as THREE. The rest begin from there.
     for _ in 0..5 {
         let result = Store::open_with(dir.path(), &[ONE, TWO, THREE, BROKEN]).await;
         assert!(result.is_err());
@@ -227,7 +242,7 @@ async fn dmn_72_a_migration_that_keeps_failing_does_not_push_out_older_copies() 
         [
             "store.db.copy-1-v1",
             "store.db.copy-2-v2",
-            "store.db.copy-7-v3"
+            "store.db.copy-6-v3"
         ]
     );
 }
