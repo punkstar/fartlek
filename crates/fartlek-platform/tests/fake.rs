@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use fartlek_platform::fake::{Call, FakePlatform};
 use fartlek_platform::{
-    Command, Environment, Error, Output, RESTART_DELAY, Result, ServiceName, ServiceSpec,
-    ServiceState, ServiceStatus, User,
+    Command, Environment, Error, Output, ProcessIds, RESTART_DELAY, Result, ServiceName,
+    ServiceSpec, ServiceState, ServiceStatus, User,
 };
 use tempfile::TempDir;
 
@@ -348,4 +348,25 @@ fn secrets_do_not_show_in_debug_output() {
     let shown = format!("{command:?} {:?}", printed("hunter2"));
     assert!(shown.contains("ACTIONS_RUNNER_INPUT_TOKEN"), "{shown}");
     assert!(!shown.contains("hunter2"), "{shown}");
+}
+
+#[tokio::test]
+async fn the_person_running_the_simulation_is_in_the_control_group() {
+    let (_dir, fake) = machine();
+    let accounts = fake.platform().accounts;
+    let ids = ProcessIds::current();
+    if !ids.is_root() {
+        assert_eq!(accounts.user_by_id(ids.uid).await, Ok(None));
+    }
+
+    fake.add_person_running_this();
+
+    let person = accounts.user_by_id(ids.uid).await;
+    let person = person.expect("an answer").expect("the person");
+    assert!(person.in_control_group);
+    assert_eq!(person.is_root(), ids.is_root());
+    let root = accounts.user("root").await.expect("an answer");
+    assert!(root.expect("root").is_root());
+    let group = accounts.control_group().await.expect("the control group");
+    assert_eq!(group.gid, ids.gid);
 }

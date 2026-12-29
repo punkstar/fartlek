@@ -14,6 +14,7 @@ mod accounts;
 mod error;
 mod exec;
 mod layout;
+mod process;
 mod supervisor;
 
 pub mod fake;
@@ -26,6 +27,7 @@ pub use accounts::{Accounts, Group, User};
 pub use error::{Error, Result};
 pub use exec::{Command, Environment, Exec, Output};
 pub use layout::{Layout, Paths};
+pub use process::{OperatingSystem, ProcessIds};
 pub use supervisor::{
     RESTART_DELAY, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor,
 };
