@@ -12,6 +12,7 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 mod error;
 mod files;
+mod operations;
 mod schema;
 #[cfg(test)]
 mod tests;
@@ -75,10 +76,6 @@ impl Store {
     /// returns, the change survives the daemon being killed.
     ///
     /// `what` completes "Could not …" for a person.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is stored until F-007 adds operations")
-    )]
     async fn write<T: Send + 'static>(
         &self,
         what: &'static str,
