@@ -1,9 +1,13 @@
 //! The platform seam: the only code that calls operating-system facilities for accounts,
-//! services, mounts and sessions.
+//! services, mounts, sessions and saved secrets.
 //!
 //! The daemon holds a [`Platform`] and never asks which one it is. [`native`] gives the
 //! one for this machine. [`fake::FakePlatform`] gives a pretend machine, which is what
 //! simulation mode and most tests run against.
+//!
+//! The [`Keychain`] is not part of a [`Platform`]. It is for the person at the keyboard, whose
+//! client gets it from [`keychain`]. The daemon keeps no GitHub credential (D-007), so it is not
+//! given a place for one.
 //!
 //! What a trait's documentation promises holds for every implementation, so the daemon can
 //! be proven against the fake.
@@ -13,9 +17,11 @@ use std::sync::Arc;
 mod accounts;
 mod error;
 mod exec;
+mod keychain;
 mod layout;
 mod process;
 mod supervisor;
+mod token_file;
 
 pub mod fake;
 #[cfg(target_os = "linux")]
@@ -26,6 +32,7 @@ pub mod macos;
 pub use accounts::{Accounts, Group, User};
 pub use error::{Error, Result};
 pub use exec::{Command, Environment, Exec, Output};
+pub use keychain::{Keychain, Place};
 pub use layout::{Layout, Paths};
 pub use process::{OperatingSystem, ProcessIds};
 pub use supervisor::{
@@ -67,6 +74,18 @@ pub fn native() -> Platform {
 #[cfg(target_os = "linux")]
 pub fn native() -> Platform {
     Platform::from_one(linux::Linux)
+}
+
+/// Where this machine keeps secrets for the person who runs this program.
+#[cfg(target_os = "macos")]
+pub fn keychain() -> impl Keychain {
+    macos::MacOs
+}
+
+/// Where this machine keeps secrets for the person who runs this program.
+#[cfg(target_os = "linux")]
+pub fn keychain() -> impl Keychain {
+    linux::Linux
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

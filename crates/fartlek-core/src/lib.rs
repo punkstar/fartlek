@@ -5,7 +5,9 @@ pub mod operation;
 pub mod pretend;
 mod secret;
 mod target;
+mod token;
 
 pub use invalid::Invalid;
 pub use secret::Secret;
 pub use target::{Host, Organisation, Repository, Target};
+pub use token::{NotAToken, looks_like_token, parse_token};

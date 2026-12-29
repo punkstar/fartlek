@@ -43,3 +43,17 @@ async fn every_call_says_it_is_not_implemented() {
     assert_not_implemented(platform.supervisor.inspect(&name).await);
     assert_not_implemented(platform.supervisor.list().await);
 }
+
+/// GH-3: a token is never saved in a plain file on macOS, so until F-011b nothing saves one.
+#[cfg(target_os = "macos")]
+#[test]
+fn gh_3_macos_does_not_save_a_token_yet() {
+    use fartlek_platform::Keychain;
+
+    let keychain = fartlek_platform::keychain();
+    assert_not_implemented(keychain.place());
+    assert_not_implemented(keychain.load());
+    let token = fartlek_core::Secret::new("not-a-real-token".to_owned()).unwrap();
+    assert_not_implemented(keychain.save(&token));
+    assert_not_implemented(keychain.delete());
+}

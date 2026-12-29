@@ -13,9 +13,16 @@ use async_trait::async_trait;
 use tokio::time::Instant;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Layout, Output, Paths, Platform, ProcessIds,
+    Accounts, Command, Error, Exec, Group, Keychain, Layout, Output, Paths, Platform, ProcessIds,
     RESTART_DELAY, Result, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User,
+    token_file::TokenFile,
 };
+
+/// A keychain that is a file in this directory, so that a second one finds what a first one
+/// saved. Linux has the same, in the user's own directory.
+pub fn keychain(dir: &Path) -> impl Keychain + use<> {
+    TokenFile::at(dir.join("github-token"))
+}
 
 const FIRST_UID: u32 = 1001;
 const CONTROL_GROUP: &str = "fartlek";
