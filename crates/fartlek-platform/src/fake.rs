@@ -2,21 +2,29 @@
 //!
 //! Its users, services and programs exist only in memory. It never runs a program, and it
 //! refuses paths outside the one directory it is given, except for the names of programs.
+//!
+//! Directories that are given to a user are real ones in that directory. Whose they are is only
+//! written down beside them, because giving a real file away takes root.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::ffi::OsString;
+use std::fs::{self, DirBuilder};
 use std::future::Future;
+use std::io::ErrorKind;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use fartlek_core::package::MachineKind;
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Hardware, Keychain, Layout, OperatingSystem, Output,
-    Paths, Platform, ProcessIds, RESTART_DELAY, Result, ServiceName, ServiceSpec, ServiceState,
-    ServiceStatus, Supervisor, User, token_file::TokenFile,
+    Accounts, Command, Directories, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT,
+    OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result, ServiceName,
+    ServiceSpec, ServiceState, ServiceStatus, Supervisor, User, token_file::TokenFile,
 };
 
 /// A keychain that is a file in this directory, so that a second one finds what a first one
@@ -28,6 +36,13 @@ pub fn keychain(dir: &Path) -> impl Keychain + use<> {
 const FIRST_UID: u32 = 1001;
 const CONTROL_GROUP: &str = "fartlek";
 const CONTROL_GID: u32 = 900;
+
+/// The file that says which directory belongs to whom. A machine that is started again in the
+/// same directory reads it.
+const OWNERS: &str = "owners";
+
+/// How many programs it remembers for [`FakePlatform::ran`].
+const REMEMBERED: usize = 1000;
 
 /// The pretend machine. Clones are the same machine, so a test keeps one to change things
 /// behind the daemon's back, and the machine outlives a daemon that is restarted on it.
@@ -46,8 +61,26 @@ struct Machine {
     /// Whether the control group is the administrators' own, as on macOS.
     administrators_control: bool,
     programs: HashMap<PathBuf, Program>,
+    /// Programs that exist wherever a file with their name does.
+    scripts: HashMap<String, Program>,
+    ran: VecDeque<Ran>,
     services: BTreeMap<ServiceName, Service>,
+    /// The directories that were given to a user, by name. Any other belongs to root.
+    owners: BTreeMap<PathBuf, String>,
     faults: HashMap<Call, Fault>,
+    /// A fault for whichever call comes after this many others.
+    countdown: Option<(usize, Fault)>,
+}
+
+/// A program that was run. It leaves out the values in the environment, which can be secrets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ran {
+    pub user: String,
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+    /// The names of its environment variables, in order.
+    pub env: Vec<String>,
+    pub working_dir: PathBuf,
 }
 
 impl Default for Machine {
@@ -61,8 +94,12 @@ impl Default for Machine {
             control_gid: None,
             administrators_control: false,
             programs: HashMap::new(),
+            scripts: HashMap::new(),
+            ran: VecDeque::new(),
             services: BTreeMap::new(),
+            owners: BTreeMap::new(),
             faults: HashMap::new(),
+            countdown: None,
         }
     }
 }
@@ -83,10 +120,67 @@ enum Process {
     Dead { restarts_at: Instant },
 }
 
-#[derive(Clone, Copy)]
-enum Fault {
-    Next,
-    Always,
+/// When something goes wrong with a call. Whoever made it cannot tell which it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    /// Before it has done anything.
+    Before,
+    /// After it did all of its work.
+    After,
+}
+
+/// What goes wrong with a call.
+struct Fault {
+    when: When,
+    what: Trouble,
+    always: bool,
+}
+
+enum Trouble {
+    Fail,
+    /// It never returns. The sender says that it has got there.
+    Hang(Option<oneshot::Sender<Call>>),
+}
+
+/// What goes wrong with one call that was made.
+struct Planned {
+    call: Call,
+    trouble: Option<(When, Trouble)>,
+}
+
+impl Planned {
+    /// The trouble, if this is when it happens.
+    fn due(&mut self, now: When) -> Option<Trouble> {
+        let due = matches!(&self.trouble, Some((when, _)) if *when == now);
+        due.then(|| self.trouble.take())?
+            .map(|(_, trouble)| trouble)
+    }
+
+    fn error(&self) -> Error {
+        Error::Failed {
+            what: format!("do {:?}", self.call),
+            why: "the pretend machine was told to fail here".to_owned(),
+        }
+    }
+
+    async fn strike(&mut self, now: When) -> Result<()> {
+        match self.due(now) {
+            None => Ok(()),
+            Some(Trouble::Fail) => Err(self.error()),
+            Some(Trouble::Hang(reached)) => {
+                if let Some(reached) = reached {
+                    // Perhaps nobody waits for it any more.
+                    let _ = reached.send(self.call);
+                }
+                std::future::pending().await
+            }
+        }
+    }
+
+    /// The same for a call that cannot wait. It fails instead of hanging.
+    fn strike_now(&mut self, now: When) -> Result<()> {
+        self.due(now).map_or(Ok(()), |_| Err(self.error()))
+    }
 }
 
 /// Every call the platform seam has, for choosing which one fails.
@@ -98,6 +192,8 @@ pub enum Call {
     User,
     UserById,
     ControlGroup,
+    GiveDirectory,
+    RemoveDirectory,
     Run,
     CreateService,
     StartService,
@@ -122,6 +218,8 @@ impl FakePlatform {
             dir: std::path::absolute(dir).map_err(|error| failed(error.to_string()))?,
             machine: Arc::default(),
         };
+        let owners = fake.read_owners();
+        fake.machine().owners = owners.map_err(|error| failed(error.to_string()))?;
         fake.put_user(User {
             name: "root".to_owned(),
             uid: 0,
@@ -234,6 +332,30 @@ impl FakePlatform {
         self.machine().programs.insert(path.into(), program);
     }
 
+    /// The same for a program that comes with others in a package: it is wherever a file with
+    /// this name is, once a pretend program has written one. What is in the file does not
+    /// matter.
+    pub fn add_script<F, R>(&self, file_name: &str, program: F)
+    where
+        F: Fn(FakePlatform, Command) -> R + Send + Sync + 'static,
+        R: Future<Output = Output> + Send + 'static,
+    {
+        let program: Program =
+            Arc::new(move |machine, command| Box::pin(program(machine, command)));
+        let name = file_name.to_owned();
+        self.machine().scripts.insert(name, program);
+    }
+
+    /// Every program that was run, oldest first. It forgets the oldest after a thousand.
+    pub fn ran(&self) -> Vec<Ran> {
+        self.machine().ran.iter().cloned().collect()
+    }
+
+    /// Whose directory this is, if it was given to a user.
+    pub fn owner(&self, dir: &Path) -> Option<String> {
+        self.machine().owners.get(dir).cloned()
+    }
+
     /// What a service was created with.
     pub fn service(&self, name: &ServiceName) -> Option<ServiceSpec> {
         let machine = self.machine();
@@ -257,12 +379,31 @@ impl FakePlatform {
 
     /// Makes the next `call` fail, before it does anything. Later ones work.
     pub fn fail_next(&self, call: Call) {
-        self.machine().faults.insert(call, Fault::Next);
+        self.plan(call, When::Before, Trouble::Fail, false);
+    }
+
+    /// Makes the next `call` do its work and then fail all the same. Later ones work.
+    pub fn fail_next_after(&self, call: Call) {
+        self.plan(call, When::After, Trouble::Fail, false);
     }
 
     /// Makes every `call` fail, before it does anything, until [`recover`](Self::recover).
     pub fn fail_always(&self, call: Call) {
-        self.machine().faults.insert(call, Fault::Always);
+        self.plan(call, When::Before, Trouble::Fail, true);
+    }
+
+    /// Lets this many calls work, whichever they are, and makes the one after them fail. So a
+    /// test can break a piece of work at each of its calls, without knowing them.
+    pub fn fail_after_calls(&self, calls: usize, when: When) {
+        self.count_down(calls, when, Trouble::Fail);
+    }
+
+    /// The same, but the call never returns, so that the daemon can be stopped there as if it
+    /// had died. Says which call it was once it is reached.
+    pub fn hang_after_calls(&self, calls: usize, when: When) -> oneshot::Receiver<Call> {
+        let (reached, is_reached) = oneshot::channel();
+        self.count_down(calls, when, Trouble::Hang(Some(reached)));
+        is_reached
     }
 
     /// Makes `call` work again.
@@ -270,25 +411,94 @@ impl FakePlatform {
         self.machine().faults.remove(&call);
     }
 
+    /// Takes back a failure that was planned for after some calls. Returns whether it had not
+    /// happened yet.
+    pub fn forget_countdown(&self) -> bool {
+        self.machine().countdown.take().is_some()
+    }
+
+    fn plan(&self, call: Call, when: When, what: Trouble, always: bool) {
+        let fault = Fault { when, what, always };
+        self.machine().faults.insert(call, fault);
+    }
+
+    fn count_down(&self, calls: usize, when: When, what: Trouble) {
+        let always = false;
+        self.machine().countdown = Some((calls, Fault { when, what, always }));
+    }
+
     fn machine(&self) -> MutexGuard<'_, Machine> {
         // A test that panicked while holding the lock has already failed.
         self.machine.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts a call: the one place where a chosen failure happens.
-    fn call(&self, call: Call) -> Result<MutexGuard<'_, Machine>> {
+    /// Finds out what is to go wrong with a call that is being made.
+    fn planned(&self, call: Call) -> Planned {
         let mut machine = self.machine();
-        let fault = machine.faults.get(&call).copied();
-        if let Some(Fault::Next) = fault {
-            machine.faults.remove(&call);
-        }
-        match fault {
-            None => Ok(machine),
-            Some(_) => Err(Error::Failed {
-                what: format!("do {call:?}"),
-                why: "the pretend machine was told to fail here".to_owned(),
-            }),
-        }
+        let trouble = match machine.countdown.take() {
+            Some((0, fault)) => Some((fault.when, fault.what)),
+            Some((calls, fault)) => {
+                machine.countdown = Some((calls - 1, fault));
+                None
+            }
+            None => None,
+        };
+        let trouble = trouble.or_else(|| {
+            let fault = machine.faults.remove(&call)?;
+            let when = fault.when;
+            if fault.always {
+                machine.faults.insert(call, fault);
+                return Some((when, Trouble::Fail));
+            }
+            Some((when, fault.what))
+        });
+        Planned { call, trouble }
+    }
+
+    /// Makes a call. This and [`now`](Self::now) are where chosen failures happen.
+    async fn make<T>(&self, call: Call, work: impl Future<Output = Result<T>>) -> Result<T> {
+        let mut planned = self.planned(call);
+        planned.strike(When::Before).await?;
+        let done = work.await?;
+        planned.strike(When::After).await?;
+        Ok(done)
+    }
+
+    /// The same for a call that needs only the machine.
+    async fn make_on<T>(
+        &self,
+        call: Call,
+        work: impl FnOnce(&mut Machine) -> Result<T>,
+    ) -> Result<T> {
+        self.make(call, async { work(&mut self.machine()) }).await
+    }
+
+    /// The same for a call that cannot wait.
+    fn now<T>(&self, call: Call, work: impl FnOnce(&mut Machine) -> T) -> Result<T> {
+        let mut planned = self.planned(call);
+        planned.strike_now(When::Before)?;
+        let done = work(&mut self.machine());
+        planned.strike_now(When::After)?;
+        Ok(done)
+    }
+
+    fn read_owners(&self) -> std::io::Result<BTreeMap<PathBuf, String>> {
+        let text = match fs::read_to_string(self.dir.join(OWNERS)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+            text => text?,
+        };
+        let entries = text.lines().filter_map(|line| line.split_once(' '));
+        Ok(entries
+            .map(|(user, dir)| (self.dir.join(dir), user.to_owned()))
+            .collect())
+    }
+
+    fn write_owners(&self, machine: &Machine) -> std::io::Result<()> {
+        let entries = machine.owners.iter().map(|(dir, user)| {
+            let dir = dir.strip_prefix(&self.dir).unwrap_or(dir);
+            format!("{user} {}\n", dir.display())
+        });
+        fs::write(self.dir.join(OWNERS), entries.collect::<String>())
     }
 
     /// Refuses a path outside the machine's directory, so that a mistake in the daemon
@@ -316,6 +526,11 @@ fn is_plain_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
+/// The end of what a program printed.
+fn keep_end(printed: &mut Vec<u8>) {
+    printed.drain(..printed.len().saturating_sub(MOST_OUTPUT));
+}
+
 impl Machine {
     /// Checks that something may run as this user.
     fn require_account(&self, name: &str) -> Result<()> {
@@ -323,6 +538,19 @@ impl Machine {
             None => Err(Error::NoSuchUser(name.to_owned())),
             Some(user) if user.is_root() => Err(Error::RunsAsRoot(name.to_owned())),
             Some(_) => Ok(()),
+        }
+    }
+
+    /// Checks that a user can enter a directory. One that was given to somebody is closed to
+    /// everybody else, and so is all that is in it.
+    fn require_open(&self, dir: &Path, user: &str) -> Result<()> {
+        let owner = dir.ancestors().find_map(|dir| self.owners.get(dir));
+        match owner.filter(|owner| *owner != user) {
+            None => Ok(()),
+            Some(owner) => Err(Error::Failed {
+                what: format!("enter {dir:?} as {user:?}"),
+                why: format!("it belongs to {owner:?}, and nobody else may"),
+            }),
         }
     }
 
@@ -344,8 +572,7 @@ impl Machine {
 
 impl Layout for FakePlatform {
     fn paths(&self) -> Result<Paths> {
-        let _machine = self.call(Call::Paths)?;
-        Ok(Paths {
+        self.now(Call::Paths, |_| Paths {
             state_dir: self.dir.join("state"),
             // Directly in the directory, because a socket's path can only be about 100
             // characters long.
@@ -357,123 +584,238 @@ impl Layout for FakePlatform {
 
 impl Hardware for FakePlatform {
     fn kind(&self) -> Result<MachineKind> {
-        Ok(self.call(Call::MachineKind)?.kind)
+        self.now(Call::MachineKind, |machine| machine.kind)
     }
 
     fn cores(&self) -> Result<u32> {
-        Ok(self.call(Call::Cores)?.cores)
+        self.now(Call::Cores, |machine| machine.cores)
     }
 }
 
 #[async_trait]
 impl Accounts for FakePlatform {
     async fn user(&self, name: &str) -> Result<Option<User>> {
-        Ok(self.call(Call::User)?.users.get(name).cloned())
+        self.make_on(Call::User, |machine| Ok(machine.users.get(name).cloned()))
+            .await
     }
 
     async fn user_by_id(&self, uid: u32) -> Result<Option<User>> {
-        let machine = self.call(Call::UserById)?;
-        Ok(machine.users.values().find(|user| user.uid == uid).cloned())
+        self.make_on(Call::UserById, |machine| {
+            Ok(machine.users.values().find(|user| user.uid == uid).cloned())
+        })
+        .await
     }
 
     async fn control_group(&self) -> Result<Group> {
-        let machine = self.call(Call::ControlGroup)?;
-        let group = match machine.administrators_control {
-            true => OperatingSystem::MacOs.control_group(),
-            false => CONTROL_GROUP,
-        };
-        Ok(Group {
-            name: group.to_owned(),
-            gid: machine.control_gid.unwrap_or(CONTROL_GID),
-            makes_administrators: machine.administrators_control,
+        self.make_on(Call::ControlGroup, |machine| {
+            let group = match machine.administrators_control {
+                true => OperatingSystem::MacOs.control_group(),
+                false => CONTROL_GROUP,
+            };
+            Ok(Group {
+                name: group.to_owned(),
+                gid: machine.control_gid.unwrap_or(CONTROL_GID),
+                makes_administrators: machine.administrators_control,
+            })
         })
+        .await
+    }
+}
+
+#[async_trait]
+impl Directories for FakePlatform {
+    async fn give(&self, path: &Path, user: &str) -> Result<()> {
+        self.make_on(Call::GiveDirectory, |machine| {
+            let failed = |why: String| Error::Failed {
+                what: format!("give {path:?} to {user:?}"),
+                why,
+            };
+            machine.require_account(user)?;
+            self.require_inside(path)?;
+            match DirBuilder::new().mode(0o700).create(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                    // Not `is_dir`, which would follow a link.
+                    let found = fs::symlink_metadata(path);
+                    let found = found.map_err(|error| failed(error.to_string()))?;
+                    if !found.is_dir() {
+                        return Err(failed("it is not a directory".to_owned()));
+                    }
+                    match machine.owners.get(path) {
+                        Some(owner) if owner == user => return Ok(()),
+                        Some(owner) => return Err(failed(format!("it belongs to {owner:?}"))),
+                        None => {}
+                    }
+                    let mut entries =
+                        fs::read_dir(path).map_err(|error| failed(error.to_string()))?;
+                    if entries.next().is_some() {
+                        return Err(failed("it is root's, and it is not empty".to_owned()));
+                    }
+                }
+                Err(error) => return Err(failed(error.to_string())),
+            }
+            machine.owners.insert(path.to_owned(), user.to_owned());
+            self.write_owners(machine)
+                .map_err(|error| failed(error.to_string()))
+        })
+        .await
+    }
+
+    async fn remove_empty(&self, path: &Path) -> Result<bool> {
+        self.make_on(Call::RemoveDirectory, |machine| {
+            self.require_inside(path)?;
+            let removed = match fs::remove_dir(path) {
+                Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => return Ok(false),
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+                removed => removed,
+            };
+            removed
+                .and_then(|()| {
+                    machine.owners.remove(path);
+                    self.write_owners(machine)
+                })
+                .map_err(|error| Error::Failed {
+                    what: format!("remove {path:?}"),
+                    why: error.to_string(),
+                })?;
+            Ok(true)
+        })
+        .await
+    }
+}
+
+impl FakePlatform {
+    /// Finds the program that a command runs, if the command may run at all.
+    fn program_for(&self, machine: &mut Machine, command: &Command) -> Result<Program> {
+        let Command {
+            user,
+            program,
+            args,
+            env,
+            working_dir,
+        } = command;
+        command.check()?;
+        machine.require_account(user)?;
+        self.require_inside(working_dir)?;
+        if !working_dir.is_dir() {
+            return Err(Error::Failed {
+                what: format!("run {program:?}"),
+                why: format!("{working_dir:?} is not a directory"),
+            });
+        }
+        machine.require_open(working_dir, user)?;
+        let script = || {
+            self.require_inside(program).ok()?;
+            let there = program.is_file();
+            let name = program.file_name()?.to_str()?;
+            machine.scripts.get(name).filter(|_| there)
+        };
+        let found = machine.programs.get(program).or_else(script).cloned();
+        let found = found.ok_or_else(|| Error::NoSuchProgram(program.clone()))?;
+        if machine.ran.len() == REMEMBERED {
+            machine.ran.pop_front();
+        }
+        machine.ran.push_back(Ran {
+            user: user.clone(),
+            program: program.clone(),
+            args: args.clone(),
+            env: env.iter().map(|(name, _)| name.to_owned()).collect(),
+            working_dir: working_dir.clone(),
+        });
+        Ok(found)
     }
 }
 
 #[async_trait]
 impl Exec for FakePlatform {
     async fn run(&self, command: Command) -> Result<Output> {
-        let program = {
-            let machine = self.call(Call::Run)?;
-            command.check()?;
-            machine.require_account(&command.user)?;
-            self.require_inside(&command.working_dir)?;
-            if !command.working_dir.is_dir() {
-                return Err(Error::Failed {
-                    what: format!("run {:?}", command.program),
-                    why: format!("{:?} is not a directory", command.working_dir),
-                });
-            }
-            let program = machine.programs.get(&command.program).cloned();
-            program.ok_or_else(|| Error::NoSuchProgram(command.program.clone()))?
-        };
-        // The lock is released by now, so programs run side by side and can use the machine.
-        Ok(program(self.clone(), command).await)
+        self.make(Call::Run, async {
+            // The lock is released before the program runs, so programs run side by side and can
+            // use the machine.
+            let program = self.program_for(&mut self.machine(), &command)?;
+            let mut output = program(self.clone(), command).await;
+            keep_end(&mut output.stdout);
+            keep_end(&mut output.stderr);
+            Ok(output)
+        })
+        .await
     }
 }
 
 #[async_trait]
 impl Supervisor for FakePlatform {
     async fn create(&self, service: ServiceSpec) -> Result<()> {
-        let mut machine = self.call(Call::CreateService)?;
-        service.check()?;
-        machine.require_account(&service.user)?;
-        self.require_inside(&service.working_dir)?;
-        self.require_inside(&service.output)?;
-        if machine.services.contains_key(&service.name) {
-            return Err(Error::ServiceExists(service.name));
-        }
-        let stopped = Service {
-            spec: service.clone(),
-            process: Process::Stopped,
-            runs: 0,
-        };
-        machine.services.insert(service.name, stopped);
-        Ok(())
+        self.make_on(Call::CreateService, |machine| {
+            service.check()?;
+            machine.require_account(&service.user)?;
+            self.require_inside(&service.working_dir)?;
+            self.require_inside(&service.output)?;
+            if machine.services.contains_key(&service.name) {
+                return Err(Error::ServiceExists(service.name));
+            }
+            let stopped = Service {
+                spec: service.clone(),
+                process: Process::Stopped,
+                runs: 0,
+            };
+            machine.services.insert(service.name, stopped);
+            Ok(())
+        })
+        .await
     }
 
     async fn start(&self, name: &ServiceName) -> Result<()> {
-        let mut machine = self.call(Call::StartService)?;
-        let user = machine.service(name)?.spec.user.clone();
-        machine.require_account(&user)?;
-        let service = machine.service(name)?;
-        if let Process::Stopped = service.process {
-            service.process = Process::Running;
-            service.runs = 1;
-        }
-        Ok(())
+        self.make_on(Call::StartService, |machine| {
+            let user = machine.service(name)?.spec.user.clone();
+            machine.require_account(&user)?;
+            let service = machine.service(name)?;
+            if let Process::Stopped = service.process {
+                service.process = Process::Running;
+                service.runs = 1;
+            }
+            Ok(())
+        })
+        .await
     }
 
     async fn stop(&self, name: &ServiceName) -> Result<()> {
-        let mut machine = self.call(Call::StopService)?;
-        machine.service(name)?.process = Process::Stopped;
-        Ok(())
+        self.make_on(Call::StopService, |machine| {
+            machine.service(name)?.process = Process::Stopped;
+            Ok(())
+        })
+        .await
     }
 
     async fn remove(&self, name: &ServiceName) -> Result<()> {
-        let mut machine = self.call(Call::RemoveService)?;
-        let removed = machine.services.remove(name);
-        removed.map_or_else(|| Err(Error::NoSuchService(name.clone())), |_| Ok(()))
+        self.make_on(Call::RemoveService, |machine| {
+            let removed = machine.services.remove(name);
+            removed.map_or_else(|| Err(Error::NoSuchService(name.clone())), |_| Ok(()))
+        })
+        .await
     }
 
     async fn inspect(&self, name: &ServiceName) -> Result<Option<ServiceStatus>> {
-        let mut machine = self.call(Call::InspectService)?;
-        let Ok(service) = machine.service(name) else {
-            return Ok(None);
-        };
-        let state = match service.process {
-            Process::Stopped => ServiceState::Stopped,
-            Process::Running => ServiceState::Running,
-            Process::Dead { .. } => ServiceState::Restarting,
-        };
-        Ok(Some(ServiceStatus {
-            state,
-            runs: service.runs,
-        }))
+        self.make_on(Call::InspectService, |machine| {
+            let Ok(service) = machine.service(name) else {
+                return Ok(None);
+            };
+            let state = match service.process {
+                Process::Stopped => ServiceState::Stopped,
+                Process::Running => ServiceState::Running,
+                Process::Dead { .. } => ServiceState::Restarting,
+            };
+            Ok(Some(ServiceStatus {
+                state,
+                runs: service.runs,
+            }))
+        })
+        .await
     }
 
     async fn list(&self) -> Result<Vec<ServiceName>> {
-        let machine = self.call(Call::ListServices)?;
-        Ok(machine.services.keys().cloned().collect())
+        self.make_on(Call::ListServices, |machine| {
+            Ok(machine.services.keys().cloned().collect())
+        })
+        .await
     }
 }

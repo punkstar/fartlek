@@ -8,13 +8,18 @@ use async_trait::async_trait;
 use crate::Result;
 use crate::error::require_absolute;
 
+/// How much of each of a program's two output streams is kept, in bytes. The program can write
+/// more, and only the end is kept, so that a job's account cannot fill the daemon's memory.
+pub const MOST_OUTPUT: usize = 64 * 1024;
+
 /// Runs programs as an account.
 #[async_trait]
 pub trait Exec: Send + Sync {
     /// Runs a program to its end, with nothing on its standard input.
     ///
     /// A program that ran and failed is an [`Output`] with a non-zero code, not an error.
-    /// An error means it never ran. It is refused if the user is root.
+    /// [`Error::Failed`](crate::Error::Failed) means that nobody knows whether it ran, or how
+    /// far it got. Any other error means that it never ran. It is refused if the user is root.
     ///
     /// Dropping the future kills the program and whatever it started, so a caller limits
     /// the time with a timeout.
@@ -80,6 +85,7 @@ impl fmt::Debug for Environment {
 pub struct Output {
     /// `None` when a signal ended the program.
     pub code: Option<i32>,
+    /// The last [`MOST_OUTPUT`] bytes, as are those of `stderr`.
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
 }
