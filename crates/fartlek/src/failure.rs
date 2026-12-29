@@ -19,6 +19,8 @@ pub enum Exit {
     NoSuchThing = 6,
     /// It needs confirmation, or a flag that the message names.
     Refused = 7,
+    /// Someone pressed Ctrl-C while the command followed an operation (CLI-41).
+    Interrupted = 130,
 }
 
 impl From<Exit> for ExitCode {
@@ -94,6 +96,7 @@ mod tests {
             (Exit::SomeFailed, 5),
             (Exit::NoSuchThing, 6),
             (Exit::Refused, 7),
+            (Exit::Interrupted, 130),
         ];
         for (exit, code) in codes {
             assert_eq!(ExitCode::from(exit), ExitCode::from(code), "{exit:?}");

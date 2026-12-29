@@ -17,12 +17,14 @@ clap.workspace = true
 clap_complete.workspace = true
 fartlek-api = { path = "../fartlek-api" }
 fartlek-daemon = { path = "../fartlek-daemon" }
+fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
 rustix = { workspace = true, features = ["termios"] }
 serde.workspace = true
 serde_json.workspace = true
 strsim.workspace = true
 supports-hyperlinks.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "signal", "time"] }
 tonic.workspace = true
 unicode-width.workspace = true
@@ -30,7 +32,6 @@ unicode-width.workspace = true
 [dev-dependencies]
 insta.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "pty"] }
-tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
 tokio-stream = { workspace = true, features = ["net"] }
 tonic = { workspace = true, features = ["router", "server"] }

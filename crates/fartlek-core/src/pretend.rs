@@ -1,4 +1,5 @@
-//! What may be asked of the operation that only pretends to work, in simulation mode.
+//! What may be asked of a simulated daemon: operations that only pretend to work, and a fake
+//! GitHub that goes wrong.
 
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ pub const STEPS: [&str; 4] = ["prepare", "register", "configure", "finish"];
 pub const LAST_WITH_SECRET: &str = "register";
 
 const LONGEST_NAME: usize = 64;
-const LONGEST_STEP: Duration = Duration::from_secs(60);
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PretendRequest {
@@ -55,13 +56,7 @@ impl PretendRequest {
                 ),
             });
         }
-        if step_time > LONGEST_STEP {
-            return Err(Invalid {
-                field: "step_milliseconds",
-                why: format!("a step cannot take {} milliseconds", step_time.as_millis()),
-                next: format!("Use at most {}.", LONGEST_STEP.as_millis()),
-            });
-        }
+        let step_time = at_most_longest("step_milliseconds", "a step", step_time)?;
         let fail_at = match fail_at {
             "" => None,
             step => Some(step_named("fail_at", step)?),
@@ -85,6 +80,32 @@ impl PretendRequest {
             hold,
         })
     }
+}
+
+/// Finds a call of the fake GitHub by its name. `known` is every call it answers.
+pub fn github_call<'a>(name: &str, known: &[&'a str]) -> Result<&'a str, Invalid> {
+    let found = known.iter().find(|known| **known == name);
+    found.copied().ok_or_else(|| Invalid {
+        field: "call",
+        why: format!("the fake GitHub does not answer {name:?}"),
+        next: format!("It answers {}.", known.join(", ")),
+    })
+}
+
+/// How long the fake GitHub waits before it answers.
+pub fn github_slowness(time: Duration) -> Result<Duration, Invalid> {
+    at_most_longest("slow_milliseconds", "a call", time)
+}
+
+fn at_most_longest(field: &'static str, what: &str, time: Duration) -> Result<Duration, Invalid> {
+    if time <= LONGEST_WAIT {
+        return Ok(time);
+    }
+    Err(Invalid {
+        field,
+        why: format!("{what} cannot take {} milliseconds", time.as_millis()),
+        next: format!("Use at most {}.", LONGEST_WAIT.as_millis()),
+    })
 }
 
 /// The name becomes a directory's name, so it cannot hold a path.
@@ -125,6 +146,18 @@ mod tests {
         assert_eq!(field(request(SECOND, "", hold)), "hold.step");
         let hold = Some(("finish", None));
         assert_eq!(field(request(SECOND, "", hold)), "hold.moment");
+    }
+
+    #[test]
+    fn dmn_31_a_fault_of_the_fake_github_is_checked_too() {
+        let known = ["GET /user", "GET /user/orgs"];
+        assert_eq!(github_call("GET /user", &known), Ok("GET /user"));
+        let invalid = github_call("GET /users", &known).unwrap_err();
+        assert_eq!(invalid.field, "call");
+        assert_eq!(invalid.next, "It answers GET /user, GET /user/orgs.");
+        assert_eq!(github_slowness(SECOND * 60), Ok(SECOND * 60));
+        let invalid = github_slowness(SECOND * 61).unwrap_err();
+        assert_eq!(invalid.field, "slow_milliseconds");
     }
 
     #[test]

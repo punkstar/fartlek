@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 fartlek-api = { path = "../fartlek-api" }
 fartlek-core = { path = "../fartlek-core" }
+fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
 fartlek-store = { path = "../fartlek-store" }
 http.workspace = true

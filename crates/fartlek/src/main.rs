@@ -7,14 +7,16 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
-use fartlek_daemon::{LogFormat, Mode};
+use fartlek_daemon::LogFormat;
 
 mod checklist;
 mod commands;
 mod daemon;
 mod failure;
+mod github;
 mod operation;
 mod output;
+mod running;
 mod table;
 mod terminal;
 
@@ -22,6 +24,7 @@ use commands::completions::{self, CompletionsArgs};
 use commands::follow::{self, FollowArgs};
 use commands::pretend::{self, PretendArgs};
 use commands::version::{self, VersionArgs};
+use commands::whoami::{self, WhoamiArgs};
 use failure::{Exit, Failure};
 use output::{Output, Volume};
 use terminal::When;
@@ -44,6 +47,9 @@ enum Command {
     /// Try following an operation that does nothing.
     #[command(hide = true)]
     Pretend(PretendArgs),
+    /// Show who you are on the fake GitHub.
+    #[command(hide = true)]
+    Whoami(WhoamiArgs),
     /// Show the versions of this program and of the daemon.
     Version(VersionArgs),
     /// Print a script that completes commands and flags in your shell.
@@ -109,10 +115,11 @@ enum DaemonCommand {
 #[derive(Args)]
 struct RunArgs {
     /// Manage a pretend machine. Needs no root and touches no real account, service or volume.
-    #[arg(long, requires = "dir")]
+    #[arg(long)]
     simulate: bool,
 
-    /// The directory a pretend machine is kept in. It must exist.
+    /// Keep the pretend machine in this directory, which must exist. Without it, it gets a new
+    /// one, which is deleted when the daemon stops.
     #[arg(long, requires = "simulate", value_name = "DIRECTORY")]
     dir: Option<PathBuf>,
 
@@ -121,10 +128,29 @@ struct RunArgs {
     log_format: LogFormatArg,
 }
 
+impl RunArgs {
+    fn mode(&self) -> running::Mode<'_> {
+        match (self.simulate, &self.dir) {
+            (false, _) => running::Mode::Real,
+            (true, None) => running::Mode::SimulatedInNewDirectory,
+            (true, Some(dir)) => running::Mode::Simulated { dir },
+        }
+    }
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum LogFormatArg {
     Text,
     Json,
+}
+
+impl From<LogFormatArg> for LogFormat {
+    fn from(format: LogFormatArg) -> Self {
+        match format {
+            LogFormatArg::Text => Self::Text,
+            LogFormatArg::Json => Self::Json,
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -141,8 +167,9 @@ fn main() -> ExitCode {
     };
     let output = cli.global.output();
     let done = match &cli.command {
-        // The daemon writes a log and nothing else, so it does not use `output`.
-        Some(Command::Daemon(DaemonCommand::Run(args))) => return run_daemon(args),
+        Some(Command::Daemon(DaemonCommand::Run(args))) => {
+            return running::run(&output, args.mode(), args.log_format.into());
+        }
         Some(Command::Version(args)) => {
             wait_for(version::run(&output, cli.global.socket.as_deref(), args))
         }
@@ -151,6 +178,9 @@ fn main() -> ExitCode {
         }
         Some(Command::Pretend(args)) => {
             wait_for(pretend::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Whoami(args)) => {
+            wait_for(whoami::run(&output, cli.global.socket.as_deref(), args))
         }
         Some(Command::Completions(args)) => completions::run(&output, args),
         // The TUI opens here, on a terminal, once it exists.
@@ -195,19 +225,6 @@ fn color_asked_for(args: &[OsString]) -> When {
         }
     }
     color
-}
-
-fn run_daemon(args: &RunArgs) -> ExitCode {
-    // `--simulate` and `--dir` are only accepted together.
-    let mode = match &args.dir {
-        Some(dir) => Mode::Simulated { dir: dir.clone() },
-        None => Mode::Real,
-    };
-    let format = match args.log_format {
-        LogFormatArg::Text => LogFormat::Text,
-        LogFormatArg::Json => LogFormat::Json,
-    };
-    fartlek_daemon::run(mode, format)
 }
 
 #[cfg(test)]

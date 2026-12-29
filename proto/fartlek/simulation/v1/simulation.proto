@@ -12,6 +12,13 @@ service SimulationService {
   // Its steps are "prepare", "register", "configure" and "finish". Each writes one file in
   // the simulation's directory, and undoing it deletes that file.
   rpc StartPretendOperation(StartPretendOperationRequest) returns (StartPretendOperationResponse);
+
+  // Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
+  // github.com or the person's own token.
+  rpc GetFakeGithub(GetFakeGithubRequest) returns (GetFakeGithubResponse);
+
+  // Tells the fake GitHub to refuse, delay or fail a call, or to answer it again.
+  rpc SetGithubFault(SetGithubFaultRequest) returns (SetGithubFaultResponse);
 }
 
 message StartPretendOperationRequest {
@@ -55,3 +62,40 @@ enum Moment {
 message StartPretendOperationResponse {
   uint64 operation_id = 1;
 }
+
+message GetFakeGithubRequest {}
+
+message GetFakeGithubResponse {
+  // The path of the Unix domain socket on which it speaks HTTP. It has no network address.
+  string socket = 1;
+}
+
+message SetGithubFaultRequest {
+  // The call, as the GitHub spec writes it, such as "GET /user".
+  string call = 1;
+
+  // What happens to it, in place of what was said before.
+  GithubFault fault = 2;
+
+  // How long the call takes with GITHUB_FAULT_SLOW, at most 60000.
+  uint32 slow_milliseconds = 3;
+
+  // Whether it happens every time. Otherwise only the next call is affected.
+  bool always = 4;
+}
+
+enum GithubFault {
+  // The call works.
+  GITHUB_FAULT_UNSPECIFIED = 0;
+
+  // It is refused, as when a token lacks a permission.
+  GITHUB_FAULT_REFUSE = 1;
+
+  // It is answered late.
+  GITHUB_FAULT_SLOW = 2;
+
+  // It is answered with an error of GitHub's own.
+  GITHUB_FAULT_FAIL = 3;
+}
+
+message SetGithubFaultResponse {}
