@@ -265,18 +265,20 @@ mod command {
             .collect()
     }
 
-    fn stopped(names: &[&str]) -> Vec<(String, String)> {
-        let stopped = |name: &&str| ((*name).to_owned(), "stopped".to_owned());
-        names.iter().map(stopped).collect()
+    fn all(state: &str, names: &[&str]) -> Vec<(String, String)> {
+        let entry = |name: &&str| ((*name).to_owned(), state.to_owned());
+        names.iter().map(entry).collect()
     }
 
     #[test]
     fn cli_40_cli_50_add_shows_each_step_and_names_the_runner_after_the_repository() {
         let daemon = SimulatedDaemon::start_with_account();
         assert_snapshot!(daemon.run(&["add", APP]));
-        assert_eq!(listed(&daemon), stopped(&["app"]));
+        assert_eq!(listed(&daemon), all("starting", &["app"]));
+        assert_eq!(daemon.run(&["stop", "app", "--now"]).code, 0);
         let shown = daemon.run(&["add", APP, "--stopped"]);
-        assert!(!shown.stderr.contains("warning"), "{shown}");
+        assert!(!shown.stderr.contains("service"), "{shown}");
+        assert_eq!(listed(&daemon), all("stopped", &["app", "app-2"]));
     }
 
     #[tokio::test]
@@ -285,7 +287,7 @@ mod command {
         for _ in 0..3 {
             assert_eq!(daemon.run(&["add", APP]).code, 0);
         }
-        assert_eq!(listed(&daemon), stopped(&["app", "app-2", "app-3"]));
+        assert_eq!(listed(&daemon), all("starting", &["app", "app-2", "app-3"]));
         let known = daemon.github().runners(&app()).await.unwrap();
         assert_eq!(known.len(), 3);
         for name in ["app", "app-2", "app-3"] {
@@ -299,10 +301,10 @@ mod command {
         let daemon = SimulatedDaemon::start_with_account();
         daemon.add_github_runner(APP, "app").await;
         assert_eq!(daemon.run(&["add", APP]).code, 0);
-        assert_eq!(listed(&daemon), stopped(&["app-2"]));
+        assert_eq!(listed(&daemon), all("starting", &["app-2"]));
         // Whoever wants to take it over gets that name.
         assert_eq!(daemon.run(&["add", APP, "--replace"]).code, 0);
-        assert_eq!(listed(&daemon), stopped(&["app", "app-2"]));
+        assert_eq!(listed(&daemon), all("starting", &["app", "app-2"]));
     }
 
     #[tokio::test]
@@ -323,7 +325,7 @@ mod command {
         // In GitHub's spelling.
         assert_eq!(mini["target"], APP);
         assert_eq!(mini["account"], "ci");
-        assert_eq!(mini["run"], "stopped");
+        assert_eq!(mini["run"], "running");
         assert_eq!(mini["labels"], serde_json::json!(["fast", "gpu", "xcode"]));
         assert_eq!(mini["env"], serde_json::json!({ "A": "1=2", "B": "" }));
         let known = daemon.github().runners(&app()).await.unwrap();

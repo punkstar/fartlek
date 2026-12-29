@@ -15,7 +15,7 @@ use rustix::process::Signal;
 use tonic::{Code, Status};
 
 use crate::adding::{create, end, error, request, runner};
-use crate::harness::SimulatedDaemon;
+use crate::harness::{Shown, SimulatedDaemon, fartlek};
 
 const LISTENING: &str = "Listening for Jobs";
 
@@ -102,7 +102,7 @@ async fn run_33_a_job_sees_the_runner_s_environment_and_nothing_of_the_daemon_s(
     let dir = tempfile::tempdir().unwrap();
     let name = dir.path().to_str().unwrap();
     let args = ["daemon", "run", "--simulate", "--empty", "--dir", name];
-    let command = crate::harness::fartlek(&args)
+    let command = fartlek(&args)
         .env("LEAKED_FROM_THE_DAEMON", "1")
         .env("LANG", "xx_XX");
     let daemon = SimulatedDaemon::start_as(command, dir.path());
@@ -229,4 +229,127 @@ async fn dmn_31_what_cannot_be_started_or_stopped_is_refused() {
     }
     let refused = stop(&daemon, "web", false).await.unwrap_err();
     assert_eq!(error(&refused).field, "now");
+}
+
+mod command {
+    use insta::assert_snapshot;
+    use serde_json::Value;
+
+    use super::*;
+
+    const APP: &str = "pretend-person/app";
+
+    /// A daemon with runners of these names, none of which has been started.
+    fn with_stopped(names: &[&str]) -> SimulatedDaemon {
+        let daemon = SimulatedDaemon::start_with_account();
+        for name in names {
+            let added = daemon.run(&["add", APP, "--name", name, "--stopped"]);
+            assert_eq!(added.code, 0, "{added}");
+        }
+        daemon
+    }
+
+    /// Without the lines that say that a step has started. A step may be over before the command
+    /// sees that.
+    fn without_starts(mut shown: Shown) -> Shown {
+        let lines = shown
+            .stderr
+            .lines()
+            .filter(|line| !line.starts_with("  … "));
+        shown.stderr = lines.map(|line| format!("{line}\n")).collect();
+        shown
+    }
+
+    fn states(daemon: &SimulatedDaemon) -> Vec<String> {
+        let shown = daemon.run(&["ls", "--json"]).stdout;
+        let shown: Value = serde_json::from_str(&shown).expect("one JSON document");
+        let runners = shown["runners"].as_array().expect("runners").iter();
+        let state = |runner: &Value| runner["state"].as_str().expect("a state").to_owned();
+        runners.map(state).collect()
+    }
+
+    #[test]
+    fn cli_40_start_and_stop_show_what_they_do() {
+        let daemon = with_stopped(&["web"]);
+        assert_snapshot!("start", without_starts(daemon.run(&["start", "web"])));
+        assert_eq!(states(&daemon), ["starting"]);
+        assert_snapshot!(
+            "stop_now",
+            without_starts(daemon.run(&["stop", "web", "--now"]))
+        );
+        assert_eq!(states(&daemon), ["stopped"]);
+        // It does not wait for a job yet, and says so before it does anything.
+        assert_snapshot!("stop", without_starts(daemon.run(&["stop", "web"])));
+    }
+
+    #[test]
+    fn cli_2_several_runners_are_one_result() {
+        let daemon = with_stopped(&["api", "web"]);
+        assert_snapshot!(
+            "start_several",
+            without_starts(daemon.run(&["start", "web", "api", "web"]))
+        );
+        assert_eq!(states(&daemon), ["starting", "starting"]);
+        for names in [&["web"][..], &["web", "api"]] {
+            let shown = daemon.run(&[&["stop", "--now", "--json"], names].concat());
+            assert_eq!(shown.code, 0, "{shown}");
+            let shown: Value = serde_json::from_str(&shown.stdout).unwrap();
+            let operations = shown["operations"].as_array().unwrap();
+            assert_eq!(operations.len(), names.len(), "{shown}");
+            assert_eq!(operations[0]["what"], "stop the runner web");
+            assert_eq!(operations[0]["state"], "succeeded");
+        }
+        let numbers = daemon.run(&["start", "web", "api", "--no-wait"]);
+        assert_eq!(numbers.stdout, "8\n9\n", "{numbers}");
+    }
+
+    #[test]
+    fn cli_11_cli_12_nothing_is_started_if_one_name_is_wrong() {
+        let daemon = with_stopped(&["web"]);
+        assert_snapshot!("mistyped", daemon.run(&["start", "web", "webb"]));
+        assert_eq!(states(&daemon), ["stopped"]);
+        let nobody = daemon.run(&["start"]);
+        assert_eq!(nobody.code, 2, "{nobody}");
+    }
+
+    /// `api` has lost its registration, and `shared` was never installed.
+    #[test]
+    fn cli_12_when_some_fail_the_others_do_not() {
+        let daemon = SimulatedDaemon::start_with_runners();
+        let added = daemon.run(&["add", APP, "--account", "ci", "--stopped"]);
+        assert_eq!(added.code, 0, "{added}");
+        assert_snapshot!("not_ready", daemon.run(&["start", "api"]));
+        assert_snapshot!(
+            "some_fail",
+            without_starts(daemon.run(&["start", "api", "app", "shared"]))
+        );
+        let all = daemon.run(&["start", "api", "shared"]);
+        assert_eq!(all.code, 1, "{all}");
+    }
+
+    #[tokio::test]
+    async fn run_6_run_36_starting_a_runner_without_its_user_says_what_it_waits_for() {
+        let daemon = with_stopped(&["web"]);
+        daemon.remove_user("ci").await;
+        assert_snapshot!("blocked", without_starts(daemon.run(&["start", "web"])));
+        assert_eq!(states(&daemon), ["blocked"]);
+    }
+
+    /// The directory that the daemon made is deleted when it stops, and nothing goes on in it.
+    #[tokio::test]
+    async fn dmn_4_a_machine_that_is_deleted_takes_its_runners_with_it() {
+        let parent = tempfile::tempdir().unwrap();
+        let daemon = SimulatedDaemon::start_without_dir(parent.path());
+        let added = daemon.run(&["add", APP, "--account", "ci", "--name", "own"]);
+        assert_eq!(added.code, 0, "{added}");
+        let record = daemon.dir().join("services/own.json");
+        let record: Value = serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap();
+        let process = i32::try_from(record["process"].as_i64().unwrap()).unwrap();
+        let group = rustix::process::Pid::from_raw(process).unwrap();
+        let lives = || rustix::process::test_kill_process_group(group).is_ok();
+        assert!(lives());
+        assert!(daemon.end(Signal::TERM).status.success());
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+        wait_until("ending", async || !lives()).await;
+    }
 }

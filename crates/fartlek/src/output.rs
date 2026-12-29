@@ -179,7 +179,8 @@ impl Output {
         let _ = io::stderr().write_all(lines.join("\n").as_bytes());
     }
 
-    /// Prints why the command failed. Only `main` calls this.
+    /// Prints why the command failed. Only `main` calls this, and `operation.rs` for each of
+    /// several things that failed.
     pub fn fail(&self, failure: &Failure) -> Exit {
         let Failure {
             exit,

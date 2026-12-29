@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "without_starts(daemon.run(&[\"start\", \"web\"]))"
+---
+$ fartlek start web
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+2          succeeded  start the runner web
+--- standard error
+Operation 2: start the runner web
+  ✓ Start its service

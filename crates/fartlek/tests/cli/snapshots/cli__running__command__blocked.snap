@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "without_starts(daemon.run(&[\"start\", \"web\"]))"
+---
+$ fartlek start web
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+2          succeeded  start the runner web
+--- standard error
+Operation 2: start the runner web
+  ✓ Start its service
+warning: web is blocked, because the user it runs as does not exist on this machine. It starts by itself when that user exists again. To stop it from waiting, run `fartlek stop web`.

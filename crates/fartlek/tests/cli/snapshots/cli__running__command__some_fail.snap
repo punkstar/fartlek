@@ -1,0 +1,21 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "without_starts(daemon.run(&[\"start\", \"api\", \"app\", \"shared\"]))"
+---
+$ fartlek start api app shared
+exit code 5
+--- standard output
+OPERATION  STATE      WHAT
+4          succeeded  start the runner app
+5          failed     start the runner shared
+--- standard error
+Operation 4: start the runner app
+  ✓ Start its service
+Operation 5: start the runner shared
+  ✗ Start its service (failed, undone)
+error: Could not start the runner "api", because it has failed: GitHub does not know its registration any more.
+  To register it again, run `fartlek repair api`.
+error: Could not start the runner shared, because its files are not on this machine.
+  To install it again, run `fartlek repair shared`.
+error: Could not start 2 of 3 runners, because of what is said above.
+  Run `fartlek status <name>` to see how a runner is now.
