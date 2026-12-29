@@ -19,8 +19,10 @@ here, it is missing, and saying so is part of the job.
 
 1. Choose an item from [specs/plan.md](specs/plan.md) whose dependencies have all merged.
    If you were given an item, check that first.
-2. Check nobody has it: `gh pr list --state all --search "<id> in:title"`. An open pull
-   request for the item means it is taken. Do not start.
+2. Check nobody has it. List the repository's pull requests, open and closed, and look
+   for the item's id at the start of a title:
+   `gh api 'repos/punkstar/fartlek/pulls?state=all&per_page=100' --jq '.[] | "\(.number) \(.state) \(.title)"'`.
+   An open pull request for the item means it is taken. Do not start.
 3. Check the pace: if 3 pull requests are already waiting for review, do not open
    another. Say so and stop.
 4. Branch from `main` as `<id>-<short-name>`, for example `f-003-daemon-skeleton`.
