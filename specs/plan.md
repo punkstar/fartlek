@@ -90,42 +90,43 @@ The stack is built in this order. Planning items are part of it.
 8. F-003 Daemon skeleton
 9. F-004 CLI foundations
 10. F-007 Operations and events
-11. F-008 Simulation mode, end to end
-12. F-010 GitHub client
-13. F-011a Signing in
-14. F-012 Runner packages
-15. F-013 Runner records and listing
-16. F-014 Existing accounts
-17. F-015 Installing and registering
-18. F-016a Services, in simulation
-19. F-017 Logs
-20. F-018 Jobs, live state and draining
-21. F-019 Removing and repairing
-22. F-020 Reconciling
-23. F-021a The daemon commands
-24. F-030a Managed accounts
-25. F-031 A runner's environment
-26. F-032a Account findings in doctor
-27. F-040 The storage root
-28. F-041a Availability
-29. F-042a Storage checks
-30. F-043a Homes on storage
-31. F-050 Organisations
-32. F-051 Pools and parallel work
-33. F-052 Labels
-34. F-053 The file: reading and planning
-35. F-054 The file: applying and exporting
-36. F-055 Doctor
-37. F-056 Setup
-38. F-057 CLI delights
-39. F-060 The shell of the TUI
-40. F-061 Dashboard
-41. F-062 Runner view: overview and jobs
-42. F-063 Runner view: logs
-43. F-064 Actions
-44. F-065 Adding a runner
-45. F-066 Doctor and the palette
-46. F-067 Demos and the README
+11. P-5 Clarifications from M0
+12. F-008 Simulation mode, end to end
+13. F-010 GitHub client
+14. F-011a Signing in
+15. F-012 Runner packages
+16. F-013 Runner records and listing
+17. F-014 Existing accounts
+18. F-015 Installing and registering
+19. F-016a Services, in simulation
+20. F-017 Logs
+21. F-018 Jobs, live state and draining
+22. F-019 Removing and repairing
+23. F-020 Reconciling
+24. F-021a The daemon commands
+25. F-030a Managed accounts
+26. F-031 A runner's environment
+27. F-032a Account findings in doctor
+28. F-040 The storage root
+29. F-041a Availability
+30. F-042a Storage checks
+31. F-043a Homes on storage
+32. F-050 Organisations
+33. F-051 Pools and parallel work
+34. F-052 Labels
+35. F-053 The file: reading and planning
+36. F-054 The file: applying and exporting
+37. F-055 Doctor
+38. F-056 Setup
+39. F-057 CLI delights
+40. F-060 The shell of the TUI
+41. F-061 Dashboard
+42. F-062 Runner view: overview and jobs
+43. F-063 Runner view: logs
+44. F-064 Actions
+45. F-065 Adding a runner
+46. F-066 Doctor and the palette
+47. F-067 Demos and the README
 
 The macOS track follows, in this order, once its spikes have reported: F-016b, F-021b,
 F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to C-4 come after
@@ -195,7 +196,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 
 ### F-004 CLI foundations
 - **Goal:** The rules every command follows, built once, with one real command using them.
-- **Rules:** CLI-1 to CLI-7, CLI-10 to CLI-13, DMN-61.
+- **Rules:** CLI-1 to CLI-8, CLI-10 to CLI-13, CLI-56, DMN-61.
 - **Depends on:** F-003. **Verify:** anywhere.
 - **Done when:**
   - `fartlek version` prints client and daemon versions as a table and as `--json`, and
@@ -223,7 +224,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 - **Depends on:** F-001. **Verify:** anywhere.
 - **Done when:**
   - The daemon creates the database on first start and migrates it on later starts.
-  - A database newer than the code is refused. A copy is taken before each migration and
+  - A database newer than the code is refused. A copy is taken before each upgrade and
     three are kept.
   - No other crate can open the database; the dependency graph shows it.
 - **PR:** #8
@@ -231,7 +232,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 ### F-007 Operations and events
 - **Goal:** The machinery for long-running work and for live updates, proven with a
   pretend operation.
-- **Rules:** DMN-31 to DMN-35, DMN-40 to DMN-44, DMN-50, DMN-51.
+- **Rules:** DMN-31 to DMN-35, DMN-40 to DMN-44, DMN-50, DMN-51, CLI-40, CLI-41, CLI-43.
 - **Depends on:** F-003, F-006. **Verify:** anywhere.
 - **Done when:**
   - A simulated multi-step operation can be started, followed and seen to finish.
@@ -245,9 +246,11 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 ### F-008 Simulation mode, end to end
 - **Goal:** One command starts a believable pretend machine, and a harness runs CLI
   commands against it in tests.
-- **Rules:** D-011, DMN-4, GH-40.
+- **Rules:** D-011, DMN-4, GH-40; the exit code in CLI-41.
 - **Depends on:** F-004, F-005, F-007. **Verify:** anywhere.
 - **Done when:**
+  - Ctrl-C while following an operation exits 130, and shell completion does not offer
+    hidden commands. Both were left by F-007.
   - `fartlek daemon run --simulate` starts with a fake platform and a fake GitHub that
     answers `GET /user`.
   - A test helper starts a simulated daemon in a temporary directory, runs a CLI command
@@ -265,6 +268,12 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   [runners/lifecycle.md](runners/lifecycle.md) says what it found. CI checks the model
   whenever it changes.
 - **PR:** #5
+
+### P-5 Clarifications from M0
+- **Goal:** What building M0 showed the specs left open, written down.
+- **Depends on:** F-007.
+- **Done when:** each reading an implementer had to take in F-003, F-004, F-006 and F-007
+  is either a rule or a clearer sentence in a spec.
 
 ### P-4 The state directory and the storage root, reconciled
 - **Goal:** DMN-10 and STO-1 no longer contradict each other.
@@ -403,7 +412,7 @@ On the Mac mini, with an existing account and the default storage root:
 
 ### F-021 The daemon as a system service
 - **Goal:** `fartlek daemon install`, `uninstall`, `status` and `restart` on macOS.
-- **Rules:** DMN-2, CLI-52, REL-1, REL-2.
+- **Rules:** DMN-2, CLI-14, CLI-52, REL-1, REL-2.
 - **Depends on:** F-016. **Verify:** macOS.
 - **Done when:** after `sudo fartlek daemon install` the daemon is running and comes back
   after a restart of the machine; `uninstall` leaves no service behind; runners keep

@@ -22,7 +22,12 @@ has to be pleasant for a person and dependable for a script at the same time.
   never by wrapping lines. When output is not a terminal, tables are not truncated.
 - **CLI-6** Where the terminal supports links, a runner's target links to its page on
   GitHub.
-- **CLI-7** `--quiet` prints only errors. `--verbose` adds what Fartlek is doing and why.
+- **CLI-7** `--quiet` prints only errors, and whatever was asked for as data: `--json`
+  output and completion scripts. `--verbose` adds what Fartlek is doing and why.
+- **CLI-8** Every command accepts `--socket <path>`, and reads the `FARTLEK_SOCKET`
+  environment variable, to say which daemon it talks to. The option wins over the
+  variable. With neither, it talks to the system's daemon. This is how a client reaches
+  a simulated daemon.
 
 ### Errors
 
@@ -44,6 +49,10 @@ has to be pleasant for a person and dependable for a script at the same time.
 
 - **CLI-13** When the daemon cannot be reached, the message says whether it is not
   installed, not running, or refusing this user, and gives the command for each case.
+- **CLI-14** When the daemon refuses this user, the message depends on the system. On
+  macOS the control group is `admin`, so it says that only administrators of this Mac can
+  use Fartlek, and suggests no command: joining that group would make the person an
+  administrator. On Linux it gives the command that adds the user to the `fartlek` group.
 
 ### Asking
 
@@ -68,7 +77,10 @@ has to be pleasant for a person and dependable for a script at the same time.
   each step as it happens, and exits with the operation's result. `--no-wait` returns as
   soon as the operation has started and prints its id.
 - **CLI-41** Ctrl-C while following an operation stops following. It does not cancel the
-  operation, and the message says so and how to see it again.
+  operation, and the message says so and how to see it again. The command then exits
+  with code 130, as a command interrupted from the keyboard does.
+- **CLI-43** `fartlek follow <operation>` follows an operation that is already running,
+  by its id, or shows how a finished one ended. It exits with the operation's result.
 - **CLI-42** Listing commands accept `--watch`, which redraws as things change.
 
 ## Commands
@@ -89,6 +101,7 @@ terminal, it prints help.
 | `fartlek repair <name…>` | Registers a runner again when its registration was lost |
 | `fartlek label <name…>` | Sets a runner's labels |
 | `fartlek logs <name>` | Prints a runner's log. `--follow`, `--since`, `--lines` |
+| `fartlek follow <operation>` | Follows an operation that is running, or shows how it ended |
 | `fartlek jobs [name…]` | Job history. `--since`, `--result` |
 | `fartlek open <name>` | Opens the runner's page on GitHub in the browser |
 | `fartlek plan` | Shows what `apply` would change |
@@ -113,6 +126,8 @@ terminal, it prints help.
   attention, and prints each finding with the rule it comes from.
 - **CLI-54** `fartlek setup` can be run again at any time. It skips what is already done
   and never undoes anything.
+- **CLI-56** With no daemon to ask, `fartlek version` still prints the client's version,
+  then exits 3.
 - **CLI-55** `fartlek uninstall` does not exist in the MVP. Removing Fartlek is
   `fartlek rm --all`, `fartlek account rm` for each managed account, then
   `fartlek daemon uninstall`, and `doctor` confirms nothing is left.

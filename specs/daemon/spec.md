@@ -8,7 +8,8 @@ covers the process itself, its socket, the rules every API call follows, and the
 ## The process
 
 - **DMN-1** The daemon is started with `fartlek daemon run`. It stays in the foreground,
-  logs to standard error, and exits cleanly on SIGTERM or SIGINT.
+  logs to standard error, and exits cleanly on SIGTERM or SIGINT, giving calls in
+  progress 5 seconds to finish.
 - **DMN-2** In normal use it runs as root, started by the operating system at boot.
   `fartlek daemon install` registers it as a system service and `fartlek daemon uninstall`
   removes it. On macOS the service's label is `tech.nickjones.fartlek.daemon`.
@@ -52,7 +53,8 @@ covers the process itself, its socket, the rules every API call follows, and the
   control group is `admin` on macOS and `fartlek` on Linux.
 - **DMN-22** For every connection the daemon reads the caller's user id from the socket's
   peer credentials. It serves the caller only if it is root or a member of the control
-  group. Anyone else gets `PERMISSION_DENIED` and nothing more.
+  group. Anyone else gets `PERMISSION_DENIED` and nothing more. Membership is looked up
+  again for every call, so someone taken out of the group loses access at once.
 - **DMN-23** The caller's user id and name are recorded with every change it makes.
 - **DMN-24** A stale socket left by a daemon that died is replaced. A socket held by a
   live daemon is not (DMN-5).
@@ -71,7 +73,8 @@ account must never be in the control group ([accounts/spec.md](../accounts/spec.
   fragment or a path that the daemon executes as given.
 - **DMN-33** Every error carries a stable, machine-readable reason code as well as a
   sentence for people. The CLI's exit codes and messages are built from the reason code,
-  never by matching text.
+  never by matching text. The one exception is the refusal in DMN-22, which carries
+  nothing.
 - **DMN-34** A call that only reads never waits on a call that changes something.
 - **DMN-35** Secrets that arrive in a request, such as a registration token, are held in
   memory for the one operation that needs them. They are never written to the store, to
@@ -120,8 +123,9 @@ operation.
 - **DMN-71** The schema changes only through numbered migrations that run when the
   daemon starts. A daemon that finds a schema newer than it knows refuses to start and
   says so. It never downgrades.
-- **DMN-72** Before a migration runs, the database is copied beside itself. The three
-  most recent copies are kept.
+- **DMN-72** When a start of the daemon finds migrations to run on an existing database,
+  it copies the database beside itself once, before the first of them. The three most
+  recent copies are kept, so the database as it was three upgrades ago can be recovered.
 - **DMN-73** The store holds what should exist (runners, accounts, storage settings),
   what was observed about it, operations, and job history. It holds no secrets.
 
