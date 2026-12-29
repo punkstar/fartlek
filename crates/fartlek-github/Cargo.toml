@@ -1,0 +1,12 @@
+[package]
+name = "fartlek-github"
+description = "Fartlek's GitHub client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

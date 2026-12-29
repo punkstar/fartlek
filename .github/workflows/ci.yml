@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  # No branch filter: pull requests in a stack target other branches, not only main.
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --no-self-update --profile minimal --component rustfmt --component clippy
+          rustup override set "$version"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask check

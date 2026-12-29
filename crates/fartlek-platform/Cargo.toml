@@ -1,0 +1,18 @@
+[package]
+name = "fartlek-platform"
+description = "Fartlek's platform seam"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+# This crate alone may use `unsafe`, so it cannot inherit the workspace's lints, which
+# forbid it. Every other lint here matches the workspace's.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+unwrap_used = "warn"
+undocumented_unsafe_blocks = "warn"

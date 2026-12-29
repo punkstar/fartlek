@@ -1,0 +1,22 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/punkstar/fartlek"
+publish = false
+# The one place the toolchain is pinned. CI installs exactly this version, and
+# `cargo xtask check` refuses to run with any other.
+rust-version = "1.100.1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+
+[workspace.dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
