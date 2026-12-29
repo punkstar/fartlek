@@ -356,6 +356,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** `fartlek.runners.v1` has create, get, list and watch; every validation
   rule has a test in `fartlek-core`; `fartlek ls` and `fartlek status` show simulated
   runners as tables and as JSON.
+- **PR:** #20
 
 ### F-014 Existing accounts
 - **Goal:** Record an existing user as an account, with the checks that keep it safe.
