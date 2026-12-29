@@ -1,0 +1,15 @@
+---
+source: crates/fartlek/tests/cli/errors.rs
+expression: "fartlek(&[\"version\", \"--jsno\"]).run()"
+---
+$ fartlek version --jsno
+exit code 2
+--- standard output: nothing
+--- standard error
+error: unexpected argument '--jsno' found
+
+  tip: a similar argument exists: '--json'
+
+Usage: fartlek version --json
+
+For more information, try '--help'.

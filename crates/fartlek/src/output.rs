@@ -1,0 +1,168 @@
+//! The only place that prints. Results go to standard output and everything else to
+//! standard error (CLI-1).
+//!
+//! `clippy.toml` refuses the other ways to print in this crate.
+
+use std::io::{self, ErrorKind, Write};
+
+use anstyle::{AnsiColor, Style};
+use clap::Args;
+use serde::Serialize;
+
+use crate::failure::{Exit, Failure};
+use crate::table::{Table, printable};
+use crate::terminal::{Stream, When};
+
+const ERROR: Style = AnsiColor::Red.on_default().bold();
+const WARNING: Style = AnsiColor::Yellow.on_default().bold();
+
+/// How much is printed (CLI-7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Volume {
+    /// Errors, and what was asked for in a machine's format.
+    Quiet,
+    Normal,
+    /// Also what Fartlek is doing, and why.
+    Verbose,
+}
+
+/// The options of every command that prints a result. [`Output::result`] asks for them, so
+/// such a command cannot forget to accept `--json` (CLI-2).
+#[derive(Args)]
+pub struct ResultArgs {
+    /// Print the result as one JSON document.
+    #[arg(long)]
+    json: bool,
+}
+
+/// What a command found out, as a table for people and as JSON for programs.
+///
+/// The JSON's fields are part of the interface. Add to them, but never rename or remove
+/// one (CLI-2).
+pub trait Report<const COLUMNS: usize>: Serialize {
+    fn table(&self) -> Table<COLUMNS>;
+}
+
+pub struct Output {
+    stdout: Stream,
+    stderr: Stream,
+    volume: Volume,
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "this is where printing is allowed"
+)]
+impl Output {
+    pub fn new(color: When, volume: Volume) -> Self {
+        Self {
+            stdout: Stream::detect(io::stdout(), color),
+            stderr: Stream::detect(io::stderr(), color),
+            volume,
+        }
+    }
+
+    /// Prints a command's result.
+    pub fn result<const COLUMNS: usize>(
+        &self,
+        args: &ResultArgs,
+        report: &impl Report<COLUMNS>,
+    ) -> Result<(), Failure> {
+        if args.json {
+            let json = serde_json::to_string_pretty(report)
+                .map_err(|error| cannot_print(&error.to_string()))?;
+            self.document(&format!("{json}\n"))
+        } else if self.volume > Volume::Quiet {
+            self.document(&report.table().render(self.stdout))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Prints text that is itself what was asked for, such as a script, exactly as it is.
+    pub fn document(&self, text: &str) -> Result<(), Failure> {
+        let mut stdout = io::stdout().lock();
+        let written = stdout
+            .write_all(text.as_bytes())
+            .and_then(|()| stdout.flush());
+        match written {
+            // Whoever was reading, such as `head`, has read enough.
+            Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(()),
+            written => written.map_err(|error| cannot_print(&error.to_string())),
+        }
+    }
+
+    /// One line about something that did not stop the command.
+    pub fn warn(&self, message: &str) {
+        if self.volume > Volume::Quiet {
+            self.note(WARNING, "warning:", &printable(message));
+        }
+    }
+
+    /// One line, shown only with `--verbose`, that says what Fartlek is doing and why.
+    pub fn detail(&self, message: &str) {
+        if self.volume == Volume::Verbose {
+            self.note(Style::new().dimmed(), "detail:", &printable(message));
+        }
+    }
+
+    /// Prints why the command failed. Only `main` calls this.
+    pub fn fail(&self, failure: &Failure) -> Exit {
+        let Failure {
+            exit,
+            what,
+            why,
+            next,
+        } = failure;
+        let message = printable(&format!("Could not {what}, because {why}."));
+        let next = printable(next);
+        self.note(ERROR, "error:", &format!("{message}\n  {next}"));
+        *exit
+    }
+
+    /// Prints what the argument parser has to say. That is help or the version if it was
+    /// asked for, and otherwise what is wrong with the command line. Only `main` calls this.
+    pub fn usage(&self, answer: &clap::Error) -> Result<(), Exit> {
+        let page = answer.render();
+        if answer.use_stderr() {
+            let page = styled(&page, self.stderr);
+            let _ = io::stderr().write_all(page.as_bytes());
+            Err(Exit::WrongCommandLine)
+        } else {
+            self.document(&styled(&page, self.stdout))
+                .map_err(|failure| self.fail(&failure))
+        }
+    }
+
+    /// Prints a command's help as what was asked for.
+    pub fn help(&self, command: &mut clap::Command) -> Result<(), Failure> {
+        self.document(&styled(&command.render_help(), self.stdout))
+    }
+
+    fn note(&self, style: Style, label: &str, message: &str) {
+        let style = if self.stderr.color {
+            style
+        } else {
+            Style::new()
+        };
+        // There is nowhere left to say that this failed.
+        let _ = writeln!(io::stderr(), "{style}{label}{style:#} {message}");
+    }
+}
+
+fn styled(page: &clap::builder::StyledStr, stream: Stream) -> String {
+    if stream.color {
+        page.ansi().to_string()
+    } else {
+        page.to_string()
+    }
+}
+
+fn cannot_print(why: &str) -> Failure {
+    Failure {
+        exit: Exit::CommandFailed,
+        what: "print the result".to_owned(),
+        why: format!("writing to standard output failed: {why}"),
+        next: "Check where the output goes, then run the command again.".to_owned(),
+    }
+}

@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/errors.rs
+expression: "fartlek(&[\"version\"]).socket(&socket).run()"
+---
+$ fartlek version
+exit code 3
+--- standard output
+PART    VERSION
+Client  [VERSION]
+Daemon  not reached
+--- standard error
+error: Could not reach the daemon, because it did not answer within 5 seconds.
+  Check that [SOCKET] is the daemon's socket. If it is, run `sudo fartlek daemon restart`.

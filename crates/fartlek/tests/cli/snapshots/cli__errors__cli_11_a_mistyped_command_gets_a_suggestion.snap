@@ -1,0 +1,15 @@
+---
+source: crates/fartlek/tests/cli/errors.rs
+expression: "fartlek(&[\"versoin\"]).run()"
+---
+$ fartlek versoin
+exit code 2
+--- standard output: nothing
+--- standard error
+error: unrecognized subcommand 'versoin'
+
+  tip: a similar subcommand exists: 'version'
+
+Usage: fartlek [OPTIONS] [COMMAND]
+
+For more information, try '--help'.

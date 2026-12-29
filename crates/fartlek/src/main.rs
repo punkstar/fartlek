@@ -1,24 +1,94 @@
 //! The `fartlek` executable: the CLI, the TUI and the daemon in one program.
 
+#![warn(clippy::print_stdout, clippy::print_stderr)]
+
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use fartlek_daemon::{LogFormat, Mode};
+
+mod commands;
+mod daemon;
+mod failure;
+mod output;
+mod table;
+mod terminal;
+
+use commands::completions::{self, CompletionsArgs};
+use commands::version::{self, VersionArgs};
+use failure::{Exit, Failure};
+use output::{Output, Volume};
+use terminal::When;
 
 /// A terminal-based manager for self-hosted GitHub Actions runners.
 #[derive(Parser)]
-#[command(name = "fartlek", version, arg_required_else_help = true)]
+#[command(name = "fartlek", version)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
+
+    #[command(flatten)]
+    global: GlobalArgs,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Show the versions of this program and of the daemon.
+    Version(VersionArgs),
+    /// Print a script that completes commands and flags in your shell.
+    Completions(CompletionsArgs),
     /// Manage the daemon, which does Fartlek's work.
     #[command(subcommand)]
     Daemon(DaemonCommand),
+}
+
+/// Options that every command accepts.
+#[derive(Args)]
+#[command(next_help_heading = "Global options")]
+struct GlobalArgs {
+    /// Reach the daemon at this socket instead of this machine's own.
+    #[arg(long, global = true, env = "FARTLEK_SOCKET", value_name = "PATH")]
+    socket: Option<PathBuf>,
+
+    /// When to use colour.
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        default_value = "auto",
+        value_name = "WHEN"
+    )]
+    color: When,
+
+    /// Never use colour. The same as `--color never`.
+    #[arg(long, global = true, conflicts_with = "color")]
+    no_color: bool,
+
+    /// Print only errors.
+    #[arg(long, global = true)]
+    quiet: bool,
+
+    /// Also say what Fartlek is doing, and why.
+    #[arg(long, global = true, conflicts_with = "quiet")]
+    verbose: bool,
+}
+
+impl GlobalArgs {
+    fn output(&self) -> Output {
+        let color = if self.no_color {
+            When::Never
+        } else {
+            self.color
+        };
+        let volume = match (self.quiet, self.verbose) {
+            (true, _) => Volume::Quiet,
+            (false, true) => Volume::Verbose,
+            (false, false) => Volume::Normal,
+        };
+        Output::new(color, volume)
+    }
 }
 
 #[derive(Subcommand)]
@@ -49,15 +119,73 @@ enum LogFormatArg {
 }
 
 fn main() -> ExitCode {
-    match Cli::parse().command {
-        Command::Daemon(DaemonCommand::Run(args)) => run_daemon(args),
+    let args: Vec<OsString> = std::env::args_os().collect();
+    let cli = match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        Err(answer) => {
+            let output = Output::new(color_asked_for(&args), Volume::Normal);
+            return match output.usage(&answer) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(exit) => exit.into(),
+            };
+        }
+    };
+    let output = cli.global.output();
+    let done = match &cli.command {
+        // The daemon writes a log and nothing else, so it does not use `output`.
+        Some(Command::Daemon(DaemonCommand::Run(args))) => return run_daemon(args),
+        Some(Command::Version(args)) => {
+            wait_for(version::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Completions(args)) => completions::run(&output, args),
+        // The TUI opens here, on a terminal, once it exists.
+        None => output.help(&mut Cli::command()),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => output.fail(&failure).into(),
     }
 }
 
-fn run_daemon(args: RunArgs) -> ExitCode {
+/// Runs a command that talks to the daemon.
+fn wait_for(command: impl Future<Output = Result<(), Failure>>) -> Result<(), Failure> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Failure {
+            exit: Exit::CommandFailed,
+            what: "start the command".to_owned(),
+            why: format!("the system refused what it needs: {error}"),
+            next: "Close some programs, then run the command again.".to_owned(),
+        })?
+        .block_on(command)
+}
+
+/// Finds what a command line that could not be parsed says about colour, so that the message
+/// about it obeys that too (CLI-3).
+fn color_asked_for(args: &[OsString]) -> When {
+    let mut color = When::Auto;
+    let mut args = args
+        .iter()
+        .filter_map(|arg| arg.to_str())
+        .take_while(|arg| *arg != "--");
+    while let Some(arg) = args.next() {
+        let value = match arg {
+            "--no-color" => return When::Never,
+            "--color" => args.next(),
+            _ => arg.strip_prefix("--color="),
+        };
+        if let Some(asked) = value.and_then(|value| When::from_str(value, false).ok()) {
+            color = asked;
+        }
+    }
+    color
+}
+
+fn run_daemon(args: &RunArgs) -> ExitCode {
     // `--simulate` and `--dir` are only accepted together.
-    let mode = match args.dir {
-        Some(dir) => Mode::Simulated { dir },
+    let mode = match &args.dir {
+        Some(dir) => Mode::Simulated { dir: dir.clone() },
         None => Mode::Real,
     };
     let format = match args.log_format {
@@ -65,4 +193,27 @@ fn run_daemon(args: RunArgs) -> ExitCode {
         LogFormatArg::Json => LogFormat::Json,
     };
     fartlek_daemon::run(mode, format)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_well_formed() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn cli_3_a_wrong_command_line_still_says_whether_to_use_colour() {
+        let asked = |line: &str| {
+            let args: Vec<_> = line.split(' ').map(OsString::from).collect();
+            color_asked_for(&args)
+        };
+        assert_eq!(asked("fartlek versoin"), When::Auto);
+        assert_eq!(asked("fartlek --no-color versoin"), When::Never);
+        assert_eq!(asked("fartlek versoin --color always"), When::Always);
+        assert_eq!(asked("fartlek versoin --color=never"), When::Never);
+        assert_eq!(asked("fartlek versoin -- --no-color"), When::Auto);
+    }
 }

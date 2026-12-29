@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/version.rs
+expression: "fartlek(&[\"version\"]).socket(&daemon.socket()).run()"
+---
+$ fartlek version
+exit code 0
+--- standard output
+PART    VERSION
+Client  [VERSION]
+Daemon  [VERSION] (simulated)
+--- standard error: nothing
