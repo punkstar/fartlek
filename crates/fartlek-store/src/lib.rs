@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
+mod accounts;
 mod error;
 mod files;
 mod operations;
@@ -19,7 +20,9 @@ mod schema;
 mod tests;
 mod values;
 
+pub use accounts::{AccountAdded, AccountRemoved};
 pub use error::{Error, Result};
+pub use runners::RunnerAdded;
 
 /// The daemon's database. Cloning it is cheap, and every clone is the same database.
 ///

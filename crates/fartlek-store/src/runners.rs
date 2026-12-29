@@ -1,14 +1,24 @@
 //! Runners (DMN-73).
 
+use fartlek_core::account::AccountName;
 use fartlek_core::runner::{
-    AccountName, GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
+    GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
 };
-use fartlek_core::{Host, Invalid, Organisation, Repository, Target};
-use rusqlite::types::Type;
+use fartlek_core::{Host, Organisation, Repository, Target};
 use rusqlite::{Row, Transaction, params};
 
-use crate::values::{milliseconds, time, unknown};
-use crate::{Result, Store};
+use crate::values::{milliseconds, time, unknown, wrong};
+use crate::{Result, Store, accounts};
+
+/// What became of a runner that was to be kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunnerAdded {
+    Added,
+    /// There is one with its name (RUN-1). Nothing happened.
+    NameTaken,
+    /// There is no account with the name it gives (ACC-3). Nothing happened.
+    NoSuchAccount,
+}
 
 impl Store {
     /// Every runner, ordered by name.
@@ -17,16 +27,18 @@ impl Store {
             .await
     }
 
-    /// Keeps a new runner. If there is one with its name, nothing happens and this returns
-    /// `false` (RUN-1).
-    pub async fn add_runner(&self, runner: &Runner) -> Result<bool> {
+    /// Keeps a new runner.
+    pub async fn add_runner(&self, runner: &Runner) -> Result<RunnerAdded> {
         let runner = runner.clone();
         self.write("record a runner in Fartlek's database", move |t| {
-            let added = insert(t, &runner)?;
-            if added {
-                insert_settings(t, &runner)?;
+            if !accounts::exists(t, runner.identity().account())? {
+                return Ok(RunnerAdded::NoSuchAccount);
             }
-            Ok(added)
+            if !insert(t, &runner)? {
+                return Ok(RunnerAdded::NameTaken);
+            }
+            insert_settings(t, &runner)?;
+            Ok(RunnerAdded::Added)
         })
         .await
     }
@@ -171,20 +183,16 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
     ))
 }
 
-/// What is in the store was checked before it got there, so this is a broken store or one that
-/// an older Fartlek with other rules wrote.
-fn wrong(column: usize, invalid: &Invalid) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(column, Type::Text, invalid.why.clone().into())
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, SystemTime};
 
+    use fartlek_core::account::{Account, AccountKind, UserName};
     use fartlek_core::runner::{Blocked, Failed};
     use tempfile::TempDir;
 
     use super::*;
+    use crate::AccountRemoved;
 
     fn runner(name: &str, target: &str, state: State) -> Runner {
         let target = Target::parse(target).unwrap();
@@ -203,6 +211,74 @@ mod tests {
 
     async fn store(dir: &TempDir) -> Store {
         Store::open(dir.path()).await.unwrap()
+    }
+
+    /// A store that has the account `ci`.
+    async fn store_with_account(dir: &TempDir) -> Store {
+        let store = store(dir).await;
+        let ci = Account {
+            name: AccountName::parse("ci").unwrap(),
+            kind: AccountKind::Existing,
+            user: UserName::parse("ci").unwrap(),
+        };
+        store.add_account(&ci, false).await.unwrap();
+        store
+    }
+
+    #[tokio::test]
+    async fn acc_3_acc_4_a_runner_names_an_account_that_exists() {
+        let dir = TempDir::new().unwrap();
+        let store = store(&dir).await;
+        let web = runner("web", "acme/web", State::Idle);
+        assert_eq!(store.add_runner(&web).await, Ok(RunnerAdded::NoSuchAccount));
+        assert_eq!(store.runners().await, Ok(vec![]));
+        // A mistake in the code would not get past the database either.
+        let insert = store.write("insert it", move |t| insert(t, &web));
+        let error = insert.await.unwrap_err().to_string();
+        assert!(error.contains("FOREIGN KEY"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn acc_14_an_account_stays_while_a_runner_uses_it() {
+        let dir = TempDir::new().unwrap();
+        let store = store_with_account(&dir).await;
+        for name in ["web", "api"] {
+            let runner = runner(name, "acme/web", State::Stopped);
+            store.add_runner(&runner).await.unwrap();
+        }
+        let ci = AccountName::parse("ci").unwrap();
+        let users = ["api", "web"].map(|name| RunnerName::parse(name).unwrap());
+        for dry_run in [true, false] {
+            let removed = store.remove_account(&ci, dry_run).await;
+            assert_eq!(removed, Ok(AccountRemoved::InUse(users.to_vec())));
+        }
+        assert_eq!(store.accounts().await.unwrap().len(), 1);
+        let delete = store.write("delete it", |t| t.execute("DELETE FROM accounts", []));
+        let error = delete.await.unwrap_err().to_string();
+        assert!(error.contains("FOREIGN KEY"), "{error}");
+    }
+
+    /// A pretend machine that was made before there were accounts.
+    #[tokio::test]
+    async fn dmn_71_runners_from_before_there_were_accounts_keep_what_they_have() {
+        let dir = TempDir::new().unwrap();
+        let before = &crate::schema::MIGRATIONS[..2];
+        let store = Store::open_with(dir.path(), before).await.unwrap();
+        let web = runner("web", "acme/web", State::Idle);
+        let old = web.clone();
+        let insert = store.write("insert it", move |t| {
+            insert(t, &old)?;
+            insert_settings(t, &old)
+        });
+        insert.await.unwrap();
+        drop(store);
+
+        let store = self::store(&dir).await;
+        assert_eq!(store.runners().await.unwrap(), [web]);
+        let accounts = store.accounts().await.unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].name.as_str(), "ci");
+        assert_eq!(accounts[0].user.as_str(), "ci");
     }
 
     #[tokio::test]
@@ -230,9 +306,9 @@ mod tests {
         let runners: Vec<_> = runners.collect();
 
         let dir = TempDir::new().unwrap();
-        let before = store(&dir).await;
+        let before = store_with_account(&dir).await;
         for runner in &runners {
-            assert_eq!(before.add_runner(runner).await, Ok(true));
+            assert_eq!(before.add_runner(runner).await, Ok(RunnerAdded::Added));
         }
         drop(before);
         assert_eq!(store(&dir).await.runners().await.unwrap(), runners);
@@ -241,18 +317,18 @@ mod tests {
     #[tokio::test]
     async fn run_1_a_name_is_used_once_whatever_the_target() {
         let dir = TempDir::new().unwrap();
-        let store = store(&dir).await;
+        let store = store_with_account(&dir).await;
         let first = runner("web", "acme/web", State::Idle);
-        assert_eq!(store.add_runner(&first).await, Ok(true));
+        assert_eq!(store.add_runner(&first).await, Ok(RunnerAdded::Added));
         let second = runner("web", "acme/api", State::Stopped);
-        assert_eq!(store.add_runner(&second).await, Ok(false));
+        assert_eq!(store.add_runner(&second).await, Ok(RunnerAdded::NameTaken));
         assert_eq!(store.runners().await.unwrap(), [first]);
     }
 
     #[tokio::test]
     async fn run_3_settings_and_state_can_change() {
         let dir = TempDir::new().unwrap();
-        let store = store(&dir).await;
+        let store = store_with_account(&dir).await;
         let mut web = runner("web", "acme/web", State::Idle);
         assert_eq!(store.save_runner(&web).await, Ok(false), "it is not there");
         store.add_runner(&web).await.unwrap();
@@ -269,7 +345,7 @@ mod tests {
     #[tokio::test]
     async fn run_2_the_store_refuses_to_change_what_a_runner_is() {
         let dir = TempDir::new().unwrap();
-        let store = store(&dir).await;
+        let store = store_with_account(&dir).await;
         let web = runner("web", "acme/web", State::Idle);
         store.add_runner(&web).await.unwrap();
 

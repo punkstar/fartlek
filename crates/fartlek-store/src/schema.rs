@@ -16,6 +16,7 @@ use crate::files;
 pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_operations.sql"),
     include_str!("../migrations/0002_runners.sql"),
+    include_str!("../migrations/0003_accounts.sql"),
 ];
 
 pub fn version(connection: &Connection) -> rusqlite::Result<u32> {
