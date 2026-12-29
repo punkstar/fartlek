@@ -278,7 +278,7 @@ mod tests {
             .save_runner(&runner("web", "acme/api", State::Idle))
             .await
             .unwrap();
-        assert_eq!(store.runners().await.unwrap(), [web.clone()]);
+        assert_eq!(store.runners().await.unwrap(), std::slice::from_ref(&web));
 
         for column in ["name", "target", "account", "runner_group", "pool"] {
             let change = format!("UPDATE runners SET {column} = 'x'");

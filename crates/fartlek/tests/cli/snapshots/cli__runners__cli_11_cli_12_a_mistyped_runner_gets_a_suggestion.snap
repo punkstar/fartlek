@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/runners.rs
+expression: "daemon.run(&[\"status\", \"web\", \"ios-ap-1\"])"
+---
+$ fartlek status web ios-ap-1
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not find the runner `ios-ap-1`, because there is no runner with that name.
+  Did you mean `ios-app-1`? Run `fartlek ls` to see every runner.

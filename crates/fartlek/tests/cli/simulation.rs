@@ -26,7 +26,7 @@ fn dmn_4_one_command_makes_a_machine_says_how_to_reach_it_and_cleans_up() {
         let output = output.unwrap();
         let shown = String::from_utf8(output.stdout).unwrap();
         assert!(output.status.success(), "{line}");
-        assert!(shown.contains("(simulated)"), "{shown}");
+        assert!(shown.contains("acme/ios-app"), "{shown}");
 
         let ended = daemon.end(signal);
         assert!(ended.status.success(), "{}", ended.log);
@@ -46,6 +46,22 @@ fn dmn_4_a_directory_that_was_given_is_kept_and_used_again() {
     let daemon = SimulatedDaemon::start_in(dir.path());
     let shown = daemon.run(&["follow", "1"]);
     assert_eq!(shown.code, 0, "{shown}");
+}
+
+/// Only a new machine gets runners, whether or not it was started empty.
+#[test]
+fn dmn_4_a_machine_that_was_started_empty_stays_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let empty = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
+    let shown = empty.run(&["ls"]).stdout;
+    assert!(
+        shown.starts_with("This machine has no runners yet."),
+        "{shown}"
+    );
+    empty.end(Signal::TERM);
+
+    let again = SimulatedDaemon::start_with(dir.path(), &[]);
+    assert_eq!(again.run(&["ls"]).stdout, shown);
 }
 
 /// The message a person gets where Fartlek does not work yet names a command. It has to be
@@ -233,8 +249,10 @@ mod escape {
             "--fail-at",
             "finish",
         ];
-        let commands: [(&[&str], i32); 5] = [
+        let commands: [(&[&str], i32); 7] = [
             (&["version"], 0),
+            (&["ls"], 0),
+            (&["status", "web"], 0),
             (&["auth", "status"], 0),
             (&["pretend", "thing", "--step-time", "0"], 0),
             (&fails, 1),

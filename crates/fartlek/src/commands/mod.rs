@@ -4,5 +4,7 @@
 pub mod auth;
 pub mod completions;
 pub mod follow;
+pub mod ls;
 pub mod pretend;
+pub mod status;
 pub mod version;

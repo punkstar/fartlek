@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/runners.rs
+expression: "daemon.run(&[\"status\"])"
+---
+$ fartlek status
+exit code 0
+--- standard output
+6 runners: 1 blocked, 1 busy, 1 failed, 2 idle, 1 stopped.
+
+api has failed, because GitHub does not know its registration any more. To register it again, run `fartlek repair api`.
+
+mac-app is blocked, because it needs its account to be signed in to the desktop. It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop mac-app`.
+--- standard error: nothing

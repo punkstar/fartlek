@@ -9,7 +9,7 @@ use fartlek_api::daemon::v1::{
     Error, GetInfoRequest, Operation, OperationState, Reason, StepState, WatchOperationRequest,
     WatchOperationResponse, WatchRequest, WatchResponse, watch_response::Event,
 };
-use fartlek_api::secret::v1::Secret;
+use fartlek_api::runners::v1::Secret;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
 use fartlek_api::simulation::v1::{Hold, Moment, StartPretendOperationRequest};
 use rustix::process::Signal;

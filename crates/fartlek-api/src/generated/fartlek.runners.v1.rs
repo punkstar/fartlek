@@ -692,3 +692,18 @@ pub mod runners_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
+/// Something that only one operation may know, such as a registration token. Every request
+/// that carries one uses this message, because code generated for it does not print its value.
+///
+/// It is here because runners' tokens are the only secrets there are. It cannot be in
+/// fartlek.daemon.v1, which imports this package, because packages may not import each other in
+/// a circle.
+///
+/// The daemon keeps it in memory until the operation no longer needs it, and nowhere else.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct Secret {
+    #[prost(string, tag = "1")]
+    pub value: ::prost::alloc::string::String,
+}

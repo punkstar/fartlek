@@ -1,10 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 
+use fartlek_api::runners::v1::Runner;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
-use fartlek_api::simulation::v1::{GithubFault, SetGithubFaultRequest};
+use fartlek_api::simulation::v1::{AddPretendRunnerRequest, GithubFault, SetGithubFaultRequest};
 use rustix::process::Signal;
 use tempfile::TempDir;
+use tonic::Status;
 use tonic::transport::Channel;
 
 use super::{Fartlek, Running, Shown, fartlek};
@@ -26,20 +28,30 @@ pub struct Ended {
 }
 
 impl SimulatedDaemon {
-    /// Starts one in a temporary directory of its own.
+    /// Starts one in a temporary directory of its own. It has no runners.
     pub fn start() -> Self {
+        Self::start_in_own_dir(&["--empty"])
+    }
+
+    /// The same, with the runners that a new pretend machine has.
+    pub fn start_with_runners() -> Self {
+        Self::start_in_own_dir(&[])
+    }
+
+    fn start_in_own_dir(more: &[&str]) -> Self {
         let dir = tempfile::tempdir().expect("a directory");
-        let mut daemon = Self::start_in(dir.path());
+        let mut daemon = Self::start_with(dir.path(), more);
         daemon.own_dir = Some(dir);
         daemon
     }
 
     /// Starts one in a directory that outlives it, so that another can go on there.
+    /// It has no runners unless the directory does.
     pub fn start_in(dir: &Path) -> Self {
-        Self::start_with(dir, &[])
+        Self::start_with(dir, &["--empty"])
     }
 
-    /// The same, with more arguments.
+    /// Starts one in a directory, with these arguments and no others.
     pub fn start_with(dir: &Path, more: &[&str]) -> Self {
         let dir_name = dir.to_str().expect("a path that is text");
         let command = ["daemon", "run", "--simulate", "--dir", dir_name];
@@ -120,6 +132,13 @@ impl SimulatedDaemon {
         };
         let mut client = SimulationServiceClient::new(self.connect().await);
         client.set_github_fault(request).await.expect("a fault set");
+    }
+
+    /// Records a runner, which does nothing. Returns it as the daemon has it.
+    pub async fn add_runner(&self, request: AddPretendRunnerRequest) -> Result<Runner, Status> {
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        let answer = client.add_pretend_runner(request).await?;
+        Ok(answer.into_inner().runner.expect("the runner"))
     }
 
     /// Ends it as a power cut would: it gets to do nothing more.

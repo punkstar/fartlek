@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::secret::v1::Secret;
+use crate::runners::v1::Secret;
 
 /// Every other message prints all its fields. This one is generated without that, so a
 /// request that carries a secret can be logged without showing it (DMN-35).

@@ -110,7 +110,7 @@ pub fn failure(what: &str, status: &Status) -> Failure {
 pub fn failure_from(error: Error) -> Failure {
     let exit = match error.reason() {
         Reason::InvalidField => Exit::WrongCommandLine,
-        Reason::NoSuchOperation => Exit::NoSuchThing,
+        Reason::NoSuchOperation | Reason::NoSuchRunner => Exit::NoSuchThing,
         Reason::DaemonStopping => Exit::DaemonUnreachable,
         Reason::Unspecified
         | Reason::OperationInProgress

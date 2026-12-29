@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::{Invalid, Target};
 
@@ -326,7 +326,7 @@ impl Runner {
             identity,
             settings,
             state,
-            since,
+            since: whole_milliseconds(since),
             registrations,
         }
     }
@@ -352,7 +352,7 @@ impl Runner {
     pub fn enter(&mut self, state: State, now: SystemTime) {
         if self.state != state {
             self.state = state;
-            self.since = now;
+            self.since = whole_milliseconds(now);
         }
     }
 
@@ -360,6 +360,13 @@ impl Runner {
     pub fn way_out(&self) -> WayOut {
         self.state.way_out(self.name())
     }
+}
+
+/// The store keeps no more than this, and a runner is the same before and after it is stored.
+fn whole_milliseconds(time: SystemTime) -> SystemTime {
+    let since = time.duration_since(SystemTime::UNIX_EPOCH);
+    let more = since.map_or(0, |since| since.subsec_nanos() % 1_000_000);
+    time - Duration::from_nanos(more.into())
 }
 
 /// The warning for a machine that has more runners than it can serve at once, if it does
@@ -445,7 +452,7 @@ mod tests {
         let mut runner = Runner::new(identity.clone(), before, State::Stopped, NOW, 1);
 
         runner.settings = Settings::new(["gpu"], [("CI_FAST", "1")], Run::Stopped).unwrap();
-        let later = NOW + std::time::Duration::from_secs(60);
+        let later = NOW + Duration::from_secs(60);
         runner.enter(State::Stopped, later);
         assert_eq!(runner.since(), NOW, "it was stopped all along");
         runner.enter(State::Starting, later);

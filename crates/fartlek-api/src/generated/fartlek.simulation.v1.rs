@@ -8,7 +8,7 @@ pub struct StartPretendOperationRequest {
     pub name: ::prost::alloc::string::String,
     /// If it is set, the steps up to and including "register" need it.
     #[prost(message, optional, tag = "2")]
-    pub secret: ::core::option::Option<super::super::secret::v1::Secret>,
+    pub secret: ::core::option::Option<super::super::runners::v1::Secret>,
     /// How long each step takes, at most 60000.
     #[prost(uint32, tag = "3")]
     pub step_milliseconds: u32,

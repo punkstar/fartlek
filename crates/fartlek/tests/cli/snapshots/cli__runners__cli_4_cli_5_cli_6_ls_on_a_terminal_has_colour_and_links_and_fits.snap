@@ -1,0 +1,15 @@
+---
+source: crates/fartlek/tests/cli/runners.rs
+expression: shown
+---
+$ fartlek ls
+exit code 0
+--- standard output
+␛[1mSTATE␛[0m    ␛[1mNAME␛[0m       ␛[1mTARGET␛[0m        ␛[1mACCOUNT␛[0m  ␛[1mJOB␛[0m           ␛[1mFOR␛[0m
+␛[31mfailed␛[0m   api        ␛]8;;https://github.com/acme/api␛\acme/api␛]8;;␛\      ci       registratio…  3h
+␛[34mbusy␛[0m     ios-app-1  ␛]8;;https://github.com/acme/ios-app␛\acme/ios-app␛]8;;␛\  ci       build-and-t…  12m
+␛[32midle␛[0m     ios-app-2  ␛]8;;https://github.com/acme/ios-app␛\acme/ios-app␛]8;;␛\  ci       —             41m
+␛[33mblocked␛[0m  mac-app    ␛]8;;https://github.com/acme/mac-app␛\acme/mac-app␛]8;;␛\  desktop  session-req…  6m
+␛[2mstopped␛[0m  shared     ␛]8;;https://github.com/example-org␛\example-org␛]8;;␛\   ci       —             1d
+␛[32midle␛[0m     web        ␛]8;;https://github.com/acme/web␛\acme/web␛]8;;␛\      ci       —             2h
+--- standard error: nothing

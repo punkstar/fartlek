@@ -74,10 +74,21 @@ impl Output {
         args: &ResultArgs,
         report: &impl Report<COLUMNS>,
     ) -> Result<(), Failure> {
+        self.page(args, report, |stream| report.table().render(stream))
+    }
+
+    /// The same for a result that is not one table. Whatever `page` draws has to be safe to
+    /// print: use [`printable`] for what does not go into a table.
+    pub fn page(
+        &self,
+        args: &ResultArgs,
+        json: &impl Serialize,
+        page: impl FnOnce(Stream) -> String,
+    ) -> Result<(), Failure> {
         if args.json {
-            self.json(report)
+            self.json(json)
         } else if self.volume > Volume::Quiet {
-            self.document(&report.table().render(self.stdout))
+            self.document(&page(self.stdout))
         } else {
             Ok(())
         }

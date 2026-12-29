@@ -46,7 +46,6 @@ impl Cell {
     }
 
     /// Links the text to a page, where the terminal supports links (CLI-6).
-    #[cfg_attr(not(test), expect(dead_code, reason = "first used by F-013"))]
     pub fn link(mut self, url: &str) -> Self {
         self.link = Some(printable(url));
         self
@@ -59,14 +58,16 @@ pub struct Table<const N: usize> {
 }
 
 impl<const N: usize> Table<N> {
+    /// A table whose headings are all empty is drawn without them.
     pub fn render(&self, stream: Stream) -> String {
         let widths = self.widths(stream.width);
         let headings = self
             .columns
             .each_ref()
             .map(|column| Cell::new(column.heading).style(HEADING));
+        let headings = Some(&headings).filter(|row| row.iter().any(|cell| !cell.text.is_empty()));
         let mut page = String::new();
-        for row in std::iter::once(&headings).chain(&self.rows) {
+        for row in headings.into_iter().chain(&self.rows) {
             let mut line = String::new();
             let mut padding = 0;
             for (cell, &width) in row.iter().zip(&widths) {

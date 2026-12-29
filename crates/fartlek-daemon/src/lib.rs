@@ -269,8 +269,12 @@ impl Daemon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fartlek_api::runners::v1::ListRunnersRequest;
+    use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
     use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
-    use fartlek_api::simulation::v1::{GetFakeGithubRequest, StartPretendOperationRequest};
+    use fartlek_api::simulation::v1::{
+        AddPretendRunnerRequest, GetFakeGithubRequest, StartPretendOperationRequest,
+    };
 
     /// Only root can start a daemon that is not simulated. For anyone else this one is
     /// simulated without what a simulated daemon has more of.
@@ -290,7 +294,7 @@ mod tests {
 
         let socket = dir.path().join("daemon.sock");
         let channel = fartlek_api::connect(&socket).await.unwrap();
-        let mut client = SimulationServiceClient::new(channel);
+        let mut client = SimulationServiceClient::new(channel.clone());
         let refused = client.get_fake_github(GetFakeGithubRequest {}).await;
         assert_eq!(refused.unwrap_err().code(), tonic::Code::Unimplemented);
         assert!(!dir.path().join("github.sock").exists());
@@ -301,6 +305,13 @@ mod tests {
         let refused = client.start_pretend_operation(request).await.unwrap_err();
 
         assert_eq!(refused.code(), tonic::Code::Unimplemented);
+        // Nor can it be given the record of a runner that nothing would ever install.
+        let request = AddPretendRunnerRequest::default();
+        let refused = client.add_pretend_runner(request).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::Unimplemented);
+        let mut runners = RunnersServiceClient::new(channel);
+        let listed = runners.list_runners(ListRunnersRequest {}).await.unwrap();
+        assert_eq!(listed.into_inner().runners, []);
         stop.send(()).unwrap();
         daemon.await.unwrap().unwrap();
     }

@@ -1,0 +1,223 @@
+//! What the daemon knows of runners, as commands show it.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, SystemTime};
+
+use anstyle::{AnsiColor, Style};
+use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
+use fartlek_api::runners::v1::target::Kind;
+use fartlek_api::runners::v1::{ListRunnersRequest, Run, Runner, RunnerState};
+use fartlek_core::runner::crowded;
+use fartlek_core::{Organisation, Repository, Target, short_duration};
+use serde::Serialize;
+
+use crate::daemon::{self, Client};
+use crate::failure::Failure;
+use crate::output::Output;
+use crate::table::Cell;
+
+/// How long the daemon gets to list its runners.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// What stands where there is nothing to say.
+pub const NOTHING: &str = "—";
+
+/// What people are told when there are no runners.
+pub const NO_RUNNERS: &str =
+    "This machine has no runners yet. Add one with `fartlek add <owner>/<repository>`.";
+
+/// A runner. The fields are what `--json` prints, so they are only ever added to (CLI-2).
+#[derive(Serialize)]
+pub struct Entry {
+    pub name: String,
+    /// `owner/name` for a repository, or an organisation's name.
+    pub target: String,
+    /// `repository`, `organisation`, or `unknown` if only a newer Fartlek knows.
+    pub target_kind: &'static str,
+    /// The target's page on GitHub.
+    pub url: Option<String>,
+    pub account: String,
+    /// `null` for the organisation's default group, and for a repository.
+    pub group: Option<String>,
+    /// `null` if it was made alone.
+    pub pool: Option<String>,
+    pub labels: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    /// Whether it should be `running` or `stopped`.
+    pub run: String,
+    /// What it is doing, by the name the states have in the documentation.
+    pub state: String,
+    /// When it entered its state.
+    pub since: Option<String>,
+    /// The job it runs, if it runs one.
+    pub job: Option<String>,
+    /// Why it is blocked or has failed, for programs, such as `registration-lost`.
+    pub reason: Option<String>,
+    /// The same for people. It completes "because …".
+    pub why: Option<String>,
+    pub way_out: Option<WayOut>,
+    /// How many times it has been registered with GitHub.
+    pub registrations: u32,
+    #[serde(skip)]
+    known_state: RunnerState,
+    #[serde(skip)]
+    in_state_for: Option<Duration>,
+}
+
+/// How to get it out of its state (RUN-5).
+#[derive(Serialize)]
+pub struct WayOut {
+    /// Whole sentences, which name the command.
+    pub advice: String,
+    pub command: String,
+}
+
+/// Asks the daemon for every runner, ordered by name.
+pub async fn list(client: &Client) -> Result<Vec<Entry>, Failure> {
+    const WHAT: &str = "list the runners";
+    // There can be any number of runners, and so an answer of any size.
+    let mut daemon =
+        RunnersServiceClient::new(client.channel.clone()).max_decoding_message_size(usize::MAX);
+    let answer = tokio::time::timeout(PATIENCE, daemon.list_runners(ListRunnersRequest {})).await;
+    let answer = answer.map_err(|_| daemon::no_answer(WHAT, PATIENCE))?;
+    let answer = answer.map_err(|status| daemon::failure(WHAT, &status))?;
+    let now = SystemTime::now();
+    let runners = answer.into_inner().runners.into_iter();
+    Ok(runners.map(|runner| Entry::new(runner, now)).collect())
+}
+
+/// Warns if more runners should be running than the machine has processor cores (RUN-93).
+pub fn warn_if_crowded(output: &Output, client: &Client, runners: &[Entry]) {
+    let wanted = runners.iter().filter(|runner| runner.should_run()).count();
+    if let Some(warning) = crowded(wanted, client.info.processor_cores) {
+        output.warn(&warning);
+    }
+}
+
+impl Entry {
+    fn new(runner: Runner, now: SystemTime) -> Self {
+        let identity = runner.identity.unwrap_or_default();
+        let settings = runner.settings.unwrap_or_default();
+        let status = runner.status.unwrap_or_default();
+        let some = |text: String| (!text.is_empty()).then_some(text);
+
+        let (target_kind, page, target) = match identity.target.and_then(|target| target.kind) {
+            Some(Kind::Repository(text)) => {
+                let target = Repository::parse(&text).map(Target::Repository);
+                ("repository", target.ok(), text)
+            }
+            Some(Kind::Organisation(text)) => {
+                let target = Organisation::parse(&text).map(Target::Organisation);
+                ("organisation", target.ok(), text)
+            }
+            // From a newer daemon that knows a third kind.
+            None => ("unknown", None, "unknown".to_owned()),
+        };
+        let known_state = status.state();
+        let reason = match known_state {
+            RunnerState::Blocked => word(status.blocked_reason().as_str_name(), "BLOCKED_REASON_"),
+            RunnerState::Failed => word(status.failed_reason().as_str_name(), "FAILED_REASON_"),
+            _ => String::new(),
+        };
+        let since = status
+            .since
+            .and_then(|since| SystemTime::try_from(since).ok());
+        Self {
+            name: identity.name,
+            url: page.map(|target| target.page()),
+            target,
+            target_kind,
+            account: identity.account,
+            group: some(identity.group),
+            pool: some(identity.pool),
+            run: word(settings.run().as_str_name(), "RUN_"),
+            labels: settings.labels,
+            env: settings.env.into_iter().collect(),
+            state: word(known_state.as_str_name(), "RUNNER_STATE_"),
+            since: status.since.map(|since| since.to_string()),
+            reason: some(reason),
+            job: some(status.job),
+            why: some(status.why),
+            way_out: status.way_out.map(|way_out| WayOut {
+                advice: way_out.advice,
+                command: way_out.command,
+            }),
+            registrations: runner.registrations,
+            known_state,
+            // A clock that was put back is no reason to fail.
+            in_state_for: since.map(|since| now.duration_since(since).unwrap_or_default()),
+        }
+    }
+
+    /// Whether it counts towards what the machine has to do. One that is on its way out does
+    /// not.
+    fn should_run(&self) -> bool {
+        self.run == word(Run::Running.as_str_name(), "RUN_")
+            && self.known_state != RunnerState::Removing
+    }
+
+    /// Whether it waits for a person to do something.
+    pub fn needs_someone(&self) -> bool {
+        matches!(self.known_state, RunnerState::Blocked | RunnerState::Failed)
+    }
+
+    /// How long it has been in its state.
+    pub fn in_state_for(&self) -> String {
+        self.in_state_for
+            .map_or_else(|| NOTHING.to_owned(), short_duration)
+    }
+
+    /// The colours are the ones of the terminal interface (TUI-10). The word says the same
+    /// (CLI-4).
+    pub fn state_style(&self) -> Style {
+        match self.known_state {
+            RunnerState::Idle => AnsiColor::Green.on_default(),
+            RunnerState::Busy
+            | RunnerState::Starting
+            | RunnerState::Installing
+            | RunnerState::Registering
+            | RunnerState::Draining
+            | RunnerState::Removing => AnsiColor::Blue.on_default(),
+            RunnerState::Stopped => Style::new().dimmed(),
+            RunnerState::Blocked => AnsiColor::Yellow.on_default(),
+            RunnerState::Failed => AnsiColor::Red.on_default(),
+            RunnerState::Unspecified => Style::new(),
+        }
+    }
+
+    /// The target, linked to its page on GitHub (CLI-6).
+    pub fn target_cell(&self) -> Cell {
+        let cell = Cell::new(&self.target);
+        match &self.url {
+            Some(url) => cell.link(url),
+            None => cell,
+        }
+    }
+
+    /// Why it is as it is, if there is something to say about that, and the way out of it.
+    pub fn sentences(&self) -> String {
+        let why = self
+            .why
+            .as_ref()
+            .map(|why| format!("{}, because {why}.", self.what_happened()));
+        let advice = self.way_out.as_ref().map(|way_out| way_out.advice.clone());
+        let sentences: Vec<_> = why.into_iter().chain(advice).collect();
+        sentences.join(" ")
+    }
+
+    fn what_happened(&self) -> String {
+        match self.known_state {
+            RunnerState::Failed => format!("{} has failed", self.name),
+            _ => format!("{} is {}", self.name, self.state),
+        }
+    }
+}
+
+/// `registration-lost` for `FAILED_REASON_REGISTRATION_LOST`, and `unknown` for what only a
+/// newer daemon knows.
+fn word(name: &str, prefix: &str) -> String {
+    match name.strip_prefix(prefix) {
+        Some("UNSPECIFIED") | None => "unknown".to_owned(),
+        Some(name) => name.to_lowercase().replace('_', "-"),
+    }
+}

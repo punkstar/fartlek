@@ -1,7 +1,7 @@
 //! What errors and secrets look like to a client.
 
 use fartlek_api::daemon::v1::{Error, Reason};
-use fartlek_api::secret::v1::Secret;
+use fartlek_api::runners::v1::Secret;
 use fartlek_api::simulation::v1::StartPretendOperationRequest;
 use tonic::{Code, Status};
 

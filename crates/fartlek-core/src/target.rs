@@ -68,6 +68,18 @@ impl Target {
             Organisation::parse(text).map(Self::Organisation)
         }
     }
+
+    pub fn host(&self) -> Host {
+        match self {
+            Self::Repository(repository) => repository.host(),
+            Self::Organisation(organisation) => organisation.host(),
+        }
+    }
+
+    /// The address of its page on GitHub.
+    pub fn page(&self) -> String {
+        format!("https://{}/{self}", self.host().name())
+    }
 }
 
 impl Repository {
@@ -166,6 +178,13 @@ fn has_only(text: &str, punctuation: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_6_a_target_has_a_page() {
+        let page = |text| Target::parse(text).unwrap().page();
+        assert_eq!(page("acme/web"), "https://github.com/acme/web");
+        assert_eq!(page("example-org"), "https://github.com/example-org");
+    }
 
     #[test]
     fn gh_10_a_name_with_an_owner_is_a_repository_and_a_bare_one_an_organisation() {

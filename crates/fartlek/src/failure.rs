@@ -52,7 +52,6 @@ impl Failure {
     ///
     /// `kind` is the word for such a thing, such as "runner", and `list` the command that
     /// shows them all.
-    #[cfg_attr(not(test), expect(dead_code, reason = "first used by F-013"))]
     pub fn no_such<'a>(
         kind: &str,
         name: &str,
