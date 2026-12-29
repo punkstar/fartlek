@@ -392,7 +392,7 @@ On the Mac mini, with an existing account and the default storage root:
   **Verify:** anywhere.
 - **Done when:** `fartlek logs <name>` prints, follows and starts where asked; rotation
   happens at the size limit and following survives it.
-- **PR:** #29
+- **PR:** #29, #30, #31
 
 ### F-018 Jobs, live state and draining
 - **Goal:** Know when a runner is busy, keep a history of its jobs, and stop it politely.
