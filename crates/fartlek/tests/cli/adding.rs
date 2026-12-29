@@ -243,3 +243,197 @@ async fn run_21_dmn_35_dmn_81_the_token_is_in_no_file_and_no_log() {
         assert!(!daemon.log().contains(&token), "{}", daemon.log());
     }
 }
+
+mod command {
+    use fartlek_api::simulation::v1::GithubFault;
+    use insta::assert_snapshot;
+    use serde_json::Value;
+
+    use super::*;
+
+    const APP: &str = "pretend-person/app";
+
+    fn json(daemon: &SimulatedDaemon, args: &[&str]) -> Value {
+        let shown = daemon.run(&[args, &["--json"]].concat());
+        serde_json::from_str(&shown.stdout).expect("one JSON document")
+    }
+
+    /// The names of the runners, and the state of each.
+    fn listed(daemon: &SimulatedDaemon) -> Vec<(String, String)> {
+        let runners = json(daemon, &["ls"])["runners"].take();
+        let text = |runner: &Value, field: &str| runner[field].as_str().unwrap_or("").to_owned();
+        let runners = runners.as_array().expect("runners").iter();
+        runners
+            .map(|runner| (text(runner, "name"), text(runner, "state")))
+            .collect()
+    }
+
+    fn stopped(names: &[&str]) -> Vec<(String, String)> {
+        let stopped = |name: &&str| ((*name).to_owned(), "stopped".to_owned());
+        names.iter().map(stopped).collect()
+    }
+
+    #[test]
+    fn cli_40_cli_50_add_shows_each_step_and_names_the_runner_after_the_repository() {
+        let daemon = SimulatedDaemon::start_with_account();
+        assert_snapshot!(daemon.run(&["add", APP]));
+        assert_eq!(listed(&daemon), stopped(&["app"]));
+        let shown = daemon.run(&["add", APP, "--stopped"]);
+        assert!(!shown.stderr.contains("warning"), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn cli_50_cli_51_adding_again_adds_more_and_replaces_none() {
+        let daemon = SimulatedDaemon::start_with_account();
+        for _ in 0..3 {
+            assert_eq!(daemon.run(&["add", APP]).code, 0);
+        }
+        assert_eq!(listed(&daemon), stopped(&["app", "app-2", "app-3"]));
+        let known = daemon.github().runners(&app()).await.unwrap();
+        assert_eq!(known.len(), 3);
+        for name in ["app", "app-2", "app-3"] {
+            assert_eq!(runner(&daemon, name).await.unwrap().registrations, 1);
+        }
+    }
+
+    /// Another machine has a runner for the repository already.
+    #[tokio::test]
+    async fn cli_50_a_name_that_only_github_knows_is_taken_too() {
+        let daemon = SimulatedDaemon::start_with_account();
+        daemon.add_github_runner(APP, "app").await;
+        assert_eq!(daemon.run(&["add", APP]).code, 0);
+        assert_eq!(listed(&daemon), stopped(&["app-2"]));
+        // Whoever wants to take it over gets that name.
+        assert_eq!(daemon.run(&["add", APP, "--replace"]).code, 0);
+        assert_eq!(listed(&daemon), stopped(&["app", "app-2"]));
+    }
+
+    #[tokio::test]
+    async fn run_4_what_was_asked_for_reaches_the_runner_and_github() {
+        let daemon = SimulatedDaemon::start_with_account();
+        let shown = daemon.run(&[
+            "add",
+            "Pretend-Person/APP",
+            "--name=mini",
+            "--account=ci",
+            "--labels=xcode,gpu",
+            "--labels=fast",
+            "--env=A=1=2",
+            "--env=B=",
+        ]);
+        assert_eq!(shown.code, 0, "{shown}");
+        let mini = json(&daemon, &["status", "mini"])["runners"][0].take();
+        // In GitHub's spelling.
+        assert_eq!(mini["target"], APP);
+        assert_eq!(mini["account"], "ci");
+        assert_eq!(mini["run"], "stopped");
+        assert_eq!(mini["labels"], serde_json::json!(["fast", "gpu", "xcode"]));
+        assert_eq!(mini["env"], serde_json::json!({ "A": "1=2", "B": "" }));
+        let known = daemon.github().runners(&app()).await.unwrap();
+        let labels = known[0].labels.iter().filter(|label| label.custom);
+        let labels: Vec<_> = labels.map(|label| &*label.name).collect();
+        assert_eq!(labels, ["fast", "gpu", "xcode"]);
+    }
+
+    #[tokio::test]
+    async fn run_22_run_23_what_github_refuses_is_said_and_stays_visible() {
+        let daemon = SimulatedDaemon::start_with_account();
+        daemon.break_github(REGISTER, GithubFault::Hide).await;
+        assert_snapshot!("refused", daemon.run(&["add", APP]));
+        let status = daemon.run(&["status", "app"]).stdout;
+        let why = "app has failed, because GitHub's runner could not register with \
+                   pretend-person/app: Response status code does not indicate success: 404. To \
+                   register it again, run `fartlek repair app`.";
+        assert!(status.contains(why), "{status}");
+        let runners = daemon.dir().join("state/data/runners");
+        assert_eq!(fs::read_dir(runners).unwrap().count(), 0);
+        assert_eq!(daemon.github().runners(&app()).await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn run_22_a_name_that_github_has_needs_replace() {
+        let daemon = SimulatedDaemon::start_with_account();
+        for name in ["mini", "maxi"] {
+            daemon.add_github_runner(APP, name).await;
+        }
+        assert_snapshot!("name_taken", daemon.run(&["add", APP, "--name", "mini"]));
+        let shown = daemon.run(&["add", APP, "--name", "maxi", "--replace"]);
+        assert_eq!(shown.code, 0, "{shown}");
+        assert_eq!(daemon.github().runners(&app()).await.unwrap().len(), 2);
+        // What this machine has is never replaced (CLI-51).
+        let taken = daemon.run(&["add", APP, "--name", "maxi", "--replace"]);
+        assert_eq!(taken.code, 2, "{taken}");
+        assert!(taken.stderr.contains("already has a runner called `maxi`"));
+    }
+
+    #[test]
+    fn acc_4_no_account_is_guessed() {
+        let daemon = SimulatedDaemon::start();
+        assert_snapshot!("no_account", daemon.run(&["add", APP]));
+        daemon.adopt_ci();
+        let desktop = daemon.run(&["account", "adopt", "desktop", "--user", "desktop"]);
+        assert_eq!(desktop.code, 0, "{desktop}");
+        assert_snapshot!("which_account", daemon.run(&["add", APP]));
+        let unknown = daemon.run(&["add", APP, "--account", "dekstop"]);
+        assert_eq!(unknown.code, 6, "{unknown}");
+        assert!(unknown.stderr.contains("`desktop`"), "{unknown}");
+        assert_eq!(listed(&daemon), []);
+    }
+
+    #[test]
+    fn gh_11_gh_23_nothing_is_started_for_a_target_that_cannot_be_used() {
+        let daemon = SimulatedDaemon::start_with_account();
+        for (target, code) in [
+            ("pretend-person/absent", 6),
+            ("someone-else/library", 4),
+            ("pretend-org", 1),
+            ("a/b/c", 2),
+        ] {
+            let shown = daemon.run(&["add", target]);
+            assert_eq!(shown.code, code, "{shown}");
+            assert!(!shown.stderr.contains("Operation"), "{shown}");
+        }
+        for wrong in [
+            &["--name", "A B"][..],
+            &["--labels", "a b"],
+            &["--env", "GITHUB_TOKEN=hush"],
+            &["--env", "hush"],
+        ] {
+            let shown = daemon.run(&[&["add", APP], wrong].concat());
+            assert_eq!(shown.code, 2, "{shown}");
+            assert!(!shown.stderr.contains("hush"), "{shown}");
+        }
+        let token = daemon.run(&["add", "ghp_not_a_real_token"]);
+        assert_eq!(token.code, 2);
+        assert!(!token.stderr.contains("ghp_"), "{}", token.stderr);
+        assert_eq!(listed(&daemon), []);
+        // It did not get as far as an operation.
+        assert_eq!(daemon.run(&["follow", "1"]).code, 6);
+    }
+
+    #[tokio::test]
+    async fn gh_4_auth_status_says_where_runners_can_be_managed() {
+        let daemon = SimulatedDaemon::start_with_runners();
+        let shown = daemon.run(&["add", APP, "--account", "ci"]);
+        assert_eq!(shown.code, 0, "{shown}");
+        assert_snapshot!(daemon.run(&["auth", "status"]));
+        let targets = json(&daemon, &["auth", "status"])["targets"].take();
+        let can: Vec<_> = targets.as_array().unwrap().iter().collect();
+        let of = |name: &str| {
+            let target = can.iter().find(|target| target["target"] == name);
+            target.expect("the target")["can_manage_runners"].clone()
+        };
+        assert_eq!(of(APP), true);
+        assert_eq!(of("acme/api"), false);
+        assert_eq!(of("example-org"), Value::Null);
+
+        // It gives up on GitHub after the first one that is not answered.
+        daemon
+            .break_github("GET /repos/{owner}/{repo}", GithubFault::RateLimit)
+            .await;
+        let shown = json(&daemon, &["auth", "status"]);
+        for target in shown["targets"].as_array().unwrap() {
+            assert_eq!(target["can_manage_runners"], Value::Null, "{target}");
+        }
+    }
+}

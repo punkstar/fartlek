@@ -25,6 +25,7 @@ mod table;
 mod terminal;
 
 use commands::account::{self, AccountCommand};
+use commands::add::{self, AddArgs};
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
 use commands::follow::{self, FollowArgs};
@@ -49,6 +50,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Add a runner for a repository.
+    Add(AddArgs),
     /// List the runners on this machine.
     Ls(LsArgs),
     /// Show runners in detail, or a summary of the machine.
@@ -192,6 +195,7 @@ fn main() -> ExitCode {
         Some(Command::Version(args)) => {
             wait_for(version::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Add(args)) => wait_for(add::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Ls(args)) => wait_for(ls::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Status(args)) => {
             wait_for(status::run(&output, cli.global.socket.as_deref(), args))

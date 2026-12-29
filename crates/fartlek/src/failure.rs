@@ -3,6 +3,8 @@
 
 use std::process::ExitCode;
 
+use fartlek_core::Invalid;
+
 /// The exit codes (CLI-12). They are part of the interface, so a number never changes its
 /// meaning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +49,16 @@ pub struct Failure {
 }
 
 impl Failure {
+    /// Something on the command line cannot be used.
+    pub fn invalid(what: &str, invalid: Invalid) -> Self {
+        Self {
+            exit: Exit::WrongCommandLine,
+            what: what.to_owned(),
+            why: invalid.why,
+            next: invalid.next,
+        }
+    }
+
     /// Something was named that does not exist. Suggests the closest name that does
     /// (CLI-11).
     ///

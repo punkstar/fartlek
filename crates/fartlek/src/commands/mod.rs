@@ -2,6 +2,7 @@
 //! fails by returning a [`Failure`](crate::failure::Failure).
 
 pub mod account;
+pub mod add;
 pub mod auth;
 pub mod completions;
 pub mod follow;

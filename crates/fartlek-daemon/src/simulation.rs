@@ -13,9 +13,10 @@ use fartlek_api::simulation::v1 as api;
 use fartlek_api::simulation::v1::simulation_service_server::{
     SimulationService, SimulationServiceServer,
 };
+use fartlek_core::Repository;
 use fartlek_core::account::UserName;
-use fartlek_core::pretend::{github_call, github_slowness, runner_status};
-use fartlek_core::runner::Runner;
+use fartlek_core::pretend::{github_call, github_slowness, runner_status, unknown_repository};
+use fartlek_core::runner::{Runner, RunnerName};
 use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault};
 use fartlek_platform::fake::FakePlatform;
@@ -186,6 +187,20 @@ impl SimulationService for Service {
         let socket = text(self.github_socket.path())
             .map_err(|problem| problem.status("say where the fake GitHub is"))?;
         Ok(Response::new(api::GetFakeGithubResponse { socket }))
+    }
+
+    async fn add_github_runner(
+        &self,
+        request: Request<api::AddGithubRunnerRequest>,
+    ) -> Result<Response<api::AddGithubRunnerResponse>, Status> {
+        let request = request.into_inner();
+        let added = Repository::parse(&request.repository).and_then(|repository| {
+            let name = RunnerName::parse(&request.name)?;
+            let added = self.github.add_runner(&repository, name.as_str(), &[]);
+            added.ok_or_else(|| unknown_repository(&repository))
+        });
+        added.map_err(|invalid| Problem::from(invalid).status("add a runner to GitHub"))?;
+        Ok(Response::new(api::AddGithubRunnerResponse {}))
     }
 
     async fn set_github_fault(

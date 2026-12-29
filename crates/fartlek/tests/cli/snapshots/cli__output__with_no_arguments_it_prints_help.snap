@@ -10,6 +10,7 @@ A terminal-based manager for self-hosted GitHub Actions runners
 Usage: fartlek [OPTIONS] [COMMAND]
 
 Commands:
+  add          Add a runner for a repository
   ls           List the runners on this machine
   status       Show runners in detail, or a summary of the machine
   follow       Follow an operation until it has ended, and show its result

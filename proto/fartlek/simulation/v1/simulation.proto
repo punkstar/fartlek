@@ -30,6 +30,10 @@ service SimulationService {
   // github.com or the person's own token.
   rpc GetFakeGithub(GetFakeGithubRequest) returns (GetFakeGithubResponse);
 
+  // Registers a runner with the fake GitHub, as if another machine had. This machine knows
+  // nothing of it.
+  rpc AddGithubRunner(AddGithubRunnerRequest) returns (AddGithubRunnerResponse);
+
   // Tells the fake GitHub to refuse, delay or fail a call, or to answer it again.
   rpc SetGithubFault(SetGithubFaultRequest) returns (SetGithubFaultResponse);
 }
@@ -114,6 +118,15 @@ message GetFakeGithubResponse {
   // The path of the Unix domain socket on which it speaks HTTP. It has no network address.
   string socket = 1;
 }
+
+message AddGithubRunnerRequest {
+  // One that the fake GitHub has, written "owner/name".
+  string repository = 1;
+
+  string name = 2;
+}
+
+message AddGithubRunnerResponse {}
 
 message SetGithubFaultRequest {
   // The call, as the GitHub spec writes it, such as "GET /user".

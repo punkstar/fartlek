@@ -1,0 +1,28 @@
+---
+source: crates/fartlek/tests/cli/adding.rs
+expression: "daemon.run(&[\"auth\", \"status\"])"
+---
+$ fartlek auth status
+exit code 0
+--- standard output
+LOGIN           TOKEN FROM
+pretend-person  the simulation
+
+TARGET              CAN MANAGE RUNNERS
+acme/api            no
+acme/ios-app        no
+acme/mac-app        no
+acme/web            no
+example-org         unknown
+pretend-person/app  yes
+
+acme/api: GitHub shows this token no repository acme/api. Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
+
+acme/ios-app: GitHub shows this token no repository acme/ios-app. Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
+
+acme/mac-app: GitHub shows this token no repository acme/mac-app. Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
+
+acme/web: GitHub shows this token no repository acme/web. Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
+
+example-org: this version of Fartlek checks only repositories. Its page on GitHub shows its runners to whoever may manage them.
+--- standard error: nothing
