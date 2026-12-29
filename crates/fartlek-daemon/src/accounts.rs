@@ -1,0 +1,530 @@
+//! `fartlek.accounts.v1`: the users that runners run their jobs as.
+//!
+//! Nothing here can change a user. It is given the platform's `Accounts`, which only reads
+//! (ACC-2).
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use fartlek_api::accounts::v1 as api;
+use fartlek_api::accounts::v1::accounts_service_server::AccountsService;
+use fartlek_core::account::{
+    Account, AccountKind, AccountName, ControlGroup, Rights, UserName, UserStatus, check_user,
+};
+use fartlek_core::operation::{RequestedBy, Subject, SubjectKind};
+use fartlek_core::runner::RunnerName;
+use fartlek_platform::User;
+use fartlek_store::{AccountAdded, AccountRemoved, Store};
+use tonic::{Request, Response, Status};
+
+use crate::api::requested_by;
+use crate::hub::{Hub, KnownAccount};
+use crate::operations::{Claim, Claims, Operations, Taken};
+use crate::problem::Problem;
+
+/// How often the daemon looks whether the users are still there.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+
+/// Every account of this daemon. Clones are the same ones.
+#[derive(Clone)]
+pub struct Accounts {
+    users: Arc<dyn fartlek_platform::Accounts>,
+    store: Store,
+    hub: Hub,
+    claims: Claims,
+}
+
+/// A user that is to become an account.
+pub struct Adoption {
+    pub name: AccountName,
+    pub user: UserName,
+    pub allow_administrator: bool,
+    /// Check everything, and change nothing.
+    pub dry_run: bool,
+}
+
+impl Accounts {
+    pub fn new(
+        users: Arc<dyn fartlek_platform::Accounts>,
+        store: Store,
+        operations: &Operations,
+    ) -> Self {
+        Self {
+            users,
+            store,
+            hub: operations.hub().clone(),
+            claims: operations.claims().clone(),
+        }
+    }
+
+    /// Records an existing user as an account, if it may be one (ACC-26).
+    pub async fn adopt(&self, adoption: Adoption) -> Result<KnownAccount, Problem> {
+        let Adoption {
+            name,
+            user,
+            allow_administrator,
+            dry_run,
+        } = adoption;
+        let _claim = self.claim(&name)?;
+        let found = self.users.user(user.as_str()).await?;
+        let found = found.ok_or_else(|| Problem::NoSuchUser(user.clone()))?;
+        let group = self.users.control_group().await?;
+        let group = ControlGroup {
+            name: group.name,
+            makes_administrators: group.makes_administrators,
+        };
+        let rights = rights(&found);
+        check_user(&user, rights, &group, allow_administrator).map_err(Problem::Refused)?;
+
+        let account = Account {
+            name,
+            kind: AccountKind::Existing,
+            user,
+        };
+        match self.store.add_account(&account, dry_run).await? {
+            AccountAdded::Added => {}
+            AccountAdded::NameTaken => return Err(account.name.taken().into()),
+            AccountAdded::UserTaken(by) => return Err(account.user.taken(&by).into()),
+        }
+        let known = KnownAccount {
+            account,
+            status: UserStatus::Present(rights),
+        };
+        if !dry_run {
+            self.hub.put_account(known.clone());
+        }
+        Ok(known)
+    }
+
+    /// Removes the record of an account that no runner uses (ACC-14, ACC-27). Returns whether
+    /// that is done and not only checked.
+    async fn remove(&self, name: &str, dry_run: bool) -> Result<bool, Problem> {
+        // One that cannot be a name is not the name of anything.
+        let name = AccountName::parse(name).map_err(|_| Problem::NoSuchAccount)?;
+        let _claim = self.claim(&name)?;
+        match self.store.remove_account(&name, dry_run).await? {
+            AccountRemoved::Removed => {}
+            AccountRemoved::NoSuchAccount => return Err(Problem::NoSuchAccount),
+            AccountRemoved::InUse(runners) => return Err(Problem::AccountInUse(runners)),
+        }
+        if !dry_run {
+            self.hub.delete_account(&name);
+        }
+        Ok(!dry_run)
+    }
+
+    /// Lets nothing else change an account meanwhile, or says that something does (DMN-41).
+    fn claim(&self, name: &AccountName) -> Result<Claim, Problem> {
+        let subject = Subject {
+            kind: SubjectKind::Account,
+            name: name.to_string(),
+        };
+        let claim = self.claims.take(&subject, None);
+        claim.map_err(|Taken(holder)| Problem::Busy(holder))
+    }
+
+    /// Goes on looking after the users for as long as the daemon runs.
+    pub fn keep_looking(&self, operations: &Operations) {
+        let this = self.clone();
+        operations.every(LOOK_EVERY, move || {
+            let this = this.clone();
+            async move { this.look().await }
+        });
+    }
+
+    /// Looks at every account's user, and blocks or frees the runners of one that has gone or
+    /// is back (ACC-13).
+    pub async fn look(&self) {
+        for known in self.hub.accounts() {
+            let Account { name, user, .. } = &known.account;
+            let status = match self.users.user(user.as_str()).await {
+                Ok(Some(found)) => UserStatus::Present(rights(&found)),
+                Ok(None) => UserStatus::Missing,
+                Err(error) => {
+                    // Said once, and not at every look.
+                    if known.status != UserStatus::Unknown {
+                        tracing::error!(account = %name, "{error}");
+                    }
+                    UserStatus::Unknown
+                }
+            };
+            if !self.hub.update_account(&known.account, status) {
+                continue;
+            }
+            match status {
+                UserStatus::Missing => {
+                    tracing::warn!(account = %name, %user, "An account's user does not exist.");
+                }
+                _ => tracing::info!(account = %name, %user, ?status, "Looked at an account."),
+            }
+        }
+        for runner in self.hub.runners() {
+            if let Err(error) = self.notice_user_of(runner.name()).await {
+                tracing::error!(runner = %runner.name(), "{error} Trying again.");
+            }
+        }
+    }
+
+    async fn notice_user_of(&self, name: &RunnerName) -> Result<(), fartlek_store::Error> {
+        let now = SystemTime::now();
+        // What the runner would be, if that is not what it is.
+        let changed = || {
+            let mut runner = (*self.hub.runner(name.as_str())?).clone();
+            let exists = match self.hub.account(runner.identity().account())?.status {
+                UserStatus::Unknown => return None,
+                UserStatus::Missing => false,
+                UserStatus::Present(_) => true,
+            };
+            runner.notice_user(exists, now).then_some(runner)
+        };
+        if changed().is_none() {
+            return Ok(());
+        }
+        // This counts as an operation on the runner (RUN-45). If there is another, the next
+        // look comes back to it.
+        let subject = Subject {
+            kind: SubjectKind::Runner,
+            name: name.to_string(),
+        };
+        let Ok(_claim) = self.claims.take(&subject, None) else {
+            return Ok(());
+        };
+        // It may have changed before the claim was taken.
+        if let Some(runner) = changed() {
+            let state = runner.state().name();
+            self.store.save_runner(&runner).await?;
+            self.hub.put_runner(runner);
+            tracing::info!(runner = %name, state, "Its account's user went or came back.");
+        }
+        Ok(())
+    }
+}
+
+fn rights(user: &User) -> Rights {
+    Rights {
+        root: user.is_root(),
+        administrator: user.administrator,
+        in_control_group: user.in_control_group,
+    }
+}
+
+/// Finishes a change even if the caller hangs up, so that what is stored is also announced.
+async fn to_the_end<T: Send + 'static>(
+    change: impl Future<Output = Result<T, Problem>> + Send + 'static,
+) -> Result<T, Problem> {
+    // It fails only if it panicked or if the daemon is going away.
+    tokio::spawn(change).await.unwrap_or(Err(Problem::Mistake))
+}
+
+fn log(requested_by: &RequestedBy, account: &str, user: Option<&UserName>, event: &str) {
+    tracing::info!(
+        account,
+        account_user = user.map(UserName::as_str),
+        uid = requested_by.uid,
+        user = requested_by.name,
+        "{event}"
+    );
+}
+
+#[tonic::async_trait]
+impl AccountsService for Accounts {
+    async fn list_accounts(
+        &self,
+        _request: Request<api::ListAccountsRequest>,
+    ) -> Result<Response<api::ListAccountsResponse>, Status> {
+        let accounts = self.hub.accounts();
+        Ok(Response::new(api::ListAccountsResponse {
+            accounts: accounts.iter().map(|account| to_api(account)).collect(),
+        }))
+    }
+
+    async fn adopt_account(
+        &self,
+        request: Request<api::AdoptAccountRequest>,
+    ) -> Result<Response<api::AdoptAccountResponse>, Status> {
+        let requested_by = requested_by(&request);
+        let request = request.into_inner();
+        let what = format!("adopt the user {:?} as an account", request.user);
+        let this = self.clone();
+        let adopted = to_the_end(async move {
+            let requested_by = requested_by?;
+            let known = this
+                .adopt(Adoption {
+                    name: AccountName::parse_new(&request.name)?,
+                    user: UserName::parse(&request.user)?,
+                    allow_administrator: request.allow_administrator,
+                    dry_run: request.dry_run,
+                })
+                .await?;
+            if !request.dry_run {
+                let user = Some(&known.account.user);
+                log(&requested_by, &request.name, user, "A user was adopted.");
+            }
+            Ok(known)
+        });
+        let known = adopted.await.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::AdoptAccountResponse {
+            account: Some(to_api(&known)),
+        }))
+    }
+
+    async fn remove_account(
+        &self,
+        request: Request<api::RemoveAccountRequest>,
+    ) -> Result<Response<api::RemoveAccountResponse>, Status> {
+        let requested_by = requested_by(&request);
+        let api::RemoveAccountRequest { name, dry_run } = request.into_inner();
+        let what = format!("remove the account {name:?}");
+        let this = self.clone();
+        let removed = to_the_end(async move {
+            let requested_by = requested_by?;
+            if this.remove(&name, dry_run).await? {
+                log(&requested_by, &name, None, "An account was removed.");
+            }
+            Ok(())
+        });
+        removed.await.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::RemoveAccountResponse {}))
+    }
+}
+
+pub fn to_api(known: &KnownAccount) -> api::Account {
+    let Account { name, kind, user } = &known.account;
+    let kind = match kind {
+        AccountKind::Existing => api::AccountKind::Existing,
+    };
+    let (user_state, rights) = match known.status {
+        UserStatus::Unknown => (api::UserState::Unspecified, Rights::default()),
+        UserStatus::Missing => (api::UserState::Missing, Rights::default()),
+        UserStatus::Present(rights) => (api::UserState::Present, rights),
+    };
+    api::Account {
+        name: name.to_string(),
+        kind: kind.into(),
+        user: user.to_string(),
+        user_state: user_state.into(),
+        // Root is refused, so this is a user that became root since. It can do both.
+        administrator: rights.administrator || rights.root,
+        controls_daemon: rights.in_control_group || rights.root,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fartlek_core::Target;
+    use fartlek_core::account::Refused;
+    use fartlek_core::runner::{Blocked, Identity, Run, Runner, Settings, State};
+    use fartlek_platform::fake::{Call, FakePlatform};
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::hub::Change;
+    use crate::operations::Kinds;
+    use crate::runners::Runners;
+
+    struct Machine {
+        fake: FakePlatform,
+        operations: Operations,
+        accounts: Accounts,
+        _dir: TempDir,
+    }
+
+    /// A machine with the user `ci`, and no accounts.
+    async fn machine() -> Machine {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = FakePlatform::new(dir.path()).unwrap();
+        fake.add_user("ci");
+        let store = Store::open(dir.path()).await.unwrap();
+        let hub = Hub::new(vec![], vec![]);
+        let operations = Operations::resume(store.clone(), hub, &Kinds::new())
+            .await
+            .unwrap();
+        Machine {
+            accounts: Accounts::new(fake.platform().accounts, store, &operations),
+            fake,
+            operations,
+            _dir: dir,
+        }
+    }
+
+    impl Machine {
+        async fn adopt(&self, name: &str, user: &str) -> Result<KnownAccount, Problem> {
+            self.adopt_as(name, user, false).await
+        }
+
+        async fn adopt_as(
+            &self,
+            name: &str,
+            user: &str,
+            allow_administrator: bool,
+        ) -> Result<KnownAccount, Problem> {
+            let adoption = Adoption {
+                name: AccountName::parse_new(name).unwrap(),
+                user: UserName::parse(user).unwrap(),
+                allow_administrator,
+                dry_run: false,
+            };
+            self.accounts.adopt(adoption).await
+        }
+
+        /// Records an idle runner that uses the account `ci`.
+        async fn add_runner(&self, name: &str) {
+            let identity = Identity::new(
+                RunnerName::parse(name).unwrap(),
+                Target::parse("acme/web").unwrap(),
+                AccountName::parse("ci").unwrap(),
+                None,
+                None,
+            );
+            let settings = Settings::new([], [], Run::Running).unwrap();
+            let now = SystemTime::now();
+            let runner = Runner::new(identity.unwrap(), settings, State::Idle, now, 1);
+            let hub = self.operations.hub().clone();
+            let runners = Runners::new(self.accounts.store.clone(), hub);
+            runners.record(runner).await.unwrap();
+        }
+
+        fn state(&self, runner: &str) -> State {
+            let runner = self.operations.hub().runner(runner).unwrap();
+            runner.state().clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn acc_2_acc_27_a_user_is_the_same_before_during_and_after() {
+        let machine = machine().await;
+        let before = machine.fake.users();
+        machine.adopt("builds", "ci").await.unwrap();
+        assert_eq!(machine.fake.users(), before);
+        assert!(machine.accounts.remove("builds", false).await.unwrap());
+        assert_eq!(machine.fake.users(), before);
+        assert_eq!(machine.accounts.store.accounts().await, Ok(vec![]));
+    }
+
+    #[tokio::test]
+    async fn acc_10_acc_11_acc_12_who_is_refused_follows_from_what_the_system_says() {
+        let machine = machine().await;
+        for (name, administrator, in_control_group) in [
+            ("boss", true, false),
+            ("operator", false, true),
+            ("both", true, true),
+        ] {
+            let user = machine.fake.add_user(name);
+            machine.fake.put_user(User {
+                administrator,
+                in_control_group,
+                ..user
+            });
+        }
+        let refused = async |user: &str, allow| match machine.adopt_as("a", user, allow).await {
+            Err(Problem::Refused(refusal)) => Some(refusal.reason),
+            Ok(_) => None,
+            other => panic!("{other:?}"),
+        };
+        for allow in [false, true] {
+            assert_eq!(refused("root", allow).await, Some(Refused::Root));
+            for user in ["operator", "both"] {
+                assert_eq!(refused(user, allow).await, Some(Refused::ControlsDaemon));
+            }
+        }
+        assert_eq!(refused("boss", false).await, Some(Refused::Administrator));
+        assert_eq!(machine.operations.hub().accounts(), []);
+
+        // As on macOS, the control group is named, and the flag is said not to help.
+        machine.fake.let_administrators_control();
+        let Err(Problem::Refused(refusal)) = machine.adopt_as("a", "both", true).await else {
+            panic!("it was not refused");
+        };
+        assert!(refusal.why.contains("`admin`"), "{refusal:?}");
+        assert!(refusal.next.contains("does not help here"), "{refusal:?}");
+
+        assert_eq!(refused("boss", true).await, None);
+        assert_eq!(machine.operations.hub().accounts().len(), 1);
+    }
+
+    /// If the system does not say what a user may do, the user is not taken.
+    #[tokio::test]
+    async fn acc_12_a_doubt_is_a_no() {
+        let machine = machine().await;
+        for call in [Call::User, Call::ControlGroup] {
+            machine.fake.fail_next(call);
+            let adopted = machine.adopt("ci", "ci").await;
+            assert!(matches!(adopted, Err(Problem::Platform(_))), "{adopted:?}");
+        }
+        assert_eq!(machine.accounts.store.accounts().await, Ok(vec![]));
+    }
+
+    #[tokio::test]
+    async fn dmn_41_one_change_at_a_time_to_an_account() {
+        let machine = machine().await;
+        let name = AccountName::parse("ci").unwrap();
+        let claim = machine.accounts.claim(&name).unwrap();
+        let adopted = machine.adopt("ci", "ci").await;
+        assert!(matches!(adopted, Err(Problem::Busy(None))), "{adopted:?}");
+        let removed = machine.accounts.remove("ci", false).await;
+        assert!(matches!(removed, Err(Problem::Busy(None))), "{removed:?}");
+        drop(claim);
+        machine.adopt("ci", "ci").await.unwrap();
+        machine.accounts.remove("ci", false).await.unwrap();
+    }
+
+    /// The daemon notices by itself, both ways.
+    #[tokio::test(start_paused = true)]
+    async fn acc_13_run_6_runners_are_blocked_while_their_user_is_gone() {
+        let machine = machine().await;
+        machine.adopt("ci", "ci").await.unwrap();
+        machine.add_runner("web").await;
+        machine.accounts.keep_looking(&machine.operations);
+        let mut changes = machine.operations.hub().subscribe().changes;
+        let mut next = async || match changes.recv().await {
+            Some(Change::Account(known)) => format!("{:?}", known.status),
+            Some(Change::Runner(runner)) => runner.state().name().to_owned(),
+            other => panic!("{other:?}"),
+        };
+
+        machine.fake.remove_user("ci");
+        assert_eq!(next().await, "Missing");
+        assert_eq!(next().await, "blocked");
+        let missing = State::Blocked(Blocked::AccountMissing);
+        assert_eq!(machine.state("web"), missing);
+        let stored = machine.accounts.store.runners().await.unwrap();
+        assert_eq!(stored[0].state(), &missing);
+
+        machine.fake.add_user("ci");
+        assert!(next().await.starts_with("Present"));
+        assert_eq!(next().await, "starting");
+    }
+
+    #[tokio::test]
+    async fn acc_13_nothing_is_blocked_because_the_system_does_not_answer() {
+        let machine = machine().await;
+        machine.adopt("ci", "ci").await.unwrap();
+        machine.add_runner("web").await;
+        machine.fake.fail_always(Call::User);
+        machine.accounts.look().await;
+        assert_eq!(machine.state("web"), State::Idle);
+        let known = machine.operations.hub().accounts();
+        assert_eq!(known[0].status, UserStatus::Unknown);
+    }
+
+    #[tokio::test]
+    async fn run_45_a_runner_that_something_else_is_changing_is_left_for_later() {
+        let machine = machine().await;
+        machine.adopt("ci", "ci").await.unwrap();
+        machine.add_runner("web").await;
+        machine.fake.remove_user("ci");
+        let subject = Subject {
+            kind: SubjectKind::Runner,
+            name: "web".to_owned(),
+        };
+        let claim = machine.operations.claims().take(&subject, Some(1)).unwrap();
+        machine.accounts.look().await;
+        assert_eq!(machine.state("web"), State::Idle);
+        drop(claim);
+        machine.accounts.look().await;
+        assert_eq!(
+            machine.state("web"),
+            State::Blocked(Blocked::AccountMissing)
+        );
+    }
+}

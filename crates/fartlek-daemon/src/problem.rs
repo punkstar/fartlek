@@ -2,6 +2,8 @@
 
 use fartlek_api::daemon::v1::{Error, Reason};
 use fartlek_core::Invalid;
+use fartlek_core::account::{Refusal, Refused, UserName, in_use};
+use fartlek_core::runner::RunnerName;
 use tonic::{Code, Status};
 
 #[derive(Debug)]
@@ -11,10 +13,18 @@ pub enum Problem {
     Busy(Option<u64>),
     NoSuchOperation(u64),
     NoSuchRunner,
+    NoSuchAccount,
+    /// These runners use the account.
+    AccountInUse(Vec<RunnerName>),
+    /// The operating system has no such user.
+    NoSuchUser(UserName),
+    /// The user may not be an account.
+    Refused(Refusal),
     Stopping,
     /// The client did not read what it asked for.
     FellBehind,
     Store(fartlek_store::Error),
+    Platform(fartlek_platform::Error),
     /// The daemon is wrong. This never says more, because it cannot know what is safe to say.
     Mistake,
 }
@@ -28,6 +38,12 @@ impl From<Invalid> for Problem {
 impl From<fartlek_store::Error> for Problem {
     fn from(error: fartlek_store::Error) -> Self {
         Self::Store(error)
+    }
+}
+
+impl From<fartlek_platform::Error> for Problem {
+    fn from(error: fartlek_platform::Error) -> Self {
+        Self::Platform(error)
     }
 }
 
@@ -76,6 +92,34 @@ impl Problem {
                 "this machine has no runner with that name".to_owned(),
                 "Run `fartlek ls` to see every runner.".to_owned(),
             ),
+            Self::NoSuchAccount => (
+                Code::NotFound,
+                Reason::NoSuchAccount,
+                "this machine has no account with that name".to_owned(),
+                "Run `fartlek account ls` to see every account, or make a user one with \
+                 `fartlek account adopt <name> --user <user>`."
+                    .to_owned(),
+            ),
+            Self::AccountInUse(runners) => {
+                let (why, next) = in_use(&runners);
+                (Code::FailedPrecondition, Reason::AccountInUse, why, next)
+            }
+            Self::NoSuchUser(user) => (
+                Code::NotFound,
+                Reason::NoSuchUser,
+                format!("this machine has no user called `{user}`"),
+                "Check the name. Adopting never creates a user. To have one made, run \
+                 `fartlek account create <name>`."
+                    .to_owned(),
+            ),
+            Self::Refused(Refusal { reason, why, next }) => {
+                let reason = match reason {
+                    Refused::Root => Reason::UserIsRoot,
+                    Refused::Administrator => Reason::UserIsAdministrator,
+                    Refused::ControlsDaemon => Reason::UserControlsDaemon,
+                };
+                (Code::FailedPrecondition, reason, why, next)
+            }
             Self::Stopping => (
                 Code::Unavailable,
                 Reason::DaemonStopping,
@@ -94,6 +138,15 @@ impl Problem {
                     Code::Internal,
                     Reason::Internal,
                     "the daemon could not use its database".to_owned(),
+                    "Nothing was changed. The daemon's log says what went wrong.".to_owned(),
+                )
+            }
+            Self::Platform(error) => {
+                tracing::error!("{error}");
+                (
+                    Code::Internal,
+                    Reason::Internal,
+                    "the operating system did not answer the daemon".to_owned(),
                     "Nothing was changed. The daemon's log says what went wrong.".to_owned(),
                 )
             }

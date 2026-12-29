@@ -6,13 +6,13 @@
 use fartlek_api::runners::v1 as api;
 use fartlek_api::runners::v1::runners_service_server::RunnersService;
 use fartlek_api::runners::v1::target::Kind;
+use fartlek_core::account::AccountName;
 use fartlek_core::operation::RequestedBy;
 use fartlek_core::runner::{
-    AccountName, Blocked, Failed, GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings,
-    State,
+    Blocked, Failed, GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Target};
-use fartlek_store::Store;
+use fartlek_store::{RunnerAdded, Store};
 use tonic::{Request, Response, Status};
 
 use crate::hub::Hub;
@@ -34,14 +34,17 @@ impl Runners {
         &self.store
     }
 
-    /// Records a new runner for someone. Its name must be free (RUN-1).
+    /// Records a new runner for someone. Its name must be free (RUN-1) and its account must
+    /// exist (ACC-3).
     pub async fn add(&self, runner: Runner, requested_by: RequestedBy) -> Result<Runner, Problem> {
         let this = self.clone();
         // In a task of its own, because this future is dropped when the caller hangs up. What
         // was stored must also be announced.
         let added = tokio::spawn(async move {
-            if !this.record(runner.clone()).await? {
-                return Err(runner.name().taken().into());
+            match this.record(runner.clone()).await? {
+                RunnerAdded::Added => {}
+                RunnerAdded::NameTaken => return Err(runner.name().taken().into()),
+                RunnerAdded::NoSuchAccount => return Err(Problem::NoSuchAccount),
             }
             tracing::info!(
                 runner = %runner.name(),
@@ -55,10 +58,10 @@ impl Runners {
         added.await.unwrap_or(Err(Problem::Mistake))
     }
 
-    /// Stores a new runner and then announces it. Returns `false` if its name is taken.
-    pub async fn record(&self, runner: Runner) -> Result<bool, fartlek_store::Error> {
+    /// Stores a new runner and then announces it, if it can be there.
+    pub async fn record(&self, runner: Runner) -> Result<RunnerAdded, fartlek_store::Error> {
         let added = self.store.add_runner(&runner).await?;
-        if added {
+        if added == RunnerAdded::Added {
             self.hub.put_runner(runner);
         }
         Ok(added)

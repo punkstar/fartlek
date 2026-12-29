@@ -47,6 +47,9 @@ enum SubjectKind {
 
   // Something that exists only in simulation mode, to try operations on.
   SUBJECT_KIND_PRETEND = 1;
+
+  SUBJECT_KIND_ACCOUNT = 2;
+  SUBJECT_KIND_RUNNER = 3;
 }
 
 // The user who asked for something, as the operating system knows them.

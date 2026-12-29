@@ -109,18 +109,34 @@ impl Operations {
         for job in jobs {
             tokio::spawn(this.clone().carry_out(job, alive.clone()));
         }
-        tokio::spawn(this.clone().keep_deleting(alive));
+        let deleting = this.clone();
+        this.every(DELETE_EVERY, move || {
+            let this = deleting.clone();
+            async move { this.delete_old(SystemTime::now()).await }
+        });
         Ok(this)
     }
 
-    /// Deletes what finished more than 7 days ago (DMN-44), for as long as the daemon runs.
-    async fn keep_deleting(self, _alive: mpsc::Sender<()>) {
-        let wait = || self.unless_stopping(tokio::time::sleep(DELETE_EVERY));
-        while wait().await.is_some() {
-            self.delete_old(SystemTime::now()).await;
-        }
+    /// Does something again and again for as long as the daemon runs, waiting this long before
+    /// each time. The daemon does not stop in the middle of it.
+    pub fn every<W>(&self, wait: Duration, work: impl Fn() -> W + Send + 'static)
+    where
+        W: Future<Output = ()> + Send,
+    {
+        let alive = self.0.alive.lock();
+        let alive = alive.unwrap_or_else(PoisonError::into_inner).clone();
+        let this = self.clone();
+        tokio::spawn(async move {
+            // Without one, the daemon is stopping already.
+            let Some(_alive) = alive else { return };
+            let wait = || this.unless_stopping(tokio::time::sleep(wait));
+            while wait().await.is_some() {
+                work().await;
+            }
+        });
     }
 
+    /// Deletes what finished more than 7 days ago (DMN-44).
     async fn delete_old(&self, now: SystemTime) {
         let store = &self.0.store;
         match store
@@ -134,6 +150,11 @@ impl Operations {
 
     pub fn hub(&self) -> &Hub {
         &self.0.hub
+    }
+
+    /// Who is changing what. A change that is no operation takes a claim here too.
+    pub fn claims(&self) -> &Claims {
+        &self.0.claims
     }
 
     /// Starts an operation and returns its number at once (DMN-40). If something else is

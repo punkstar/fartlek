@@ -362,7 +362,9 @@ async fn dmn_4_a_simulated_daemon_gets_the_pretend_package_from_the_fake_github(
     let fake = FakePlatform::new(dir.path()).unwrap();
     fake.add_person_running_this();
     fake.set_kind(MachineKind::LinuxX64);
-    let daemon = Daemon::start(fake.platform(), true).await.unwrap();
+    let daemon = Daemon::start(fake.platform(), Some(fake.clone()))
+        .await
+        .unwrap();
     let packages = daemon.packages().clone();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let serving = tokio::spawn(daemon.serve(async {

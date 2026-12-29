@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package fartlek.accounts.v1;
+
+import "fartlek/accounts/v1/account.proto";
+
+// The accounts that runners on this machine run as. To follow them as they change, use Watch
+// in fartlek.daemon.v1.
+//
+// Adopting and removing are over at once, so they are plain calls and not operations. They are
+// refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
+service AccountsService {
+  // Every account, ordered by name.
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+
+  // Records a user that already exists as an account. The user itself is not changed, now or
+  // later.
+  //
+  // Fails with REASON_NO_SUCH_USER if there is none, and with REASON_USER_IS_ROOT,
+  // REASON_USER_CONTROLS_DAEMON or REASON_USER_IS_ADMINISTRATOR if it may not be an account.
+  rpc AdoptAccount(AdoptAccountRequest) returns (AdoptAccountResponse);
+
+  // Removes the record of an account. The user, its files and its groups stay as they are.
+  //
+  // Fails with REASON_NO_SUCH_ACCOUNT if there is none, and with REASON_ACCOUNT_IN_USE while a
+  // runner uses it.
+  rpc RemoveAccount(RemoveAccountRequest) returns (RemoveAccountResponse);
+}
+
+message ListAccountsRequest {}
+
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+}
+
+message AdoptAccountRequest {
+  // What the account will be called.
+  string name = 1;
+
+  // The user it stands for.
+  string user = 2;
+
+  // Whether an administrator will do. This allows neither root nor a user who may use the
+  // daemon. On macOS every administrator may, so there it never helps.
+  bool allow_administrator = 3;
+
+  // Check everything, and change nothing.
+  bool dry_run = 4;
+}
+
+message AdoptAccountResponse {
+  // The account as it is recorded, or would be.
+  Account account = 1;
+}
+
+message RemoveAccountRequest {
+  string name = 1;
+
+  // Check everything, and change nothing.
+  bool dry_run = 2;
+}
+
+message RemoveAccountResponse {}

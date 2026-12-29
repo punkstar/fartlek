@@ -56,6 +56,29 @@ pub struct AddPretendRunnerResponse {
     pub runner: ::core::option::Option<super::super::runners::v1::Runner>,
 }
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendUserRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(bool, tag = "2")]
+    pub administrator: bool,
+    /// Whether it is in the group whose members may use the daemon.
+    #[prost(bool, tag = "3")]
+    pub in_control_group: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendUserResponse {}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RemovePretendUserRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RemovePretendUserResponse {}
+#[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFakeGithubRequest {}
 #[allow(clippy::all)]
@@ -328,6 +351,67 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Makes a user on the pretend machine, or changes one, behind the daemon's back. Then lets the
+        /// daemon look. The machine forgets these users when the daemon stops.
+        pub async fn set_pretend_user(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetPretendUserRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendUserResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/SetPretendUser",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "SetPretendUser",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Takes a user off the pretend machine, behind the daemon's back. Then lets the daemon look.
+        pub async fn remove_pretend_user(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RemovePretendUserRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RemovePretendUserResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/RemovePretendUser",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "RemovePretendUser",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
         /// github.com or the person's own token.
         pub async fn get_fake_github(
@@ -424,6 +508,23 @@ pub mod simulation_service_server {
             request: tonic::Request<super::AddPretendRunnerRequest>,
         ) -> std::result::Result<
             tonic::Response<super::AddPretendRunnerResponse>,
+            tonic::Status,
+        >;
+        /// Makes a user on the pretend machine, or changes one, behind the daemon's back. Then lets the
+        /// daemon look. The machine forgets these users when the daemon stops.
+        async fn set_pretend_user(
+            &self,
+            request: tonic::Request<super::SetPretendUserRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendUserResponse>,
+            tonic::Status,
+        >;
+        /// Takes a user off the pretend machine, behind the daemon's back. Then lets the daemon look.
+        async fn remove_pretend_user(
+            &self,
+            request: tonic::Request<super::RemovePretendUserRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RemovePretendUserResponse>,
             tonic::Status,
         >;
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
@@ -605,6 +706,101 @@ pub mod simulation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = AddPretendRunnerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/SetPretendUser" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetPretendUserSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::SetPretendUserRequest>
+                    for SetPretendUserSvc<T> {
+                        type Response = super::SetPretendUserResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetPretendUserRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::set_pretend_user(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetPretendUserSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/RemovePretendUser" => {
+                    #[allow(non_camel_case_types)]
+                    struct RemovePretendUserSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::RemovePretendUserRequest>
+                    for RemovePretendUserSvc<T> {
+                        type Response = super::RemovePretendUserResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RemovePretendUserRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::remove_pretend_user(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RemovePretendUserSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
