@@ -1,32 +1,39 @@
-//! Runs `fartlek` and shows what a person would see, for snapshot tests.
+//! Runs `fartlek` as a person or a script would, and shows what they would see.
 //!
-//! A snapshot test is one line: `insta::assert_snapshot!(fartlek(&["version"]).run());`.
+//! [`SimulatedDaemon::start`] starts a pretend machine in a temporary directory. Its
+//! [`run`](SimulatedDaemon::run) runs a command on it and returns the output and exit code:
+//!
+//! ```ignore
+//! let daemon = SimulatedDaemon::start();
+//! let shown = daemon.run(&["version"]);
+//! assert_eq!(shown.code, 0, "{shown}");
+//! ```
+//!
+//! A snapshot test is one line: `insta::assert_snapshot!(daemon.run(&["version"]));`.
 //! To write or update its snapshot, run `INSTA_UPDATE=always cargo test -p fartlek` and
 //! read the difference before committing it.
 
 use std::fmt;
 use std::fs::File;
-use std::io::{BufRead, BufReader, ErrorKind, Read};
+use std::io::{ErrorKind, Read};
 use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStderr, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, spawn};
 use std::time::{Duration, Instant};
 
-use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
-use fartlek_api::daemon::v1::{
-    GetInfoRequest, GetInfoResponse, WatchOperationRequest, WatchOperationResponse, WatchRequest,
-    WatchResponse,
-};
 use rustix::fs::{Mode, OFlags};
 use rustix::process::{Pid, Signal, kill_process};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
-use tempfile::TempDir;
-use tokio_stream::wrappers::UnixListenerStream;
-use tonic::{Request, Response, Status};
+
+mod scripted;
+mod simulated;
+
+pub use scripted::ScriptedDaemon;
+pub use simulated::SimulatedDaemon;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_fartlek");
 
@@ -77,6 +84,28 @@ impl Fartlek {
         self
     }
 
+    /// Writes every file and socket it names to `trace`, one system call a line.
+    #[cfg(target_os = "linux")]
+    pub fn traced(mut self, trace: &Path) -> Self {
+        let mut command = Command::new("/usr/bin/strace");
+        command
+            // The command stays this process's own child, and strace becomes its grandchild.
+            .args(["-D", "-f", "-y", "-s", "4096", "-o"])
+            .arg(trace)
+            .args(["-e", "trace=%file,socket,socketpair,connect,bind", "--"])
+            .arg(self.command.get_program())
+            .args(self.command.get_args())
+            .env_clear()
+            .stdin(Stdio::null());
+        for (name, value) in self.command.get_envs() {
+            if let Some(value) = value {
+                command.env(name, value);
+            }
+        }
+        self.command = command;
+        self
+    }
+
     /// Runs it in a terminal that is this many columns wide and shows colour.
     pub fn on_terminal(mut self, width: u16) -> Self {
         self.stderr = Kind::Terminal { width };
@@ -109,36 +138,74 @@ impl Fartlek {
         })
     }
 
-    fn run_and(mut self, meanwhile: impl FnOnce(&Child, &Capture)) -> Shown {
-        let stdout = Capture::start(self.stdout);
-        let stderr = Capture::start(self.stderr);
-        self.command.stdout(stdout.for_child());
-        self.command.stderr(stderr.for_child());
-        let mut process = self.command.spawn().expect("fartlek runs");
-        meanwhile(&process, &stderr);
-        let code = process.wait().expect("an exit").code();
-        // The command holds copies of what the child wrote to. Reading ends when all are
-        // closed.
-        drop(self.command);
+    fn run_and(self, meanwhile: impl FnOnce(&Child, &Capture)) -> Shown {
+        let line = self.line.clone();
+        let socket = self.socket.clone();
+        let running = self.spawn();
+        meanwhile(&running.process.0, &running.stderr);
+        let (status, stdout, stderr) = running.wait();
         Shown {
-            line: self.line,
-            socket: self.socket,
-            code: code.expect("an exit code"),
-            stdout: stdout.finish(),
-            stderr: stderr.finish(),
+            line,
+            socket,
+            code: status.code().expect("an exit code"),
+            stdout,
+            stderr,
+        }
+    }
+
+    fn spawn(mut self) -> Running {
+        let (stdout, for_stdout) = Capture::start(self.stdout);
+        let (stderr, for_stderr) = Capture::start(self.stderr);
+        self.command.stdout(for_stdout).stderr(for_stderr);
+        // The command holds what the process writes to until it is dropped at the end of this.
+        // Reading ends when nobody can write any more.
+        let process = self.command.spawn().expect("fartlek runs");
+        Running {
+            process: KilledOnDrop(process),
+            stdout,
+            stderr,
         }
     }
 }
 
-/// Reads one output stream of a command to its end.
+/// A command that runs, and is killed if the test ends before it does.
+struct Running {
+    process: KilledOnDrop,
+    stdout: Capture,
+    stderr: Capture,
+}
+
+struct KilledOnDrop(Child);
+
+impl Drop for KilledOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Running {
+    fn signal(&self, signal: Signal) {
+        kill_process(Pid::from_child(&self.process.0), signal).expect("a signal sent");
+    }
+
+    /// Waits for its end. Returns that, its standard output and its standard error.
+    fn wait(mut self) -> (ExitStatus, String, String) {
+        let status = self.process.0.wait().expect("an exit");
+        (status, self.stdout.finish(), self.stderr.finish())
+    }
+}
+
+/// Reads one output stream of a command to its end, whether or not anyone looks at it, so
+/// that the command never waits to write.
 struct Capture {
-    writer: OwnedFd,
     reader: JoinHandle<()>,
     so_far: Arc<Mutex<Vec<u8>>>,
 }
 
 impl Capture {
-    fn start(kind: Kind) -> Self {
+    /// Also returns what the command writes to.
+    fn start(kind: Kind) -> (Self, OwnedFd) {
         let (reader, writer) = match kind {
             Kind::Pipe => {
                 let (reader, writer) = std::io::pipe().expect("a pipe");
@@ -165,32 +232,29 @@ impl Capture {
                 }
             }
         });
-        Self {
-            writer,
-            reader,
-            so_far,
-        }
+        (Self { reader, so_far }, writer)
     }
 
-    fn for_child(&self) -> OwnedFd {
-        self.writer.try_clone().expect("a copy")
+    fn so_far(&self) -> String {
+        String::from_utf8_lossy(&self.so_far.lock().expect("output")).into_owned()
     }
 
     fn wait_for(&self, text: &str) {
         let given_up = Instant::now() + Duration::from_secs(20);
-        let shown = || String::from_utf8_lossy(&self.so_far.lock().expect("output")).into_owned();
-        while !shown().contains(text) {
-            assert!(
-                Instant::now() < given_up,
-                "it never said {text:?}: {}",
-                shown()
-            );
+        loop {
+            // Looked at first, so that what it said last is not missed.
+            let ended = self.reader.is_finished();
+            let shown = self.so_far();
+            if shown.contains(text) {
+                return;
+            }
+            let waiting = !ended && Instant::now() < given_up;
+            assert!(waiting, "it never said {text:?}: {shown}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
 
     fn finish(self) -> String {
-        drop(self.writer);
         self.reader.join().expect("the output");
         let bytes = std::mem::take(&mut *self.so_far.lock().expect("the output"));
         // A terminal ends lines with both characters.
@@ -250,116 +314,5 @@ impl fmt::Display for Shown {
             }
         }
         Ok(())
-    }
-}
-
-/// `fartlek daemon run --simulate`, in a process and a directory of its own.
-pub struct SimulatedDaemon {
-    child: Child,
-    _log: BufReader<ChildStderr>,
-    pub dir: TempDir,
-}
-
-impl SimulatedDaemon {
-    pub fn start() -> Self {
-        let dir = tempfile::tempdir().expect("a directory");
-        let mut child = Command::new(PROGRAM)
-            .args(["daemon", "run", "--simulate", "--dir"])
-            .arg(dir.path())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("a daemon");
-        let mut log = BufReader::new(child.stderr.take().expect("a pipe"));
-        let mut line = String::new();
-        while !line.contains("The daemon is listening.") {
-            line.clear();
-            let length = log.read_line(&mut line).expect("a log");
-            assert!(length > 0, "the daemon stopped before it listened");
-        }
-        Self {
-            child,
-            _log: log,
-            dir,
-        }
-    }
-
-    pub fn socket(&self) -> PathBuf {
-        self.dir.path().join("daemon.sock")
-    }
-}
-
-impl Drop for SimulatedDaemon {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// A stand-in that gives one fixed answer to `GetInfo`, for what a real daemon of this
-/// version never says.
-pub struct ScriptedDaemon {
-    dir: TempDir,
-    _runtime: tokio::runtime::Runtime,
-}
-
-struct Script(Result<GetInfoResponse, Status>);
-
-#[tonic::async_trait]
-impl DaemonService for Script {
-    async fn get_info(
-        &self,
-        _request: Request<GetInfoRequest>,
-    ) -> Result<Response<GetInfoResponse>, Status> {
-        self.0.clone().map(Response::new)
-    }
-
-    type WatchOperationStream = tokio_stream::Empty<Result<WatchOperationResponse, Status>>;
-
-    async fn watch_operation(
-        &self,
-        _request: Request<WatchOperationRequest>,
-    ) -> Result<Response<Self::WatchOperationStream>, Status> {
-        Err(Status::unimplemented(""))
-    }
-
-    type WatchStream = tokio_stream::Empty<Result<WatchResponse, Status>>;
-
-    async fn watch(
-        &self,
-        _request: Request<WatchRequest>,
-    ) -> Result<Response<Self::WatchStream>, Status> {
-        Err(Status::unimplemented(""))
-    }
-}
-
-impl ScriptedDaemon {
-    pub fn with_version(version: &str) -> Self {
-        Self::answering(Ok(GetInfoResponse {
-            version: version.to_owned(),
-            api_version: "v1".to_owned(),
-            ..GetInfoResponse::default()
-        }))
-    }
-
-    pub fn answering(answer: Result<GetInfoResponse, Status>) -> Self {
-        let dir = tempfile::tempdir().expect("a directory");
-        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
-        let listener = {
-            let _inside = runtime.enter();
-            tokio::net::UnixListener::bind(dir.path().join("daemon.sock")).expect("a socket")
-        };
-        runtime.spawn(
-            tonic::transport::Server::builder()
-                .add_service(DaemonServiceServer::new(Script(answer)))
-                .serve_with_incoming(UnixListenerStream::new(listener)),
-        );
-        Self {
-            dir,
-            _runtime: runtime,
-        }
-    }
-
-    pub fn socket(&self) -> PathBuf {
-        self.dir.path().join("daemon.sock")
     }
 }

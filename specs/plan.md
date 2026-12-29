@@ -256,6 +256,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - A test helper starts a simulated daemon in a temporary directory, runs a CLI command
     against it and returns its output and exit code.
   - Nothing outside the temporary directory is read or written; a test checks.
+- **PR:** #16
 
 ### P-1 The runner lifecycle, modelled
 - **Goal:** A TLA+ model of a runner's life, checked, before the code that implements it.

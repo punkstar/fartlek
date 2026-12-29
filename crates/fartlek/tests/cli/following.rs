@@ -3,19 +3,15 @@
 use insta::assert_snapshot;
 use serde_json::Value;
 
-use crate::harness::{Fartlek, ScriptedDaemon, SimulatedDaemon, fartlek};
+use crate::harness::{ScriptedDaemon, SimulatedDaemon, fartlek};
 
 /// The first step of an operation that is slow enough to be seen from its start.
 const FIRST: &str = "Prepare the pretend files";
 
-fn on(daemon: &SimulatedDaemon, args: &[&str]) -> Fartlek {
-    fartlek(args).socket(&daemon.socket())
-}
-
 #[test]
 fn cli_40_an_operation_is_followed_step_by_step_to_its_result() {
     let daemon = SimulatedDaemon::start();
-    assert_snapshot!(on(&daemon, &["pretend", "thing", "--step-time", "300"]).run());
+    assert_snapshot!(daemon.run(&["pretend", "thing", "--step-time", "300"]));
 }
 
 #[test]
@@ -23,17 +19,17 @@ fn cli_40_the_command_fails_when_the_operation_does() {
     let daemon = SimulatedDaemon::start();
     let args = ["pretend", "thing", "--step-time", "300"];
     let args = [&args[..], &["--fail-at", "configure"]].concat();
-    assert_snapshot!(on(&daemon, &args).run());
+    assert_snapshot!(daemon.run(&args));
 
     // It fails again for whoever asks later.
-    assert_eq!(on(&daemon, &["follow", "1"]).run().code, 1);
+    assert_eq!(daemon.run(&["follow", "1"]).code, 1);
 }
 
 #[test]
 fn cli_40_on_a_terminal_the_list_is_drawn_in_place() {
     let daemon = SimulatedDaemon::start();
     let args = ["pretend", "thing", "--step-time", "300"];
-    let shown = on(&daemon, &args).on_terminal(80).run();
+    let shown = daemon.command(&args).on_terminal(80).run();
 
     assert_eq!(shown.code, 0, "{shown}");
     let frames: Vec<&str> = shown.stderr.split("\x1b[5A\x1b[J").collect();
@@ -59,7 +55,7 @@ fn cli_2_cli_40_json_is_the_result_and_nothing_else() {
     let daemon = SimulatedDaemon::start();
     for (fail_at, code, state) in [("", 0, "succeeded"), ("register", 1, "failed")] {
         let args = ["pretend", "thing", "--step-time", "0", "--json"];
-        let shown = on(&daemon, &[&args[..], &["--fail-at", fail_at]].concat()).run();
+        let shown = daemon.run(&[&args[..], &["--fail-at", fail_at]].concat());
         assert_eq!(shown.code, code, "{shown}");
         let result: Value = serde_json::from_str(&shown.stdout).expect("one JSON document");
         assert_eq!(result["state"], state);
@@ -76,12 +72,12 @@ fn cli_2_cli_40_json_is_the_result_and_nothing_else() {
 fn cli_40_no_wait_prints_the_number_and_returns() {
     let daemon = SimulatedDaemon::start();
     let args = ["pretend", "thing", "--step-time", "1000", "--no-wait"];
-    let shown = on(&daemon, &args).run();
+    let shown = daemon.run(&args);
     assert_eq!((shown.code, shown.stdout.as_str()), (0, "1\n"), "{shown}");
     assert_eq!(shown.stderr, "");
 
     // It is not over.
-    let busy = on(&daemon, &["pretend", "thing"]).run();
+    let busy = daemon.run(&["pretend", "thing"]);
     assert_snapshot!(busy);
 
     let args = [
@@ -92,20 +88,22 @@ fn cli_40_no_wait_prints_the_number_and_returns() {
         "--no-wait",
         "--json",
     ];
-    let shown = on(&daemon, &args).run();
+    let shown = daemon.run(&args);
     let started: Value = serde_json::from_str(&shown.stdout).expect("one JSON document");
     let id = started["operation"].as_u64().unwrap().to_string();
-    let shown = on(&daemon, &["follow", &id]).run();
+    let shown = daemon.run(&["follow", &id]);
     assert_eq!(shown.code, 0, "{shown}");
 }
 
 #[test]
 fn cli_41_ctrl_c_stops_following_and_not_the_operation() {
     let daemon = SimulatedDaemon::start();
-    let shown = on(&daemon, &["pretend", "thing", "--step-time", "500"]).interrupted_at(FIRST);
+    let shown = daemon
+        .command(&["pretend", "thing", "--step-time", "500"])
+        .interrupted_at(FIRST);
     assert_snapshot!(shown);
 
-    let shown = on(&daemon, &["follow", "1"]).run();
+    let shown = daemon.run(&["follow", "1"]);
     assert_eq!(shown.code, 0, "{shown}");
     assert!(shown.stdout.contains("succeeded"), "{shown}");
 }
@@ -114,7 +112,7 @@ fn cli_41_ctrl_c_stops_following_and_not_the_operation() {
 fn cli_7_quiet_follows_without_a_word() {
     let daemon = SimulatedDaemon::start();
     let args = ["pretend", "thing", "--step-time", "0", "--quiet"];
-    let shown = on(&daemon, &args).run();
+    let shown = daemon.run(&args);
     assert_eq!((shown.code, shown.stdout.as_str()), (0, ""), "{shown}");
     assert_eq!(shown.stderr, "");
 }
@@ -122,10 +120,10 @@ fn cli_7_quiet_follows_without_a_word() {
 #[test]
 fn a_daemon_that_dies_while_it_is_followed_is_not_the_operation_s_result() {
     let mut daemon = Some(SimulatedDaemon::start());
-    let command = on(
-        daemon.as_ref().unwrap(),
-        &["pretend", "thing", "--step-time", "60000"],
-    );
+    let command = daemon
+        .as_ref()
+        .unwrap()
+        .command(&["pretend", "thing", "--step-time", "60000"]);
     let shown = command.run_with(FIRST, || drop(daemon.take()));
     assert_snapshot!(shown);
 }
@@ -133,10 +131,10 @@ fn a_daemon_that_dies_while_it_is_followed_is_not_the_operation_s_result() {
 #[test]
 fn dmn_33_the_exit_code_comes_from_the_daemon_s_reason() {
     let daemon = SimulatedDaemon::start();
-    let unknown = on(&daemon, &["follow", "99"]).run();
+    let unknown = daemon.run(&["follow", "99"]);
     assert_eq!(unknown.code, 6, "{unknown}");
     assert!(unknown.stderr.contains("there is no operation 99"));
-    let invalid = on(&daemon, &["pretend", "A thing"]).run();
+    let invalid = daemon.run(&["pretend", "A thing"]);
     assert_eq!(invalid.code, 2, "{invalid}");
 }
 

@@ -32,7 +32,7 @@ fn cli_13_a_user_who_may_not_open_the_socket_is_refused() {
     };
     let command = fartlek(&["version"]).socket(&daemon.socket());
     let command = if rustix::process::geteuid().is_root() {
-        mode(daemon.dir.path(), 0o755);
+        mode(daemon.dir(), 0o755);
         command.uid(65534)
     } else {
         mode(&daemon.socket(), 0o000);

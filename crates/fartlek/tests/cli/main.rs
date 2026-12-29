@@ -1,10 +1,13 @@
-//! The CLI, as a person or a script meets it. Most of these are snapshot tests; see
-//! `harness.rs` for how to add one.
+//! The CLI, and the daemon behind it, as a person or a script meets them: the program itself,
+//! run against a simulated daemon. See `harness/mod.rs` for how to add a test.
 
 mod harness;
 
 mod completions;
+mod daemon;
 mod errors;
 mod following;
+mod operations;
 mod output;
+mod simulation;
 mod version;

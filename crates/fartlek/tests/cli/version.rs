@@ -3,17 +3,23 @@ use insta::assert_snapshot;
 use crate::harness::{ScriptedDaemon, SimulatedDaemon, fartlek};
 
 #[test]
+fn version_flag_prints_the_version() {
+    let shown = fartlek(&["--version"]).run();
+    assert_eq!(shown.code, 0);
+    let version = format!("fartlek {}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(shown.stdout, version);
+}
+
+#[test]
 fn version_shows_the_client_and_the_daemon() {
     let daemon = SimulatedDaemon::start();
-    assert_snapshot!(fartlek(&["version"]).socket(&daemon.socket()).run());
+    assert_snapshot!(daemon.run(&["version"]));
 }
 
 #[test]
 fn cli_2_json_is_one_document_and_nothing_else() {
     let daemon = SimulatedDaemon::start();
-    let shown = fartlek(&["version", "--json"])
-        .socket(&daemon.socket())
-        .run();
+    let shown = daemon.run(&["version", "--json"]);
     serde_json::from_str::<serde_json::Value>(&shown.stdout).expect("one JSON document");
     assert_snapshot!(shown);
 }
