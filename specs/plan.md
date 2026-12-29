@@ -274,6 +274,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 - **Depends on:** F-007.
 - **Done when:** each reading an implementer had to take in F-003, F-004, F-006 and F-007
   is either a rule or a clearer sentence in a spec.
+- **PR:** #15
 
 ### P-4 The state directory and the storage root, reconciled
 - **Goal:** DMN-10 and STO-1 no longer contradict each other.
