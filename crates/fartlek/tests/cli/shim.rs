@@ -8,7 +8,9 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, geteuid, kill_process, test_kill_process_group};
+use rustix::process::{
+    Pid, Signal, geteuid, kill_process, kill_process_group, test_kill_process_group,
+};
 use tempfile::TempDir;
 
 /// Somebody who is not root, for when these tests are.
@@ -78,13 +80,23 @@ impl Shim {
         kill_process(Pid::from_child(&self.0), signal).expect("a signal sent");
     }
 
+    /// Waits for its end, but not for ever.
     fn code(&mut self) -> Option<i32> {
-        self.0.wait().expect("an exit").code()
+        let given_up = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(ended) = self.0.try_wait().expect("whether it has ended") {
+                return ended.code();
+            }
+            assert!(Instant::now() < given_up, "the shim never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
 impl Drop for Shim {
     fn drop(&mut self) {
+        // With the runner, if the shim got as far as leading a group.
+        let _ = kill_process_group(Pid::from_child(&self.0), Signal::KILL);
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
