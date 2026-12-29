@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use fartlek_core::looks_like_token;
-use fartlek_daemon::LogFormat;
+use fartlek_daemon::{LogFormat, NotStarted};
 
 mod accounts;
 mod ask;
@@ -61,6 +61,18 @@ enum Command {
     /// Try following an operation that does nothing.
     #[command(hide = true)]
     Pretend(PretendArgs),
+    /// Run GitHub's runner. Only a runner's service does this.
+    #[command(hide = true)]
+    Shim {
+        /// The runner's name.
+        name: String,
+    },
+    /// Pretend to be GitHub's runner. Only the shim does this, on a pretend machine.
+    #[command(hide = true)]
+    PretendRunner {
+        /// The runner's `run.sh`.
+        script: PathBuf,
+    },
     /// Manage the accounts that runners run as.
     #[command(subcommand)]
     Account(AccountCommand),
@@ -192,6 +204,10 @@ fn main() -> ExitCode {
         Some(Command::Daemon(DaemonCommand::Run(args))) => {
             return running::run(&output, args.mode(), args.log_format.into());
         }
+        Some(Command::Shim { name }) => return shim(&output, name),
+        Some(Command::PretendRunner { script }) => {
+            return fartlek_daemon::run_pretend_runner(script);
+        }
         Some(Command::Version(args)) => {
             wait_for(version::run(&output, cli.global.socket.as_deref(), args))
         }
@@ -219,6 +235,21 @@ fn main() -> ExitCode {
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => output.fail(&failure).into(),
+    }
+}
+
+/// Runs a runner to its end. What goes wrong ends up in the runner's log.
+fn shim(output: &Output, name: &str) -> ExitCode {
+    match fartlek_daemon::run_shim(name) {
+        Ok(code) => code.into(),
+        Err(NotStarted { why, next }) => output
+            .fail(&Failure {
+                exit: Exit::CommandFailed,
+                what: format!("run the runner `{}`", name.escape_default()),
+                why,
+                next,
+            })
+            .into(),
     }
 }
 

@@ -86,6 +86,47 @@ impl PretendRequest {
     }
 }
 
+/// What a pretend runner can be told to do, as if something had happened to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// Start a job with this name, as if GitHub had sent one.
+    StartJob(String),
+    /// End the job it runs, with this result.
+    FinishJob(String),
+    /// End with this code, without having been asked to stop.
+    End(u8),
+    /// From now on, go on when asked to stop.
+    RefuseToStop,
+    /// Print its environment, as a job could.
+    PrintEnvironment,
+}
+
+impl Order {
+    /// The line that it is written as for the runner to read.
+    pub fn line(&self) -> String {
+        match self {
+            Self::StartJob(name) => format!("start-job {name}"),
+            Self::FinishJob(result) => format!("finish-job {result}"),
+            Self::End(code) => format!("end {code}"),
+            Self::RefuseToStop => "refuse-to-stop".to_owned(),
+            Self::PrintEnvironment => "print-environment".to_owned(),
+        }
+    }
+
+    pub fn parse(line: &str) -> Option<Self> {
+        let (order, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let text = || (!rest.is_empty() && !rest.contains(char::is_control)).then(|| rest.into());
+        Some(match order {
+            "start-job" => Self::StartJob(text()?),
+            "finish-job" => Self::FinishJob(text()?),
+            "end" => Self::End(rest.parse().ok()?),
+            "refuse-to-stop" => Self::RefuseToStop,
+            "print-environment" => Self::PrintEnvironment,
+            _ => return None,
+        })
+    }
+}
+
 /// Finds a call of the fake GitHub by its name. `known` is every call it answers.
 pub fn github_call<'a>(name: &str, known: &[&'a str]) -> Result<&'a str, Invalid> {
     let found = known.iter().find(|known| **known == name);
@@ -232,6 +273,22 @@ mod tests {
         assert_eq!(field(request(SECOND, "", hold)), "hold.step");
         let hold = Some(("finish", None));
         assert_eq!(field(request(SECOND, "", hold)), "hold.moment");
+    }
+
+    #[test]
+    fn an_order_for_a_pretend_runner_is_one_line_that_can_be_read_back() {
+        for order in [
+            Order::StartJob("build / test".to_owned()),
+            Order::FinishJob("Succeeded".to_owned()),
+            Order::End(3),
+            Order::RefuseToStop,
+            Order::PrintEnvironment,
+        ] {
+            assert_eq!(Order::parse(&order.line()), Some(order));
+        }
+        for wrong in ["", "start-job", "start-job a\nb", "end 256", "sleep"] {
+            assert_eq!(Order::parse(wrong), None, "{wrong:?}");
+        }
     }
 
     #[test]

@@ -16,10 +16,12 @@ fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
 fartlek-store = { path = "../fartlek-store" }
 http.workspace = true
+prost-types.workspace = true
+rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = { workspace = true, features = ["net"] }
 tonic = { workspace = true, features = ["router", "server"] }
 tower.workspace = true
@@ -28,7 +30,6 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 tonic-prost.workspace = true
-rustix = { workspace = true, features = ["process"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

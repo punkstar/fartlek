@@ -55,7 +55,9 @@ impl Simulation {
         let socket = paths.socket.with_file_name("github.sock");
         let (listener, github_socket) = socket::listen(&socket, control_gid).await?;
         let github = FakeGitHub::default();
-        pretend_runner::install(&machine, &github);
+        let program = std::env::current_exe()
+            .map_err(|error| Error::failed("find the program that is running", error))?;
+        pretend_runner::install(&machine, &github, &program);
         Ok(Self {
             machine,
             pretender: Pretender::new(&paths.state_dir),

@@ -36,7 +36,7 @@ async fn machine() -> Machine {
     let fake = FakePlatform::new(dir.path()).unwrap();
     fake.add_user("ci");
     let github = FakeGitHub::default();
-    pretend_runner::install(&fake, &github);
+    pretend_runner::install(&fake, &github, Path::new("/pretend/fartlek"));
     let listener = UnixListener::bind(dir.path().join("github.sock")).unwrap();
     tokio::spawn(github.clone().serve(listener));
     let store = Store::open(dir.path()).await.unwrap();
