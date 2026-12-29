@@ -30,12 +30,19 @@ pub trait Supervisor: Send + Sync {
     async fn create(&self, service: ServiceSpec) -> Result<()>;
 
     /// Starts a service, now and at every boot until it is stopped, with nobody signed in.
-    /// Whenever it dies it is started again after [`RESTART_DELAY`]. Starting a started
-    /// service changes nothing.
+    /// Whenever it ends without having been asked to, with whatever code, it is started again
+    /// after [`RESTART_DELAY`]. Starting a started service changes nothing.
+    ///
+    /// Its process leads a process group of its own. What is left of that group when the process
+    /// ends is killed. The process does not depend on the daemon, which may end at any time and
+    /// finds the service again when it comes back (DMN-6).
+    ///
+    /// This does not say whether the program could be started. If it could not, that is a death
+    /// like any other.
     async fn start(&self, name: &ServiceName) -> Result<()>;
 
-    /// Asks a service to end, kills it after [`STOP_GRACE`], and returns once it is gone.
-    /// Stopping a stopped service changes nothing.
+    /// Asks a service to end, with SIGTERM to its process. Kills it and its process group after
+    /// [`STOP_GRACE`], and returns once it is gone. Stopping a stopped service changes nothing.
     async fn stop(&self, name: &ServiceName) -> Result<()>;
 
     /// Removes a service, stopping it first as [`stop`](Self::stop) does.

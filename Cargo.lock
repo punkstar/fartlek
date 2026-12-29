@@ -545,6 +545,8 @@ dependencies = [
  "async-trait",
  "fartlek-core",
  "rustix",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

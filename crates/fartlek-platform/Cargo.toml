@@ -12,11 +12,13 @@ rust-version.workspace = true
 async-trait.workspace = true
 fartlek-core = { path = "../fartlek-core" }
 rustix = { workspace = true, features = ["process"] }
+serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["macros", "process", "rt", "sync", "time"] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 # This crate alone may use `unsafe`, so it cannot inherit the workspace's lints, which
 # forbid it. Every other lint here matches the workspace's.
