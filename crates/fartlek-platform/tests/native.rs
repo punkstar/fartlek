@@ -1,4 +1,4 @@
-//! Until the real platforms are written, each call says so instead of doing something.
+//! Until the real platforms are written, almost every call says so instead of doing something.
 
 use fartlek_platform::{Command, Environment, Error, Result, ServiceName, ServiceSpec, native};
 
@@ -10,8 +10,17 @@ fn assert_not_implemented<T: std::fmt::Debug>(result: Result<T>) {
     assert!(message.contains("--simulate"), "{message}");
 }
 
+#[test]
+fn run_10_this_machine_is_of_the_kind_this_was_built_for() {
+    let kind = native().hardware.kind().unwrap().name();
+    let mac = cfg!(target_os = "macos");
+    assert_eq!(kind.starts_with("osx-"), mac, "{kind}");
+    let arm = cfg!(target_arch = "aarch64");
+    assert_eq!(kind.ends_with("-arm64"), arm, "{kind}");
+}
+
 #[tokio::test]
-async fn every_call_says_it_is_not_implemented() {
+async fn the_other_calls_say_that_they_are_not_implemented() {
     let platform = native();
     let name: ServiceName = "web".parse().unwrap();
 

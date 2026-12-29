@@ -17,6 +17,7 @@ use std::sync::Arc;
 mod accounts;
 mod error;
 mod exec;
+mod hardware;
 mod keychain;
 mod layout;
 mod process;
@@ -32,6 +33,7 @@ pub mod macos;
 pub use accounts::{Accounts, Group, User};
 pub use error::{Error, Result};
 pub use exec::{Command, Environment, Exec, Output};
+pub use hardware::Hardware;
 pub use keychain::{Keychain, Place};
 pub use layout::{Layout, Paths};
 pub use process::{OperatingSystem, ProcessIds};
@@ -43,6 +45,7 @@ pub use supervisor::{
 #[derive(Clone)]
 pub struct Platform {
     pub layout: Arc<dyn Layout>,
+    pub hardware: Arc<dyn Hardware>,
     pub accounts: Arc<dyn Accounts>,
     pub exec: Arc<dyn Exec>,
     pub supervisor: Arc<dyn Supervisor>,
@@ -52,11 +55,12 @@ impl Platform {
     /// Uses one value for every part of the seam.
     fn from_one<P>(platform: P) -> Self
     where
-        P: Layout + Accounts + Exec + Supervisor + 'static,
+        P: Layout + Hardware + Accounts + Exec + Supervisor + 'static,
     {
         let platform = Arc::new(platform);
         Self {
             layout: platform.clone(),
+            hardware: platform.clone(),
             accounts: platform.clone(),
             exec: platform.clone(),
             supervisor: platform,

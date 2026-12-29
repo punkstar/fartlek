@@ -3,6 +3,7 @@
 use std::fs;
 use std::time::Duration;
 
+use fartlek_core::package::MachineKind;
 use fartlek_platform::fake::{Call, FakePlatform};
 use fartlek_platform::{
     Command, Environment, Error, Output, ProcessIds, RESTART_DELAY, Result, ServiceName,
@@ -60,6 +61,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     let web = name("web");
     match call {
         Call::Paths => platform.layout.paths().map(drop),
+        Call::MachineKind => platform.hardware.kind().map(drop),
         Call::User => platform.accounts.user("ci").await.map(drop),
         Call::UserById => platform.accounts.user_by_id(0).await.map(drop),
         Call::ControlGroup => platform.accounts.control_group().await.map(drop),
@@ -79,8 +81,9 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 11] = [
+const EVERY_CALL: [Call; 12] = [
     Call::Paths,
+    Call::MachineKind,
     Call::User,
     Call::UserById,
     Call::ControlGroup,
@@ -369,4 +372,15 @@ async fn the_person_running_the_simulation_is_in_the_control_group() {
     assert!(root.expect("root").is_root());
     let group = accounts.control_group().await.expect("the control group");
     assert_eq!(group.gid, ids.gid);
+}
+
+#[test]
+fn run_10_it_is_a_mac_with_apple_silicon_until_told_otherwise() {
+    let (_dir, fake) = machine();
+    let hardware = fake.platform().hardware;
+    assert_eq!(hardware.kind(), Ok(MachineKind::MacArm64));
+    for kind in MachineKind::ALL {
+        fake.set_kind(kind);
+        assert_eq!(hardware.kind(), Ok(kind));
+    }
 }

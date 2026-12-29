@@ -2,6 +2,7 @@
 
 mod invalid;
 pub mod operation;
+pub mod package;
 pub mod pretend;
 mod secret;
 mod target;

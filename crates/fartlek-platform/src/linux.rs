@@ -1,14 +1,16 @@
-//! The Linux platform. Only saving a token is implemented yet: macOS comes first
-//! (D-002).
+//! The Linux platform. Only saving a token and naming the machine are implemented yet: macOS
+//! comes first (D-002).
 
 use std::path::PathBuf;
 
 use async_trait::async_trait;
 use fartlek_core::Secret;
+use fartlek_core::package::MachineKind;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Keychain, Layout, Output, Paths, Place, Result,
-    ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, token_file::TokenFile,
+    Accounts, Command, Error, Exec, Group, Hardware, Keychain, Layout, Output, Paths, Place,
+    Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, hardware,
+    token_file::TokenFile,
 };
 
 pub struct Linux;
@@ -23,6 +25,12 @@ fn not_implemented<T>(what: &'static str) -> Result<T> {
 impl Layout for Linux {
     fn paths(&self) -> Result<Paths> {
         not_implemented("say where its files go")
+    }
+}
+
+impl Hardware for Linux {
+    fn kind(&self) -> Result<MachineKind> {
+        hardware::native()
     }
 }
 
