@@ -910,8 +910,8 @@ On the Mac mini, with an existing account and the default storage root:
   today.
 
 ### F-072 Tests the tracks left thin
-- **Goal:** Four things that the tracks tested too little, or by luck, are tested.
-- **Rules:** CLI-31, CLI-42, CLI-54, DMN-23, DMN-50.
+- **Goal:** Five things that the tracks tested too little, or by luck, are tested.
+- **Rules:** CLI-31, CLI-42, CLI-54, DMN-23, DMN-50, RUN-70.
 - **Depends on:** F-051, F-056, F-057. **Verify:** anywhere.
 - **Done when:** the completion test's snapshot lists every option that takes a value,
   with the kind of name it completes or that it completes none, so that a new option
@@ -920,7 +920,12 @@ On the Mac mini, with an existing account and the default storage root:
   what it does: the steps before the sign-in are done, it ends with the exit code that
   CLI-12 gives a missing sign-in, and run again after signing in it goes on from there;
   the test `dmn_23_dmn_50_accounts_are_watched_and_changes_are_logged_with_who_made_them`
-  waits for the line it reads and passes 300 times in a row with 16 at once.
+  waits for the line it reads and passes 300 times in a row with 16 at once; the test
+  `run_70_dmn_6_what_a_runner_prints_while_no_daemon_runs_is_kept`, and the helper
+  `expect_lines` beside it, join the pieces of a line that was logged in two because its
+  runner was interrupted in the middle of it, which RUN-70 allows, and the test passes
+  300 times in a row with 8 at once on a loaded machine (F-029 saw it fail 29 times in
+  300).
 
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
