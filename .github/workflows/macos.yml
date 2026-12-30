@@ -6,11 +6,13 @@ on:
   pull_request:
     paths:
       - "crates/fartlek-platform/**"
+      - "crates/fartlek/tests/cli/mac.rs"
       - ".github/workflows/**"
   push:
     branches: [main]
     paths:
       - "crates/fartlek-platform/**"
+      - "crates/fartlek/tests/cli/mac.rs"
       - ".github/workflows/**"
   workflow_dispatch:
 

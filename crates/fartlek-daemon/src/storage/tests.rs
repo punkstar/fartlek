@@ -95,7 +95,7 @@ async fn sto_2_everything_directly_inside_is_root_s_and_what_is_an_account_s_is_
     let data = machine.data();
     for (dir, expected) in [
         ("", 0o755),
-        ("runners", 0o711),
+        ("runners", 0o755),
         ("homes", 0o711),
         ("logs", 0o711),
         ("cache", 0o755),
@@ -118,7 +118,11 @@ async fn sto_2_everything_directly_inside_is_root_s_and_what_is_an_account_s_is_
     fs::set_permissions(data.join("runners"), Permissions::from_mode(0o777)).unwrap();
     daemon.stop_now().await;
     daemon.start_again().await;
-    assert_eq!(mode(&data.join("runners")), 0o711);
+    assert_eq!(mode(&data.join("runners")), 0o755);
+    // As GitHub's runner does before anything else, up to what is not Fartlek's.
+    for above in data.join("runners/web").ancestors().skip(1).take(3) {
+        assert_eq!(mode(above) & 0o005, 0o005, "{above:?} cannot be listed");
+    }
 }
 
 /// A daemon that stops before it could write down what it made is followed by one that goes on.

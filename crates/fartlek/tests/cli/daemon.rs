@@ -107,7 +107,7 @@ fn dmn_11_dmn_12_files_are_where_the_layout_says_and_private() {
     let state = dir.path().join("state");
     assert_eq!(mode(&dir.path().join("daemon.sock")), 0o660);
     assert_eq!(mode(&dir.path().join("services")), 0o700);
-    assert_eq!(mode(&state), 0o711);
+    assert_eq!(mode(&state), 0o755);
     let mut files = 0;
     for entry in std::fs::read_dir(&state).unwrap() {
         let path = entry.unwrap().path();
