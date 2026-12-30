@@ -1,0 +1,85 @@
+---
+source: crates/fartlek-tui/src/tests/dashboard.rs
+expression: "both(|screen| screen.connect(vec![]))"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Fartlek sets up GitHub Actions runners on this machine, and keeps them        │
+│  running, so that your workflows run here.                                     │
+│                                                                                │
+│  Press a to add the first runner.                                              │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Enter open · l logs · a add · Space select · / filter · ? help · q quit        │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 7  bold ‹a›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  Fartlek sets up GitHub Actions runners on this machine, and keeps them running, so that your workflows run here.      │
+│                                                                                                                        │
+│  Press a to add the first runner.                                                                                      │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                      Enter open · l logs · a add · Space select · / filter · o order · j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 6  bold ‹a›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

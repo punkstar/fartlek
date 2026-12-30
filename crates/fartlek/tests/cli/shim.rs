@@ -14,7 +14,7 @@ use rustix::process::{
 };
 use tempfile::TempDir;
 
-use crate::harness::read_log;
+use crate::harness::{give_order, read_log};
 
 /// Somebody who is not root, for when these tests are.
 const NOBODY: u32 = 65534;
@@ -399,9 +399,7 @@ mod pretend {
     }
 
     fn order(dir: &Path, order: &Order) {
-        let written = dir.join("order");
-        fs::write(&written, order.line()).expect("an order written");
-        fs::rename(written, dir.join(".pretend-order")).expect("an order given");
+        give_order(dir, order);
         wait_until("being carried out", || !dir.join(".pretend-order").exists());
     }
 
