@@ -341,6 +341,16 @@ impl Working {
         Ok(())
     }
 
+    /// The new account is not the one whose runners started with this `PATH` (ACC-30).
+    async fn forget_path(&self) -> Result<(), Failure> {
+        let ManagedAccounts { store, hub, .. } = &self.managed;
+        let stored = store.set_account_path(&self.name, None).await;
+        let why = "the daemon could not change the account's record";
+        stored.map_err(|error| self.broken(why, &error))?;
+        hub.set_account_path(&self.name, None);
+        Ok(())
+    }
+
     async fn user(&self, account: &Account) -> Result<Option<User>, Failure> {
         let user = self.managed.user(account).await;
         let why = "the operating system did not say who its user is";
@@ -354,6 +364,7 @@ impl Working {
             // What is left is no account that anybody would want. It goes first.
             self.delete_home().await?;
             self.delete_user().await?;
+            self.forget_path().await?;
             self.change(ManagedState::Creating, None, Some(UserStatus::Unknown))
                 .await?;
         }

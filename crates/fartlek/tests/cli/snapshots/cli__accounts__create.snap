@@ -40,7 +40,8 @@ exit code 0
       "user": "_fartlek-builds",
       "user_state": "present",
       "administrator": false,
-      "controls_daemon": false
+      "controls_daemon": false,
+      "path": null
     }
   ]
 }

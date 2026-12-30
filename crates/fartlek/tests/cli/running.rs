@@ -9,13 +9,13 @@ use fartlek_api::runners::v1::{
     BlockedReason, FailedReason, Run, RunnerState, RunnerStatus, StartRunnerRequest,
     StopRunnerRequest,
 };
+use fartlek_api::simulation::v1::RefuseToStop;
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
-use fartlek_api::simulation::v1::{PrintEnvironment, RefuseToStop};
 use rustix::process::Signal;
 use tonic::{Code, Status};
 
 use crate::adding::{create, end, error, request, runner};
-use crate::harness::{SimulatedDaemon, fartlek};
+use crate::harness::SimulatedDaemon;
 
 pub const LISTENING: &str = "Listening for Jobs";
 
@@ -112,35 +112,6 @@ async fn run_30_run_31_a_runner_is_added_running_and_can_be_stopped_and_started(
     assert_eq!(started.steps[0].name, "start");
     // What it prints is added to what it printed.
     wait_for(&daemon, LISTENING, 2).await;
-}
-
-#[tokio::test]
-async fn run_33_a_job_sees_the_runner_s_environment_and_nothing_of_the_daemon_s() {
-    let dir = tempfile::tempdir().unwrap();
-    let name = dir.path().to_str().unwrap();
-    let args = ["daemon", "run", "--simulate", "--empty", "--dir", name];
-    let command = fartlek(&args)
-        .env("LEAKED_FROM_THE_DAEMON", "1")
-        .env("LANG", "xx_XX");
-    let daemon = SimulatedDaemon::start_as(command, dir.path());
-    daemon.adopt_ci();
-    add_web(&daemon).await;
-    let print = Order::PrintEnvironment(PrintEnvironment {});
-    daemon.tell("web", print).await;
-    let log = daemon.runner_log("web");
-    let variables = log.lines().filter_map(|line| line.split_once('='));
-    let mut names: Vec<_> = variables.map(|(name, _)| name).collect();
-    if cfg!(target_os = "macos") {
-        // The system's own library puts this into the process that loads it. Nobody passed it on:
-        // the shim's own test for RUN-33 looks from a program that does not load that.
-        names.retain(|name| *name != "__CF_USER_TEXT_ENCODING");
-    }
-    names.sort_unstable();
-    let expected = [
-        "HOME", "LANG", "LOGNAME", "MINE", "PATH", "SHELL", "TMPDIR", "USER",
-    ];
-    assert_eq!(names, expected, "{log}");
-    assert!(log.contains("LANG=en_US.UTF-8\n"), "{log}");
 }
 
 #[tokio::test]

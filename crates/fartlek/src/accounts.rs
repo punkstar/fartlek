@@ -37,6 +37,8 @@ pub struct Entry {
     pub administrator: Option<bool>,
     /// Whether the user may use the daemon. `null` unless the user is present.
     pub controls_daemon: Option<bool>,
+    /// The `PATH` that its runners start with. `null` for the default one.
+    pub path: Option<String>,
 }
 
 impl Entry {
@@ -62,6 +64,7 @@ impl Entry {
             },
             administrator: present.then_some(account.administrator),
             controls_daemon: present.then_some(account.controls_daemon),
+            path: Some(account.path).filter(|path| !path.is_empty()),
             name: account.name,
             user: account.user,
         }

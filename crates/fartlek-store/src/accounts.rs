@@ -1,6 +1,8 @@
 //! Accounts (DMN-73).
 
-use fartlek_core::account::{Account, AccountKind, AccountName, Managed, ManagedState, UserName};
+use fartlek_core::account::{
+    Account, AccountKind, AccountName, Managed, ManagedState, SearchPath, UserName,
+};
 use fartlek_core::operation::Operation;
 use fartlek_core::runner::{Mark, RunnerName};
 use rusqlite::{Row, Transaction, params};
@@ -65,7 +67,7 @@ impl Store {
         .await
     }
 
-    /// Keeps how far a managed account has come, and its user's id. The rest never changes. Returns
+    /// Keeps how far a managed account has come, and its user's id, and nothing else of it. Returns
     /// `false` if there is no such account.
     pub async fn save_account(&self, account: &Account) -> Result<bool> {
         let account = account.clone();
@@ -75,7 +77,26 @@ impl Store {
         .await
     }
 
-    /// The same for an account that is to be deleted, together with the operation that deletes it, or
+    /// Keeps the `PATH` that an account's runners start with. Returns `false` if there is no such
+    /// account.
+    pub async fn set_account_path(
+        &self,
+        name: &AccountName,
+        path: Option<&SearchPath>,
+    ) -> Result<bool> {
+        let (name, path) = (name.clone(), path.cloned());
+        self.write("record an account in Fartlek's database", move |t| {
+            let path = path.as_ref().map(SearchPath::as_str);
+            let updated = t.execute(
+                "UPDATE accounts SET path = ?2 WHERE name = ?1",
+                params![name.as_str(), path],
+            )?;
+            Ok(updated > 0)
+        })
+        .await
+    }
+
+    /// The same as `save_account` for an account that is to be deleted, together with the operation that deletes it, or
     /// neither. From then on no runner can start to use it.
     pub async fn start_deleting_account(
         &self,
@@ -137,8 +158,8 @@ fn add(t: &Transaction<'_>, account: &Account, dry_run: bool) -> rusqlite::Resul
     if !dry_run {
         let managed = account.managed();
         t.execute(
-            "INSERT INTO accounts (name, kind, user, state, mark, uid)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO accounts (name, kind, user, state, mark, uid, path)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 account.name.as_str(),
                 match account.kind {
@@ -149,6 +170,7 @@ fn add(t: &Transaction<'_>, account: &Account, dry_run: bool) -> rusqlite::Resul
                 managed.map(|managed| managed.state.name()),
                 managed.map(|managed| managed.mark.as_str()),
                 managed.and_then(|managed| managed.uid),
+                account.path.as_ref().map(SearchPath::as_str),
             ],
         )?;
     }
@@ -181,12 +203,15 @@ fn users(t: &Transaction<'_>, name: &AccountName) -> rusqlite::Result<Vec<Runner
 }
 
 fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Account>> {
-    t.prepare("SELECT name, kind, user, state, mark, uid FROM accounts ORDER BY name")?
+    t.prepare("SELECT name, kind, user, state, mark, uid, path FROM accounts ORDER BY name")?
         .query_map([], |row| {
+            let path = row.get::<_, Option<String>>(6)?;
+            let path = path.map(|path| SearchPath::parse(&path)).transpose();
             Ok(Account {
                 name: AccountName::parse(&row.get::<_, String>(0)?).map_err(|e| wrong(0, &e))?,
                 kind: kind(row)?,
                 user: UserName::parse(&row.get::<_, String>(2)?).map_err(|e| wrong(2, &e))?,
+                path: path.map_err(|e| wrong(6, &e))?,
             })
         })?
         .collect()
@@ -218,6 +243,7 @@ mod tests {
             name: AccountName::parse(name).unwrap(),
             kind: AccountKind::Existing,
             user: UserName::parse(user).unwrap(),
+            path: None,
         }
     }
 
@@ -238,6 +264,38 @@ mod tests {
             assert_eq!(added, Ok(AccountAdded::NameTaken));
             let added = store.add_account(&account("other", "nick"), dry_run).await;
             assert_eq!(added, Ok(AccountAdded::UserTaken(desktop.name.clone())));
+        }
+        drop(store);
+        let store = Store::open(dir.path()).await.unwrap();
+        assert_eq!(store.accounts().await.unwrap(), [ci, desktop]);
+    }
+
+    #[tokio::test]
+    async fn acc_30_an_account_s_path_survives_the_daemon_and_can_be_taken_back() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let path = SearchPath::parse("/opt/tools:/bin").unwrap();
+        let mut ci = Account::new_managed(AccountName::parse("ci").unwrap(), Mark::new(1));
+        let absent = store.set_account_path(&ci.name, Some(&path)).await;
+        assert_eq!(absent, Ok(false));
+        ci.path = Some(path.clone());
+        let mut desktop = account("desktop", "nick");
+        for account in [&ci, &desktop] {
+            store.add_account(account, false).await.unwrap();
+        }
+        assert_eq!(
+            store.accounts().await.unwrap(),
+            [ci.clone(), desktop.clone()]
+        );
+        // How far an account has come does not touch it.
+        ci.path = None;
+        assert_eq!(store.save_account(&ci).await, Ok(true));
+        assert_eq!(store.accounts().await.unwrap()[0].path, Some(path.clone()));
+
+        for (account, path) in [(&mut ci, None), (&mut desktop, Some(path))] {
+            let set = store.set_account_path(&account.name, path.as_ref()).await;
+            assert_eq!(set, Ok(true));
+            account.path = path;
         }
         drop(store);
         let store = Store::open(dir.path()).await.unwrap();

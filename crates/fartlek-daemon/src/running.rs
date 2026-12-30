@@ -340,7 +340,7 @@ impl Services {
         self.0.storage_root.join("runners").join(name.as_str())
     }
 
-    /// What a runner's service is, right now (RUN-30, RUN-31, RUN-33).
+    /// What a runner's service is, right now (RUN-30, RUN-31, RUN-33, ACC-30).
     async fn describe(
         &self,
         runner: &Runner,
@@ -361,7 +361,11 @@ impl Services {
             failed(format!("{log:?} cannot be used for its log"))
         })?;
         let home = user.home.to_string_lossy();
-        let own = environment(self.0.machine, &user.name, &home, &runner.settings);
+        let account = self.0.runners.hub().account(runner.identity().account());
+        let path = account
+            .as_ref()
+            .and_then(|known| known.account.path.as_ref());
+        let own = environment(self.0.machine, &user.name, &home, path, &runner.settings);
         let mut env = Environment::new();
         for (variable, value) in service_environment(own) {
             env.set(variable, value);

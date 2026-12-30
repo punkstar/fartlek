@@ -3,6 +3,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::time::SystemTime;
 
 use fartlek_core::Target;
+use fartlek_core::account::SearchPath;
 use fartlek_core::operation::OperationState;
 use fartlek_core::runner::{Blocked, Identity, Mark, Run, Runner, RunnerName, Settings, State};
 use fartlek_platform::RunAs;
@@ -390,6 +391,31 @@ async fn acc_14_acc_25_no_runner_is_added_to_an_account_that_is_not_whole() {
     let hub = daemon.operations.hub();
     let user = crate::accounts::usable_user(&*users, hub, &builds()).await;
     assert!(user.is_err());
+}
+
+/// One that is finished keeps its `PATH`. One that was half deleted is a new one.
+#[tokio::test]
+async fn acc_25_acc_30_a_new_account_has_no_path_from_the_one_that_was_deleted() {
+    let (machine, daemon) = machine_with_account().await;
+    let users = machine.fake.platform().accounts;
+    let accounts = Accounts::new(users, daemon.managed.store.clone(), &daemon.operations);
+    let path = SearchPath::parse("/opt/tools").unwrap();
+    let set = accounts.set_path(&builds(), Some(path.clone())).await;
+    assert_eq!(set.unwrap().account.path, Some(path.clone()));
+    let path_now = async || {
+        let stored = daemon.managed.store.accounts().await.unwrap();
+        let known = daemon.operations.hub().account(&builds()).unwrap();
+        let mut stored = stored.into_iter();
+        let stored = stored.find(|account| account.name == builds()).unwrap();
+        assert_eq!(stored, known.account);
+        stored.path
+    };
+    daemon.succeeds(How::Create).await;
+    assert_eq!(path_now().await, Some(path));
+    machine.fake.fail_next(Call::RemoveDirectory);
+    assert_eq!(daemon.does(How::Delete).await.state, OperationState::Failed);
+    daemon.succeeds(How::Create).await;
+    assert_eq!(path_now().await, None);
 }
 
 /// Its runners' directories and its home belong to the id that it had.

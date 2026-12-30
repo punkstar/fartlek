@@ -26,6 +26,10 @@ message Account {
 
   // Whether runners can use it. An older daemon does not say, and has only ready ones.
   AccountState state = 7;
+
+  // The PATH that its runners start with: whole paths with ":" between them. Empty for the default
+  // one.
+  string path = 8;
 }
 
 // Where an account's user comes from.

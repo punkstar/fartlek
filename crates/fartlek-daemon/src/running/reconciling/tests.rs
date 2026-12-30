@@ -474,6 +474,7 @@ async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
         name: AccountName::parse("nobody").unwrap(),
         kind: AccountKind::Existing,
         user: UserName::parse("nobody").unwrap(),
+        path: None,
     };
     let state = dir.path().join("state");
     fs::create_dir(&state).unwrap();
