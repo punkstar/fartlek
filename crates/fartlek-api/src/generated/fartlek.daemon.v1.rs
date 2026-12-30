@@ -32,7 +32,7 @@ pub struct Finding {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct About {
-    #[prost(oneof = "about::Kind", tags = "1, 2, 3, 4")]
+    #[prost(oneof = "about::Kind", tags = "1, 2, 3, 4, 5")]
     pub kind: ::core::option::Option<about::Kind>,
 }
 /// Nested message and enum types in `About`.
@@ -52,6 +52,9 @@ pub mod about {
         /// The storage root, by its path.
         #[prost(string, tag = "4")]
         StorageRoot(::prost::alloc::string::String),
+        /// Another directory, by its path.
+        #[prost(string, tag = "5")]
+        Directory(::prost::alloc::string::String),
     }
 }
 /// Something that the daemon could not find out. As long as there is one, that there is no finding of
@@ -170,6 +173,8 @@ pub enum Reason {
     /// The storage root is not there now, such as when its volume is not mounted, and what was asked for
     /// needs it. It works once the storage root is back.
     StorageUnavailable = 28,
+    /// Files were to be left behind because their volume is lost, and the storage root is there.
+    StorageAvailable = 29,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -207,6 +212,7 @@ impl Reason {
             Self::UnsuitableVolume => "REASON_UNSUITABLE_VOLUME",
             Self::StorageInUse => "REASON_STORAGE_IN_USE",
             Self::StorageUnavailable => "REASON_STORAGE_UNAVAILABLE",
+            Self::StorageAvailable => "REASON_STORAGE_AVAILABLE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -241,6 +247,7 @@ impl Reason {
             "REASON_UNSUITABLE_VOLUME" => Some(Self::UnsuitableVolume),
             "REASON_STORAGE_IN_USE" => Some(Self::StorageInUse),
             "REASON_STORAGE_UNAVAILABLE" => Some(Self::StorageUnavailable),
+            "REASON_STORAGE_AVAILABLE" => Some(Self::StorageAvailable),
             _ => None,
         }
     }
@@ -723,8 +730,8 @@ pub mod daemon_service_client {
         /// Looks at the machine now, and says what about it needs a person's attention. It changes nothing.
         ///
         /// What the daemon cannot see is not among it, such as whether the caller is signed in to GitHub. Now
-        /// it looks at accounts and at storage. More will come, so a client shows what it is told, whichever rule that is
-        /// from. Watch does not say when this changes.
+        /// it looks at accounts, at storage and at runners. More will come, so a client shows what it is told,
+        /// whichever rule that is from. Watch does not say when this changes.
         pub async fn list_findings(
             &mut self,
             request: impl tonic::IntoRequest<super::ListFindingsRequest>,
@@ -807,8 +814,8 @@ pub mod daemon_service_server {
         /// Looks at the machine now, and says what about it needs a person's attention. It changes nothing.
         ///
         /// What the daemon cannot see is not among it, such as whether the caller is signed in to GitHub. Now
-        /// it looks at accounts and at storage. More will come, so a client shows what it is told, whichever rule that is
-        /// from. Watch does not say when this changes.
+        /// it looks at accounts, at storage and at runners. More will come, so a client shows what it is told,
+        /// whichever rule that is from. Watch does not say when this changes.
         async fn list_findings(
             &self,
             request: tonic::Request<super::ListFindingsRequest>,

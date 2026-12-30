@@ -1,6 +1,6 @@
 ---
 source: crates/fartlek/tests/cli/running.rs
-expression: "without_starts(daemon.run(&[\"start\", \"api\", \"app\", \"shared\"]))"
+expression: "daemon.run(&[\"start\", \"api\", \"app\", \"shared\"]).without_starts()"
 ---
 $ fartlek start api app shared
 exit code 5
@@ -8,6 +8,8 @@ exit code 5
 OPERATION  STATE      WHAT
 4          succeeded  start the runner app
 5          failed     start the runner shared
+
+1 started, 2 failed.
 --- standard error
 Operation 4: start the runner app
   ✓ Start its service

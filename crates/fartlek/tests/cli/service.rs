@@ -13,8 +13,8 @@ use tempfile::TempDir;
 use crate::harness::{Fartlek, Shown, SimulatedDaemon, fartlek};
 
 /// A pretend machine on which nothing has been installed yet.
-struct Machine {
-    dir: TempDir,
+pub struct Machine {
+    pub dir: TempDir,
 }
 
 /// Leaves no daemon behind, however the test ended. Runners end when the directory is deleted.
@@ -32,31 +32,31 @@ impl Drop for Machine {
 }
 
 impl Machine {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let dir = tempfile::tempdir().expect("a directory");
         Self { dir }
     }
 
-    fn socket(&self) -> PathBuf {
+    pub fn socket(&self) -> PathBuf {
         self.dir.path().join("daemon.sock")
     }
 
     /// Prepares `fartlek daemon …` for this machine.
-    fn command(&self, args: &[&str]) -> Fartlek {
+    pub fn command(&self, args: &[&str]) -> Fartlek {
         let dir = self.dir.path().to_str().expect("text");
         let machine = ["--simulate", "--dir", dir];
         fartlek(&[&["daemon"], args, &machine].concat())
     }
 
     /// Runs `fartlek daemon …`, which has to work.
-    fn does(&self, args: &[&str]) -> Shown {
+    pub fn does(&self, args: &[&str]) -> Shown {
         let shown = self.command(args).run();
         assert_eq!(shown.code, 0, "{shown}");
         shown
     }
 
     /// Runs another command on this machine's daemon, which has to work.
-    fn run(&self, args: &[&str]) -> Shown {
+    pub fn run(&self, args: &[&str]) -> Shown {
         let shown = fartlek(args).socket(&self.socket()).run();
         assert_eq!(shown.code, 0, "{shown}");
         shown
@@ -79,16 +79,16 @@ impl Machine {
     }
 
     /// The program that the daemon's service runs.
-    fn copy(&self) -> PathBuf {
+    pub fn copy(&self) -> PathBuf {
         self.dir.path().join("program/fartlek")
     }
 
-    fn daemon(&self) -> Pid {
+    pub fn daemon(&self) -> Pid {
         self.process("daemon-service.json")
     }
 
     /// Whatever differs from one machine to the next gets a name.
-    fn named(&self, shown: &Shown) -> String {
+    pub fn named(&self, shown: &Shown) -> String {
         let program = fs::canonicalize(env!("CARGO_BIN_EXE_fartlek")).expect("the program");
         shown
             .to_string()
@@ -96,8 +96,16 @@ impl Machine {
             .replace(&*self.dir.path().to_string_lossy(), "[DIR]")
     }
 
+    /// A machine without a daemon, accounts and runners. One that is all new gets pretend runners from
+    /// its first daemon (DMN-9), so this one has had a daemon, which left nothing but its own files.
+    pub fn with_nothing() -> Self {
+        let machine = Self::new();
+        SimulatedDaemon::start_in(machine.dir.path()).end(Signal::TERM);
+        machine
+    }
+
     /// A machine whose daemon is installed, with the account `ci` and no runners.
-    fn installed_with_account() -> Self {
+    pub fn installed_with_account() -> Self {
         let machine = Self::new();
         // The service's daemon adds nothing to a machine that is already there.
         let first = SimulatedDaemon::start_in(machine.dir.path());

@@ -206,13 +206,13 @@ impl Listener {
 
     /// Reads a limited part of the log, and stores what came of it. Returns whether there is more.
     async fn listen_once(&self, name: &RunnerName, heeding: &mut Heeding) -> Result<bool, Deaf> {
+        if !self.0.storage.is_available() {
+            return Err(Deaf::NoStorage);
+        }
         let place = match &heeding.place {
             Some(place) => place.clone(),
             None => self.last_place(name).await?,
         };
-        if !self.0.storage.is_available() {
-            return Err(Deaf::NoStorage);
-        }
         let reader = self.log(name);
         let read = tokio::task::spawn_blocking(move || read(&reader, place)).await;
         let read = read.map_err(io::Error::other).flatten();

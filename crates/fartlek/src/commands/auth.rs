@@ -101,16 +101,16 @@ struct Status {
 
 /// Whether the token can manage the runners of a target (GH-4).
 #[derive(Serialize)]
-struct Access {
-    target: String,
+pub(super) struct Access {
+    pub(super) target: String,
     /// `repository`, `organisation`, or `unknown` if only a newer Fartlek knows.
     target_kind: &'static str,
     /// `null` if nobody knows.
-    can_manage_runners: Option<bool>,
+    pub(super) can_manage_runners: Option<bool>,
     /// Why it cannot, or why nobody knows. Completes "because …".
-    why: Option<String>,
+    pub(super) why: Option<String>,
     #[serde(skip)]
-    next: String,
+    pub(super) next: String,
 }
 
 impl Status {
@@ -209,7 +209,10 @@ async fn targets(output: &Output, client: Option<&daemon::Client>) -> Option<BTr
 }
 
 /// Asks GitHub about each target.
-async fn check(connection: &github::Connection, targets: BTreeSet<String>) -> Vec<Access> {
+pub(super) async fn check(
+    connection: &github::Connection,
+    targets: BTreeSet<String>,
+) -> Vec<Access> {
     let mut checked = vec![];
     // Once GitHub does not answer, it is not asked again: each time could take minutes.
     let mut no_answer: Option<Failure> = None;

@@ -5,11 +5,14 @@ expression: shown
 $ fartlek ls
 exit code 0
 --- standard output
-␛[1mSTATE␛[0m    ␛[1mNAME␛[0m       ␛[1mTARGET␛[0m             ␛[1mACCOUNT␛[0m  ␛[1mJOB␛[0m      ␛[1mFOR␛[0m
-␛[31mfailed␛[0m   api        ␛]8;;https://github.com/acme/api␛\acme/api␛]8;;␛\           ci       regist…  3h
-␛[34mbusy␛[0m     ios-app-1  ␛]8;;https://github.com/acme/ios-app␛\acme/ios-app␛]8;;␛\       ci       build-…  12m
-␛[32midle␛[0m     ios-app-2  ␛]8;;https://github.com/acme/ios-app␛\acme/ios-app␛]8;;␛\       ci       —        41m
-␛[33mblocked␛[0m  mac-app    ␛]8;;https://github.com/acme/mac-app␛\acme/mac-app␛]8;;␛\       desktop  sessio…  6m
-␛[2mstopped␛[0m  shared     ␛]8;;https://github.com/example-org␛\example-org (org)␛]8;;␛\  ci       —        1d
-␛[32midle␛[0m     web        ␛]8;;https://github.com/acme/web␛\acme/web␛]8;;␛\           ci       —        2h
+6 runners: 1 blocked, 1 busy, 1 failed, 2 idle, 1 stopped.
+
+␛[1mSTATE␛[0m    ␛[1mNAME␛[0m         ␛[1mTARGET␛[0m             ␛[1mACCOUNT␛[0m  ␛[1mJOB␛[0m    ␛[1mFOR␛[0m
+␛[31mfailed␛[0m   api          ␛]8;;https://github.com/acme/api␛\acme/api␛]8;;␛\           ci       regi…  3h
+         ios-app      ␛[2m2 runners␛[0m
+␛[34mbusy␛[0m       ios-app-1  ␛]8;;https://github.com/acme/ios-app␛\acme/ios-app␛]8;;␛\       ci       buil…  12m
+␛[32midle␛[0m       ios-app-2  ␛]8;;https://github.com/acme/ios-app␛\acme/ios-app␛]8;;␛\       ci       —      41m
+␛[33mblocked␛[0m  mac-app      ␛]8;;https://github.com/acme/mac-app␛\acme/mac-app␛]8;;␛\       desktop  sess…  6m
+␛[2mstopped␛[0m  shared       ␛]8;;https://github.com/example-org␛\example-org (org)␛]8;;␛\  ci       —      1d
+␛[32midle␛[0m     web          ␛]8;;https://github.com/acme/web␛\acme/web␛]8;;␛\           ci       —      2h
 --- standard error: nothing

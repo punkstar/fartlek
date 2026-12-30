@@ -1,0 +1,38 @@
+---
+source: crates/fartlek/tests/cli/labels.rs
+expression: "story.join(\"\\n\")"
+---
+$ fartlek label web api --labels gpu,xcode --dry-run
+exit code 0
+--- standard output
+This would set the labels of the runner `web`:
+  - give it the labels `gpu`, `xcode` on GitHub, in place of the ones chosen before
+This would set the labels of the runner `api`:
+  - give it the labels `gpu`, `xcode` on GitHub, in place of the ones chosen before
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek label web api --labels gpu,xcode
+exit code 0
+--- standard output
+`web` has the labels `gpu`, `xcode` now.
+`api` has the labels `gpu`, `xcode` now.
+2 changed.
+--- standard error: nothing
+
+$ fartlek label web --clear
+exit code 0
+--- standard output
+`web` has no labels of its own now.
+--- standard error: nothing
+
+$ fartlek label web
+exit code 2
+--- standard output: nothing
+--- standard error
+error: the following required arguments were not provided:
+  <--labels <LABEL,…>|--clear>
+
+Usage: fartlek label --socket <PATH> <--labels <LABEL,…>|--clear> <NAME>...
+
+For more information, try '--help'.

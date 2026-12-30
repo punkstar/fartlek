@@ -1,0 +1,15 @@
+---
+source: crates/fartlek/tests/cli/doctor.rs
+expression: "shown.to_string().replace(&*dir, \"[DIR]\")"
+---
+$ fartlek doctor
+exit code 5
+--- standard output
+RUN-46: The directory "[DIR]/state/data/runners/Not a runner" is among those of the runners, and belongs to none. It takes up space, and no runner can have its name. Fartlek never deletes it, because there may be somebody's work in it. Look at what is in it, and move what you want to keep. If nobody needs it, delete it with `sudo rm -r '[DIR]/state/data/runners/Not a runner'`.
+
+RUN-46: The directory "[DIR]/state/data/runners/ghost" is among those of the runners, and belongs to none. It takes up space, and no runner can have its name. Fartlek never deletes it, because there may be somebody's work in it. Look at what is in it, and move what you want to keep. If nobody needs it, delete it with `sudo rm -r [DIR]/state/data/runners/ghost`.
+
+ACC-43: This could not be checked. Nobody knows who can read the home of `boss`, because it is a link.
+--- standard error
+error: Could not say that all is well, because 2 things need attention, and 1 could not be checked.
+  `fartlek doctor` lists each of them, with what to do.

@@ -126,13 +126,26 @@ pub async fn answer_within<T>(
 
 /// Asks the daemon for every account, ordered by name.
 pub async fn list(client: &Client) -> Result<Vec<Entry>, Failure> {
+    Ok(list_with_default_path(client).await?.0)
+}
+
+/// The same, and the `PATH` that runners start with whose account has none of its own. That is `None`
+/// if the daemon is too old to say.
+pub async fn list_with_default_path(
+    client: &Client,
+) -> Result<(Vec<Entry>, Option<String>), Failure> {
     let mut service = service(client);
     let listed = answer(
         "list the accounts",
         service.list_accounts(ListAccountsRequest {}),
     );
-    let accounts = listed.await?.accounts.into_iter();
-    Ok(accounts.map(Entry::new).collect())
+    let ListAccountsResponse {
+        accounts,
+        default_path,
+    } = listed.await?;
+    let default_path = Some(default_path).filter(|path| !path.is_empty());
+    let accounts = accounts.into_iter().map(Entry::new).collect();
+    Ok((accounts, default_path))
 }
 
 /// Finds the accounts of these runners, and says at each which kind it is.
@@ -162,18 +175,22 @@ pub async fn of_runners(
     Ok(accounts)
 }
 
-/// Warns of the runners in a list whose jobs run as someone with too many rights (ACC-11).
+/// Warns of the runners in a list whose jobs run as someone with too many rights (ACC-11). Returns
+/// whether it did.
 pub fn warn_of_runners<'a>(
     output: &Output,
     accounts: &[Entry],
     listed: impl IntoIterator<Item = &'a runners::Entry>,
-) {
+) -> bool {
+    let mut warned = false;
     let listed: Vec<_> = listed.into_iter().collect();
     for account in accounts {
         let runners = listed.iter().filter(|r| r.account == account.name);
         let runners: Vec<_> = runners.map(|runner| runner.name.as_str()).collect();
         if let Some(warning) = account.warning(&runners) {
             output.warn(&warning);
+            warned = true;
         }
     }
+    warned
 }

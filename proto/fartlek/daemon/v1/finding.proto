@@ -43,6 +43,9 @@ message About {
 
     // The storage root, by its path.
     string storage_root = 4;
+
+    // Another directory, by its path.
+    string directory = 5;
   }
 }
 
