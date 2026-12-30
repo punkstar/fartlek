@@ -2,21 +2,34 @@
 //! change the machine, and are only for one that is thrown away. None asks GitHub for anything.
 #![cfg(target_os = "macos")]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use fartlek_platform::{Paths, native};
 use rustix::process::geteuid;
 use serde_json::Value;
 
 use crate::harness::{Shown, fartlek};
 
-const LEFT: [&str; 5] = [
-    "/Library/Application Support/Fartlek",
-    "/Library/LaunchDaemons/tech.nickjones.fartlek.daemon.plist",
-    "/var/db/fartlek",
-    "/var/log/fartlek",
-    "/var/run/fartlek/daemon.sock",
-];
+const PLIST: &str = "/Library/LaunchDaemons/tech.nickjones.fartlek.daemon.plist";
+
+fn paths() -> Paths {
+    native().layout.paths().expect("where things are on a Mac")
+}
+
+/// All that an installed Fartlek has.
+fn installed() -> Vec<PathBuf> {
+    let paths = paths();
+    let directory = |file: &Path| file.parent().expect("a directory").to_owned();
+    let log = paths.daemon_log.expect("a log");
+    vec![
+        PLIST.into(),
+        directory(&paths.daemon_program),
+        directory(&log),
+        paths.socket,
+        paths.state_dir,
+    ]
+}
 
 /// Takes away what a test that failed has left.
 struct Uninstall;
@@ -26,8 +39,8 @@ impl Drop for Uninstall {
         let _ = Command::new("/bin/launchctl")
             .args(["bootout", "system/tech.nickjones.fartlek.daemon"])
             .output();
-        for path in LEFT {
-            let _ = Command::new("/bin/rm").args(["-rf", path]).status();
+        for path in installed() {
+            let _ = Command::new("/bin/rm").arg("-rf").arg(path).status();
         }
     }
 }
@@ -54,7 +67,7 @@ fn process_of_daemon() -> String {
 /// Asked by somebody who is not root. It changes nothing, and has nothing to say on a Mac that has Fartlek.
 #[test]
 fn cli_52_cli_53_a_mac_without_fartlek_says_that_there_is_no_daemon() {
-    if geteuid().is_root() || Path::new(LEFT[1]).exists() {
+    if geteuid().is_root() || Path::new(PLIST).exists() {
         return;
     }
     let home = tempfile::tempdir().unwrap();
@@ -64,7 +77,7 @@ fn cli_52_cli_53_a_mac_without_fartlek_says_that_there_is_no_daemon() {
     let install = fartlek(&["daemon", "install", "--yes"]).run();
     assert_eq!(install.code, 1, "{install}");
     assert!(install.stderr.contains("sudo"), "{install}");
-    assert!(!Path::new(LEFT[0]).exists());
+    assert!(!paths().daemon_program.exists());
 }
 
 #[test]
@@ -75,10 +88,13 @@ fn destructive_dmn_2_dmn_13_dmn_15_acc_26_a_mac_gets_a_daemon_and_is_rid_of_it()
     assert!(geteuid().is_root(), "run it as root");
     let _uninstall = Uninstall;
 
-    let installed = json(&works(&["daemon", "install", "--yes", "--json"]));
-    let program = "/Library/Application Support/Fartlek/fartlek";
-    assert_eq!(installed["program"], program);
-    assert_eq!(installed["version"], env!("CARGO_PKG_VERSION"));
+    let shown = json(&works(&["daemon", "install", "--yes", "--json"]));
+    let program = paths().daemon_program;
+    assert_eq!(shown["program"], program.to_str().expect("text"));
+    assert_eq!(shown["version"], env!("CARGO_PKG_VERSION"));
+    for path in installed() {
+        assert!(path.exists(), "{path:?}");
+    }
     let first = process_of_daemon();
     works(&["daemon", "status"]);
     works(&["version"]);
@@ -103,8 +119,8 @@ fn destructive_dmn_2_dmn_13_dmn_15_acc_26_a_mac_gets_a_daemon_and_is_rid_of_it()
     works(&["account", "rm", "ci", "--yes"]);
 
     works(&["daemon", "uninstall", "--yes"]);
-    for path in LEFT {
-        assert!(!Path::new(path).exists(), "{path}");
+    for path in installed() {
+        assert!(!path.exists(), "{path:?}");
     }
     let doctor = fartlek(&["doctor"]).run();
     assert_eq!(doctor.code, 5, "{doctor}");
