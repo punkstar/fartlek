@@ -5,7 +5,8 @@ use fartlek_api::runners::v1::Runner;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
 use fartlek_api::simulation::v1::{
     AddGithubRunnerRequest, AddPretendRunnerRequest, GithubFault, RemovePretendUserRequest,
-    SetGithubFaultRequest, SetPretendUserRequest,
+    SetGithubFaultRequest, SetPretendPaceRequest, SetPretendUserRequest, TellPretendRunnerRequest,
+    tell_pretend_runner_request::Order,
 };
 use fartlek_github::GitHub;
 use rustix::process::Signal;
@@ -73,6 +74,11 @@ impl SimulatedDaemon {
         let dir_name = dir.to_str().expect("a path that is text");
         let command = ["daemon", "run", "--simulate", "--dir", dir_name];
         Self::listening(fartlek(&[&command[..], more].concat()), |_| dir.to_owned())
+    }
+
+    /// Starts one in a directory, with the command that starts it prepared by the test.
+    pub fn start_as(command: Fartlek, dir: &Path) -> Self {
+        Self::listening(command, |_| dir.to_owned())
     }
 
     /// Starts one that makes its own directory, inside `parent`.
@@ -197,6 +203,33 @@ impl SimulatedDaemon {
         let mut client = SimulationServiceClient::new(self.connect().await);
         let removed = client.remove_pretend_user(RemovePretendUserRequest { name });
         removed.await.expect("a user removed");
+    }
+
+    /// Makes its service manager wait this many milliseconds before it starts a runner again that
+    /// has died, and before it kills one that does not stop.
+    pub async fn set_pace(&self, restart_after: u32, stop_grace: u32) {
+        let request = SetPretendPaceRequest {
+            restart_after_milliseconds: Some(restart_after),
+            stop_grace_milliseconds: Some(stop_grace),
+        };
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        client.set_pretend_pace(request).await.expect("a pace set");
+    }
+
+    /// Makes something happen to a runner that is running, and waits until it has.
+    pub async fn tell(&self, runner: &str, order: Order) {
+        let request = TellPretendRunnerRequest {
+            name: runner.to_owned(),
+            order: Some(order),
+        };
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        client.tell_pretend_runner(request).await.expect("obeyed");
+    }
+
+    /// Everything that a runner has printed.
+    pub fn runner_log(&self, runner: &str) -> String {
+        let log = format!("state/data/logs/{runner}/runner.log");
+        std::fs::read_to_string(self.dir.join(log)).unwrap_or_default()
     }
 
     /// Records a runner, which does nothing. Returns it as the daemon has it.

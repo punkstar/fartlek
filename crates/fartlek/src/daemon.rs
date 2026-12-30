@@ -127,7 +127,8 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::FellBehind
         | Reason::AccountInUse
         | Reason::UserIsRoot
-        | Reason::UserControlsDaemon => Exit::CommandFailed,
+        | Reason::UserControlsDaemon
+        | Reason::RunnerNotReady => Exit::CommandFailed,
     };
     Failure {
         exit,

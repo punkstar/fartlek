@@ -126,6 +126,9 @@ pub struct StepPlan {
     pub needs_secret: bool,
     /// Whether there is something to undo when the operation fails.
     pub can_undo: bool,
+    /// Whether there is no way back once it is done. If a later step fails, this one and the
+    /// ones before it stay done.
+    pub settles: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,6 +137,7 @@ pub struct Step {
     pub title: String,
     pub needs_secret: bool,
     pub can_undo: bool,
+    pub settles: bool,
     pub state: StepState,
     pub started_at: Option<SystemTime>,
     /// When it was done, failed or was undone, whichever was last.
@@ -215,6 +219,7 @@ impl Operation {
             title: step.title,
             needs_secret: step.needs_secret,
             can_undo: step.can_undo,
+            settles: step.settles,
             state: StepState::Pending,
             started_at: None,
             ended_at: None,
@@ -352,7 +357,10 @@ impl Operation {
     }
 
     fn undo_before(&mut self, end: usize, now: SystemTime) {
-        match self.steps[..end].iter_mut().rfind(|step| step.can_undo) {
+        let settled = |step: &Step| step.settles && step.state == StepState::Done;
+        let steps = &mut self.steps[..end];
+        let start = steps.iter().rposition(settled).map_or(0, |last| last + 1);
+        match steps[start..].iter_mut().rfind(|step| step.can_undo) {
             Some(step) => step.state = StepState::Undoing,
             None => self.finish(OperationState::Failed, now),
         }
@@ -399,6 +407,7 @@ mod tests {
             title: "Step".to_owned(),
             needs_secret,
             can_undo,
+            settles: false,
         }
     }
 
@@ -502,6 +511,33 @@ mod tests {
             operation.failure.unwrap().why,
             "it broke; undoing \"Step\" failed too: the disk is full"
         );
+    }
+
+    #[test]
+    fn dmn_42_nothing_before_a_step_that_settled_it_is_undone() {
+        use StepState::{Done, Failed, Pending, Undoing, Undone};
+        let settling = StepPlan {
+            settles: true,
+            ..step(false, true)
+        };
+        let steps = vec![step(false, true), settling, step(false, true)];
+        let mut after = operation(steps.clone());
+        after.step_done(NOW);
+        after.step_done(NOW);
+        after.step_failed(broken(), NOW);
+        assert_eq!(states(&after), [Done, Done, Undoing]);
+        after.step_undone(NOW);
+        assert_eq!(states(&after), [Done, Done, Undone]);
+        assert_eq!(after.state, OperationState::Failed);
+
+        // One that failed has settled nothing.
+        let mut during = operation(steps);
+        during.step_done(NOW);
+        during.step_failed(broken(), NOW);
+        assert_eq!(states(&during), [Done, Undoing, Pending]);
+        during.step_undone(NOW);
+        during.undo_failed("it is stuck", NOW);
+        assert_eq!(states(&during), [Failed, Undone, Pending]);
     }
 
     #[test]

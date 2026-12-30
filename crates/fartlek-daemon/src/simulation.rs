@@ -13,13 +13,15 @@ use fartlek_api::simulation::v1 as api;
 use fartlek_api::simulation::v1::simulation_service_server::{
     SimulationService, SimulationServiceServer,
 };
-use fartlek_core::Repository;
 use fartlek_core::account::UserName;
-use fartlek_core::pretend::{github_call, github_slowness, runner_status, unknown_repository};
+use fartlek_core::pretend::{
+    Order, github_call, github_slowness, runner_status, unknown_repository,
+};
 use fartlek_core::runner::{Runner, RunnerName};
+use fartlek_core::{Invalid, Repository};
 use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault};
-use fartlek_platform::fake::FakePlatform;
+use fartlek_platform::fake::{FakePlatform, Pace};
 use fartlek_platform::{Paths, User};
 use tokio::net::UnixListener;
 use tokio::task::AbortHandle;
@@ -30,9 +32,11 @@ use crate::accounts::Accounts;
 use crate::api::requested_by;
 use crate::operations::{Kinds, Operations};
 use crate::pretend::Pretender;
+use crate::pretend_run;
 use crate::pretend_runner;
 use crate::problem::Problem;
 use crate::runners::{self, Runners};
+use crate::running::Services;
 use crate::socket::{self, SocketFile};
 
 /// The parts of a simulation, before they answer anyone.
@@ -82,6 +86,7 @@ impl Simulation {
         operations: Operations,
         accounts: Accounts,
         runners: Runners,
+        services: Services,
     ) -> SimulationServiceServer<impl SimulationService> {
         let serving = tokio::spawn(self.github.clone().serve(self.listener));
         SimulationServiceServer::new(Service {
@@ -90,6 +95,7 @@ impl Simulation {
             operations,
             accounts,
             runners,
+            services,
             github: self.github,
             github_socket: self.github_socket,
             _serving: AbortOnDrop(serving.abort_handle()),
@@ -111,6 +117,7 @@ struct Service {
     operations: Operations,
     accounts: Accounts,
     runners: Runners,
+    services: Services,
     github: FakeGitHub,
     github_socket: SocketFile,
     _serving: AbortOnDrop,
@@ -182,6 +189,44 @@ impl SimulationService for Service {
         Ok(Response::new(api::RemovePretendUserResponse {}))
     }
 
+    async fn tell_pretend_runner(
+        &self,
+        request: Request<api::TellPretendRunnerRequest>,
+    ) -> Result<Response<api::TellPretendRunnerResponse>, Status> {
+        let request = request.into_inner();
+        let told = async {
+            let order = order(request.order)?;
+            let runner = self.runners.hub().runner(&request.name);
+            let runner = runner.ok_or(Problem::NoSuchRunner)?;
+            let dir = self.services.directory(runner.name());
+            pretend_run::tell(&dir, &order)
+                .await
+                .map_err(|error| Problem::NotReady {
+                    why: error.to_string(),
+                    next: "Start it first.".to_owned(),
+                })
+        };
+        told.await
+            .map_err(|problem| problem.status("tell a pretend runner what to do"))?;
+        Ok(Response::new(api::TellPretendRunnerResponse {}))
+    }
+
+    async fn set_pretend_pace(
+        &self,
+        request: Request<api::SetPretendPaceRequest>,
+    ) -> Result<Response<api::SetPretendPaceResponse>, Status> {
+        let request = request.into_inner();
+        let time = |milliseconds: Option<u32>, usual| {
+            milliseconds.map_or(usual, |time| Duration::from_millis(time.into()))
+        };
+        let usual = Pace::default();
+        self.machine.set_pace(Pace {
+            restart_after: time(request.restart_after_milliseconds, usual.restart_after),
+            stop_grace: time(request.stop_grace_milliseconds, usual.stop_grace),
+        });
+        Ok(Response::new(api::SetPretendPaceResponse {}))
+    }
+
     async fn get_fake_github(
         &self,
         _request: Request<api::GetFakeGithubRequest>,
@@ -225,8 +270,13 @@ impl Service {
     /// Lets the daemon see at once what it would see at its next look.
     async fn look(&self) {
         let accounts = self.accounts.clone();
+        let (services, operations) = (self.services.clone(), self.operations.clone());
         // In a task of its own, because this future is dropped when the caller hangs up.
-        let _ = tokio::spawn(async move { accounts.look().await }).await;
+        let looking = tokio::spawn(async move {
+            accounts.look().await;
+            services.look(&operations).await;
+        });
+        let _ = looking.await;
     }
 }
 
@@ -260,6 +310,25 @@ fn runner(request: api::AddPretendRunnerRequest) -> Result<Runner, Problem> {
     )?;
     let registrations = request.registrations;
     Ok(Runner::new(identity, settings, state, since, registrations))
+}
+
+fn order(order: Option<api::tell_pretend_runner_request::Order>) -> Result<Order, Problem> {
+    use api::tell_pretend_runner_request::Order as Asked;
+    let invalid = || Invalid {
+        field: "order",
+        why: "it does not say what the runner is to do".to_owned(),
+        next: "Give an order. A job and a result are one line of text, and a code is at most 255."
+            .to_owned(),
+    };
+    let order = match order.ok_or_else(invalid)? {
+        Asked::StartJob(name) => Order::StartJob(name),
+        Asked::FinishJob(result) => Order::FinishJob(result),
+        Asked::End(code) => Order::End(u8::try_from(code).map_err(|_| invalid())?),
+        Asked::RefuseToStop(_) => Order::RefuseToStop,
+        Asked::PrintEnvironment(_) => Order::PrintEnvironment,
+    };
+    // What the runner would not understand is refused here.
+    Ok(Order::parse(&order.line()).ok_or_else(invalid)?)
 }
 
 fn fault(request: &api::SetGithubFaultRequest) -> Result<(Call, Option<Fault>), Problem> {

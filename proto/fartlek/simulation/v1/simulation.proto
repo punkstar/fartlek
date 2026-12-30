@@ -26,6 +26,14 @@ service SimulationService {
   // Takes a user off the pretend machine, behind the daemon's back. Then lets the daemon look.
   rpc RemovePretendUser(RemovePretendUserRequest) returns (RemovePretendUserResponse);
 
+  // Makes something happen to a pretend runner that is running, such as a job. Returns once the
+  // runner has done it.
+  rpc TellPretendRunner(TellPretendRunnerRequest) returns (TellPretendRunnerResponse);
+
+  // Changes how long the pretend machine's service manager waits. The machine forgets this when
+  // the daemon stops.
+  rpc SetPretendPace(SetPretendPaceRequest) returns (SetPretendPaceResponse);
+
   // Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
   // github.com or the person's own token.
   rpc GetFakeGithub(GetFakeGithubRequest) returns (GetFakeGithubResponse);
@@ -111,6 +119,43 @@ message RemovePretendUserRequest {
 }
 
 message RemovePretendUserResponse {}
+
+message TellPretendRunnerRequest {
+  string name = 1;
+
+  oneof order {
+    // Start a job with this name, as if GitHub had sent one.
+    string start_job = 2;
+
+    // End its job, with this result, such as "Succeeded".
+    string finish_job = 3;
+
+    // End with this code, at most 255, without having been asked to stop.
+    uint32 end = 4;
+
+    // From now on, go on when asked to stop.
+    RefuseToStop refuse_to_stop = 5;
+
+    // Print its environment, as a job could.
+    PrintEnvironment print_environment = 6;
+  }
+}
+
+message RefuseToStop {}
+
+message PrintEnvironment {}
+
+message TellPretendRunnerResponse {}
+
+message SetPretendPaceRequest {
+  // How long it waits before it starts a runner again that has died. 10 seconds without this.
+  optional uint32 restart_after_milliseconds = 1;
+
+  // How long a runner gets to end once it was asked to. 30 seconds without this.
+  optional uint32 stop_grace_milliseconds = 2;
+}
+
+message SetPretendPaceResponse {}
 
 message GetFakeGithubRequest {}
 

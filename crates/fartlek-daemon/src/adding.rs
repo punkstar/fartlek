@@ -1,5 +1,5 @@
-//! Adding a runner: unpacking GitHub's runner and registering it with GitHub (RUN-14, RUN-20 to
-//! RUN-25).
+//! Adding a runner: unpacking GitHub's runner, registering it with GitHub (RUN-14, RUN-20 to
+//! RUN-25) and, if it is to run, starting it.
 //!
 //! The steps have the names they have in `specs/runners/lifecycle.tla`, and end as they do
 //! there. The model's `secret` is the registration token, `dir` the runner's directory, `creds`
@@ -15,10 +15,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use fartlek_core::Secret;
-use fartlek_core::operation::{
-    Failure, Operation, Plan, Reason, RequestedBy, StepPlan, Subject, SubjectKind,
-};
-use fartlek_core::runner::{Failed, Runner, RunnerName, State, registration_inputs};
+use fartlek_core::operation::{Failure, Operation, Plan, Reason, RequestedBy, StepPlan};
+use fartlek_core::runner::{Failed, Run, Runner, RunnerName, State, registration_inputs};
 use fartlek_platform::{Command, Environment, MOST_OUTPUT, Output, Platform};
 use fartlek_store::RunnerAdded;
 use serde::{Deserialize, Serialize};
@@ -27,15 +25,17 @@ use crate::accounts::{Unusable, usable_user};
 use crate::files::own_directory;
 use crate::operations::{Kinds, Operations, Work};
 use crate::packages::Packages;
-use crate::problem::{Problem, user_gone};
+use crate::problem::Problem;
 use crate::programs::{CONFIGURE, DELETE_ALL, FIND, LOCAL_REGISTRATION, TAR, TEST, TOUCH};
 use crate::runners::Runners;
+use crate::running::{Services, subject};
 
 const KIND: &str = "add-runner";
 
 const UNPACK: &str = "add.unpack";
 const REGISTER: &str = "add.register";
 const CREDS: &str = "add.creds";
+const SERVICE: &str = "add.service";
 
 /// The account's programs write this file once everything is unpacked.
 const UNPACKED: &str = ".fartlek-unpacked";
@@ -68,6 +68,7 @@ pub struct Adder {
     runners: Runners,
     platform: Platform,
     packages: Packages,
+    services: Services,
     /// Where the runners' directories are.
     dir: PathBuf,
 }
@@ -77,12 +78,14 @@ impl Adder {
         runners: Runners,
         platform: Platform,
         packages: Packages,
+        services: Services,
         storage_root: &Path,
     ) -> Self {
         Self {
             runners,
             platform,
             packages,
+            services,
             dir: storage_root.join("runners"),
         }
     }
@@ -92,7 +95,8 @@ impl Adder {
         let restore = move |request: &str| {
             let request: Request = serde_json::from_str(request).ok()?;
             let name = RunnerName::parse(&request.name).ok()?;
-            Some(Arc::new(this.adding(name, request.replace)) as Arc<dyn Work>)
+            let adding = this.adding(name, request.replace, request.start);
+            Some(Arc::new(adding) as Arc<dyn Work>)
         };
         Kinds::from([(KIND, Box::new(restore) as _)])
     }
@@ -108,7 +112,8 @@ impl Adder {
     ) -> Result<u64, Problem> {
         // Not to leave a runner behind that failed for a reason that was known before.
         self.user(&runner).await?;
-        let work = self.adding(runner.name().clone(), replace);
+        let start = runner.settings.run == Run::Running;
+        let work = self.adding(runner.name().clone(), replace, start);
         let runners = self.runners.clone();
         let save = async move |operation: Operation| match runners
             .start_adding(runner.clone(), &operation)
@@ -123,12 +128,13 @@ impl Adder {
             .await
     }
 
-    fn adding(&self, name: RunnerName, replace: bool) -> Adding {
+    fn adding(&self, name: RunnerName, replace: bool, start: bool) -> Adding {
         Adding {
             adder: self.clone(),
             dir: self.dir.join(name.as_str()),
             name,
             replace,
+            start,
         }
     }
 
@@ -144,6 +150,10 @@ impl Adder {
 struct Request {
     name: String,
     replace: bool,
+    /// Whether it ends with the runner running: the model's `thenRun`. An older daemon that did
+    /// not say never started one.
+    #[serde(default)]
+    start: bool,
 }
 
 /// One runner being added.
@@ -151,6 +161,7 @@ struct Adding {
     adder: Adder,
     name: RunnerName,
     replace: bool,
+    start: bool,
     dir: PathBuf,
 }
 
@@ -379,8 +390,24 @@ impl Adding {
             }
             Err(failure) => return Err(self.unknown(failure.why)),
         }
-        self.change(|runner| runner.enter(State::Stopped, SystemTime::now()))
+        // One that is to run is not done yet.
+        if self.start {
+            return Ok(());
+        }
+        self.change(|runner| runner.stopped(SystemTime::now()))
             .await
+    }
+
+    /// `add.service`: starts it. It is registered by now, and stays that whatever happens here.
+    async fn serve(&self) -> Result<(), Failure> {
+        let started = self.adder.services.start(&self.name).await;
+        started.map_err(|failure| Failure {
+            next: format!(
+                "It is registered, and stopped. To start it, run `fartlek start {}`.",
+                self.name
+            ),
+            ..failure
+        })
     }
 
     /// Whether the whole local registration is there.
@@ -466,18 +493,7 @@ impl Adding {
     }
 
     fn unusable(&self, unusable: Unusable) -> Failure {
-        let (why, next) = match unusable {
-            Unusable::UserGone(user) => user_gone(&user),
-            Unusable::Refused(refusal) => (refusal.why, refusal.next),
-            Unusable::NoSuchAccount => return self.failed("its account is gone".to_owned()),
-            Unusable::Platform(error) => {
-                tracing::error!(runner = %self.name, "{error}");
-                let why = "the operating system did not say who its account's user is";
-                return self.failed(why.to_owned());
-            }
-        };
-        let reason = Reason::StepFailed;
-        Failure { reason, why, next }
+        unusable.failure(&self.name, &self.repair())
     }
 }
 
@@ -491,25 +507,35 @@ impl Work for Adding {
             title: title.to_owned(),
             needs_secret: true,
             can_undo,
+            settles: false,
         };
+        let mut steps = vec![
+            step(UNPACK, "Download and unpack GitHub's runner", true),
+            step(REGISTER, "Register it with GitHub", true),
+            StepPlan {
+                // From here on it is a runner like any other, also if it cannot be started.
+                settles: true,
+                ..step(CREDS, "Check its registration", false)
+            },
+        ];
+        if self.start {
+            steps.push(StepPlan {
+                needs_secret: false,
+                ..step(SERVICE, "Start its service", true)
+            });
+        }
         let request = Request {
             name: self.name.to_string(),
             replace: self.replace,
+            start: self.start,
         };
         Plan {
             kind: KIND,
             // It holds only a text and a yes or no, which always become JSON.
             request: serde_json::to_string(&request).unwrap_or_default(),
             what: format!("add the runner {}", self.name),
-            subject: Subject {
-                kind: SubjectKind::Runner,
-                name: self.name.to_string(),
-            },
-            steps: vec![
-                step(UNPACK, "Download and unpack GitHub's runner", true),
-                step(REGISTER, "Register it with GitHub", true),
-                step(CREDS, "Check its registration", false),
-            ],
+            subject: subject(&self.name),
+            steps,
         }
     }
 
@@ -518,6 +544,7 @@ impl Work for Adding {
             UNPACK => self.unpack().await,
             REGISTER => self.register(secret).await,
             CREDS => self.finish().await,
+            SERVICE => self.serve().await,
             step => Err(self.failed(format!("there is no step {step}"))),
         }
     }
@@ -526,6 +553,10 @@ impl Work for Adding {
         let state = self.runner().map(|runner| runner.state().clone());
         let state = state.map_err(|failure| failure.why)?;
         match (step, state) {
+            (SERVICE, _) => {
+                let removed = self.adder.services.stop(&self.name).await;
+                removed.map_err(|failure| failure.why)
+            }
             // What happened is recorded already, by this same undoing before the daemon died.
             (REGISTER, State::Failed { .. }) => Ok(()),
             (REGISTER, _) => {
@@ -598,4 +629,4 @@ fn last_words(output: &Output, secret: Option<&Secret>) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

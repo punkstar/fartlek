@@ -15,10 +15,12 @@ use crate::name::{plain_name, text};
 use crate::{Invalid, Target};
 
 mod adding;
+mod deaths;
 mod environment;
 mod state;
 
 pub use adding::{default_name, registration_inputs};
+pub use deaths::Deaths;
 pub use environment::{LISTED_IN, environment, service_environment};
 pub use state::{Blocked, Failed, Rec, State, WayOut};
 
@@ -336,6 +338,40 @@ impl Runner {
         changes
     }
 
+    /// Whether it can be started and stopped: it is registered, and nothing else is being done to
+    /// it. Otherwise says why not, to complete "because …".
+    pub fn check_ready(&self) -> Result<(), String> {
+        match &self.state {
+            State::Installing | State::Registering => Err("it is still being added".to_owned()),
+            State::Removing => Err("it is being removed".to_owned()),
+            State::Failed { reason, why } if *reason != Failed::KeepsDying => {
+                Err(format!("it has failed: {why}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Takes in that its service has been started. One that was meant to be running already
+    /// keeps its state, unless it was blocked.
+    pub fn started(&mut self, now: SystemTime) {
+        self.settings.run = Run::Running;
+        if self.state.rec() != Rec::Running || matches!(self.state, State::Blocked(_)) {
+            self.enter(State::Starting, now);
+        }
+    }
+
+    /// Takes in that it is to run, and that something outside it prevents that (RUN-36).
+    pub fn blocked(&mut self, by: Blocked, now: SystemTime) {
+        self.settings.run = Run::Running;
+        self.enter(State::Blocked(by), now);
+    }
+
+    /// Takes in that it is meant to be stopped, and has no service any more.
+    pub fn stopped(&mut self, now: SystemTime) {
+        self.settings.run = Run::Stopped;
+        self.enter(State::Stopped, now);
+    }
+
     /// The one command that leads out of its state (RUN-5).
     pub fn way_out(&self) -> WayOut {
         self.state.way_out(self.name())
@@ -479,6 +515,42 @@ mod tests {
             let mut runner = runner(state.clone(), run);
             assert!(!runner.notice_user(false, NOW));
             assert_eq!(runner.state(), &state);
+        }
+    }
+
+    #[test]
+    fn run_36_starting_and_stopping_change_what_a_runner_is_meant_to_do() {
+        let settings = settings(&[], &[]).unwrap();
+        let runner = |state| {
+            let identity = identity("acme/web", None).unwrap();
+            Runner::new(identity, settings.clone(), state, NOW, 1)
+        };
+        let failed = |reason| State::Failed {
+            reason,
+            why: "it broke".to_owned(),
+        };
+        let missing = State::Blocked(Blocked::AccountMissing);
+        let keeps_dying = failed(Failed::KeepsDying);
+        for state in [State::Stopped, keeps_dying, missing.clone(), State::Idle] {
+            let mut runner = runner(state);
+            assert_eq!(runner.check_ready(), Ok(()));
+            runner.stopped(NOW);
+            assert_eq!(runner.settings.run, Run::Stopped);
+            assert_eq!(runner.state(), &State::Stopped);
+            runner.blocked(Blocked::AccountMissing, NOW);
+            assert_eq!(
+                (runner.settings.run, runner.state()),
+                (Run::Running, &missing)
+            );
+            runner.started(NOW);
+            assert_eq!(runner.state(), &State::Starting);
+        }
+        let mut idle = runner(State::Idle);
+        idle.started(NOW);
+        assert_eq!(idle.state(), &State::Idle, "it was running all along");
+        let lost = failed(Failed::RegistrationLost);
+        for state in [State::Installing, State::Registering, State::Removing, lost] {
+            assert!(runner(state).check_ready().is_err());
         }
     }
 

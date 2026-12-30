@@ -79,6 +79,58 @@ pub struct RemovePretendUserRequest {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RemovePretendUserResponse {}
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TellPretendRunnerRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(oneof = "tell_pretend_runner_request::Order", tags = "2, 3, 4, 5, 6")]
+    pub order: ::core::option::Option<tell_pretend_runner_request::Order>,
+}
+/// Nested message and enum types in `TellPretendRunnerRequest`.
+pub mod tell_pretend_runner_request {
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Order {
+        /// Start a job with this name, as if GitHub had sent one.
+        #[prost(string, tag = "2")]
+        StartJob(::prost::alloc::string::String),
+        /// End its job, with this result, such as "Succeeded".
+        #[prost(string, tag = "3")]
+        FinishJob(::prost::alloc::string::String),
+        /// End with this code, at most 255, without having been asked to stop.
+        #[prost(uint32, tag = "4")]
+        End(u32),
+        /// From now on, go on when asked to stop.
+        #[prost(message, tag = "5")]
+        RefuseToStop(super::RefuseToStop),
+        /// Print its environment, as a job could.
+        #[prost(message, tag = "6")]
+        PrintEnvironment(super::PrintEnvironment),
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RefuseToStop {}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PrintEnvironment {}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TellPretendRunnerResponse {}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendPaceRequest {
+    /// How long it waits before it starts a runner again that has died. 10 seconds without this.
+    #[prost(uint32, optional, tag = "1")]
+    pub restart_after_milliseconds: ::core::option::Option<u32>,
+    /// How long a runner gets to end once it was asked to. 30 seconds without this.
+    #[prost(uint32, optional, tag = "2")]
+    pub stop_grace_milliseconds: ::core::option::Option<u32>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendPaceResponse {}
+#[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFakeGithubRequest {}
 #[allow(clippy::all)]
@@ -424,6 +476,68 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Makes something happen to a pretend runner that is running, such as a job. Returns once the
+        /// runner has done it.
+        pub async fn tell_pretend_runner(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TellPretendRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TellPretendRunnerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/TellPretendRunner",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "TellPretendRunner",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Changes how long the pretend machine's service manager waits. The machine forgets this when
+        /// the daemon stops.
+        pub async fn set_pretend_pace(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetPretendPaceRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendPaceResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/SetPretendPace",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "SetPretendPace",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
         /// github.com or the person's own token.
         pub async fn get_fake_github(
@@ -568,6 +682,24 @@ pub mod simulation_service_server {
             request: tonic::Request<super::RemovePretendUserRequest>,
         ) -> std::result::Result<
             tonic::Response<super::RemovePretendUserResponse>,
+            tonic::Status,
+        >;
+        /// Makes something happen to a pretend runner that is running, such as a job. Returns once the
+        /// runner has done it.
+        async fn tell_pretend_runner(
+            &self,
+            request: tonic::Request<super::TellPretendRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TellPretendRunnerResponse>,
+            tonic::Status,
+        >;
+        /// Changes how long the pretend machine's service manager waits. The machine forgets this when
+        /// the daemon stops.
+        async fn set_pretend_pace(
+            &self,
+            request: tonic::Request<super::SetPretendPaceRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendPaceResponse>,
             tonic::Status,
         >;
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
@@ -853,6 +985,101 @@ pub mod simulation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RemovePretendUserSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/TellPretendRunner" => {
+                    #[allow(non_camel_case_types)]
+                    struct TellPretendRunnerSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::TellPretendRunnerRequest>
+                    for TellPretendRunnerSvc<T> {
+                        type Response = super::TellPretendRunnerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TellPretendRunnerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::tell_pretend_runner(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = TellPretendRunnerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/SetPretendPace" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetPretendPaceSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::SetPretendPaceRequest>
+                    for SetPretendPaceSvc<T> {
+                        type Response = super::SetPretendPaceResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetPretendPaceRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::set_pretend_pace(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetPretendPaceSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

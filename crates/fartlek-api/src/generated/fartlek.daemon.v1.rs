@@ -73,6 +73,9 @@ pub enum Reason {
     /// A step of the operation ended in a way that does not say whether it did its work, such as
     /// a registration that GitHub may or may not have made.
     OutcomeUnknown = 17,
+    /// The runner is not registered, or it is being removed, so it can be neither started nor
+    /// stopped.
+    RunnerNotReady = 18,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -99,6 +102,7 @@ impl Reason {
             Self::UserIsAdministrator => "REASON_USER_IS_ADMINISTRATOR",
             Self::UserControlsDaemon => "REASON_USER_CONTROLS_DAEMON",
             Self::OutcomeUnknown => "REASON_OUTCOME_UNKNOWN",
+            Self::RunnerNotReady => "REASON_RUNNER_NOT_READY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -122,6 +126,7 @@ impl Reason {
             "REASON_USER_IS_ADMINISTRATOR" => Some(Self::UserIsAdministrator),
             "REASON_USER_CONTROLS_DAEMON" => Some(Self::UserControlsDaemon),
             "REASON_OUTCOME_UNKNOWN" => Some(Self::OutcomeUnknown),
+            "REASON_RUNNER_NOT_READY" => Some(Self::RunnerNotReady),
             _ => None,
         }
     }

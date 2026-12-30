@@ -3,35 +3,40 @@ use std::fs;
 
 use fartlek_api::daemon::v1 as api;
 use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
-use fartlek_core::operation::{OperationState, StepState};
-use fartlek_core::runner::{Identity, Run, Settings};
+use fartlek_core::operation::{OperationState, StepState, Subject};
+use fartlek_core::runner::{Identity, Settings};
 use fartlek_core::{Repository, Target};
 use fartlek_github::Releases;
 use fartlek_github::fake::{self as github, FakeGitHub, Fault};
-use fartlek_platform::User;
 use fartlek_platform::fake::{FakePlatform, When};
+use fartlek_platform::{ServiceName, ServiceState, ServiceStatus, User};
 use fartlek_store::Store;
 use tempfile::TempDir;
 use tokio::net::UnixListener;
 
 use super::*;
 use crate::hub::{Change, Hub};
-use crate::pretend_runner;
+use crate::{pretend_runner, running};
 
-/// A pretend machine with the account `ci`, and a pretend GitHub. Both outlive a daemon.
-struct Machine {
-    fake: FakePlatform,
-    github: FakeGitHub,
-    dir: TempDir,
+/// A pretend machine with the account `ci`, and a pretend GitHub. Both outlive a daemon. Its
+/// services exist only in memory.
+pub struct Machine {
+    pub fake: FakePlatform,
+    pub github: FakeGitHub,
+    pub dir: TempDir,
+    /// Whether the runners that are added are to run.
+    pub run: Run,
 }
 
-/// The part of a daemon that adds runners.
-struct Daemon {
-    adder: Adder,
-    operations: Operations,
+/// The part of a daemon that adds and runs runners.
+pub struct Daemon {
+    pub adder: Adder,
+    pub services: Services,
+    pub operations: Operations,
 }
 
-async fn machine() -> Machine {
+/// Its runners are not to run.
+pub async fn machine() -> Machine {
     let dir = tempfile::tempdir().unwrap();
     let fake = FakePlatform::new(dir.path()).unwrap();
     fake.add_user("ci");
@@ -46,21 +51,26 @@ async fn machine() -> Machine {
         user: UserName::parse("ci").unwrap(),
     };
     store.add_account(&ci, false).await.unwrap();
-    Machine { fake, github, dir }
+    Machine {
+        fake,
+        github,
+        dir,
+        run: Run::Stopped,
+    }
 }
 
 fn app() -> Repository {
     Repository::parse("pretend-person/app").unwrap()
 }
 
-fn nick() -> RequestedBy {
+pub fn nick() -> RequestedBy {
     RequestedBy {
         uid: 501,
         name: "nick".to_owned(),
     }
 }
 
-fn runner() -> Runner {
+fn runner(run: Run) -> Runner {
     let identity = Identity::new(
         RunnerName::parse("web").unwrap(),
         Target::Repository(app()),
@@ -68,14 +78,14 @@ fn runner() -> Runner {
         None,
         None,
     );
-    let settings = Settings::new(["xcode"], [], Run::Stopped).unwrap();
+    let settings = Settings::new(["xcode"], [("A", "1")], run).unwrap();
     let now = SystemTime::now();
     Runner::new(identity.unwrap(), settings, State::Installing, now, 0)
 }
 
 impl Machine {
     /// Starts a daemon, which goes on with what the last one left.
-    async fn daemon(&self) -> Daemon {
+    pub async fn daemon(&self) -> Daemon {
         let store = Store::open(self.dir.path()).await.unwrap();
         let platform = self.fake.platform();
         let (accounts, runners) = (store.accounts().await, store.runners().await);
@@ -85,10 +95,21 @@ impl Machine {
         let kind = platform.hardware.kind().unwrap();
         let packages = Packages::new(releases, kind, &root);
         let runners = Runners::new(store.clone(), hub.clone());
-        let adder = Adder::new(runners, platform, packages, &root);
-        let operations = Operations::resume(store, hub, &adder.kinds()).await;
+        let program = PathBuf::from("/pretend/fartlek");
+        let services = Services::new(
+            runners.clone(),
+            platform.clone(),
+            kind,
+            root.clone(),
+            program,
+        );
+        let adder = Adder::new(runners, platform, packages, services.clone(), &root);
+        let mut kinds = adder.kinds();
+        kinds.extend(services.kinds());
+        let operations = Operations::resume(store, hub, &kinds).await;
         Daemon {
             adder,
+            services,
             operations: operations.unwrap(),
         }
     }
@@ -105,6 +126,13 @@ impl Machine {
         !self.github.runner_names(&app()).is_empty()
     }
 
+    /// Whether the runner's service has a process.
+    pub async fn runs(&self) -> bool {
+        let status = self.fake.platform().supervisor.inspect(&web()).await;
+        let running = |status: ServiceStatus| status.state == ServiceState::Running;
+        status.unwrap().is_some_and(running)
+    }
+
     /// How often a program was run.
     fn times(&self, program: &str) -> usize {
         let ran = self.fake.ran();
@@ -118,10 +146,14 @@ impl Machine {
 
     /// What has to hold once nothing is being done to the runner any more, whatever went wrong
     /// before. Returns the runner.
-    fn check_rest(&self, daemon: &Daemon, how: &str) -> Runner {
+    async fn check_rest(&self, daemon: &Daemon, how: &str) -> Runner {
         let runner = daemon.runner();
+        // The model's `services`: there is one if and only if the runner runs.
+        let runs = *runner.state() == State::Starting;
+        assert_eq!(self.runs().await, runs, "{how}: {runner:?}");
+        assert_eq!(self.fake.service(&web()).is_some(), runs, "{how}");
         let kept = match runner.state() {
-            State::Stopped => {
+            State::Stopped | State::Starting => {
                 assert!(self.is_on_github(), "{how}");
                 true
             }
@@ -146,27 +178,33 @@ impl Machine {
     }
 }
 
+pub fn web() -> ServiceName {
+    "web".parse().unwrap()
+}
+
 fn subject() -> Subject {
-    Subject {
-        kind: SubjectKind::Runner,
-        name: "web".to_owned(),
-    }
+    running::subject(&RunnerName::parse("web").unwrap())
 }
 
 impl Daemon {
     async fn add(&self, token: &str, replace: bool) -> Result<u64, Problem> {
+        self.add_as(Run::Stopped, token, replace).await
+    }
+
+    async fn add_as(&self, run: Run, token: &str, replace: bool) -> Result<u64, Problem> {
         let token = Secret::new(token.to_owned()).unwrap();
         self.adder
-            .start(&self.operations, runner(), replace, token, nick())
+            .start(&self.operations, runner(run), replace, token, nick())
             .await
     }
 
-    async fn add_and_wait(&self, machine: &Machine, replace: bool) -> Operation {
-        let id = self.add(&machine.token(), replace).await.unwrap();
+    pub async fn add_and_wait(&self, machine: &Machine, replace: bool) -> Operation {
+        let id = self.add_as(machine.run, &machine.token(), replace).await;
+        let id = id.unwrap();
         self.end(id).await
     }
 
-    async fn end(&self, id: u64) -> Operation {
+    pub async fn end(&self, id: u64) -> Operation {
         let mut subscription = self.operations.hub().subscribe();
         let now = subscription.operations.iter().find(|now| now.id == id);
         let mut now = now.unwrap().clone();
@@ -179,12 +217,12 @@ impl Daemon {
         Operation::clone(&now)
     }
 
-    fn runner(&self) -> Runner {
+    pub fn runner(&self) -> Runner {
         let runner = self.operations.hub().runner("web");
         (*runner.expect("a runner")).clone()
     }
 
-    fn failed(&self) -> (Failed, String) {
+    pub fn failed(&self) -> (Failed, String) {
         match self.runner().state() {
             State::Failed { reason, why } => (*reason, why.clone()),
             state => panic!("it is {state:?}"),
@@ -192,12 +230,13 @@ impl Daemon {
     }
 
     /// Ends it wherever it is. Nothing of it goes on.
-    async fn die(self) {
+    pub async fn die(self) {
         self.operations.stop().await;
     }
 
     fn work(&self) -> Adding {
-        self.adder.adding(RunnerName::parse("web").unwrap(), false)
+        self.adder
+            .adding(RunnerName::parse("web").unwrap(), false, false)
     }
 }
 
@@ -219,7 +258,10 @@ async fn run_14_run_20_run_21_a_runner_is_unpacked_and_registered_as_its_account
         }
     }
     assert_eq!(states, ["installing", "registering", "stopped"]);
-    assert_eq!(machine.check_rest(&daemon, "it worked").registrations, 1);
+    assert_eq!(
+        machine.check_rest(&daemon, "it worked").await.registrations,
+        1
+    );
     let stored = daemon.adder.runners.store().runners().await.unwrap();
     assert_eq!(stored, [daemon.runner()]);
 
@@ -256,7 +298,10 @@ async fn run_44_a_step_that_took_effect_does_nothing_the_second_time() {
     let machine = machine().await;
     let daemon = machine.daemon().await;
     let store = daemon.adder.runners.clone();
-    assert_eq!(store.record(runner()).await, Ok(RunnerAdded::Added));
+    assert_eq!(
+        store.record(runner(Run::Stopped)).await,
+        Ok(RunnerAdded::Added)
+    );
     let token = Secret::new(machine.token()).unwrap();
     let work = daemon.work();
     for step in [UNPACK, REGISTER, CREDS] {
@@ -268,7 +313,7 @@ async fn run_44_a_step_that_took_effect_does_nothing_the_second_time() {
         assert_eq!(after[0], after[1], "{step}");
     }
     assert_eq!((machine.times(TAR), machine.times(CONFIGURE)), (1, 1));
-    assert_eq!(machine.check_rest(&daemon, "twice").registrations, 1);
+    assert_eq!(machine.check_rest(&daemon, "twice").await.registrations, 1);
     // An undoing can be run again too.
     let refused = work.failed("GitHub said no".to_owned());
     work.change(|runner| runner.enter(State::Registering, SystemTime::now()))
@@ -295,18 +340,35 @@ fn files_in(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
+/// Both ways to add a runner, with a call failing before and after it took effect.
+fn every_way() -> impl Iterator<Item = (Run, When)> {
+    let runs = [Run::Stopped, Run::Running].into_iter();
+    runs.flat_map(|run| [(run, When::Before), (run, When::After)])
+}
+
+/// Where a runner ends that was added without anything going wrong.
+fn goal(run: Run) -> State {
+    match run {
+        Run::Running => State::Starting,
+        Run::Stopped => State::Stopped,
+    }
+}
+
 /// Fails every call that adding a runner makes of the operating system, one at a time, before
 /// and after the call took effect.
 #[tokio::test]
 async fn run_23_run_25_run_44_whichever_call_fails_the_runner_ends_where_it_can_be_left() {
-    for when in [When::Before, When::After] {
-        let mut reasons = vec![];
+    for (run, when) in every_way() {
+        let mut ends = vec![];
         for calls in 0.. {
-            let how = format!("{when:?} call {calls}");
-            let machine = machine().await;
+            let how = format!("{run:?}, {when:?} call {calls}");
+            let machine = Machine {
+                run,
+                ..machine().await
+            };
             let daemon = machine.daemon().await;
             machine.fake.fail_after_calls(calls, when);
-            let id = match daemon.add(&machine.token(), false).await {
+            let id = match daemon.add_as(run, &machine.token(), false).await {
                 Ok(id) => id,
                 Err(problem) => {
                     assert!(matches!(problem, Problem::Platform(_)), "{problem:?}");
@@ -318,15 +380,32 @@ async fn run_23_run_25_run_44_whichever_call_fails_the_runner_ends_where_it_can_
             let ended = daemon.end(id).await;
             let worked = ended.state == OperationState::Succeeded;
             assert_eq!(worked, machine.fake.forget_countdown(), "{how}: {ended:?}");
-            let runner = machine.check_rest(&daemon, &how);
-            assert_eq!(worked, *runner.state() == State::Stopped, "{how}");
+            let runner = machine.check_rest(&daemon, &how).await;
+            assert_eq!(worked, *runner.state() == goal(run), "{how}");
             if worked {
                 break;
             }
-            reasons.push(daemon.failed().0);
+            if *runner.state() == State::Stopped {
+                // It is registered, and only its service could not be started. Nothing that was
+                // done before is undone.
+                assert_eq!(runner.settings.run, Run::Stopped, "{how}");
+                let states: Vec<_> = ended.steps.iter().map(|step| step.state).collect();
+                let done = StepState::Done;
+                assert_eq!(states, [done, done, done, StepState::Undone], "{how}");
+                let next = ended.failure.unwrap().next;
+                assert!(next.contains("`fartlek start web`"), "{next}");
+            }
+            ends.push(runner.state().reason());
         }
-        for reason in [Failed::InstallationFailed, Failed::RegistrationInterrupted] {
-            assert!(reasons.contains(&reason), "{when:?}: {reasons:?}");
+        let mut expected = vec![
+            Some(Failed::InstallationFailed.name()),
+            Some(Failed::RegistrationInterrupted.name()),
+        ];
+        if run == Run::Running {
+            expected.push(None);
+        }
+        for end in expected {
+            assert!(ends.contains(&end), "{run:?}, {when:?}: {ends:?}");
         }
     }
 }
@@ -335,15 +414,17 @@ async fn run_23_run_25_run_44_whichever_call_fails_the_runner_ends_where_it_can_
 /// effect. These are the model's `Crash` and `Restart`.
 #[tokio::test]
 async fn run_25_dmn_42_dmn_43_wherever_the_daemon_dies_the_next_one_settles_it() {
-    for when in [When::Before, When::After] {
+    for (run, when) in every_way() {
         let mut on_github = vec![];
+        let mut went_on = 0;
         // The first two are made before anything is recorded.
         for calls in 2.. {
-            let how = format!("{when:?} call {calls}");
+            let how = format!("{run:?}, {when:?} call {calls}");
             let machine = machine().await;
             let daemon = machine.daemon().await;
             let reached = machine.fake.hang_after_calls(calls, when);
-            let id = daemon.add(&machine.token(), false).await.unwrap();
+            let added = daemon.add_as(run, &machine.token(), false).await;
+            let id = added.unwrap();
             tokio::select! {
                 _ = reached => {}
                 ended = daemon.end(id) => {
@@ -357,11 +438,17 @@ async fn run_25_dmn_42_dmn_43_wherever_the_daemon_dies_the_next_one_settles_it()
             let daemon = machine.daemon().await;
             let ended = daemon.end(id).await;
 
-            assert_eq!(ended.state, OperationState::Failed, "{how}");
+            let runner = machine.check_rest(&daemon, &how).await;
+            if ended.state == OperationState::Succeeded {
+                // The token was not needed any more, so it went on.
+                assert_eq!(ended.steps[2].state, StepState::Done, "{how}");
+                assert_eq!(*runner.state(), State::Starting, "{how}");
+                went_on += 1;
+                continue;
+            }
             let failure = ended.failure.unwrap();
             assert_eq!(failure.reason, Reason::SecretLost, "{how}");
             assert!(failure.next.contains("`fartlek repair web`"), "{failure:?}");
-            let runner = machine.check_rest(&daemon, &how);
             let interrupted = match ended.steps[1].state {
                 StepState::Pending => Failed::InstallationFailed,
                 _ => Failed::RegistrationInterrupted,
@@ -376,6 +463,8 @@ async fn run_25_dmn_42_dmn_43_wherever_the_daemon_dies_the_next_one_settles_it()
         }
         // Both can be, and the daemon cannot tell which.
         assert!(on_github.contains(&true) && on_github.contains(&false));
+        // Looking at the service, making it and starting it are calls of their own.
+        assert!(run == Run::Stopped || went_on >= 3, "only {went_on}");
     }
 }
 
@@ -400,7 +489,7 @@ async fn run_23_dmn_42_a_daemon_that_dies_while_cleaning_up_is_followed_by_one_t
             daemon.die().await;
             let daemon = machine.daemon().await;
             daemon.end(id).await;
-            machine.check_rest(&daemon, &how);
+            machine.check_rest(&daemon, &how).await;
             refused += usize::from(daemon.failed().0 == Failed::RegistrationRefused);
         }
         assert!(refused >= 3, "{when:?}: only {refused}");
@@ -424,7 +513,7 @@ async fn run_23_a_refused_registration_leaves_nothing_and_says_what_github_said(
         "GitHub's runner could not register with pretend-person/app: Response status code does \
          not indicate success: 404"
     );
-    machine.check_rest(&daemon, "refused");
+    machine.check_rest(&daemon, "refused").await;
 }
 
 #[tokio::test]
@@ -472,7 +561,7 @@ async fn run_23_run_25_a_script_that_fails_too_late_is_not_taken_for_a_refusal()
     let (reason, why) = daemon.failed();
     assert_eq!(reason, Failed::RegistrationInterrupted);
     assert!(why.ends_with("registering: The clock is wrong"), "{why}");
-    machine.check_rest(&daemon, "too late");
+    machine.check_rest(&daemon, "too late").await;
 }
 
 /// One that says it is done and is not.
@@ -490,7 +579,7 @@ async fn run_25_a_registration_that_is_not_on_this_machine_is_no_success() {
     let ended = daemon.add_and_wait(&machine, false).await;
     assert_eq!(ended.failed_step.as_deref(), Some(CREDS));
     assert_eq!(daemon.failed().0, Failed::RegistrationInterrupted);
-    machine.check_rest(&daemon, "nothing written");
+    machine.check_rest(&daemon, "nothing written").await;
 }
 
 /// What a user may do can change at any time after it became an account.

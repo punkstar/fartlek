@@ -362,6 +362,7 @@ mod tests {
                     title: "Only".to_owned(),
                     needs_secret: true,
                     can_undo: true,
+                    settles: false,
                 }],
             };
             let nick = RequestedBy {
