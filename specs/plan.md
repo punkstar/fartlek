@@ -739,6 +739,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Result:** STO-26 is new, for F-028. Corrected: ACC-21, ACC-24, ACC-25, ACC-31, RUN-3
   and the `.env` line of `upstream.md`. The model has `ReqRepair` and holds with 257,215
   distinct states. "Not proven yet" loses its first row: the real release was checked.
+- **PR:** #82
 
 ### F-028 What M3 found, fixed
 - **Goal:** A lost disk has a way out, only Fartlek's own users have their programs
