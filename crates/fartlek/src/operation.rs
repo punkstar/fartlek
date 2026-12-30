@@ -172,17 +172,43 @@ impl<'a> Batch<'a> {
             }
             let succeeded = |ended: &Ended| ended.error.is_none();
             if operations.iter().any(succeeded) || result.is_json() {
-                output.result(
-                    result,
-                    &Several {
-                        operations,
-                        left_on_github,
-                    },
-                )?;
+                let report = Several {
+                    operations,
+                    left_on_github,
+                };
+                output.page(result, &report, |stream| {
+                    let mut page = report.table().render(stream);
+                    if count > 1 {
+                        let failed = failures.len();
+                        page += &format!("\n{}\n", tally(done(verb), count - failed, failed));
+                    }
+                    page
+                })?;
             }
         }
 
         all_done(output, verb, count, failures)
+    }
+}
+
+/// What was done to several runners, in one line: `3 added, 1 failed.`
+pub fn tally(done: &str, succeeded: usize, failed: usize) -> String {
+    match failed {
+        0 => format!("{succeeded} {done}."),
+        _ => format!("{succeeded} {done}, {failed} failed."),
+    }
+}
+
+/// `added` for `add`.
+fn done(verb: &str) -> &'static str {
+    match verb {
+        "add" => "added",
+        "start" => "started",
+        "stop" => "stopped",
+        "restart" => "restarted",
+        "remove" => "removed",
+        "repair" => "repaired",
+        _ => "done",
     }
 }
 

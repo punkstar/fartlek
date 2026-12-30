@@ -21,6 +21,7 @@ use crate::operation::{self, WaitArgs};
 use crate::output::{Output, Report, ResultArgs};
 use crate::runners;
 use crate::table::{Cell, Column, Table, printable};
+use crate::watch::{WatchArgs, watch};
 
 const NO_ACCOUNTS: &str = "This machine has no accounts yet. Create one with \
                            `fartlek account create <name>`, or make a user that exists one with \
@@ -46,6 +47,9 @@ pub enum AccountCommand {
 
 #[derive(Args)]
 pub struct LsArgs {
+    #[command(flatten)]
+    watch: WatchArgs,
+
     #[command(flatten)]
     result: ResultArgs,
 }
@@ -178,8 +182,18 @@ impl Report<4> for Listing {
 }
 
 async fn ls(output: &Output, client: &Client, args: &LsArgs) -> Result<(), Failure> {
-    let accounts = accounts::list(client).await?;
-    let listing = Listing { accounts };
+    let fetch = async || {
+        let accounts = accounts::list(client).await?;
+        Ok(Listing { accounts })
+    };
+    if args.watch.watch {
+        let page = |listing: &Listing, stream| match &listing.accounts[..] {
+            [] => format!("{NO_ACCOUNTS}\n"),
+            _ => listing.table().render(stream),
+        };
+        return watch(output, client, "accounts", fetch, page).await;
+    }
+    let listing = fetch().await?;
     if listing.accounts.is_empty() {
         return output.outcome(&args.result, &listing, NO_ACCOUNTS);
     }

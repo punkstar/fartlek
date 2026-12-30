@@ -26,6 +26,7 @@ mod running;
 mod storage;
 mod table;
 mod terminal;
+mod watch;
 
 use commands::account::{self, AccountCommand};
 use commands::add::{self, AddArgs};

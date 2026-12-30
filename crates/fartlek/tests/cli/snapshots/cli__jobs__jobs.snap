@@ -5,12 +5,12 @@ expression: "daemon.run(&[\"jobs\"])"
 $ fartlek jobs
 exit code 0
 --- standard output
-RESULT     RUNNER     JOB                   STARTED  TOOK
-running    ios-app-1  build-and-test / ios  12m ago  12m
-succeeded  ios-app-2  lint                  42m ago  58s
-succeeded  web        test                  2h ago   3m 0s
-failed     ios-app-1  build-and-test / ios  5h ago   9m
-succeeded  ios-app-2  build-and-test / ios  1d ago   13m
-succeeded  ios-app-1  build-and-test / ios  2d ago   14m
-canceled   web        deploy (staging)      3d ago   4m 12s
+RESULT     RUNNER     JOB                   STARTED         TOOK
+running    ios-app-1  build-and-test / ios  12 minutes ago  12m
+succeeded  ios-app-2  lint                  42 minutes ago  58s
+succeeded  web        test                  2 hours ago     3m 0s
+failed     ios-app-1  build-and-test / ios  5 hours ago     9m
+succeeded  ios-app-2  build-and-test / ios  1 day ago       13m
+succeeded  ios-app-1  build-and-test / ios  2 days ago      14m
+canceled   web        deploy (staging)      3 days ago      4m 12s
 --- standard error: nothing

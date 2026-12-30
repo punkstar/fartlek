@@ -17,6 +17,7 @@ exit code 0
 --- standard output
 `web` has the labels `gpu`, `xcode` now.
 `api` has the labels `gpu`, `xcode` now.
+2 changed.
 --- standard error: nothing
 
 $ fartlek label web --clear

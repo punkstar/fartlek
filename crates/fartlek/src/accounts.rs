@@ -175,18 +175,22 @@ pub async fn of_runners(
     Ok(accounts)
 }
 
-/// Warns of the runners in a list whose jobs run as someone with too many rights (ACC-11).
+/// Warns of the runners in a list whose jobs run as someone with too many rights (ACC-11). Returns
+/// whether it did.
 pub fn warn_of_runners<'a>(
     output: &Output,
     accounts: &[Entry],
     listed: impl IntoIterator<Item = &'a runners::Entry>,
-) {
+) -> bool {
+    let mut warned = false;
     let listed: Vec<_> = listed.into_iter().collect();
     for account in accounts {
         let runners = listed.iter().filter(|r| r.account == account.name);
         let runners: Vec<_> = runners.map(|runner| runner.name.as_str()).collect();
         if let Some(warning) = account.warning(&runners) {
             output.warn(&warning);
+            warned = true;
         }
     }
+    warned
 }

@@ -6,7 +6,6 @@
 //! refused, and whoever compares it with what is wanted sees that something is left to do.
 
 use std::path::Path;
-use std::time::SystemTime;
 
 use clap::{ArgGroup, Args};
 use fartlek_api::runners::v1::SetRunnerLabelsRequest;
@@ -20,7 +19,7 @@ use crate::ask::{Change, DryRunArgs, show_changes};
 use crate::daemon::{self, Client};
 use crate::failure::Failure;
 use crate::github::{self, Connection};
-use crate::operation::all_done;
+use crate::operation::{all_done, tally};
 use crate::output::{Output, ResultArgs};
 use crate::registration::Registration;
 use crate::runners::{self, Entry};
@@ -99,7 +98,12 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &LabelArgs) -> Re
                 let labels = labels(&runner.labels);
                 printable(&format!("`{}` has {labels} now.", runner.name)) + "\n"
             };
-            done.runners.iter().map(line).collect()
+            let mut page: String = done.runners.iter().map(line).collect();
+            if looks.len() > 1 {
+                page += &tally("changed", done.runners.len(), failures.len());
+                page.push('\n');
+            }
+            page
         })?;
     }
     all_done(output, "set the labels of", looks.len(), failures)
@@ -135,7 +139,7 @@ async fn record(
     let mut daemon = RunnersServiceClient::new(client.channel.clone());
     let set = answer(&labelling(&runner.name), daemon.set_runner_labels(request)).await?;
     let runner = set.runner.unwrap_or_default();
-    Ok(Entry::new(runner, SystemTime::now()))
+    Ok(Entry::new(runner))
 }
 
 /// What was seen of a runner, first here and then on GitHub.

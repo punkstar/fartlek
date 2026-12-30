@@ -1,6 +1,6 @@
 ---
 source: crates/fartlek/tests/cli/running.rs
-expression: "without_starts(daemon.run(&[\"start\", \"web\", \"api\", \"web\"]))"
+expression: "daemon.run(&[\"start\", \"web\", \"api\", \"web\"]).without_starts()"
 ---
 $ fartlek start web api web
 exit code 0
@@ -8,6 +8,8 @@ exit code 0
 OPERATION  STATE      WHAT
 3          succeeded  start the runner web
 4          succeeded  start the runner api
+
+2 started.
 --- standard error
 Operation 3: start the runner web
   ✓ Start its service

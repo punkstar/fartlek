@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::SystemTime;
 
 use clap::Args;
 use fartlek_api::runners::v1::SetRunnerEnvRequest;
@@ -14,7 +13,7 @@ use crate::accounts::answer;
 use crate::ask::{Change, DryRunArgs, show_changes};
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
-use crate::operation::all_done;
+use crate::operation::{all_done, tally};
 use crate::output::{Output, ResultArgs};
 use crate::runners::{self, Entry};
 use crate::table::printable;
@@ -80,7 +79,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &EnvArgs) -> Resu
         // In the order in which they were named.
         all.retain(|runner| names.contains(&runner.name));
         all.sort_by_key(|runner| names.iter().position(|name| *name == runner.name));
-        return show(output, &args.result, all, "");
+        return show(output, &args.result, all, None);
     }
     if args.dry_run.dry_run {
         let mut would = vec![];
@@ -99,7 +98,9 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &EnvArgs) -> Resu
         }
     }
     if !done.is_empty() || args.result.is_json() {
-        show(output, &args.result, done, " now")?;
+        let sum = tally("changed", done.len(), failures.len());
+        let sum = if names.len() > 1 { sum } else { String::new() };
+        show(output, &args.result, done, Some(&sum))?;
     }
     all_done(output, "set the variables of", names.len(), failures)
 }
@@ -108,21 +109,23 @@ fn setting(name: &str) -> String {
     format!("set the variables of the runner `{name}`")
 }
 
-/// `now` is empty if nothing was changed.
+/// `changed` sums up what was changed, if anything was. It is empty for one runner alone.
 fn show(
     output: &Output,
     result: &ResultArgs,
     runners: Vec<Entry>,
-    now: &str,
+    changed: Option<&str>,
 ) -> Result<(), Failure> {
     let shown = Shown { runners };
+    let now = if changed.is_some() { " now" } else { "" };
     output.page(result, &shown, |_| {
         let line = |runner: &Entry| {
             let variables = named(runner.env.keys().map(String::as_str));
             format!("`{}` has {variables}{now}.", runner.name)
         };
         let mut lines: Vec<_> = shown.runners.iter().map(line).collect();
-        if !now.is_empty() {
+        if let Some(sum) = changed {
+            lines.extend((!sum.is_empty()).then(|| sum.to_owned()));
             lines.push(runners::applies_at_start(&shown.runners));
         }
         lines.iter().map(|line| printable(line) + "\n").collect()
@@ -150,7 +153,7 @@ async fn set_env(
     let mut daemon = RunnersServiceClient::new(client.channel.clone());
     let set = answer(&setting(name), daemon.set_runner_env(request)).await?;
     let runner = set.runner.unwrap_or_default();
-    Ok(Entry::new(runner, SystemTime::now()))
+    Ok(Entry::new(runner))
 }
 
 impl Changes {

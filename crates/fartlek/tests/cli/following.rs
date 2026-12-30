@@ -3,7 +3,7 @@
 use insta::assert_snapshot;
 use serde_json::Value;
 
-use crate::harness::{ScriptedDaemon, SimulatedDaemon, fartlek};
+use crate::harness::{ScriptedDaemon, SimulatedDaemon, fartlek, without_times};
 
 /// The first step of an operation that is slow enough to be seen from its start.
 const FIRST: &str = "Prepare the pretend files";
@@ -39,7 +39,7 @@ fn cli_40_on_a_terminal_the_list_is_drawn_in_place() {
         assert_eq!(frame.lines().count(), 5, "{frame:?}");
     }
     assert!(frames[0].contains('·'), "{:?}", frames[0]);
-    let last = frames.last().unwrap().replace("\x1b[32m", "");
+    let last = without_times(frames.last().unwrap()).replace("\x1b[32m", "");
     assert_eq!(
         last.replace("\x1b[0m", ""),
         "Operation 1: pretend to change thing\n  \
