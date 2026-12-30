@@ -106,7 +106,7 @@ async fn acc_44_add_warns_when_the_account_has_a_runner_for_another_target() {
 }
 
 #[tokio::test]
-async fn acc_44_acc_45_cli_10_status_of_the_machine_shows_what_was_found() {
+async fn acc_43_acc_44_cli_10_status_of_the_machine_shows_what_was_found() {
     let daemon = SimulatedDaemon::start_with_account();
     let status = || -> Value {
         let shown = daemon.run(&["status", "--json"]);
