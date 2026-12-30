@@ -8,6 +8,7 @@ use fartlek_api::runners::v1::target::Kind;
 use fartlek_api::runners::v1::{
     CreateRunnerRequest, Run, RunnerIdentity, RunnerSettings, Secret, Target as ApiTarget,
 };
+use fartlek_core::finding::accounts::warn_of_sharing;
 use fartlek_core::runner::{self, RunnerName, Settings, default_name};
 use fartlek_core::{Repository, Target, looks_like_token};
 
@@ -98,7 +99,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let client = daemon::connect(output, socket).await?;
     let account = account(output, &client, &what, args.account.as_deref()).await?;
     let runners = runners::list(&client).await?;
-    let mut taken: Vec<_> = runners.into_iter().map(|runner| runner.name).collect();
+    let mut taken: Vec<_> = runners.iter().map(|runner| runner.name.clone()).collect();
     if let Some(name) = name
         .as_ref()
         .filter(|name| taken.iter().any(|t| t == name.as_str()))
@@ -121,6 +122,13 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             default_name(&target, taken.iter().map(String::as_str))
         }
     };
+    let sharing = runners.iter().filter(|runner| runner.account == account);
+    let sharing: Vec<_> = sharing
+        .map(|runner| (&*runner.name, &*runner.target))
+        .collect();
+    if let Some(warning) = warn_of_sharing(&account, &repository.to_string(), &sharing) {
+        output.warn(&warning);
+    }
     // Somebody loses the runner whose name is taken over, so that is asked about (CLI-20).
     if args.replace || args.dry_run.dry_run {
         let on_github = names_on_github(&connection, &what, &repository).await?;

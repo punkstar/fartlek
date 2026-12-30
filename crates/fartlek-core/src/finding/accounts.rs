@@ -256,6 +256,27 @@ fn shared(account: &Account, runners: &[&Runner]) -> Option<Finding> {
     })
 }
 
+/// The warning that goes with a new runner for `target`, if its account has a runner for another one
+/// already (ACC-44). `runners` are the names and the targets of the account's runners.
+pub fn warn_of_sharing(account: &str, target: &str, runners: &[(&str, &str)]) -> Option<String> {
+    let others = runners
+        .iter()
+        .filter(|(_, other)| !same_target(target, other));
+    let others: Vec<_> = others.map(|(runner, _)| *runner).collect();
+    let has = match others.len() {
+        0 => return None,
+        1 => "a runner that is",
+        _ => "runners that are",
+    };
+    Some(format!(
+        "The account `{account}` already has {has} not for {target}: {}. Runners that share an account \
+         are not kept apart at all, so a job of one can read and change what belongs to another. To \
+         keep them apart, name an account for this target alone with `--account <name>`. `fartlek \
+         account create <name>` makes one.",
+        some_of(&others)
+    ))
+}
+
 /// GitHub does not tell capital letters apart. A repository's name has a `/` and an organisation's
 /// has none, so the two are never the same.
 fn same_target(one: &str, other: &str) -> bool {

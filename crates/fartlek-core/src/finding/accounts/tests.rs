@@ -188,6 +188,22 @@ fn acc_44_an_account_whose_runners_have_different_targets_is_found() {
 }
 
 #[test]
+fn acc_44_a_new_runner_for_another_target_is_worth_a_warning() {
+    let warn = |runners| warn_of_sharing("ci", "acme/web", runners);
+    assert_eq!(warn(&[]), None);
+    assert_eq!(warn(&[("web", "acme/web"), ("web-2", "Acme/Web")]), None);
+    let one = warn(&[("web", "acme/web"), ("api", "acme/api")]).unwrap();
+    let begins = "The account `ci` already has a runner that is not for acme/web: `api`.";
+    assert!(one.starts_with(begins), "{one}");
+    assert!(one.contains("`fartlek account create <name>`"), "{one}");
+    let two = warn(&[("api", "acme/api"), ("all", "acme")]).unwrap();
+    assert!(
+        two.contains("runners that are not for acme/web: `api` and `all`."),
+        "{two}"
+    );
+}
+
+#[test]
 fn acc_45_a_runner_whose_directory_belongs_to_another_id_is_found() {
     let ci = adopted("ci");
     let failed = State::Failed {
