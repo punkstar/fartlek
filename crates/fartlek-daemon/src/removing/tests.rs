@@ -237,6 +237,22 @@ async fn run_63_run_69_without_github_nothing_is_deleted_and_the_runner_goes_on(
     }
 }
 
+/// The same for one that was listening, whose record would say so for ever.
+#[tokio::test]
+async fn run_69_a_runner_that_was_idle_is_started_again_when_its_removal_gives_up() {
+    let mut web = heard().await;
+    assert_eq!(web.hear(line("Listening for Jobs")).await, State::Idle);
+    let fail = Fault::Fail;
+    web.machine
+        .github
+        .fault_next(GitHubCall::UnregisterRunner, fail);
+    let ended = web.daemon.remove(&web.machine).await;
+    assert_eq!(ended.state, OperationState::Failed);
+    assert_eq!(*web.daemon.runner().state(), State::Starting);
+    web.daemon.look().await;
+    assert!(web.machine.runs().await);
+}
+
 #[tokio::test]
 async fn run_63_a_local_removal_needs_nothing_of_github_and_says_what_stays_there() {
     let (machine, daemon) = machine_with_runner(Run::Running).await;
@@ -290,6 +306,7 @@ async fn run_67_a_registration_that_the_script_cannot_take_back_is_not_left_behi
         let ended = daemon.end(id.unwrap()).await;
         assert_eq!(ended.failed_step.as_deref(), Some(DEREG), "{ended:?}");
         assert!(machine.runner_dir().exists() && machine.is_on_github());
+        assert_eq!(machine.times(CONFIGURE), 1, "only to register");
 
         // It looks again, and then GitHub is asked to forget it first.
         let (_, held) = daemon.look_at_removal(false).await.unwrap();
