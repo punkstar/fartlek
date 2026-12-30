@@ -33,7 +33,8 @@ tested against.
   and never hides inside a confident sentence.
 - **Numbered rules.** Every rule has an id, such as `RUN-21`. Ids are never reused or
   renumbered. A rule that is withdrawn stays in the file, struck through, with what
-  replaced it.
+  replaced it. A rule's wording may be made clearer in place when building it showed it
+  could be read two ways; the pull request that does so says which reading was chosen.
 - **Behaviour, not mechanism.** A rule says what must be true. How the code makes it
   true is the implementer's choice, unless the mechanism is itself something a person
   would notice.
