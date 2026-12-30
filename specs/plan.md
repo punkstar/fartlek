@@ -431,10 +431,10 @@ On the Mac mini, with an existing account and the default storage root:
   registered is never removed; [runners/upstream.md](runners/upstream.md) says what
   GitHub's runner does when its registration is gone; F-022 is in this plan.
 - **Result:** the new model holds with 245,571 distinct states. It no longer needs
-  RUN-45, which stays for a reason
-  [runners/next/lifecycle.md](runners/next/lifecycle.md) gives. The new model is in
-  `specs/runners/next/`, beside the old one, because a test ties the code's step names
-  to the old one's file. P-7 moves it into place after F-022.
+  RUN-45, which stays for a reason [runners/lifecycle.md](runners/lifecycle.md) gives.
+  The new model was first put in `specs/runners/next/`, beside the old one, because a
+  test ties the code's step names to the old one's file. P-7 moved it into place after
+  F-022.
 - **PR:** #39
 
 ### F-022 Removal through the API only
@@ -473,6 +473,8 @@ On the Mac mini, with an existing account and the default storage root:
   `lifecycle.cfg` and `lifecycle.md`, and the directory is gone; CI checks one model;
   the test that ties the code's step names to the model passes against it;
   [runners/spec.md](runners/spec.md) points at one model.
+- **Result:** done. The model F-022 was built against, which was in
+  `specs/runners/next/`, is now [runners/lifecycle.tla](runners/lifecycle.tla).
 
 ### F-020 Reconciling
 - **Goal:** The daemon makes the machine match the store, at start and continuously.
