@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::failure::{Exit, Failure};
 use crate::table::{Table, printable};
-use crate::terminal::{Stream, When};
+use crate::terminal::{Stream, When, rows};
 
 const ERROR: Style = AnsiColor::Red.on_default().bold();
 const WARNING: Style = AnsiColor::Yellow.on_default().bold();
@@ -56,6 +56,8 @@ pub struct Output {
     volume: Volume,
     /// Whether results are printed. Without them, everything else still is.
     results: bool,
+    /// What was asked for.
+    color: When,
 }
 
 #[expect(
@@ -68,6 +70,7 @@ impl Output {
             stdout: Stream::detect(io::stdout(), color),
             stderr: Stream::detect(io::stderr(), color),
             volume,
+            color,
             results: true,
         }
     }
@@ -79,6 +82,17 @@ impl Output {
             results: false,
             ..*self
         }
+    }
+
+    /// What standard output can show now, and how many lines fit on it if it is a terminal. Somebody
+    /// may have made the window larger or smaller since the command started.
+    pub fn stdout_now(&self) -> (Stream, Option<usize>) {
+        let stream = Stream::detect(io::stdout(), self.color);
+        (stream, rows(io::stdout()).filter(|_| stream.live))
+    }
+
+    pub fn is_quiet(&self) -> bool {
+        self.volume == Volume::Quiet
     }
 
     /// Prints a command's result.

@@ -14,6 +14,7 @@ mod accounts;
 mod ask;
 mod checklist;
 mod commands;
+mod completion;
 mod daemon;
 mod failure;
 mod findings;
@@ -26,14 +27,17 @@ mod running;
 mod storage;
 mod table;
 mod terminal;
+mod watch;
 
 use commands::account::{self, AccountCommand};
 use commands::add::{self, AddArgs};
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
 use commands::doctor::{self, DoctorArgs};
+use commands::env::{self, EnvArgs};
 use commands::follow::{self, FollowArgs};
 use commands::jobs::{self, JobsArgs};
+use commands::label::{self, LabelArgs};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
 use commands::pretend::{self, PretendArgs};
@@ -81,6 +85,10 @@ enum Command {
     Rm(RmArgs),
     /// Register runners again whose registration was lost, or that never got one.
     Repair(RepairArgs),
+    /// Set the labels of runners, here and on GitHub.
+    Label(LabelArgs),
+    /// Show or change the extra environment variables of runners' jobs.
+    Env(EnvArgs),
     /// Print a runner's log.
     Logs(LogsArgs),
     /// Show the jobs that runners have run.
@@ -235,6 +243,11 @@ impl From<LogFormatArg> for LogFormat {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
+    if let Some((shell, words)) = completion::asked_for(&args) {
+        completion::answer(&shell, words);
+        // Whatever went wrong, whoever pressed Tab is typing something else (CLI-31).
+        return ExitCode::SUCCESS;
+    }
     let cli = match Cli::try_parse_from(&args) {
         Ok(cli) => cli,
         Err(answer) => {
@@ -293,6 +306,10 @@ fn main() -> ExitCode {
         Some(Command::Repair(args)) => {
             wait_for(repair::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Label(args)) => {
+            wait_for(label::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Env(args)) => wait_for(env::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Logs(args)) => {
             wait_for(logs::run(&output, cli.global.socket.as_deref(), args))
         }

@@ -19,6 +19,8 @@ Commands:
   restart      Stop runners after their current jobs, or at once, and start them again
   rm           Remove runners from this machine and from GitHub
   repair       Register runners again whose registration was lost, or that never got one
+  label        Set the labels of runners, here and on GitHub
+  env          Show or change the extra environment variables of runners' jobs
   logs         Print a runner's log
   jobs         Show the jobs that runners have run
   follow       Follow an operation until it has ended, and show its result
