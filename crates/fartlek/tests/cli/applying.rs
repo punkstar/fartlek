@@ -1,5 +1,7 @@
 //! `fartlek apply` (CFG-30 to CFG-35), on a simulated daemon in a process of its own.
 
+use std::fs;
+
 use fartlek_api::simulation::v1::GithubFault;
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use fartlek_core::Target;
@@ -10,6 +12,7 @@ use crate::adding::{REGISTER, app, until_registering};
 use crate::config::{directory, file, json, run, runner};
 use crate::harness::{Shown, SimulatedDaemon};
 use crate::running::wait_until;
+use crate::storage::{mkdir, volume};
 
 const APP: &str = "pretend-person/app";
 const ORG: &str = "pretend-org";
@@ -403,4 +406,79 @@ async fn cfg_35_gh_23_a_token_is_got_just_before_it_is_used() {
     // `create` asks for the token and then begins, for one runner after the other.
     assert!(at("An operation finished.", 1) < at("An operation started.", 5));
     assert!(at("An operation finished.", 2) < at("An operation started.", 6));
+}
+
+/// A file for a machine with nothing on it, whose runners' files go into this directory.
+fn on_storage(root: &str) -> String {
+    let account = "[accounts.builds]\nkind = \"managed\"\n";
+    let web = runner("web", "count = 2\nrun = \"stopped\"");
+    format!("version = 1\n[storage]\nroot = {root:?}\n{account}{web}")
+}
+
+#[tokio::test]
+async fn cfg_22_cfg_30_cfg_31_cfg_33_the_storage_root_is_chosen_first_and_only_once() {
+    let daemon = SimulatedDaemon::start();
+    daemon.set_volume(volume(&daemon)).await;
+    let path = mkdir(&daemon, "Data/fartlek");
+    let text = on_storage(&path);
+    // It asks, although nothing is removed (CLI-20, CLI-21).
+    let nobody = run(&daemon, &text, &["apply"]);
+    assert_eq!(nobody.code, 7, "{nobody}");
+    let dir = directory(&text);
+    let command = daemon.command(&["apply"]).in_dir(dir.path());
+    let no = command.typed("n\n").run();
+    assert_eq!(no.code, 7, "{no}");
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+
+    let applied = apply(&daemon, &text);
+    assert_eq!(applied.code, 0, "{applied}");
+    let place = daemon.dir().to_string_lossy().into_owned();
+    let story = format!("{no}\n{}", end(&applied)).replace(&place, "[DIR]");
+    assert_snapshot!("storage_chosen", story);
+    // The account and the runners came after it, or they would be in the other one.
+    for made in ["homes/builds", "runners/web-1", "runners/web-2"] {
+        assert!(fs::exists(format!("{path}/{made}")).unwrap(), "{made}");
+        assert!(!daemon.dir().join("state/data").join(made).exists());
+    }
+    assert_as_the_file_says(&daemon, &text, &[]);
+    // From now on it cannot be another one (STO-14).
+    let other = on_storage(&mkdir(&daemon, "Data/other"));
+    let refused = apply(&daemon, &other);
+    assert_eq!((refused.code, &*refused.stdout), (1, ""), "{refused}");
+    assert!(
+        refused.stderr.contains("only while there is no runner"),
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn cfg_22_cfg_32_without_the_storage_root_nothing_is_begun() {
+    let daemon = SimulatedDaemon::start();
+    daemon.set_volume(volume(&daemon)).await;
+    // Known before anything is asked: there is no plan.
+    let gone = daemon.dir().join("Volumes/Data/gone");
+    let refused = apply(&daemon, &on_storage(gone.to_str().unwrap()));
+    assert_eq!((refused.code, &*refused.stdout), (1, ""), "{refused}");
+    assert!(
+        refused.stderr.contains("because there is nothing at"),
+        "{refused}"
+    );
+
+    // It was all right when the person was asked, and is not once they answer.
+    let path = mkdir(&daemon, "Data/fartlek");
+    let dir = directory(&on_storage(&path));
+    let command = daemon.command(&["apply"]).in_dir(dir.path());
+    let asking = command.stdin_on_terminal().start();
+    asking.wait_for_note("Go ahead?");
+    fs::write(format!("{path}/something"), "").unwrap();
+    asking.type_in("y\n");
+    let failed = asking.finish();
+    assert_eq!(failed.code, 5, "{failed}");
+    let place = daemon.dir().to_string_lossy().into_owned();
+    assert_snapshot!("storage_not_chosen", end(&failed).replace(&place, "[DIR]"));
+
+    assert_eq!(names(&daemon), [""; 0]);
+    let accounts = json(&succeeds(&daemon, &["account", "ls", "--json"]));
+    assert_eq!(accounts["accounts"], json!([]));
+    assert_eq!(on_github(&daemon, &app()).await, [""; 0]);
 }

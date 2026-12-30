@@ -3,14 +3,15 @@
 //! Nothing here looks at the machine. Whoever calls this has asked the daemon how it is, and GitHub
 //! about the targets that [`Plan::targets`] names.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
 use super::{Account, File, Problem, Refused, Runner, User};
+use crate::Target;
 use crate::account::{AccountName, SearchPath};
 use crate::runner::{EnvName, Identity, Label, Run, RunnerName, Settings};
 use crate::storage::{self, StorageRoot};
-use crate::{Target, name::quoted};
 
 /// The machine as it is.
 #[derive(Clone, Debug)]
@@ -67,6 +68,8 @@ pub struct Unusable {
 /// Something that a plan is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Thing {
+    /// Where runners' files go. There is only one.
+    Storage(StorageRoot),
     Account(AccountName),
     Runner(RunnerName),
 }
@@ -83,6 +86,11 @@ pub enum Kind {
 /// One change.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
+    /// Only while nothing is in the one there is (STO-14).
+    ChooseStorage {
+        root: StorageRoot,
+        instead_of: StorageRoot,
+    },
     CreateAccount {
         account: Account,
         /// Whether some of it is there already, and is finished.
@@ -141,7 +149,7 @@ pub struct LeftAlone {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
-    /// In an order that works: accounts before the runners that use them, and what goes before what
+    /// In an order that works: the storage root first, accounts before the runners that use them, and what goes before what
     /// may take its name.
     pub changes: Vec<Change>,
     pub impossible: Vec<Impossible>,
@@ -153,7 +161,7 @@ pub struct Plan {
 pub enum NoPlan {
     /// The file names something that is nowhere.
     File(Refused),
-    /// The storage root is another one (CFG-22, STO-14).
+    /// The storage root is another one, and cannot be changed (CFG-22, STO-14).
     Storage {
         /// Completes "because …".
         why: String,
@@ -165,15 +173,18 @@ impl Thing {
     /// What it is, in a word.
     pub fn word(&self) -> &'static str {
         match self {
+            Self::Storage(_) => "storage",
             Self::Account(_) => "account",
             Self::Runner(_) => "runner",
         }
     }
 
-    pub fn name(&self) -> &str {
+    /// Its name, or the path of the storage root.
+    pub fn name(&self) -> Cow<'_, str> {
         match self {
-            Self::Account(name) => name.as_str(),
-            Self::Runner(name) => name.as_str(),
+            Self::Storage(root) => root.path().to_string_lossy(),
+            Self::Account(name) => name.as_str().into(),
+            Self::Runner(name) => name.as_str().into(),
         }
     }
 }
@@ -195,7 +206,9 @@ impl Change {
     pub fn kind(&self) -> Kind {
         match self {
             Self::CreateAccount { .. } | Self::CreateRunner(_) => Kind::Create,
-            Self::SetPath { .. } | Self::ChangeRunner(_) => Kind::Change,
+            Self::ChooseStorage { .. } | Self::SetPath { .. } | Self::ChangeRunner(_) => {
+                Kind::Change
+            }
             Self::ReplaceRunner { .. } => Kind::Replace,
             Self::RemoveRunner(_) | Self::RemoveAccount { .. } => Kind::Remove,
         }
@@ -203,6 +216,7 @@ impl Change {
 
     pub fn thing(&self) -> Thing {
         match self {
+            Self::ChooseStorage { root, .. } => Thing::Storage(root.clone()),
             Self::CreateAccount { account, .. } => Thing::Account(account.name.clone()),
             Self::SetPath { account, .. } | Self::RemoveAccount { account, .. } => {
                 Thing::Account(account.clone())
@@ -218,6 +232,10 @@ impl Change {
     /// What there is to know about it, in a few words each. What a variable holds is never among them.
     pub fn details(&self) -> Vec<String> {
         match self {
+            Self::ChooseStorage { instead_of, .. } => vec![format!(
+                "for runners' files, instead of {}",
+                instead_of.path().display()
+            )],
             Self::CreateAccount { account, begun, .. } => {
                 let mut details = vec![match &account.user {
                     User::Managed => "managed, with a user of its own".to_owned(),
@@ -244,9 +262,11 @@ impl Change {
         }
     }
 
-    /// Whether something is lost by it, so that a person is asked first (CFG-30, CLI-20).
+    /// Whether a person is asked first, because something is lost by it or is hard to take back (CFG-30,
+    /// CLI-20).
     pub fn asks(&self) -> bool {
         match self {
+            Self::ChooseStorage { .. } => true,
             Self::ChangeRunner(change) => change.repair.is_some(),
             _ => matches!(self.kind(), Kind::Replace | Kind::Remove),
         }
@@ -332,10 +352,11 @@ impl Plan {
         prune: bool,
         unusable: &[Unusable],
     ) -> Result<Self, NoPlan> {
-        same_storage(file, machine)?;
+        let storage = storage(file, machine)?;
         every_account_is_somewhere(file, machine)?;
 
         let mut plan = Self::default();
+        plan.changes.extend(storage);
         for account in &file.accounts {
             plan.account(account, machine.account(&account.name));
         }
@@ -541,12 +562,13 @@ impl Plan {
 /// When it is its turn (CFG-31).
 fn turn(change: &Change) -> u8 {
     match change {
-        Change::CreateAccount { .. } | Change::SetPath { .. } => 0,
-        Change::RemoveRunner(_) => 1,
-        Change::ReplaceRunner { .. } => 2,
-        Change::ChangeRunner(_) => 3,
-        Change::CreateRunner(_) => 4,
-        Change::RemoveAccount { .. } => 5,
+        Change::ChooseStorage { .. } => 0,
+        Change::CreateAccount { .. } | Change::SetPath { .. } => 1,
+        Change::RemoveRunner(_) => 2,
+        Change::ReplaceRunner { .. } => 3,
+        Change::ChangeRunner(_) => 4,
+        Change::CreateRunner(_) => 5,
+        Change::RemoveAccount { .. } => 6,
     }
 }
 
@@ -561,39 +583,34 @@ impl Machine {
     }
 }
 
-/// Refuses a file that wants another storage root than there is.
-fn same_storage(file: &File, machine: &Machine) -> Result<(), NoPlan> {
+/// The change of the storage root, if the file wants another. It can be made only while nothing is in the
+/// one there is (STO-14). Without that, nothing in the file can be done.
+fn storage(file: &File, machine: &Machine) -> Result<Option<Change>, NoPlan> {
     let known = &machine.storage_root;
-    let Some(wanted) = file.storage_root.as_ref().filter(|root| *root != known) else {
-        return Ok(());
+    let Some(root) = file.storage_root.as_ref().filter(|root| *root != known) else {
+        return Ok(None);
     };
-    let (wanted, known) = (wanted.path().display(), known.path().display());
-    let differs =
-        format!("the file wants the storage root {wanted}, and this machine's is {known}");
-    let runners: Vec<_> = machine.runners.iter().collect();
-    let runners: Vec<_> = runners.iter().map(|r| r.identity.name().clone()).collect();
+    let runners = machine.runners.iter();
+    let runners: Vec<_> = runners.map(|r| r.identity.name().clone()).collect();
     let accounts = machine.accounts.iter().filter(|a| a.user == User::Managed);
     let accounts: Vec<_> = accounts.map(|account| account.name.clone()).collect();
-    let init = format!("`fartlek storage init {}`", quoted(&wanted.to_string()));
     if runners.is_empty() && accounts.is_empty() {
-        return Err(NoPlan::Storage {
-            why: differs,
-            next: format!(
-                "Choose it with {init}, and then run this command again. That works for as long as \
-                 there is no runner and no managed account."
-            ),
-        });
+        return Ok(Some(Change::ChooseStorage {
+            root: root.clone(),
+            instead_of: known.clone(),
+        }));
     }
+    let (wanted, known) = (root.path().display(), known.path().display());
     let (in_use, _) = storage::in_use(&runners, &accounts);
     Err(NoPlan::Storage {
         why: format!(
-            "{differs}. It can be changed only while there is no runner and no managed account, \
-             and {in_use}"
+            "the file wants the storage root {wanted}, and this machine's is {known}. It can be \
+             changed only while there is no runner and no managed account, and {in_use}"
         ),
         next: format!(
             "Write `root = {known:?}` in the file to keep it. To change it, remove every runner \
              with `fartlek rm --all` and every managed account with `fartlek account rm <name>`, \
-             and then run {init}.",
+             and then run the command again.",
             known = known.to_string()
         ),
     })

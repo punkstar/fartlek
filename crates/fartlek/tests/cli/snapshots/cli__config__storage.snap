@@ -7,4 +7,4 @@ exit code 1
 --- standard output: nothing
 --- standard error
 error: Could not plan what to change, because the file wants the storage root /Volumes/Data/fartlek, and this machine's is [DIR]/state/data. It can be changed only while there is no runner and no managed account, and the home of `old` is in the one there is.
-  Write `root = "[DIR]/state/data"` in the file to keep it. To change it, remove every runner with `fartlek rm --all` and every managed account with `fartlek account rm <name>`, and then run `fartlek storage init /Volumes/Data/fartlek`.
+  Write `root = "[DIR]/state/data"` in the file to keep it. To change it, remove every runner with `fartlek rm --all` and every managed account with `fartlek account rm <name>`, and then run the command again.
