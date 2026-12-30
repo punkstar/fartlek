@@ -4,7 +4,7 @@
 //! daemon is away for a while. Each runner of it is on its own way:
 //!
 //! 1. An [`Errand`] asks the daemon, once. Whoever runs errands always comes back with an answer.
-//! 2. The answer is the number of an operation. How that goes on is in what the daemon says by itself, also
+//! 2. The answer is that it is done, or the number of an operation. How that goes on is in what the daemon says by itself, also
 //!    when it was away meanwhile.
 //! 3. If there is more to do to the runner, that is the next errand.
 
@@ -23,7 +23,7 @@ const STAYS: Duration = Duration::from_secs(5);
 
 /// One thing that the daemon can do to a runner. With `now`, a job that it runs is cancelled. Without, its
 /// end is waited for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Deed {
     Start,
     Stop {
@@ -36,6 +36,17 @@ pub enum Deed {
     Remove {
         now: bool,
     },
+    /// Gives it these labels in place of the ones that were chosen before.
+    Label(Vec<String>),
+}
+
+/// What an errand can come back with if all is well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Begun {
+    /// The operation with this number goes on with it.
+    Operation(u64),
+    /// It is done already.
+    Done,
 }
 
 /// Something to ask the daemon for.
@@ -54,6 +65,7 @@ pub enum Act {
     Stop,
     Restart,
     Remove,
+    Label,
 }
 
 impl Act {
@@ -64,6 +76,7 @@ impl Act {
             Self::Stop => "stop",
             Self::Restart => "restart",
             Self::Remove => "remove",
+            Self::Label => "label",
         }
     }
 
@@ -73,6 +86,7 @@ impl Act {
             Self::Stop => "Stopping",
             Self::Restart => "Restarting",
             Self::Remove => "Removing",
+            Self::Label => "Labelling",
         }
     }
 
@@ -82,6 +96,7 @@ impl Act {
             Self::Stop => "Stopped",
             Self::Restart => "Restarted",
             Self::Remove => "Removed",
+            Self::Label => "Labelled",
         }
     }
 }
@@ -176,7 +191,7 @@ impl Work {
 }
 
 impl Deed {
-    fn cannot_wait(self) -> bool {
+    fn cannot_wait(&self) -> bool {
         matches!(
             self,
             Self::Stop { now: true } | Self::Restart { now: true } | Self::Remove { now: true }
@@ -190,7 +205,7 @@ impl Orders {
     pub fn place(&mut self, order: Order, now: SystemTime) {
         self.refused = None;
         let is_in_the_way = |(runner, deeds): &(String, Vec<Deed>)| {
-            let cannot_wait = deeds.first().is_some_and(|deed| deed.cannot_wait());
+            let cannot_wait = deeds.first().is_some_and(Deed::cannot_wait);
             let placed = self.placed.iter().find(|placed| {
                 let mut work = placed.work.iter();
                 work.any(|work| {
@@ -222,7 +237,7 @@ impl Orders {
                 continue;
             };
             work.push(Work {
-                state: ask(&mut self.number, &mut self.errands, &runner, deed),
+                state: ask(&mut self.number, &mut self.errands, &runner, &deed),
                 runner,
                 deed,
                 then,
@@ -248,14 +263,15 @@ impl Orders {
         work.any(|work| matches!(work.state, State::Asked(_)))
     }
 
-    /// An errand came back, with the number of an operation or with what went wrong.
-    pub fn came_back(&mut self, errand: u64, answer: Result<u64, Trouble>) {
+    /// An errand came back, with what began or with what went wrong.
+    pub fn came_back(&mut self, errand: u64, answer: Result<Begun, Trouble>) {
         let mut work = self.placed.iter_mut().flat_map(|placed| &mut placed.work);
         let of_errand =
             |work: &&mut Work| matches!(work.state, State::Asked(number) if number == errand);
         if let Some(work) = work.find(of_errand) {
             work.state = match answer {
-                Ok(operation) => State::Followed {
+                Ok(Begun::Done) => State::Done,
+                Ok(Begun::Operation(operation)) => State::Followed {
                     operation,
                     was_away: false,
                 },
@@ -297,7 +313,12 @@ impl Orders {
                         None => State::Done,
                         Some(deed) => {
                             work.deed = deed;
-                            ask(&mut self.number, &mut self.errands, &work.runner, deed)
+                            ask(
+                                &mut self.number,
+                                &mut self.errands,
+                                &work.runner,
+                                &work.deed,
+                            )
                         }
                     },
                     OperationState::Failed => State::Failed(why_failed(known)),
@@ -414,12 +435,12 @@ impl Orders {
 }
 
 /// Puts an errand on the list.
-fn ask(number: &mut u64, errands: &mut Vec<Errand>, runner: &str, deed: Deed) -> State {
+fn ask(number: &mut u64, errands: &mut Vec<Errand>, runner: &str, deed: &Deed) -> State {
     *number += 1;
     errands.push(Errand {
         number: *number,
         runner: runner.to_owned(),
-        deed,
+        deed: deed.clone(),
     });
     State::Asked(*number)
 }
@@ -545,11 +566,11 @@ mod tests {
         orders.place(stop(&["web"], false), start());
         assert_eq!(orders.take_errands().len(), 1);
         assert!(orders.take_errands().is_empty());
-        orders.came_back(1, Ok(7));
+        orders.came_back(1, Ok(Begun::Operation(7)));
         orders.place(stop(&["web"], true), start());
         orders.came_back(1, Err(Trouble::default()));
         assert!(orders.is_asking());
-        orders.came_back(2, Ok(8));
+        orders.came_back(2, Ok(Begun::Operation(8)));
         assert!(!orders.is_asking());
         assert_eq!(orders.placed.len(), 1);
     }

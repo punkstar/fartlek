@@ -27,10 +27,10 @@ expression: screen.frame()
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ s start/stop · r restart · d remove · Tab next tab · j down · ? help · q quit  │
+│ s start/stop · r restart · d remove · L labels · ? help · q quit               │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹web›  blue ‹  ◆ busy›  bold+reversed ‹ 2 Jobs ›
 22  dim ‹─…›
-24  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹L›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

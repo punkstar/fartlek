@@ -557,7 +557,7 @@ fn tui_23_what_is_chosen_is_what_is_selected_and_shown_or_the_current_runner() {
 
 #[test]
 fn tui_70_every_key_of_the_dashboard_is_in_its_help() {
-    let mut screen = Screen::new(80, 24);
+    let mut screen = Screen::new(80, 40);
     screen.connect(machine());
     screen.press("?");
     let help = screen.text();
@@ -565,8 +565,8 @@ fn tui_70_every_key_of_the_dashboard_is_in_its_help() {
     let (_, keys) = spec.split_once("## Keys everywhere").unwrap();
     assert!(keys.contains("`j`/`k` and the arrow keys move. `g`/`G` jump to the ends."));
     for key in [
-        "j ↓", "k ↑", "g Home", "G End", "/", "o", "Space", "a", "Enter", "l", "s", "r", "d", "?",
-        "Esc", "q Ctrl-C",
+        "j ↓", "k ↑", "g Home", "G End", "/", "o", "Space", "a", "Enter", "l", "s", "r", "d", "L",
+        "?", "Esc", "q Ctrl-C",
     ] {
         assert!(help.contains(&format!("\n   {key} ")), "{key}");
     }
