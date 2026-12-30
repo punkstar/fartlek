@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRunnerRequest};
 use fartlek_core::Target;
 use fartlek_tui::{
-    Begun, Checked, Deed, Errand, Options, Outside, Reached, SignIn, Targets, Trouble,
+    Begun, Checked, Deed, Errand, Finding, Findings, Options, Outside, Reached, SignIn, Targets,
+    Trouble, Unchecked,
 };
 use tonic::Status;
 
 use crate::commands::rm::{How, Remover};
 use crate::commands::running::{restart_one, start_one, stop_one};
-use crate::commands::{add, label};
+use crate::commands::{add, doctor, label};
 use crate::daemon::{self, Client, Machine};
 use crate::failure::{Exit, Failure};
 use crate::github;
@@ -176,6 +177,26 @@ impl Outside for Program {
             Ok(Checked { target, taken })
         };
         checked.await.map_err(trouble)
+    }
+
+    async fn check_machine(&self, _daemon: &Reached) -> Result<Findings, Trouble> {
+        let found = doctor::look(&self.output, self.socket.as_deref()).await;
+        let found = found.map_err(trouble)?;
+        let findings = found.findings.into_iter().map(|finding| Finding {
+            is_state_of_runner: finding.is_state_of_runner(),
+            rule: finding.rule,
+            what: finding.what,
+            why: finding.why,
+            next: finding.next,
+        });
+        let unchecked = found.unchecked.into_iter().map(|unchecked| Unchecked {
+            rules: unchecked.rules,
+            why: unchecked.why,
+        });
+        Ok(Findings {
+            findings: findings.collect(),
+            unchecked: unchecked.collect(),
+        })
     }
 
     fn explain(&self, what: &str, status: &Status) -> Trouble {

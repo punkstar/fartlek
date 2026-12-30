@@ -41,7 +41,7 @@ const RESTART: &str = "restart the daemon";
 const STATUS: &str = "look at the daemon";
 
 /// Which machine a command is about.
-#[derive(Args)]
+#[derive(Args, Default)]
 pub(super) struct MachineArgs {
     /// Do this on the pretend machine in `--dir`, and leave this one alone. Needs no root.
     #[arg(long, requires = "dir")]

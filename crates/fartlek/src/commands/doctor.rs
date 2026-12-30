@@ -75,10 +75,34 @@ enum Daemon {
 }
 
 pub async fn run(output: &Output, socket: Option<&Path>, args: &DoctorArgs) -> Result<(), Failure> {
-    let target = Target::new(WHAT, &args.machine)?;
+    let (health, target) = examine(output, socket, &args.machine).await?;
+    output.page(&args.result, &health, |_| health.page(&target.machine))?;
+    match health.findings.in_short() {
+        None => Ok(()),
+        Some(counts) => Err(Failure {
+            exit: Exit::SomeFailed,
+            what: "say that all is well".to_owned(),
+            why: counts,
+            next: "`fartlek doctor` lists each of them, with what to do.".to_owned(),
+        }),
+    }
+}
+
+/// What `fartlek doctor` finds on this machine, for the terminal interface.
+pub async fn look(output: &Output, socket: Option<&Path>) -> Result<Findings, Failure> {
+    let (health, _) = examine(output, socket, &MachineArgs::default()).await?;
+    Ok(health.findings)
+}
+
+async fn examine(
+    output: &Output,
+    socket: Option<&Path>,
+    machine: &MachineArgs,
+) -> Result<(Health, Target), Failure> {
+    let target = Target::new(WHAT, machine)?;
     // As for `daemon status`: a socket that was named is another daemon's, and this machine's service
     // is not about that one.
-    let named = socket.filter(|_| !args.machine.is_pretend());
+    let named = socket.filter(|_| !machine.is_pretend());
     let socket = match named {
         Some(socket) => socket.to_owned(),
         None => target.socket()?,
@@ -135,16 +159,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &DoctorArgs) -> R
         left,
         findings,
     };
-    output.page(&args.result, &health, |_| health.page(&target.machine))?;
-    match health.findings.in_short() {
-        None => Ok(()),
-        Some(counts) => Err(Failure {
-            exit: Exit::SomeFailed,
-            what: "say that all is well".to_owned(),
-            why: counts,
-            next: "`fartlek doctor` lists each of them, with what to do.".to_owned(),
-        }),
-    }
+    Ok((health, target))
 }
 
 enum GitHubIs<'a> {

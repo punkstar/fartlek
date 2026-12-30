@@ -13,6 +13,7 @@ use ratatui::widgets::{Paragraph, Widget, Wrap};
 use crate::acts;
 use crate::adding::Adding;
 use crate::away;
+use crate::doctor::Doctor;
 use crate::keys::{Binding, Key, Shown, action, shown};
 use crate::list::{Order, Place, rows};
 use crate::machine::Link;
@@ -54,6 +55,7 @@ enum Action {
     Select,
     Filter,
     Order,
+    Doctor,
 }
 
 /// What keys do while the filter is typed. All others are what is typed.
@@ -139,6 +141,13 @@ const KEYS: &[Binding<Action>] = &[
         shown: "o",
         hint: "o order",
         help: "order by name, state, target or time",
+    },
+    Binding {
+        on: &[Key::char('D')],
+        action: Action::Doctor,
+        shown: "D",
+        hint: "D doctor",
+        help: "show what is wrong with this machine, and what to do about it",
     },
     Binding {
         on: &[Key::char('j'), Key::of(KeyCode::Down)],
@@ -307,6 +316,7 @@ impl View for Dashboard {
                     return Next::Open(Box::new(RunnerView::at_log(name)));
                 }
             }
+            Action::Doctor => return Next::Open(Box::new(Doctor::default())),
             Action::Add => return Next::Open(Box::new(Adding::default())),
         }
         Next::Stay

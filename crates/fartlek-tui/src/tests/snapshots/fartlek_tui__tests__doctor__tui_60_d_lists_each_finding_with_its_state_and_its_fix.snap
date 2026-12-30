@@ -1,0 +1,101 @@
+---
+source: crates/fartlek-tui/src/tests/doctor.rs
+expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]); screen.press(\"D\");\n    screen.find(Ok(found()));\n})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  ▲ needs you · ACC-44                                                          │
+│    The account `ci` has runners of several targets: acme/api and acme/web. A   │
+│    job of one can read and change what the jobs of the others leave behind.    │
+│    Give each target an account of its own. To make one, run `fartlek account   │
+│    create <name>`.                                                             │
+│                                                                                │
+│  ▲ needs you · STO-34                                                          │
+│    There are only 12 GB free where the storage root is. A job that finds no    │
+│    room fails.                                                                 │
+│    Make room on that volume.                                                   │
+│                                                                                │
+│  ▲ needs you · RUN-5                                                           │
+│    The runner `web` is blocked, because its user is gone. It runs no jobs      │
+│    until then.                                                                 │
+│    To remove it, run `fartlek rm web`.                                         │
+│                                                                                │
+│  ? not checked · STO-32, STO-35                                                │
+│    The system did not say what kind of volume this is.                         │
+│────────────────────────────────────────────────────────────────────────────────│
+│ 3 need you · 1 not checked                                                     │
+│ j down · k up · ? help · q quit                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  yellow ‹▲ needs you›  bold ‹ · ACC-44›
+ 5  bold ‹`ci`›
+ 7  bold ‹`fartlek account›
+ 8  bold ‹create <name>`›
+10  yellow ‹▲ needs you›  bold ‹ · STO-34›
+15  yellow ‹▲ needs you›  bold ‹ · RUN-5›
+16  bold ‹`web`›
+18  bold ‹`fartlek rm web`›
+20  dim ‹? not checked›  bold ‹ · STO-32, STO-35›
+22  dim ‹─…›
+23  yellow ‹3 need you›
+24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  ▲ needs you · ACC-44                                                                                                  │
+│    The account `ci` has runners of several targets: acme/api and acme/web. A job of one can read and change what the   │
+│    jobs of the others leave behind.                                                                                    │
+│    Give each target an account of its own. To make one, run `fartlek account create <name>`.                           │
+│                                                                                                                        │
+│  ▲ needs you · STO-34                                                                                                  │
+│    There are only 12 GB free where the storage root is. A job that finds no room fails.                                │
+│    Make room on that volume.                                                                                           │
+│                                                                                                                        │
+│  ▲ needs you · RUN-5                                                                                                   │
+│    The runner `web` is blocked, because its user is gone. It runs no jobs until then.                                  │
+│    To remove it, run `fartlek rm web`.                                                                                 │
+│                                                                                                                        │
+│  ? not checked · STO-32, STO-35                                                                                        │
+│    The system did not say what kind of volume this is.                                                                 │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ 3 need you · 1 not checked                                                             j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  yellow ‹▲ needs you›  bold ‹ · ACC-44›
+ 5  bold ‹`ci`›
+ 7  bold ‹`fartlek account create <name>`›
+ 9  yellow ‹▲ needs you›  bold ‹ · STO-34›
+13  yellow ‹▲ needs you›  bold ‹ · RUN-5›
+14  bold ‹`web`›
+15  bold ‹`fartlek rm web`›
+17  dim ‹? not checked›  bold ‹ · STO-32, STO-35›
+39  dim ‹─…›
+40  yellow ‹3 need you›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
