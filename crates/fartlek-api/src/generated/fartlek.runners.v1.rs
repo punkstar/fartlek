@@ -335,6 +335,73 @@ impl FailedReason {
         }
     }
 }
+/// A job, as far as its runner said anything about it.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Job {
+    /// The runner's name.
+    #[prost(string, tag = "1")]
+    pub runner: ::prost::alloc::string::String,
+    /// What the job is called on GitHub. At most about 200 characters, and safe to show.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub started_at: ::core::option::Option<::prost_types::Timestamp>,
+    /// Not set while it runs. With JOB_RESULT_UNKNOWN, this is when it was clear that it does not run
+    /// any more.
+    #[prost(message, optional, tag = "4")]
+    pub ended_at: ::core::option::Option<::prost_types::Timestamp>,
+    /// Not set while it runs.
+    #[prost(enumeration = "JobResult", tag = "5")]
+    pub result: i32,
+}
+/// How a job ended, in the words of GitHub's runner.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum JobResult {
+    Unspecified = 0,
+    Succeeded = 1,
+    SucceededWithIssues = 2,
+    Failed = 3,
+    Canceled = 4,
+    Skipped = 5,
+    Abandoned = 6,
+    /// Its runner did not say how it ended, for example because it was killed.
+    Unknown = 7,
+}
+impl JobResult {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "JOB_RESULT_UNSPECIFIED",
+            Self::Succeeded => "JOB_RESULT_SUCCEEDED",
+            Self::SucceededWithIssues => "JOB_RESULT_SUCCEEDED_WITH_ISSUES",
+            Self::Failed => "JOB_RESULT_FAILED",
+            Self::Canceled => "JOB_RESULT_CANCELED",
+            Self::Skipped => "JOB_RESULT_SKIPPED",
+            Self::Abandoned => "JOB_RESULT_ABANDONED",
+            Self::Unknown => "JOB_RESULT_UNKNOWN",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "JOB_RESULT_UNSPECIFIED" => Some(Self::Unspecified),
+            "JOB_RESULT_SUCCEEDED" => Some(Self::Succeeded),
+            "JOB_RESULT_SUCCEEDED_WITH_ISSUES" => Some(Self::SucceededWithIssues),
+            "JOB_RESULT_FAILED" => Some(Self::Failed),
+            "JOB_RESULT_CANCELED" => Some(Self::Canceled),
+            "JOB_RESULT_SKIPPED" => Some(Self::Skipped),
+            "JOB_RESULT_ABANDONED" => Some(Self::Abandoned),
+            "JOB_RESULT_UNKNOWN" => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+}
 /// Something that only one operation may know, such as a registration token. Every request
 /// that carries one uses this message, because code generated for it does not print its value.
 ///
@@ -466,6 +533,27 @@ pub struct LogPiece {
     /// Whether the line goes on in the next piece.
     #[prost(bool, tag = "3")]
     pub continues: bool,
+}
+/// Each part that is left out leaves out no jobs.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListJobsRequest {
+    /// The names of runners. One that there is not has no jobs, unless there was one.
+    #[prost(string, repeated, tag = "1")]
+    pub runners: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Jobs that started at this time or later.
+    #[prost(message, optional, tag = "2")]
+    pub since: ::core::option::Option<::prost_types::Timestamp>,
+    /// Jobs that ended in one of these ways. One that still runs has not ended in any.
+    #[prost(enumeration = "JobResult", repeated, tag = "3")]
+    pub results: ::prost::alloc::vec::Vec<i32>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListJobsResponse {
+    /// Some of them, and at least one. The next message goes on from there.
+    #[prost(message, repeated, tag = "1")]
+    pub jobs: ::prost::alloc::vec::Vec<Job>,
 }
 /// Generated client implementations.
 pub mod runners_service_client {
@@ -737,6 +825,38 @@ pub mod runners_service_client {
                 .insert(GrpcMethod::new("fartlek.runners.v1.RunnersService", "ReadLog"));
             self.inner.server_streaming(req, path, codec).await
         }
+        /// The jobs that runners said they ran, the one that started last first. A job is kept for 90 days
+        /// after its end, also when its runner is removed. The stream ends with the last of them. To hear
+        /// of new ones, watch the runners: one's state changes whenever its job does.
+        ///
+        /// This is what the runners printed, and not what GitHub knows. A job can make its own runner's
+        /// part of it wrong.
+        pub async fn list_jobs(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListJobsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::ListJobsResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/ListJobs",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("fartlek.runners.v1.RunnersService", "ListJobs"),
+                );
+            self.inner.server_streaming(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -831,6 +951,22 @@ pub mod runners_service_server {
             &self,
             request: tonic::Request<super::ReadLogRequest>,
         ) -> std::result::Result<tonic::Response<Self::ReadLogStream>, tonic::Status>;
+        /// Server streaming response type for the ListJobs method.
+        type ListJobsStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::ListJobsResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// The jobs that runners said they ran, the one that started last first. A job is kept for 90 days
+        /// after its end, also when its runner is removed. The stream ends with the last of them. To hear
+        /// of new ones, watch the runners: one's state changes whenever its job does.
+        ///
+        /// This is what the runners printed, and not what GitHub knows. A job can make its own runner's
+        /// part of it wrong.
+        async fn list_jobs(
+            &self,
+            request: tonic::Request<super::ListJobsRequest>,
+        ) -> std::result::Result<tonic::Response<Self::ListJobsStream>, tonic::Status>;
     }
     /// The runners on this machine. To follow them as they change, use Watch in
     /// fartlek.daemon.v1.
@@ -1166,6 +1302,52 @@ pub mod runners_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = ReadLogSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/ListJobs" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListJobsSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::ServerStreamingService<super::ListJobsRequest>
+                    for ListJobsSvc<T> {
+                        type Response = super::ListJobsResponse;
+                        type ResponseStream = T::ListJobsStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListJobsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::list_jobs(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListJobsSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

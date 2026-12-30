@@ -5,7 +5,8 @@ use std::time::{Duration, SystemTime};
 
 use crate::account::AccountName;
 use crate::runner::{
-    Blocked, Failed, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
+    Blocked, Failed, Identity, Job, JobEnded, JobResult, PoolName, Run, Runner, RunnerName,
+    Settings, State,
 };
 use crate::{Invalid, Repository, Target};
 
@@ -253,6 +254,59 @@ pub fn runners(now: SystemTime) -> Result<Vec<Runner>, Invalid> {
     .collect()
 }
 
+/// What the runners of a new pretend machine did, oldest first. The one that is busy still runs its
+/// last job.
+pub fn jobs(now: SystemTime) -> Result<Vec<(RunnerName, Vec<Job>)>, Invalid> {
+    use JobResult::{Canceled, Failed, Succeeded};
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+    // How long ago it started, how long it took, and how it ended.
+    let job = |name: &str, ago: u64, end: Option<(u64, JobResult)>| {
+        let started_at = now - Duration::from_secs(ago);
+        Job {
+            name: name.to_owned(),
+            started_at,
+            ended: end.map(|(took, result)| JobEnded {
+                at: started_at + Duration::from_secs(took),
+                result,
+            }),
+        }
+    };
+    const IOS: &str = "build-and-test / ios";
+    [
+        (
+            "ios-app-1",
+            vec![
+                job(IOS, 2 * DAY, Some((14 * MINUTE + 3, Succeeded))),
+                job(IOS, 5 * HOUR, Some((9 * MINUTE + 41, Failed))),
+                job(IOS, 12 * MINUTE, None),
+            ],
+        ),
+        (
+            "ios-app-2",
+            vec![
+                job(IOS, 26 * HOUR, Some((13 * MINUTE, Succeeded))),
+                job("lint", 42 * MINUTE, Some((58, Succeeded))),
+            ],
+        ),
+        (
+            "web",
+            vec![
+                job(
+                    "deploy (staging)",
+                    3 * DAY,
+                    Some((4 * MINUTE + 12, Canceled)),
+                ),
+                job("test", 2 * HOUR + 3 * MINUTE, Some((3 * MINUTE, Succeeded))),
+            ],
+        ),
+    ]
+    .into_iter()
+    .map(|(name, jobs)| Ok((RunnerName::parse(name)?, jobs)))
+    .collect()
+}
+
 fn at_most_longest(field: &'static str, what: &str, time: Duration) -> Result<Duration, Invalid> {
     if time <= LONGEST_WAIT {
         return Ok(time);
@@ -382,6 +436,20 @@ mod tests {
         states.sort_unstable();
         states.dedup();
         assert_eq!(states, ["blocked", "busy", "failed", "idle", "stopped"]);
+    }
+
+    #[test]
+    fn a_new_pretend_machine_has_a_history_that_fits_its_runners() {
+        let now = SystemTime::UNIX_EPOCH + SECOND * 1_000_000;
+        let jobs = jobs(now).unwrap();
+        for runner in runners(now).unwrap() {
+            let jobs = jobs.iter().find(|(name, _)| name == runner.name());
+            let running = jobs.and_then(|(_, jobs)| jobs.iter().find(|job| job.ended.is_none()));
+            assert_eq!(runner.state().job(), running.map(|job| &*job.name));
+            if let Some(job) = running {
+                assert_eq!(runner.since(), job.started_at);
+            }
+        }
     }
 
     #[test]

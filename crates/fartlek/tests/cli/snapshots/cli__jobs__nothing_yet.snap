@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/jobs.rs
+expression: "daemon.run(&[\"jobs\", \"shared\"])"
+---
+$ fartlek jobs shared
+exit code 0
+--- standard output
+There is no such job. `fartlek jobs` shows them all.
+--- standard error: nothing

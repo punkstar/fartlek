@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package fartlek.runners.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// A job, as far as its runner said anything about it.
+message Job {
+  // The runner's name.
+  string runner = 1;
+
+  // What the job is called on GitHub. At most about 200 characters, and safe to show.
+  string name = 2;
+
+  google.protobuf.Timestamp started_at = 3;
+
+  // Not set while it runs. With JOB_RESULT_UNKNOWN, this is when it was clear that it does not run
+  // any more.
+  google.protobuf.Timestamp ended_at = 4;
+
+  // Not set while it runs.
+  JobResult result = 5;
+}
+
+// How a job ended, in the words of GitHub's runner.
+enum JobResult {
+  JOB_RESULT_UNSPECIFIED = 0;
+  JOB_RESULT_SUCCEEDED = 1;
+  JOB_RESULT_SUCCEEDED_WITH_ISSUES = 2;
+  JOB_RESULT_FAILED = 3;
+  JOB_RESULT_CANCELED = 4;
+  JOB_RESULT_SKIPPED = 5;
+  JOB_RESULT_ABANDONED = 6;
+
+  // Its runner did not say how it ended, for example because it was killed.
+  JOB_RESULT_UNKNOWN = 7;
+}

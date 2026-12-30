@@ -239,7 +239,7 @@ impl Entry {
 
 /// `registration-lost` for `FAILED_REASON_REGISTRATION_LOST`, and `unknown` for what only a
 /// newer daemon knows.
-fn word(name: &str, prefix: &str) -> String {
+pub fn word(name: &str, prefix: &str) -> String {
     match name.strip_prefix(prefix) {
         Some("UNSPECIFIED") | None => "unknown".to_owned(),
         Some(name) => name.to_lowercase().replace('_', "-"),

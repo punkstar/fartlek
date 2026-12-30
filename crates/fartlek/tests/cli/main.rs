@@ -10,6 +10,7 @@ mod completions;
 mod daemon;
 mod errors;
 mod following;
+mod jobs;
 mod logs;
 mod operations;
 mod output;

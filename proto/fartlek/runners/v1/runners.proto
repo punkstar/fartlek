@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package fartlek.runners.v1;
 
+import "fartlek/runners/v1/job.proto";
 import "fartlek/runners/v1/runner.proto";
 import "fartlek/runners/v1/secret.proto";
 import "google/protobuf/timestamp.proto";
@@ -53,6 +54,14 @@ service RunnersService {
   //
   // Fails with REASON_NO_SUCH_RUNNER if there is none.
   rpc ReadLog(ReadLogRequest) returns (stream ReadLogResponse);
+
+  // The jobs that runners said they ran, the one that started last first. A job is kept for 90 days
+  // after its end, also when its runner is removed. The stream ends with the last of them. To hear
+  // of new ones, watch the runners: one's state changes whenever its job does.
+  //
+  // This is what the runners printed, and not what GitHub knows. A job can make its own runner's
+  // part of it wrong.
+  rpc ListJobs(ListJobsRequest) returns (stream ListJobsResponse);
 }
 
 message ListRunnersRequest {}
@@ -145,4 +154,21 @@ message LogPiece {
 
   // Whether the line goes on in the next piece.
   bool continues = 3;
+}
+
+// Each part that is left out leaves out no jobs.
+message ListJobsRequest {
+  // The names of runners. One that there is not has no jobs, unless there was one.
+  repeated string runners = 1;
+
+  // Jobs that started at this time or later.
+  google.protobuf.Timestamp since = 2;
+
+  // Jobs that ended in one of these ways. One that still runs has not ended in any.
+  repeated JobResult results = 3;
+}
+
+message ListJobsResponse {
+  // Some of them, and at least one. The next message goes on from there.
+  repeated Job jobs = 1;
 }

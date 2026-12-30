@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/jobs.rs
+expression: "daemon.run(&[\"jobs\", \"--result\", \"bad\"])"
+---
+$ fartlek jobs --result bad
+exit code 2
+--- standard output: nothing
+--- standard error
+error: invalid value 'bad' for '--result <RESULT>'
+  [possible values: succeeded, succeeded-with-issues, failed, canceled, skipped, abandoned, unknown]
+
+For more information, try '--help'.
