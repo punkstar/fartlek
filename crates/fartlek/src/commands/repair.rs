@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use clap::Args;
+use fartlek_api::daemon::v1::Reason;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::{RepairRunnerRequest, Secret};
 use fartlek_github::Listed;
@@ -15,7 +16,7 @@ use crate::github::{self, Connection};
 use crate::operation::{self, WaitArgs};
 use crate::output::{Output, ResultArgs};
 use crate::registration::Registration;
-use crate::runners::{self, Entry};
+use crate::runners::{self, Entry, NOBODY, NamesArgs};
 
 /// How long the daemon gets to say whether a runner can be repaired, or to begin with it. It may first
 /// have to end a stop that waits for a job.
@@ -23,9 +24,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Args)]
 pub struct RepairArgs {
-    /// The runners to repair.
-    #[arg(required = true, value_name = "NAME")]
-    names: Vec<String>,
+    #[command(flatten)]
+    names: NamesArgs,
 
     /// Take the name over if GitHub has a runner that is called this and that something else
     /// registered. It asks first.
@@ -52,15 +52,36 @@ pub struct RepairArgs {
 pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
     let all = runners::list(&client).await?;
-    let names = runners::all_named(&all, &args.names)?;
+    let mut names = args.names.pick(&all)?;
+    if names.is_empty() && !args.dry_run.dry_run {
+        return operation::nothing_to_do(output, &args.result, NOBODY);
+    }
+    // Nobody is asked about something that cannot be done. One that was named only together with others
+    // need not be repaired.
+    let mut needed = vec![];
+    for name in names {
+        let alone = args.names.names_alone(&name);
+        match may_repair(&client, &name, args.now).await? {
+            Ok(()) => needed.push(name),
+            Err(failure) if alone => return Err(failure),
+            Err(failure) => output.detail(&format!("Leaving `{name}`, because {}.", failure.why)),
+        }
+    }
+    names = needed;
+    if names.is_empty() {
+        if args.dry_run.dry_run {
+            return show_changes(output, &args.result, &[]);
+        }
+        let why =
+            "None of these runners can or has to be repaired. `fartlek ls` shows how they are.";
+        return operation::nothing_to_do(output, &args.result, why);
+    }
     let what = match &names[..] {
         [name] => repairing(name),
         names => format!("repair {} runners", names.len()),
     };
-    // Nobody is asked about something that cannot be done.
     let mut repairs = vec![];
     for name in &names {
-        check(&client, name, args.now).await?;
         let runner = runners::named(&all, name)?;
         let registration = Registration::of(runner, &repairing(name))?;
         repairs.push((runner, registration));
@@ -89,7 +110,8 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> R
         .iter()
         .map(|(runner, registration)| repairer.start(runner, registration));
     let (wait, result) = (&args.wait, &args.result);
-    let ended = operation::run_each(output, &client, wait, result, "repair", starts).await;
+    let ended =
+        operation::run_each_with_token(output, &client, wait, result, "repair", starts).await;
     let warned = runners::warn_of_blocked(output, &client, &names).await;
     ended.and(warned)
 }
@@ -100,6 +122,16 @@ fn repairing(name: &str) -> String {
 
 /// Has the daemon say whether it would repair a runner now.
 async fn check(client: &Client, name: &str, now: bool) -> Result<(), Failure> {
+    may_repair(client, name, now).await?
+}
+
+/// The same. The inner failure is that nothing is wrong with the runner, or that something else is being
+/// done to it.
+async fn may_repair(
+    client: &Client,
+    name: &str,
+    now: bool,
+) -> Result<Result<(), Failure>, Failure> {
     let what = repairing(name);
     let request = RepairRunnerRequest {
         name: name.to_owned(),
@@ -110,8 +142,16 @@ async fn check(client: &Client, name: &str, now: bool) -> Result<(), Failure> {
     let mut daemon = RunnersServiceClient::new(client.channel.clone());
     let checked = tokio::time::timeout(PATIENCE, daemon.repair_runner(request)).await;
     let checked = checked.map_err(|_| daemon::no_answer(&what, PATIENCE))?;
-    checked.map_err(|status| daemon::failure(&what, &status))?;
-    Ok(())
+    match checked {
+        Ok(_) => Ok(Ok(())),
+        Err(status) => {
+            let failure = daemon::failure(&what, &status);
+            match daemon::reason(&status) {
+                Some(Reason::RunnerNotReady) => Ok(Err(failure)),
+                _ => Err(failure),
+            }
+        }
+    }
 }
 
 struct Repairer<'a> {

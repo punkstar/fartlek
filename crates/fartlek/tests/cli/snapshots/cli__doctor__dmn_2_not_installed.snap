@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/doctor.rs
+expression: machine.named(&absent)
+---
+$ fartlek doctor --simulate --dir [DIR]
+exit code 5
+--- standard output
+DMN-2: The daemon cannot be reached, because it is not installed. Nobody can add, change or remove runners without it. Install it with `fartlek daemon install --simulate --dir [DIR]`.
+
+Nothing of Fartlek's is left on this machine: no service, no program and no user that it made.
+--- standard error
+error: Could not say that all is well, because 1 thing needs attention.
+  `fartlek doctor` lists each of them, with what to do.

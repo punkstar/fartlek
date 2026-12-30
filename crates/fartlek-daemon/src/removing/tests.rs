@@ -70,7 +70,13 @@ impl Daemon {
     }
 
     pub async fn look_at_removal(&self, now: bool) -> Result<Arc<Runner>, Problem> {
-        self.remover.check(&self.operations, "web", now).await
+        self.look_at(now, false).await
+    }
+
+    async fn look_at(&self, now: bool, leave_data: bool) -> Result<Arc<Runner>, Problem> {
+        self.remover
+            .check(&self.operations, "web", now, leave_data)
+            .await
     }
 
     async fn ask(&self, registrations: u32, now: bool, mode: Mode) -> Result<u64, Problem> {
@@ -78,10 +84,27 @@ impl Daemon {
             registrations,
             now,
             mode,
+            leave_data: false,
         };
+        self.ask_as(removal).await
+    }
+
+    async fn ask_as(&self, removal: Removal) -> Result<u64, Problem> {
         self.remover
             .start(&self.operations, "web", removal, nick())
             .await
+    }
+
+    /// Asks for the runner to go and its files to stay (STO-26).
+    async fn ask_to_leave_data(&self, mode: Mode) -> Result<u64, Problem> {
+        self.look_at(false, true).await?;
+        self.ask_as(Removal {
+            registrations: self.runner().registrations,
+            now: false,
+            mode,
+            leave_data: true,
+        })
+        .await
     }
 
     /// Asks for the runner's removal without looking first.
@@ -514,6 +537,7 @@ async fn run_44_a_step_that_took_effect_does_nothing_the_second_time() {
     let request = Request {
         name: "web".to_owned(),
         mode: StoredMode::Confirmed,
+        leave_data: false,
     };
     let name = RunnerName::parse("web").unwrap();
     let removing = daemon.remover.removing(name, request);
@@ -699,6 +723,174 @@ fn change_ci(machine: &FakePlatform, change: fn(&mut User)) {
     let mut ci = users.find(|user| user.name == "ci").unwrap();
     change(&mut ci);
     machine.put_user(ci);
+}
+
+/// What is at its path once a volume is lost: nothing, or what would be deleted in its place.
+fn lose_volume(machine: &Machine, something_there: bool) {
+    machine.unplug();
+    if something_there {
+        for dir in [machine.runner_dir(), machine.log_dir()] {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("theirs"), "").unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn sto_26_sto_21_without_its_volume_a_runner_goes_and_no_file_is_touched() {
+    for mode in WAYS {
+        for something_there in [false, true] {
+            let how = format!("{mode:?}, {something_there}");
+            let (machine, daemon) = machine_with_runner(Run::Running).await;
+            // Nothing it wrote was ever read, so nobody knows yet where its log begins.
+            fs::write(machine.log_dir().join("left"), "").unwrap();
+            prepare(&machine, mode);
+            lose_volume(&machine, something_there);
+            let (files, ran) = (machine.everything(), machine.fake.ran());
+
+            let id = daemon.ask_to_leave_data(mode).await.unwrap();
+            let ended = daemon.end(id).await;
+
+            assert_eq!(ended.state, OperationState::Succeeded, "{how}: {ended:?}");
+            // What is left out has no other name instead.
+            assert_eq!(steps(&ended), [STOP, RECORD], "{how}");
+            assert!(!daemon.is_there(), "{how}");
+            assert_eq!(machine.fake.service(&web()), None, "{how}");
+            let stored = daemon.remover.runners.store().runners().await.unwrap();
+            assert_eq!(stored, [], "{how}");
+            daemon.look().await;
+            assert_eq!(machine.everything(), files, "{how}");
+            assert_eq!(machine.fake.ran(), ran, "{how}");
+            assert_eq!(machine.is_on_github(), mode == Mode::Local, "{how}");
+        }
+    }
+}
+
+/// Then nothing has to be left behind, and the message names the command that leaves nothing. Without
+/// the volume it is the other way round.
+#[tokio::test]
+async fn sto_26_data_is_left_only_while_the_storage_root_is_not_there() {
+    let (machine, daemon) = machine_with_runner(Run::Running).await;
+    let before = (daemon.runner(), machine.everything());
+    let leave = Removal {
+        registrations: 1,
+        now: true,
+        mode: Mode::Local,
+        leave_data: true,
+    };
+    for refused in [
+        daemon.look_at(true, true).await.map(drop),
+        daemon.ask_as(leave).await.map(drop),
+    ] {
+        let Err(Problem::StorageAvailable(command)) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(command, "fartlek rm web");
+    }
+    assert_eq!((daemon.runner(), machine.everything()), before);
+
+    machine.unplug();
+    for refused in [
+        daemon.look_at_removal(true).await.map(drop),
+        daemon.ask_to_remove(true).await.map(drop),
+    ] {
+        let Err(Problem::StorageUnavailable(unavailable)) = refused else {
+            panic!("{refused:?}");
+        };
+        let next = unavailable.next;
+        assert!(next.contains("`fartlek rm web --leave-data`"), "{next}");
+    }
+}
+
+/// Fails each call that it makes, and kills the daemon at each. The same command finishes it.
+#[tokio::test]
+async fn sto_26_run_66_wherever_it_stops_the_same_command_finishes_it() {
+    for dies in [false, true] {
+        for when in [At::Before, At::After] {
+            let mut stopped = 0;
+            for calls in 0.. {
+                let how = format!("dies: {dies}, {when:?} call {calls}");
+                let (machine, daemon) = machine_with_runner(Run::Running).await;
+                machine.unplug();
+                // As its owner would see it, before the look that comes with that.
+                daemon.storage.check().await.unwrap_err();
+                let files = machine.everything();
+                let mut reached = None;
+                let untouched;
+                match dies {
+                    true => reached = Some(machine.fake.hang_after_calls(calls, when)),
+                    false => machine.fake.fail_after_calls(calls, when),
+                }
+                let id = daemon.ask_to_leave_data(Mode::Local).await.unwrap();
+                let daemon = match reached {
+                    None => {
+                        daemon.end(id).await;
+                        untouched = machine.fake.forget_countdown();
+                        daemon
+                    }
+                    Some(reached) => {
+                        let died = tokio::select! {
+                            reached = reached => reached.is_ok(),
+                            _ = daemon.end(id) => false,
+                        };
+                        daemon.die().await;
+                        untouched = machine.fake.forget_countdown();
+                        let next = machine.daemon().await;
+                        // It goes on by itself, and knows that the files are to stay.
+                        next.end(id).await;
+                        assert!(!next.is_there(), "{how}");
+                        stopped += usize::from(died);
+                        next
+                    }
+                };
+                if daemon.is_there() {
+                    stopped += 1;
+                    assert_eq!(*daemon.runner().state(), State::Removing, "{how}");
+                    let id = daemon.ask_to_leave_data(Mode::Local).await.unwrap();
+                    let ended = daemon.end(id).await;
+                    assert_eq!(ended.state, OperationState::Succeeded, "{how}");
+                }
+                assert!(!daemon.is_there(), "{how}");
+                assert_eq!(machine.fake.service(&web()), None, "{how}");
+                assert_eq!(machine.everything(), files, "{how}");
+                if untouched {
+                    break;
+                }
+            }
+            // Or the loop looked at too little.
+            assert!(stopped >= 1, "dies: {dies}, {when:?}");
+        }
+    }
+}
+
+/// An ordinary removal had begun when the volume was lost. Its message names the way out.
+#[tokio::test]
+async fn sto_26_run_97_a_removal_that_lost_its_volume_is_finished_without_it() {
+    let (machine, daemon) = machine_with_runner(Run::Running).await;
+    machine.fake.fail_next(Call::RemoveDirectory);
+    assert_eq!(
+        daemon.remove(&machine).await.failed_step.as_deref(),
+        Some(DIR)
+    );
+    let data = machine.data();
+    machine.fake.act_after_calls(0, At::Before, move |fake| {
+        fake.take_volume_away(&data).unwrap();
+    });
+    let id = daemon.ask(1, false, Mode::Confirmed).await.unwrap();
+    let failure = daemon.end(id).await.failure.expect("it needs its volume");
+    let next = failure.next;
+    assert!(next.contains("`fartlek rm web --leave-data`"), "{next}");
+    let id = daemon.ask_to_leave_data(Mode::Confirmed).await.unwrap();
+    assert_eq!(daemon.end(id).await.state, OperationState::Succeeded);
+    assert!(!daemon.is_there());
+}
+
+/// An older daemon stored no more than this, and it meant that the files go.
+#[test]
+fn dmn_42_sto_26_a_stored_removal_deletes_the_files_unless_it_says_otherwise() {
+    let old = r#"{"name":"web","mode":"local"}"#;
+    let request: Request = serde_json::from_str(old).unwrap();
+    assert!(!request.leave_data);
 }
 
 /// The names of the steps and the modes are the model's.
