@@ -32,6 +32,8 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 getrandom = "0.4.4"
 http = "1"
 insta = { version = "1.49.0", default-features = false }
+# Points at a mistake in a file. Without what it would find out about the terminal by itself.
+miette = { version = "7.6.0", default-features = false, features = ["fancy-no-syscall"] }
 prost = "0.14.6"
 prost-types = "0.14.6"
 protoc-bin-vendored = "3.3.0"

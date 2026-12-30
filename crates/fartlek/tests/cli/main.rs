@@ -7,6 +7,7 @@ mod accounts;
 mod adding;
 mod auth;
 mod completions;
+mod config;
 mod daemon;
 mod delights;
 mod doctor;

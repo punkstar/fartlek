@@ -1,0 +1,18 @@
+---
+source: crates/fartlek/tests/cli/config.rs
+expression: shown
+---
+$ fartlek plan
+exit code 0
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Create
+  runner web: for pretend-person/app; as the account `ci`
+
+Not possible
+  runner gone, because GitHub shows this token no repository pretend-person/gone. Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
+
+1 to create.
+Nothing was changed. To do it, run `fartlek apply`.
+--- standard error: nothing

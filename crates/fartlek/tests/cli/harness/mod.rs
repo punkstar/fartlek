@@ -96,6 +96,12 @@ impl Fartlek {
         self
     }
 
+    /// Runs it in this directory.
+    pub fn in_dir(mut self, dir: &Path) -> Self {
+        self.command.current_dir(dir);
+        self
+    }
+
     /// Gives it this on standard input, and nothing after it.
     pub fn stdin(mut self, input: &str) -> Self {
         self.command.stdin(Stdio::piped());

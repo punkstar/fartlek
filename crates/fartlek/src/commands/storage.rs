@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use fartlek_api::storage::v1::InitStorageRequest;
+use fartlek_core::storage::StorageRoot;
 use serde::Serialize;
 
 use crate::accounts::answer_within;
@@ -123,7 +124,7 @@ async fn status(output: &Output, client: &Client, args: &StatusArgs) -> Result<(
 }
 
 async fn init(output: &Output, client: &Client, args: &InitArgs) -> Result<(), Failure> {
-    let what = format!("make {} the storage root", args.path.display());
+    let what = making(&args.path.display().to_string());
     let path = args.path.to_str().ok_or_else(|| Failure {
         exit: Exit::WrongCommandLine,
         what: what.clone(),
@@ -157,6 +158,18 @@ async fn init(output: &Output, client: &Client, args: &InitArgs) -> Result<(), F
         text += &format!(" {previous} was left as it is.");
     }
     output.outcome(&args.result, &chosen, &text)
+}
+
+/// Has the daemon say what `fartlek storage init` would do with this directory, for a command that chooses
+/// it. If the daemon would refuse it, this fails and says why. Also returns what to warn of.
+pub async fn would(client: &Client, root: &StorageRoot) -> Result<(Change, Vec<String>), Failure> {
+    let path = root.path().to_string_lossy();
+    let (would, warnings) = ask(client, &making(&path), &path, true).await?;
+    Ok((change(&would), warnings))
+}
+
+fn making(path: &str) -> String {
+    format!("make {path} the storage root")
 }
 
 /// Has the daemon choose the storage root, or say what would come of it.

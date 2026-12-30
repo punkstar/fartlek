@@ -15,6 +15,7 @@ mod ask;
 mod checklist;
 mod commands;
 mod completion;
+mod config;
 mod daemon;
 mod failure;
 mod findings;
@@ -41,6 +42,7 @@ use commands::jobs::{self, JobsArgs};
 use commands::label::{self, LabelArgs};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
+use commands::plan::{self, PlanArgs};
 use commands::pretend::{self, PretendArgs};
 use commands::pretend_volume::{self, PretendVolumeArgs};
 use commands::repair::{self, RepairArgs};
@@ -94,6 +96,8 @@ enum Command {
     Logs(LogsArgs),
     /// Show the jobs that runners have run.
     Jobs(JobsArgs),
+    /// Show what would make this machine as `fartlek.toml` says.
+    Plan(PlanArgs),
     /// Follow an operation until it has ended, and show its result.
     Follow(FollowArgs),
     /// Try following an operation that does nothing.
@@ -317,6 +321,9 @@ fn main() -> ExitCode {
         Some(Command::Jobs(args)) => {
             wait_for(jobs::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Plan(args)) => {
+            wait_for(plan::run(&output, cli.global.socket.as_deref(), args))
+        }
         Some(Command::Follow(args)) => {
             wait_for(follow::run(&output, cli.global.socket.as_deref(), args))
         }
@@ -451,11 +458,12 @@ mod tests {
     /// added here, and any other has to accept `--dry-run`.
     #[test]
     fn cli_22_every_command_that_changes_something_can_say_what_it_would_do() {
-        const CHANGE_NOTHING: [&str; 13] = [
+        const CHANGE_NOTHING: [&str; 14] = [
             "ls",
             "status",
             "logs",
             "jobs",
+            "plan",
             "follow",
             "version",
             "completions",

@@ -240,6 +240,12 @@ impl Output {
         *exit
     }
 
+    /// Prints what is wrong with a file, even with `--quiet`, before [`fail`](Self::fail) says what comes
+    /// of it. Only `config.rs` calls this, and has made the text safe to print.
+    pub fn mistakes(&self, text: &str) {
+        let _ = io::stderr().write_all(text.as_bytes());
+    }
+
     /// Prints what the argument parser has to say. That is help or the version if it was
     /// asked for, and otherwise what is wrong with the command line, with `secrets` left out. Only
     /// `main` calls this.
