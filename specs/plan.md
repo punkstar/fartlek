@@ -1094,7 +1094,7 @@ Built against simulation mode. Can start once F-013 has merged.
 
 ### F-065 Adding a runner
 - **Rules:** TUI-40 to TUI-43. **Depends on:** F-061, F-050.
-- **PR:** #122
+- **PR:** #122, #123
 
 ### F-066 Doctor and the palette
 - **Rules:** TUI-60, TUI-71, TUI-24. **Depends on:** F-061, F-055, F-073, P-15.

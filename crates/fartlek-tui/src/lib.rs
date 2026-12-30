@@ -46,6 +46,6 @@ mod wishes;
 pub use adding::{Checked, Targets};
 pub use app::{App, Message};
 pub use machine::{SignIn, Trouble};
-pub use orders::{Begun, Deed, Errand};
+pub use orders::{Begun, Deed, Errand, NewRunner};
 pub use outside::{Outside, Reached};
 pub use run::{Options, run};

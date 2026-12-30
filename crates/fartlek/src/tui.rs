@@ -120,6 +120,7 @@ impl Outside for Program {
                     Err(failure) => Err(failure),
                 }
             }
+            Deed::Add(new) => add::start_one(&self.output, &client(daemon), &name, new).await,
             Deed::Label(labels) => {
                 let client = client(daemon);
                 let set = label::set_one(&self.output, &client, &name, labels).await;
