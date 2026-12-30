@@ -4,11 +4,15 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRunnerRequest};
-use fartlek_tui::{Deed, Errand, Options, Outside, Reached, SignIn, Trouble};
+use fartlek_core::Target;
+use fartlek_tui::{
+    Begun, Checked, Deed, Errand, Options, Outside, Reached, SignIn, Targets, Trouble,
+};
 use tonic::Status;
 
 use crate::commands::rm::{How, Remover};
 use crate::commands::running::{restart_one, start_one, stop_one};
+use crate::commands::{add, label};
 use crate::daemon::{self, Client, Machine};
 use crate::failure::{Exit, Failure};
 use crate::github;
@@ -72,11 +76,11 @@ impl Outside for Program {
         }
     }
 
-    async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<u64, Trouble> {
+    async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<Begun, Trouble> {
         let channel = daemon.channel.clone();
         let name = errand.runner.clone();
         let what = |verb| format!("{verb} the runner `{name}`");
-        let started = match errand.deed {
+        let started = match &errand.deed {
             Deed::Start => {
                 let what = what("start");
                 let request = StartRunnerRequest {
@@ -85,7 +89,7 @@ impl Outside for Program {
                 };
                 operation::started(what, start_one(channel, request)).await
             }
-            Deed::Stop { now } => {
+            &Deed::Stop { now } => {
                 let what = what("stop");
                 let request = StopRunnerRequest {
                     name,
@@ -94,7 +98,7 @@ impl Outside for Program {
                 };
                 operation::started(what, stop_one(channel, request)).await
             }
-            Deed::Restart { now } => {
+            &Deed::Restart { now } => {
                 let what = what("restart");
                 let request = RestartRunnerRequest {
                     name,
@@ -103,7 +107,7 @@ impl Outside for Program {
                 };
                 operation::started(what, restart_one(channel, request)).await
             }
-            Deed::Remove { now } => {
+            &Deed::Remove { now } => {
                 let client = client(daemon);
                 let how = How {
                     now,
@@ -116,8 +120,14 @@ impl Outside for Program {
                     Err(failure) => Err(failure),
                 }
             }
+            Deed::Add(new) => add::start_one(&self.output, &client(daemon), &name, new).await,
+            Deed::Label(labels) => {
+                let client = client(daemon);
+                let set = label::set_one(&self.output, &client, &name, labels).await;
+                return set.map(|()| Begun::Done).map_err(trouble);
+            }
         };
-        started.map_err(trouble)
+        started.map(Begun::Operation).map_err(trouble)
     }
 
     async fn look_at_removal(
@@ -138,6 +148,34 @@ impl Outside for Program {
             steps.push(look.steps(how));
         }
         Ok(steps)
+    }
+
+    async fn targets(&self, daemon: &Reached) -> Result<Targets, Trouble> {
+        const WHAT: &str = "list what you can add a runner for";
+        let found = async {
+            let connection = github::connect(&self.output, Some(&client(daemon)), WHAT).await?;
+            connection.targets(WHAT).await
+        };
+        let found = found.await.map_err(trouble)?;
+        Ok(Targets {
+            names: [found.organisations, found.repositories].concat(),
+            no_organisations: found.no_organisations,
+        })
+    }
+
+    async fn check_target(&self, daemon: &Reached, target: &str) -> Result<Checked, Trouble> {
+        let what = format!("add a runner for {target}");
+        let checked = async {
+            let target = Target::parse(target);
+            let target = target.map_err(|invalid| Failure::invalid(&what, invalid))?;
+            let connection = github::connect(&self.output, Some(&client(daemon)), &what).await?;
+            let target = connection.github.check(&target).await;
+            let target = target.map_err(|error| connection.failure(&what, &error))?;
+            let taken = add::names_on_github(&connection, &what, &target).await?;
+            let target = target.to_string();
+            Ok(Checked { target, taken })
+        };
+        checked.await.map_err(trouble)
     }
 
     fn explain(&self, what: &str, status: &Status) -> Trouble {

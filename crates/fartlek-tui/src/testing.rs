@@ -34,7 +34,7 @@ use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Modifier};
 
 use crate::wishes::Answer;
-use crate::{App, Deed, Message, SignIn, Trouble};
+use crate::{App, Begun, Checked, Deed, Message, SignIn, Trouble};
 
 /// When every test begins.
 pub fn start() -> SystemTime {
@@ -89,7 +89,7 @@ impl Screen {
     }
 
     /// Presses keys, one after the other: `"j j ctrl-c"`. Those without a letter are `up`, `down`,
-    /// `home`, `end`, `enter`, `esc`, `space`, `backspace`, `tab` and `shift-tab`.
+    /// `left`, `right`, `home`, `end`, `enter`, `esc`, `space`, `backspace`, `tab` and `shift-tab`.
     pub fn press(&mut self, keys: &str) {
         for name in keys.split_whitespace() {
             self.report(Event::Key(key(name)));
@@ -146,14 +146,14 @@ impl Screen {
         })));
     }
 
-    /// Has the daemon answer what is wished for: the jobs, or the log.
+    /// Has the daemon answer what is wished for.
     pub fn answer(&mut self, answer: Answer) {
-        let [jobs, log, removal] = self.app.wishes();
+        let [jobs, log, github] = self.app.wishes();
         let wish = match answer {
             Answer::LogBegins | Answer::Log(_) | Answer::LogEnds => log,
             Answer::Jobs(_) => jobs,
-            Answer::Removal(_) => removal,
-            Answer::Trouble(_) => removal.or(jobs).or(log),
+            Answer::Removal(_) | Answer::Targets(_) | Answer::Checked(_) => github,
+            Answer::Trouble(_) => github.or(jobs).or(log),
         };
         let wish = wish.expect("a wish");
         self.tell(Message::Answered { wish, answer });
@@ -167,7 +167,13 @@ impl Screen {
 
     /// Has the daemon answer an errand with the number of an operation.
     pub fn begin(&mut self, errand: u64, operation: u64) {
-        let answer = Ok(operation);
+        let answer = Ok(Begun::Operation(operation));
+        self.tell(Message::CameBack { errand, answer });
+    }
+
+    /// Has an errand come back with everything done.
+    pub fn finish(&mut self, errand: u64) {
+        let answer = Ok(Begun::Done);
         self.tell(Message::CameBack { errand, answer });
     }
 
@@ -175,6 +181,16 @@ impl Screen {
     pub fn refuse(&mut self, errand: u64, trouble: Trouble) {
         let answer = Err(trouble);
         self.tell(Message::CameBack { errand, answer });
+    }
+
+    /// Chooses this target from a list that has it, and has GitHub agree.
+    pub fn answer_check(&mut self, target: &str) {
+        self.type_in(target);
+        self.press("enter");
+        self.answer(Answer::Checked(Checked {
+            target: target.to_owned(),
+            taken: vec![],
+        }));
     }
 
     /// Has the daemon answer, say that all is well, and list these runners.
@@ -330,6 +346,8 @@ fn key(name: &str) -> KeyEvent {
     let code = match name {
         "up" => KeyCode::Up,
         "down" => KeyCode::Down,
+        "left" => KeyCode::Left,
+        "right" => KeyCode::Right,
         "home" => KeyCode::Home,
         "end" => KeyCode::End,
         "enter" => KeyCode::Enter,

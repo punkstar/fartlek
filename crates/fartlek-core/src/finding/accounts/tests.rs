@@ -223,13 +223,18 @@ fn acc_45_a_runner_whose_directory_belongs_to_another_id_is_found() {
         // It is not refused (RUN-49).
         assert_eq!(web[0].check_repair(Some(503), false), Ok(()));
     }
-    let job = "build".to_owned();
+    let job = Some("build".to_owned());
     let web = [runner("web", "acme/web", "ci", State::Busy { job })];
     let finding = only(findings(&[(&ci, user(503))], &web), "ACC-45");
     let command = finding.command.unwrap();
     assert_eq!(command, "fartlek repair web --now");
     assert!(finding.next.contains(&command), "{}", finding.next);
     assert!(finding.next.contains("`build`"), "{}", finding.next);
+    // Nobody knows whether it runs a job, so this is refused without `--now` as well (RUN-99).
+    let web = [runner("web", "acme/web", "ci", State::Busy { job: None })];
+    let finding = only(findings(&[(&ci, user(503))], &web), "ACC-45");
+    assert_eq!(finding.command.as_deref(), Some("fartlek repair web --now"));
+    assert!(web[0].check_repair(Some(503), false).is_err());
     // One that never had a directory, or that has it made or deleted now.
     let mut without = runner("web", "acme/web", "ci", failed);
     without.uid = None;

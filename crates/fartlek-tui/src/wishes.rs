@@ -16,7 +16,7 @@ use tonic::Status;
 use tonic::transport::Channel;
 
 use crate::outside::{AGAIN, Outside, Reached};
-use crate::{Message, Trouble};
+use crate::{Checked, Message, Targets, Trouble};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wish {
@@ -42,9 +42,13 @@ pub enum Wish {
         /// Tells a wish from an earlier one for the same.
         turn: u64,
     },
+    /// What the person can add runners for, once.
+    Targets { turn: u64 },
+    /// Whether the person can add runners for this, once.
+    Target { target: String, turn: u64 },
 }
 
-/// What a view wishes for, at most one of each kind: the jobs, the log, and what removing means. Asking for
+/// What a view wishes for, at most one of each kind: the jobs, the log, and something of GitHub. Asking for
 /// one does not end the others.
 pub type Wishes = [Option<Wish>; 3];
 
@@ -60,7 +64,10 @@ pub enum Answer {
     LogEnds,
     /// For each runner, what removing it means, step by step.
     Removal(Vec<Vec<String>>),
-    /// It did not work. It is tried again, unless it was about removing.
+    Targets(Targets),
+    /// The person can.
+    Checked(Checked),
+    /// It did not work. It is tried again, unless GitHub was asked.
     Trouble(Trouble),
 }
 
@@ -108,6 +115,14 @@ async fn grant(outside: &dyn Outside, daemon: &Reached, wish: &Wish, tell: &Send
     let channel = &daemon.channel;
     loop {
         let (what, status) = match wish {
+            Wish::Targets { .. } => {
+                let found = outside.targets(daemon).await;
+                return say(found.map_or_else(Answer::Trouble, Answer::Targets)).await;
+            }
+            Wish::Target { target, .. } => {
+                let checked = outside.check_target(daemon, target).await;
+                return say(checked.map_or_else(Answer::Trouble, Answer::Checked)).await;
+            }
             // What is wrong with GitHub, or with who asks, does not pass in a second. The person asks again.
             Wish::Removal { runners, .. } => {
                 let seen = outside.look_at_removal(daemon, runners).await;

@@ -76,10 +76,10 @@ expression: "both(|_| {})"
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│          Enter open · l logs · a add · s start/stop · r restart · d remove · Space select · / filter · ? help · q quit │
+│          Enter open · l logs · a add · s start/stop · r restart · d remove · L labels · Space select · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹?›  dim ‹ · ›  dim ‹?›
  2  dim ‹─…›
  4  blue ‹⠋›
 39  dim ‹─…›
-40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹L›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

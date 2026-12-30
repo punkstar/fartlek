@@ -172,7 +172,7 @@ impl Remover {
     /// The runner, if no job of it stands in the way (RUN-65), after the last that it printed.
     async fn idle_enough(&self, name: &RunnerName, now: bool) -> Result<Arc<Runner>, Problem> {
         if self.find(name.as_str())?.is_live() {
-            self.services.listener().listen(name).await;
+            self.services.listener().listen_to_the_end(name).await;
         }
         let runner = self.find(name.as_str())?;
         runner.check_removal(now)?;

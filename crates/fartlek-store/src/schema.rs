@@ -25,6 +25,8 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009_managed_accounts.sql"),
     include_str!("../migrations/0010_account_path.sql"),
     include_str!("../migrations/0011_storage.sql"),
+    include_str!("../migrations/0012_missed_output.sql"),
+    include_str!("../migrations/0013_storage_losses.sql"),
 ];
 
 pub fn version(connection: &Connection) -> rusqlite::Result<u32> {

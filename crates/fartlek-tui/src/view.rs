@@ -11,13 +11,14 @@ use ratatui::text::Line;
 
 use crate::keys::{Key, Shown};
 use crate::machine::Machine;
-use crate::orders::{About, Order};
+use crate::orders::{About, Order, Orders};
 use crate::wishes::{Answer, Wish, Wishes};
 
 /// What a view can know beside its own state.
 #[derive(Clone, Copy)]
 pub struct Context<'a> {
     pub machine: &'a Machine,
+    pub orders: &'a Orders,
     /// The only clock there is.
     pub now: SystemTime,
     /// The part of the window that is the view's own.
@@ -83,6 +84,14 @@ pub trait View {
     fn is_question(&self) -> bool {
         false
     }
+
+    /// Whether it is done, and is to be left by itself. The dashboard then goes to this runner.
+    fn is_over(&self) -> Option<&str> {
+        None
+    }
+
+    /// Makes this runner the current one, if it has one.
+    fn choose(&mut self, _runner: &str) {}
 
     /// What stands at the bottom, left of the keys.
     fn status(&self, _cx: Context) -> Line<'static> {

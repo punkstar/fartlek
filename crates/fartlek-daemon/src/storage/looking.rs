@@ -5,14 +5,14 @@
 //! 10 seconds, and before anything is done that needs it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use fartlek_core::storage::{Marker, StorageRecord, StorageRoot, Unavailable, Volume, if_lost};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-use super::{Storage, read_marker};
+use super::{Inner, Losses, Storage, read_marker};
 use crate::hub::Hub;
 use crate::operations::Operations;
 use crate::problem::Problem;
@@ -54,6 +54,12 @@ impl Found {
     }
 }
 
+impl Inner {
+    fn losses(&self) -> MutexGuard<'_, Losses> {
+        self.losses.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl Storage {
     /// How it was the last time that somebody looked.
     pub fn last_seen(&self) -> Arc<Found> {
@@ -64,6 +70,11 @@ impl Storage {
     /// Whether it is there, as far as anybody has seen. It asks nobody.
     pub fn is_available(&self) -> bool {
         self.last_seen().availability().is_ok()
+    }
+
+    /// How often it has gone, as far as anybody has seen, also before this daemon started (STO-24).
+    pub fn losses(&self) -> u32 {
+        self.0.losses().count
     }
 
     /// Whether it is there now, for what cannot wait. Nobody is told what comes of it.
@@ -118,6 +129,9 @@ impl Storage {
     /// Looks for the first time.
     pub(super) async fn look_first(&self) {
         if let Err(Unavailable { why, next }) = self.look().await.availability() {
+            // Whoever ran before this daemon did may have been running when it went. One time too
+            // many does no harm, because nothing was started without it.
+            self.has_gone(true).await;
             // It is no error, and no warning either: a volume can take its time (STO-25).
             tracing::info!(why, "Waiting for the storage root. {next}");
         }
@@ -174,11 +188,38 @@ impl Storage {
             }
             Err(_) => None,
         };
-        self.store(Found {
+        let found = Found {
             record: record.clone(),
             marker,
             volume,
-        })
+        };
+        // Written down before anybody can act on it, or find it there again.
+        self.has_gone(before.availability().is_ok() && found.availability().is_err())
+            .await;
+        self.store(found)
+    }
+
+    /// Counts one time more that it has gone, if it `has`. What could not be stored is stored at the
+    /// next look.
+    async fn has_gone(&self, has: bool) {
+        let Losses { count, is_stored } = {
+            let mut losses = self.0.losses();
+            if has {
+                losses.count = losses.count.wrapping_add(1);
+                losses.is_stored = false;
+            }
+            *losses
+        };
+        if is_stored {
+            return;
+        }
+        match self.0.store.save_storage_losses(count).await {
+            Ok(()) => {
+                let mut losses = self.0.losses();
+                losses.is_stored = losses.count == count;
+            }
+            Err(error) => tracing::error!("Could not write down that the storage went. {error}"),
+        }
     }
 
     fn store(&self, found: Found) -> Arc<Found> {

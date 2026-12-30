@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/missed.rs
+expression: "dry_run(&[\"rm\", \"web\", \"--now\"])"
+---
+$ fartlek rm web --now --dry-run
+exit code 0
+--- standard output
+This would remove the runner `web`:
+  - end whatever it is doing, which may be a job: part of what it printed was missed
+  - leave GitHub alone, which does not list it for pretend-person/app any more
+  - delete its service, its log, and its directory with all that its jobs left there
+Nothing was changed.
+--- standard error: nothing

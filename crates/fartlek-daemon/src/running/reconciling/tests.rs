@@ -82,7 +82,7 @@ async fn run_40_the_cases_are_the_model_s() {
         State::Idle,
         busy("a"),
         State::Draining {
-            job: "a".to_owned(),
+            job: Some("a".to_owned()),
         },
         State::Removing,
     ];

@@ -34,6 +34,13 @@ service AccountsService {
   // Fails with REASON_NO_SUCH_ACCOUNT if there is none.
   rpc SetAccountPath(SetAccountPathRequest) returns (SetAccountPathResponse);
 
+  // Says whether SetAccountPath would work now, and changes nothing. It is a call of its own because
+  // a daemon that does not know it must not take it for the other one.
+  //
+  // Fails as SetAccountPath would, also with REASON_OPERATION_IN_PROGRESS while something else is
+  // changing the account.
+  rpc CheckAccountPath(CheckAccountPathRequest) returns (CheckAccountPathResponse);
+
   // Starts to create a managed account: a user that Fartlek makes, and its home. If there is one with
   // this name already, whatever is missing of it is made, and nothing else happens. If that one was
   // half deleted, the rest of it is deleted first.
@@ -113,6 +120,18 @@ message SetAccountPathRequest {
 }
 
 message SetAccountPathResponse {
+  // The account as it is recorded now.
+  Account account = 1;
+}
+
+message CheckAccountPathRequest {
+  string name = 1;
+
+  // As in SetAccountPathRequest.
+  string path = 2;
+}
+
+message CheckAccountPathResponse {
   // The account as it is recorded now.
   Account account = 1;
 }

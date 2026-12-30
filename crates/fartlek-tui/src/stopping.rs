@@ -102,10 +102,8 @@ impl Stopping {
         let deed = |row: &Row| {
             let now = now && row.has_a_job();
             match self.act {
-                Act::Start => Deed::Start,
-                Act::Stop => Deed::Stop { now },
                 Act::Restart => Deed::Restart { now },
-                Act::Remove => Deed::Remove { now },
+                _ => Deed::Stop { now },
             }
         };
         let rows = self.rows(cx).into_iter();

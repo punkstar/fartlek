@@ -27,6 +27,7 @@ exit code 0
       "state": "failed",
       "since": "2026-12-29T12:00:00Z",
       "job": null,
+      "unsure_since": null,
       "reason": "keeps-dying",
       "why": "it died 5 times within 10 minutes",
       "way_out": {
