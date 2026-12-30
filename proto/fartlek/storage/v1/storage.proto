@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package fartlek.storage.v1;
+
+// Where runner data goes: the one directory that holds everything that runners produce.
+service StorageService {
+  // The storage root, as it is recorded and as it is found now. It need not be there: a volume can be
+  // unplugged.
+  rpc GetStorage(GetStorageRequest) returns (GetStorageResponse);
+
+  // Makes a directory the storage root, in place of the one there is. The directory has to be there and
+  // has to be empty, or be a storage root of Fartlek's already. The old one is left as it is.
+  // If it is the storage root already, nothing happens.
+  //
+  // Fails with REASON_INVALID_FIELD if the directory will not do, with REASON_UNSUITABLE_VOLUME if the
+  // volume it is on will not, and with REASON_STORAGE_IN_USE while there is a runner or a managed
+  // account.
+  rpc InitStorage(InitStorageRequest) returns (InitStorageResponse);
+}
+
+message GetStorageRequest {}
+
+message GetStorageResponse {
+  Storage storage = 1;
+}
+
+message InitStorageRequest {
+  // A whole path.
+  string path = 1;
+
+  // Check everything, and change nothing.
+  bool dry_run = 2;
+}
+
+message InitStorageResponse {
+  // The storage root there is now, or would be. With `dry_run` it has no id if it would get a new one.
+  Storage storage = 1;
+
+  // Whether that is another one than before.
+  bool changed = 2;
+
+  // The one before, if it is another one.
+  string previous_path = 3;
+
+  // What a person should know before going on, each in whole sentences. Ask first if there is one.
+  repeated string warnings = 4;
+}
+
+message Storage {
+  string path = 1;
+
+  // What it is known by. Its marker file says the same.
+  string id = 2;
+
+  // The volume it was on when it became the storage root, by the id that the operating system has for
+  // it.
+  string recorded_volume_id = 3;
+
+  // What its marker file says now.
+  MarkerState marker = 4;
+
+  // Why nobody can tell what the marker says, to complete "because …". Empty otherwise.
+  string marker_why = 5;
+
+  // The volume that the path is on now. Not set if there is nothing at the path, or if the operating
+  // system did not say.
+  Volume volume = 6;
+}
+
+enum MarkerState {
+  MARKER_STATE_UNSPECIFIED = 0;
+
+  // The directory is the storage root.
+  MARKER_STATE_MATCHES = 1;
+
+  // There is no marker file, or no such directory.
+  MARKER_STATE_MISSING = 2;
+
+  // It is another storage root than the recorded one.
+  MARKER_STATE_ANOTHER = 3;
+
+  // There is a file that cannot be read as a marker, or the operating system did not answer.
+  MARKER_STATE_UNREADABLE = 4;
+}
+
+// A volume, as the operating system describes it.
+message Volume {
+  string id = 1;
+
+  // Where it is mounted.
+  string mounted_at = 2;
+
+  // The kind of filesystem, such as "apfs".
+  string filesystem = 3;
+
+  // Whether the files are on another machine.
+  bool is_network = 4;
+
+  // Whether it is mounted so that nobody pays attention to whose a file is.
+  bool ignores_ownership = 5;
+}

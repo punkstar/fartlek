@@ -4,6 +4,7 @@ use fartlek_api::daemon::v1::{Error, Reason};
 use fartlek_core::Invalid;
 use fartlek_core::account::{AccountName, Refusal, Refused, UserName, in_use};
 use fartlek_core::runner::{RemovalRefused, RepairRefused, RunnerName};
+use fartlek_core::storage::{self, Unsuitable};
 use tonic::{Code, Status};
 
 use crate::accounts::Unusable;
@@ -50,6 +51,15 @@ pub enum Problem {
     UserGone(UserName),
     /// The user may not be an account.
     Refused(Refusal),
+    /// The volume cannot hold the storage root.
+    UnsuitableVolume(Unsuitable),
+    /// These have their files in the storage root, so it cannot become another.
+    StorageInUse {
+        runners: Vec<RunnerName>,
+        accounts: Vec<AccountName>,
+    },
+    /// A directory of the daemon's own could not be made or used.
+    Files(crate::Error),
     Stopping,
     /// The client did not read what it asked for.
     FellBehind,
@@ -215,6 +225,19 @@ impl Problem {
                     Refused::ControlsDaemon => Reason::UserControlsDaemon,
                 };
                 (Code::FailedPrecondition, reason, why, next)
+            }
+            Self::UnsuitableVolume(Unsuitable { why, next }) => {
+                let code = Code::FailedPrecondition;
+                (code, Reason::UnsuitableVolume, why, next)
+            }
+            Self::StorageInUse { runners, accounts } => {
+                let (why, next) = storage::in_use(&runners, &accounts);
+                (Code::FailedPrecondition, Reason::StorageInUse, why, next)
+            }
+            Self::Files(error) => {
+                tracing::error!("{error}");
+                let (why, next) = error.because();
+                (Code::Internal, Reason::Internal, why, next)
             }
             Self::Stopping => (
                 Code::Unavailable,

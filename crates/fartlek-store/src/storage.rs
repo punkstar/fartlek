@@ -1,10 +1,12 @@
 //! Which directory is the storage root (DMN-73, STO-11).
 
+use fartlek_core::account::AccountName;
+use fartlek_core::runner::RunnerName;
 use fartlek_core::storage::{StorageId, StorageRecord, StorageRoot};
 use rusqlite::{OptionalExtension, Transaction, params};
 
 use crate::values::{unknown, wrong};
-use crate::{Result, Store};
+use crate::{Result, Store, accounts};
 
 impl Store {
     /// The storage root. `None` if there has never been one.
@@ -26,6 +28,46 @@ impl Store {
         })
         .await
     }
+
+    /// Keeps another storage root in place of the one there is. `None` only asks whether that could be
+    /// done. That needs that no runner and no managed account is recorded, also half made ones,
+    /// and none can be meanwhile (STO-14).
+    pub async fn change_storage(&self, storage: Option<&StorageRecord>) -> Result<StorageChanged> {
+        let storage = storage.cloned();
+        self.write("record the storage root in Fartlek's database", move |t| {
+            let runners = names(t, "SELECT name FROM runners ORDER BY name")?;
+            let runners = runners.iter().map(|name| RunnerName::parse(name));
+            let runners: Vec<_> = runners
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| wrong(0, &e))?;
+            let accounts = accounts::all(t)?.into_iter();
+            let managed = accounts.filter(|account| account.managed().is_some());
+            let accounts: Vec<_> = managed.map(|account| account.name).collect();
+            if !runners.is_empty() || !accounts.is_empty() {
+                return Ok(StorageChanged::InUse { runners, accounts });
+            }
+            if let Some(storage) = storage {
+                save(t, &storage)?;
+            }
+            Ok(StorageChanged::Changed)
+        })
+        .await
+    }
+}
+
+/// What became of a storage root that was to take the place of another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StorageChanged {
+    Changed,
+    /// These have their files in the one there is. Nothing happened.
+    InUse {
+        runners: Vec<RunnerName>,
+        accounts: Vec<AccountName>,
+    },
+}
+
+fn names(t: &Transaction<'_>, sql: &str) -> rusqlite::Result<Vec<String>> {
+    t.prepare(sql)?.query_map([], |row| row.get(0))?.collect()
 }
 
 fn find(t: &Transaction<'_>) -> rusqlite::Result<Option<StorageRecord>> {

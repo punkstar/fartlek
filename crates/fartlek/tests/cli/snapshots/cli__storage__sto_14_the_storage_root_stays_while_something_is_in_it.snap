@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/storage.rs
+expression: "named(&daemon, &refused)"
+---
+$ fartlek storage init [DIR]/Volumes/Data/fartlek --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not make "[DIR]/Volumes/Data/fartlek" the storage root, because the files of `web` and the home of `builds` are in the one there is.
+  Fartlek cannot move them yet. Remove them first with `fartlek rm web`, then `fartlek account rm builds`, then run the command again.

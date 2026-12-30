@@ -114,4 +114,10 @@ enum Reason {
 
   // The account is managed and the call is for one that is not, or the other way round.
   REASON_OTHER_ACCOUNT_KIND = 25;
+
+  // The volume that the directory is on cannot hold the storage root.
+  REASON_UNSUITABLE_VOLUME = 26;
+
+  // There is a runner or a managed account, so the storage root stays the one it is.
+  REASON_STORAGE_IN_USE = 27;
 }

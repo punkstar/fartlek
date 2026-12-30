@@ -1,0 +1,45 @@
+---
+source: crates/fartlek/tests/cli/storage.rs
+expression: story
+---
+$ fartlek storage init [DIR]/Volumes/Data/fartlek --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not make "[DIR]/Volumes/Data/fartlek" the storage root, because [DIR]/Volumes/Data is a network share (smbfs), and runners need a disk of this machine.
+  Choose a directory on a disk of this machine.
+
+$ fartlek storage init [DIR]/Volumes/Data/fartlek --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not make "[DIR]/Volumes/Data/fartlek" the storage root, because the filesystem of [DIR]/Volumes/Data is exfat, which does not keep whose a file is and who may open it.
+  Choose a directory on another volume, or format this one as APFS, which deletes everything on it.
+
+$ fartlek storage init [DIR]/Volumes/Data/fartlek --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not make "[DIR]/Volumes/Data/fartlek" the storage root, because [DIR]/Volumes/Data is mounted so that ownership is ignored, and every account could read the files of every other.
+  Turn that off with `sudo diskutil enableOwnership [DIR]/Volumes/Data`, then run the command again.
+
+$ fartlek storage init fartlek --yes
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not make "fartlek" the storage root, because "fartlek" is not a whole path.
+  Write it from the first `/` on.
+
+$ fartlek storage init [DIR]/Volumes/absent --yes
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not make "[DIR]/Volumes/absent" the storage root, because there is nothing at "[DIR]/Volumes/absent".
+  Fartlek does not make it, so that nothing is put where a volume is not mounted. Mount the volume if it is to be on one, make the directory with `mkdir`, then run the command again.
+
+$ fartlek storage init [DIR]/Volumes/Data --yes
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not make "[DIR]/Volumes/Data" the storage root, because "[DIR]/Volumes/Data" is not empty, and is no storage root of Fartlek's: it holds "fartlek".
+  Choose an empty directory. If you meant to use the whole volume, make a directory on it.

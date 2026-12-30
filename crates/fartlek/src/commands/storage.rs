@@ -1,0 +1,179 @@
+//! `fartlek storage status` and `init`
+
+use std::path::{Path, PathBuf};
+
+use clap::{Args, Subcommand};
+use fartlek_api::storage::v1::InitStorageRequest;
+use serde::Serialize;
+
+use crate::accounts::answer_within;
+use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
+use crate::daemon::{self, Client};
+use crate::failure::{Exit, Failure};
+use crate::output::{Output, Report, ResultArgs};
+use crate::storage::{self, Entry, PATIENCE};
+use crate::table::{Cell, Column, Table};
+
+#[derive(Subcommand)]
+pub enum StorageCommand {
+    /// Show where runners' files are, and whether that is there.
+    Status(StatusArgs),
+    /// Have runners' files go into another directory, which may be on another volume. There can be no
+    /// runners yet, and no accounts that Fartlek created.
+    Init(InitArgs),
+}
+
+#[derive(Args)]
+pub struct StatusArgs {
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+#[derive(Args)]
+pub struct InitArgs {
+    /// The directory, by its whole path. It has to be there, and to be empty or a storage root of
+    /// Fartlek's already.
+    path: PathBuf,
+
+    #[command(flatten)]
+    dry_run: DryRunArgs,
+
+    #[command(flatten)]
+    ask: AskArgs,
+
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+/// What `init` prints.
+#[derive(Serialize)]
+struct Chosen {
+    storage: Entry,
+    /// Whether it is another one than before.
+    changed: bool,
+    /// The one before. `null` if nothing changed.
+    previous_path: Option<String>,
+}
+
+pub async fn run(
+    output: &Output,
+    socket: Option<&Path>,
+    command: &StorageCommand,
+) -> Result<(), Failure> {
+    let client = daemon::connect(output, socket).await?;
+    match command {
+        StorageCommand::Status(args) => status(output, &client, args).await,
+        StorageCommand::Init(args) => init(output, &client, args).await,
+    }
+}
+
+impl Report<2> for Entry {
+    fn table(&self) -> Table<2> {
+        let (marker, style) = self.marker_words();
+        let volume = self.volume.as_ref().map(storage::OnVolume::words);
+        Table {
+            columns: [Column::new("PART", 2), Column::new("STATUS", 1)],
+            rows: vec![
+                ["Path", &self.path].map(Cell::new),
+                ["Id", self.id.as_deref().unwrap_or("none yet")].map(Cell::new),
+                ["Volume", volume.as_deref().unwrap_or("not known")].map(Cell::new),
+                [Cell::new("Marker"), Cell::new(marker).style(style)],
+            ],
+        }
+    }
+}
+
+async fn status(output: &Output, client: &Client, args: &StatusArgs) -> Result<(), Failure> {
+    let storage = storage::get(client).await?;
+    output.result(&args.result, &storage)?;
+    if let Some(warning) = storage.warning() {
+        output.warn(&warning);
+    }
+    Ok(())
+}
+
+async fn init(output: &Output, client: &Client, args: &InitArgs) -> Result<(), Failure> {
+    let what = format!("make {} the storage root", args.path.display());
+    let path = args.path.to_str().ok_or_else(|| Failure {
+        exit: Exit::WrongCommandLine,
+        what: what.clone(),
+        why: "its path is not text".to_owned(),
+        next: "Choose a directory with another name.".to_owned(),
+    })?;
+    // Nobody is asked about something that cannot be done.
+    let (would, warnings) = ask(client, &what, path, true).await?;
+    if !would.changed {
+        let text = format!(
+            "{} is the storage root already. Nothing was changed.",
+            would.storage.path
+        );
+        if args.dry_run.dry_run {
+            return show_changes(output, &args.result, &[]);
+        }
+        return output.outcome(&args.result, &would, &text);
+    }
+    for warning in warnings {
+        output.warn(&warning);
+    }
+    let changes = [change(&would)];
+    if args.dry_run.dry_run {
+        return show_changes(output, &args.result, &changes);
+    }
+    confirm_changes(output, &args.ask, &what, &changes)?;
+    let (chosen, _) = ask(client, &what, path, false).await?;
+    let Entry { path, .. } = &chosen.storage;
+    let mut text = format!("Runners' files now go into {path}.");
+    if let Some(previous) = chosen.previous_path.as_ref().filter(|was| *was != path) {
+        text += &format!(" {previous} was left as it is.");
+    }
+    output.outcome(&args.result, &chosen, &text)
+}
+
+/// Has the daemon choose the storage root, or say what would come of it.
+async fn ask(
+    client: &Client,
+    what: &str,
+    path: &str,
+    dry_run: bool,
+) -> Result<(Chosen, Vec<String>), Failure> {
+    let request = InitStorageRequest {
+        path: path.to_owned(),
+        dry_run,
+    };
+    let mut service = storage::service(client);
+    let answer = answer_within(PATIENCE, what, service.init_storage(request)).await?;
+    let previous = Some(answer.previous_path).filter(|path| !path.is_empty());
+    let chosen = Chosen {
+        storage: Entry::new(answer.storage.unwrap_or_default()),
+        changed: answer.changed,
+        previous_path: previous,
+    };
+    Ok((chosen, answer.warnings))
+}
+
+/// What there is to agree to.
+fn change(would: &Chosen) -> Change {
+    let Entry {
+        path, id, volume, ..
+    } = &would.storage;
+    let mut steps = vec![];
+    if let Some(volume) = volume {
+        steps.push(format!("use the volume {}", volume.words()));
+    }
+    steps.push(format!(
+        "make {path} root's own, so that nobody else can change what is directly in it"
+    ));
+    steps.push(match id {
+        Some(id) => format!("go on with the storage root that it is already, {id}"),
+        None => "mark it as Fartlek's storage root".to_owned(),
+    });
+    if let Some(previous) = would.previous_path.as_ref().filter(|was| *was != path) {
+        steps.push(format!(
+            "leave {previous} as it is, and not use it any more"
+        ));
+    }
+    Change {
+        what: format!("have runners' files go into {path}"),
+        steps,
+    }
+}

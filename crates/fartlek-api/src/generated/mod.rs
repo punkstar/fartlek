@@ -20,4 +20,9 @@ pub mod fartlek {
             include!("fartlek.simulation.v1.rs");
         }
     }
+    pub mod storage {
+        pub mod v1 {
+            include!("fartlek.storage.v1.rs");
+        }
+    }
 }

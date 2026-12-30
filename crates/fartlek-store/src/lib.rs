@@ -26,6 +26,7 @@ pub use accounts::{AccountAdded, AccountRemoved};
 pub use error::{Error, Result};
 pub use jobs::{Heard, JobsBefore, JobsWanted};
 pub use runners::RunnerAdded;
+pub use storage::StorageChanged;
 
 /// The daemon's database. Cloning it is cheap, and every clone is the same database.
 ///

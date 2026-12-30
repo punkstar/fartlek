@@ -4,5 +4,5 @@
 mod root;
 mod volume;
 
-pub use root::{StorageId, StorageRecord, StorageRoot};
+pub use root::{StorageId, StorageRecord, StorageRoot, in_use};
 pub use volume::{Unsuitable, Volume};

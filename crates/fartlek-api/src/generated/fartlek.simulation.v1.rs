@@ -168,6 +168,16 @@ pub struct SetPretendPaceRequest {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetPretendPaceResponse {}
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendVolumeRequest {
+    /// The volume. Everything in the directory that it is mounted at is on it.
+    #[prost(message, optional, tag = "1")]
+    pub volume: ::core::option::Option<super::super::storage::v1::Volume>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendVolumeResponse {}
+#[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFakeGithubRequest {}
 #[allow(clippy::all)]
@@ -615,6 +625,37 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Has a directory of the pretend machine be on a volume of its own, whatever it really is on. The
+        /// machine forgets this when the daemon stops.
+        pub async fn set_pretend_volume(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetPretendVolumeRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendVolumeResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/SetPretendVolume",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "SetPretendVolume",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
         /// github.com or the person's own token.
         pub async fn get_fake_github(
@@ -786,6 +827,15 @@ pub mod simulation_service_server {
             request: tonic::Request<super::SetPretendPaceRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetPretendPaceResponse>,
+            tonic::Status,
+        >;
+        /// Has a directory of the pretend machine be on a volume of its own, whatever it really is on. The
+        /// machine forgets this when the daemon stops.
+        async fn set_pretend_volume(
+            &self,
+            request: tonic::Request<super::SetPretendVolumeRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendVolumeResponse>,
             tonic::Status,
         >;
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
@@ -1215,6 +1265,55 @@ pub mod simulation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetPretendPaceSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/SetPretendVolume" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetPretendVolumeSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::SetPretendVolumeRequest>
+                    for SetPretendVolumeSvc<T> {
+                        type Response = super::SetPretendVolumeResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetPretendVolumeRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::set_pretend_volume(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetPretendVolumeSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
