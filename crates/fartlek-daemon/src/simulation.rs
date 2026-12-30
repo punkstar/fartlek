@@ -22,7 +22,7 @@ use fartlek_core::{Invalid, Repository};
 use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault};
 use fartlek_platform::fake::{FakePlatform, Pace};
-use fartlek_platform::{Paths, User};
+use fartlek_platform::{Paths, ServiceName, User};
 use tokio::net::UnixListener;
 use tokio::task::AbortHandle;
 use tonic::{Request, Response, Status};
@@ -30,13 +30,13 @@ use tonic::{Request, Response, Status};
 use crate::Error;
 use crate::accounts::Accounts;
 use crate::api::requested_by;
-use crate::operations::{Kinds, Operations};
+use crate::operations::{Kinds, Operations, Taken};
 use crate::pretend::Pretender;
 use crate::pretend_run;
 use crate::pretend_runner;
 use crate::problem::Problem;
 use crate::runners::{self, Runners};
-use crate::running::Services;
+use crate::running::{Services, subject};
 use crate::socket::{self, SocketFile};
 
 /// The parts of a simulation, before they answer anyone.
@@ -189,6 +189,15 @@ impl SimulationService for Service {
         Ok(Response::new(api::RemovePretendUserResponse {}))
     }
 
+    async fn remove_pretend_service(
+        &self,
+        request: Request<api::RemovePretendServiceRequest>,
+    ) -> Result<Response<api::RemovePretendServiceResponse>, Status> {
+        let removed = self.remove_service(&request.into_inner().name).await;
+        removed.map_err(|problem| problem.status("remove a pretend runner's service"))?;
+        Ok(Response::new(api::RemovePretendServiceResponse {}))
+    }
+
     async fn tell_pretend_runner(
         &self,
         request: Request<api::TellPretendRunnerRequest>,
@@ -270,6 +279,23 @@ impl SimulationService for Service {
 
 impl Service {
     /// Lets the daemon see at once what it would see at its next look.
+    async fn remove_service(&self, name: &str) -> Result<(), Problem> {
+        let runner = self.runners.hub().runner(name);
+        let runner = runner.ok_or(Problem::NoSuchRunner)?;
+        // The daemon must not begin to put it back before it is gone.
+        let claim = self.operations.claims();
+        let claim = claim.take(&subject(runner.name()), None);
+        let claim = claim.map_err(|Taken(holder)| Problem::Busy(holder))?;
+        let service: ServiceName = name.parse()?;
+        let supervisor = self.machine.platform().supervisor;
+        // In a task of its own, because this future is dropped when the caller hangs up.
+        let removing = tokio::spawn(async move {
+            let _claim = claim;
+            supervisor.remove(&service).await
+        });
+        Ok(removing.await.map_err(|_| Problem::Mistake)??)
+    }
+
     async fn look(&self) {
         let accounts = self.accounts.clone();
         let (services, operations) = (self.services.clone(), self.operations.clone());

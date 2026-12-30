@@ -26,6 +26,10 @@ service SimulationService {
   // Takes a user off the pretend machine, behind the daemon's back. Then lets the daemon look.
   rpc RemovePretendUser(RemovePretendUserRequest) returns (RemovePretendUserResponse);
 
+  // Stops and removes a runner's service, behind the daemon's back. It does not tell the daemon,
+  // which finds out by itself.
+  rpc RemovePretendService(RemovePretendServiceRequest) returns (RemovePretendServiceResponse);
+
   // Makes something happen to a pretend runner that is running, such as a job. Returns once the
   // runner has done it.
   rpc TellPretendRunner(TellPretendRunnerRequest) returns (TellPretendRunnerResponse);
@@ -119,6 +123,13 @@ message RemovePretendUserRequest {
 }
 
 message RemovePretendUserResponse {}
+
+message RemovePretendServiceRequest {
+  // The runner's name.
+  string name = 1;
+}
+
+message RemovePretendServiceResponse {}
 
 message TellPretendRunnerRequest {
   string name = 1;

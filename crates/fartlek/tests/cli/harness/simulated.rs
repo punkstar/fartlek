@@ -4,9 +4,9 @@ use std::process::ExitStatus;
 use fartlek_api::runners::v1::Runner;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
 use fartlek_api::simulation::v1::{
-    AddGithubRunnerRequest, AddPretendRunnerRequest, GithubFault, RemovePretendUserRequest,
-    SetGithubFaultRequest, SetPretendPaceRequest, SetPretendUserRequest, TellPretendRunnerRequest,
-    tell_pretend_runner_request::Order,
+    AddGithubRunnerRequest, AddPretendRunnerRequest, GithubFault, RemovePretendServiceRequest,
+    RemovePretendUserRequest, SetGithubFaultRequest, SetPretendPaceRequest, SetPretendUserRequest,
+    TellPretendRunnerRequest, tell_pretend_runner_request::Order,
 };
 use fartlek_github::GitHub;
 use rustix::process::Signal;
@@ -203,6 +203,14 @@ impl SimulatedDaemon {
         let mut client = SimulationServiceClient::new(self.connect().await);
         let removed = client.remove_pretend_user(RemovePretendUserRequest { name });
         removed.await.expect("a user removed");
+    }
+
+    /// Removes a runner's service behind its back.
+    pub async fn remove_service(&self, runner: &str) {
+        let name = runner.to_owned();
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        let removed = client.remove_pretend_service(RemovePretendServiceRequest { name });
+        removed.await.expect("a service removed");
     }
 
     /// Makes its service manager wait this many milliseconds before it starts a runner again that
