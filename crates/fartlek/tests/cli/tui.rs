@@ -1,0 +1,540 @@
+//! The terminal interface in a real terminal. What each screen shows is tested in `fartlek-tui`, without
+//! one.
+
+use std::time::Duration;
+
+use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
+use fartlek_api::simulation::v1::{GithubFault, PrintLines};
+use rustix::process::Signal;
+
+use crate::adding::app;
+use crate::harness::{SimulatedDaemon, Window, fartlek};
+use crate::removing::on_github;
+use crate::running::wait_until;
+
+#[test]
+fn tui_1_without_arguments_it_opens_and_shows_the_machine() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("daemon ●");
+    window.wait_for("6 runners");
+    // The fake GitHub's own person. The one who runs this is not even looked for.
+    window.wait_for("daemon ● · storage ● · github ●");
+    window.wait_for("a pretend machine");
+    window.type_in("q");
+    let left = window.finish();
+    assert!(left.status.success());
+    // Nothing of it stays behind.
+    assert_eq!(left.emulator.screen().contents(), "");
+}
+
+/// The whole way from the pretend machine to the screen.
+#[tokio::test]
+async fn tui_1_the_dashboard_shows_what_happens_while_it_is_open() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_for("● idle");
+    let job = Order::StartJob("build / test".to_owned());
+    daemon.tell("web", job).await;
+    window.wait_for("build / test");
+    window.wait_for("1 runner · 1 busy");
+    daemon.plug("away");
+    window.wait_for("needs its storage back");
+    window.wait_for("storage ▲ not there");
+    window.wait_for("1 needs you");
+    daemon.plug("back");
+    window.wait_for("● idle");
+    window.type_in("q");
+    window.finish();
+}
+
+#[test]
+fn tui_25_it_connects_by_itself_once_the_daemon_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("daemon.sock");
+    let window = Window::open(fartlek(&[]).socket(&socket));
+    window.wait_for("Could not reach the daemon, because it is not running");
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    window.wait_for("daemon ●");
+
+    drop(daemon);
+    window.wait_for("Could not reach the daemon");
+    window.wait_for("The runners go on without the daemon.");
+    let _daemon = SimulatedDaemon::start_in(dir.path());
+    window.wait_for("daemon ●");
+}
+
+/// It says what it waited for, and what was there instead.
+#[test]
+#[should_panic(expected = "waited for the program to end:\n fartlek")]
+fn tui_81_a_test_does_not_wait_for_ever_for_a_program_to_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.wait_for("? help");
+    window.finish_within(Duration::from_millis(100));
+}
+
+/// A way for the program to end, and its name.
+type Ending<'a> = (&'a str, &'a dyn Fn(&Window));
+
+#[test]
+fn tui_8_the_terminal_is_as_it_was_however_the_program_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let endings: [Ending; 5] = [
+        ("q", &|window| window.type_in("q")),
+        ("Ctrl-C", &|window| window.type_in("\x03")),
+        ("SIGTERM", &|window| window.signal(Signal::TERM)),
+        ("SIGINT", &|window| window.signal(Signal::INT)),
+        ("SIGHUP", &|window| window.signal(Signal::HUP)),
+    ];
+    for (name, end) in endings {
+        let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+        window.wait_for("? help");
+        end(&window);
+        assert!(window.finish().status.success(), "{name}");
+    }
+}
+
+#[test]
+fn tui_7_the_window_can_change_its_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.wait_for("? help");
+    window.resize(50, 20);
+    window.wait_for("It is 50 by 20, and Fartlek needs 60 by 15.");
+    window.resize(100, 30);
+    window.wait_for("? help");
+    window.wait_without("too small");
+    window.type_in("q");
+    window.finish();
+}
+
+/// The key opens the help and closes it again. Before F-073 about 7 in 200 did nothing until another key
+/// was pressed.
+#[test]
+fn tui_7_a_key_that_is_pressed_as_the_window_changes_its_size_is_acted_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.wait_for("? help");
+    for _ in 0..100 {
+        window.at_once(|| {
+            window.resize(100, 30);
+            window.type_in("?");
+        });
+        window.wait_for("show every key, or hide them again");
+        window.at_once(|| {
+            window.resize(80, 24);
+            window.type_in("?");
+        });
+        window.wait_without("show every key, or hide them again");
+    }
+    window.type_in("q");
+    window.finish();
+}
+
+#[test]
+fn tui_7_no_color_is_obeyed() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("none.sock");
+    let has_color = |command: &[&str], no_color: &str| {
+        let command = fartlek(command).socket(&socket).env("NO_COLOR", no_color);
+        let window = Window::open(command);
+        window.wait_for("▲ Could not reach the daemon");
+        let emulator = window.emulator.lock().unwrap();
+        let screen = emulator.screen();
+        let mut cells = (0..24).flat_map(|y| (0..80).map(move |x| (y, x)));
+        cells.any(|(y, x)| screen.cell(y, x).unwrap().fgcolor() != vt100::Color::Default)
+    };
+    assert!(has_color(&[], ""));
+    assert!(!has_color(&[], "1"));
+    assert!(!has_color(&["--no-color"], ""));
+    assert!(has_color(&["--color", "always"], "1"));
+}
+
+#[test]
+fn a_terminal_that_can_do_nothing_gets_the_help() {
+    let shown = fartlek(&[]).stdin_on_terminal().stdout_on_terminal(80);
+    let shown = shown.env("TERM", "dumb").run();
+    assert_eq!(shown.code, 0);
+    assert!(shown.stdout.contains("Usage: fartlek"), "{shown}");
+}
+
+#[test]
+fn without_a_keyboard_it_prints_the_help() {
+    let shown = fartlek(&[]).stdout_on_terminal(80).run();
+    assert!(shown.stdout.contains("Usage:"), "{shown}");
+}
+
+/// Everything that `fartlek status <name>` prints is in the overview.
+#[test]
+fn tui_30_the_overview_shows_what_status_shows() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    // One that has failed, which is the first in the list, and one that is well.
+    for (name, open) in [("api", "\r"), ("ios-app-2", "/ios-app-2\r\r")] {
+        let status = daemon.run(&["status", name]);
+        assert_eq!(status.code, 0, "{status}");
+        let window = Window::open(daemon.command(&[]));
+        window.resize(120, 40);
+        window.wait_for("6 runners");
+        window.type_in(open);
+        window.wait_for("Should be");
+        let shown = words(&window.text());
+        for line in status.stdout.lines() {
+            let line = words(line);
+            // The name stands alone at the top, and time goes on.
+            let line = match line.split_once(' ') {
+                Some(("Name", name)) => name,
+                Some(("State", state)) => state.split(" for ").next().unwrap_or(state),
+                _ => &line,
+            };
+            assert!(shown.contains(line), "no {line:?}:\n{}", window.text());
+        }
+        window.type_in("q");
+        window.finish();
+    }
+}
+
+/// From what a runner prints to the list, while it is on the screen.
+#[tokio::test]
+async fn tui_31_the_jobs_come_from_the_daemon_and_follow_what_happens() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("\r2");
+    window.wait_for("web has run no job in the last 90 days.");
+    let job = |name: &str| Order::StartJob(name.to_owned());
+    let finish = |result: &str| Order::FinishJob(result.to_owned());
+    daemon.tell("web", job("build / test")).await;
+    window.wait_for("◆ running    build / test");
+    daemon.tell("web", finish("Succeeded")).await;
+    window.wait_for("✓ succeeded  build / test");
+    daemon.tell("web", job("deploy")).await;
+    daemon.tell("web", finish("Failed")).await;
+    window.wait_for("✗ failed     deploy");
+    window.wait_for("2 jobs · 1 failed");
+    window.wait_for("How long the last 2 jobs took");
+    window.type_in("q");
+    window.finish();
+}
+
+#[tokio::test]
+async fn tui_32_the_log_comes_from_the_daemon_and_is_followed() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("l");
+    window.wait_for("Listening for Jobs");
+    window.wait_for("following");
+    let print = |text: &str| Order::Print(text.as_bytes().to_vec());
+    daemon.tell("web", print("\x1b[2Jfirst\nsecond\n")).await;
+    window.wait_for("\\u{1b}[2Jfirst");
+    window.wait_for("second");
+    window.type_in("f");
+    window.wait_for("paused");
+    daemon.tell("web", print("third\n")).await;
+    window.wait_for("third");
+    window.type_in("f");
+    window.wait_for("following");
+    let shown = daemon.run(&["rm", "web", "--yes"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_for("the runner was removed");
+    window.wait_for("third");
+    window.type_in("q");
+    window.finish();
+}
+
+/// From a process that prints as fast as it can to the screen.
+#[tokio::test]
+async fn tui_33_a_runner_that_prints_100000_lines_is_kept_up_with() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("l");
+    window.wait_for("Listening for Jobs");
+    let lines = PrintLines {
+        count: 100_000,
+        length: 100,
+    };
+    daemon.tell("web", Order::PrintLines(lines)).await;
+    window.wait_for("line 100000.");
+    window.type_in("g");
+    window.wait_for("older ones: `fartlek logs web`");
+    window.type_in("q");
+    window.finish();
+}
+
+fn with_web() -> SimulatedDaemon {
+    let daemon = SimulatedDaemon::start_with_account();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    daemon
+}
+
+#[tokio::test]
+async fn tui_50_a_runner_is_stopped_started_and_restarted() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("s");
+    window.wait_for("● Stopped web.");
+    window.wait_for("○ stopped");
+    window.type_in("s");
+    window.wait_for("● Started web.");
+    window.wait_for("● idle");
+    window.type_in("r");
+    window.wait_for("● Restarted web.");
+    window.wait_for("● idle");
+
+    let job = Order::StartJob("build / test".to_owned());
+    daemon.tell("web", job).await;
+    window.wait_for("◆ busy");
+    window.type_in("s");
+    window.wait_for("web runs the job build / test.");
+    window.type_in("N");
+    window.wait_for("○ stopped");
+    window.type_in("q");
+    window.finish();
+}
+
+/// The daemon goes on with it, and so does the screen.
+#[tokio::test]
+async fn tui_50_tui_52_a_stop_that_waits_for_a_job_outlives_the_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
+    daemon.adopt_ci();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    let job = Order::StartJob("build / test".to_owned());
+    daemon.tell("web", job).await;
+    window.wait_for("◆ busy");
+    window.type_in("s");
+    window.wait_for("After this job");
+    window.type_in("a");
+    window.wait_for("Stopping web: Wait for its job to end");
+    drop(daemon);
+    window.wait_for("Stopping web goes on when the daemon is back.");
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    window.wait_for("Stopping web: Wait for its job to end");
+    daemon
+        .tell("web", Order::FinishJob("Succeeded".to_owned()))
+        .await;
+    window.wait_for("● Stopped web.");
+    window.wait_for("○ stopped");
+    window.type_in("q");
+    window.finish();
+}
+
+/// Here, and on GitHub.
+#[tokio::test]
+async fn tui_51_a_runner_is_removed_after_a_yes() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("d");
+    window.wait_for("- remove its registration with pretend-person/app from GitHub");
+    window.type_in("n");
+    window.wait_without("Remove web?");
+    assert_eq!(on_github(&daemon).await, ["web"]);
+    window.type_in("d");
+    window.wait_for("y  Remove");
+    window.type_in("y");
+    window.wait_for("● Removed web.");
+    window.wait_for("Press a to add the first runner.");
+    assert!(on_github(&daemon).await.is_empty());
+    window.type_in("q");
+    window.finish();
+}
+
+#[tokio::test]
+async fn tui_51_tui_50_a_busy_runner_is_removed_when_its_job_has_ended_or_now() {
+    for answer in ["a", "N"] {
+        let daemon = with_web();
+        let window = Window::open(daemon.command(&[]));
+        window.wait_for("● idle");
+        let job = Order::StartJob("build / test".to_owned());
+        daemon.tell("web", job).await;
+        window.wait_for("◆ busy");
+        window.type_in("d");
+        window.wait_for("After this job");
+        window.type_in(answer);
+        if answer == "a" {
+            window.wait_for("Removing web: Wait for its job to end");
+            assert_eq!(on_github(&daemon).await, ["web"]);
+            let ended = Order::FinishJob("Succeeded".to_owned());
+            daemon.tell("web", ended).await;
+        }
+        window.wait_for("● Removed web.");
+        assert!(on_github(&daemon).await.is_empty());
+        window.type_in("q");
+        window.finish();
+    }
+}
+
+/// Here, and on GitHub.
+#[tokio::test]
+async fn tui_50_the_labels_of_a_runner_are_set() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("L");
+    window.wait_for("Labels of web");
+    window.type_in("gpu, big\r");
+    window.wait_for("● Labelled web.");
+    window.type_in("\r");
+    window.wait_for("big, gpu");
+    let known = daemon.github().runners(&app()).await.expect("the runners");
+    let labels: Vec<_> = known[0].labels.iter().map(|label| &*label.name).collect();
+    assert!(
+        labels.contains(&"gpu") && labels.contains(&"big"),
+        "{labels:?}"
+    );
+    window.type_in("q");
+    window.finish();
+}
+
+/// GitHub has nobody to give them to.
+#[tokio::test]
+async fn tui_50_tui_52_labels_that_github_does_not_get_are_said_to_be_missing_there() {
+    let daemon = with_web();
+    let github = daemon.github();
+    let known = github.runners(&app()).await.expect("the runners");
+    github
+        .forget_runner(&app(), known[0].id)
+        .await
+        .expect("gone");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("web");
+    window.type_in("L");
+    window.wait_for("Labels of web");
+    window.type_in("gpu\r");
+    window.wait_for("Could not give the runner `web` its labels on GitHub");
+    window.wait_for("`fartlek repair web`");
+    window.type_in("q");
+    window.finish();
+}
+
+/// Nothing was removed, and the message is the one of `fartlek rm`.
+#[tokio::test]
+async fn run_63_tui_52_a_removal_that_github_refuses_leaves_the_runner() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("d");
+    window.wait_for("y  Remove");
+    let forget = "DELETE /repos/{owner}/{repo}/actions/runners/{id}";
+    daemon.break_github(forget, GithubFault::Refuse).await;
+    window.type_in("y");
+    window.wait_for("Could not remove the runner `web`");
+    window.wait_for("`fartlek rm web");
+    window.wait_for("Esc dismisses this.");
+    window.wait_for("● idle");
+    assert_eq!(on_github(&daemon).await, ["web"]);
+    window.type_in("q");
+    window.finish();
+}
+
+/// What GitHub says the person can add runners for, and what it says about one that they cannot.
+#[tokio::test]
+async fn tui_40_tui_43_a_target_is_chosen_from_what_github_says() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    window.type_in("a");
+    window.wait_for("pretend-person/app");
+    window.wait_for("pretend-org (org)");
+    assert!(!window.text().contains("someone-else/library"));
+    window.type_in("someone-else/library\r");
+    window.wait_for("Could not add a runner for someone-else/library");
+    // Written in another way, and shown in GitHub's.
+    window.type_in(&"\x7f".repeat(20));
+    window.wait_for("4 of 4");
+    window.type_in("PERSON\r");
+    window.wait_for("Add a runner for pretend-person/app");
+    window.type_in("\x03");
+    window.finish();
+}
+
+/// The whole way, and what is on GitHub in the end.
+#[tokio::test]
+async fn tui_41_tui_42_runners_are_added() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    // One, with everything as it is filled in.
+    window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("Add a runner for pretend-person/app");
+    window.type_in("\r\r\r\r");
+    window.wait_for("● Added app.");
+    window.wait_for("● idle");
+    // Several, of which some have to wait.
+    window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("fartlek add pretend-person/app --name app-2 --account ci");
+    window.type_in("\t\tbig\t\x7f6\r");
+    window.wait_for("● Added 6 runners.");
+    window.wait_for("7 runners");
+    let shown = daemon.run(&["ls", "--json"]);
+    let shown: serde_json::Value = serde_json::from_str(&shown.stdout).unwrap();
+    let runners = shown["runners"].as_array().unwrap();
+    let pool = runners.iter().filter(|runner| runner["pool"] == "app-2");
+    let pool: Vec<_> = pool.collect();
+    assert_eq!(pool.len(), 6);
+    assert!(
+        pool.iter()
+            .all(|runner| runner["labels"] == serde_json::json!(["big"]))
+    );
+    assert_eq!(on_github(&daemon).await.len(), 7);
+    window.type_in("q");
+    window.finish();
+}
+
+#[tokio::test]
+async fn tui_43_without_an_account_nothing_has_to_be_typed() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    window.type_in("a");
+    window.wait_for("this machine has no account");
+    // It goes on by itself.
+    daemon.adopt_ci();
+    window.wait_for("pretend-person/app");
+    window.type_in("\x03");
+    window.finish();
+}
+
+/// Whoever leaves at once has still pressed the key before.
+#[tokio::test]
+async fn tui_5_tui_50_what_was_asked_for_is_done_although_the_person_leaves() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("sq");
+    assert!(window.finish().status.success());
+    wait_until("a runner that is stopped", async || {
+        daemon
+            .run(&["status", "web"])
+            .stdout
+            .contains("stopped for")
+    })
+    .await;
+}
+
+/// The text with one space between two words, however it was laid out.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}

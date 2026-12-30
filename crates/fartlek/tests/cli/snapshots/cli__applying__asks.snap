@@ -1,0 +1,55 @@
+---
+source: crates/fartlek/tests/cli/applying.rs
+expression: "format!(\"{dry}\\n{nobody}\\n{no}\")"
+---
+$ fartlek apply --prune --dry-run
+exit code 0
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Replace
+  runner web: for pretend-org instead of pretend-person/app
+
+Remove
+  runner api
+
+1 to replace, 1 to remove.
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek apply --prune
+exit code 7
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Replace
+  runner web: for pretend-org instead of pretend-person/app
+
+Remove
+  runner api
+
+1 to replace, 1 to remove.
+--- standard error
+error: Could not apply the file, because that needs a yes, and there is nobody at a terminal to ask.
+  Pass `--yes` to go ahead, or `--dry-run` to see what it would do.
+
+$ fartlek apply --prune
+exit code 7
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Replace
+  runner web: for pretend-org instead of pretend-person/app
+
+Remove
+  runner api
+
+1 to replace, 1 to remove.
+--- standard error
+This will remove the runner `api`:
+  - remove its registration from GitHub, and delete its directory with all that its jobs left there
+This will replace the runner `web`:
+  - remove its registration from GitHub, and delete its directory with all that its jobs left there
+  - create it again, for pretend-org instead of pretend-person/app
+Go ahead? [y/N] error: Could not apply the file, because the answer was not yes.
+  Nothing was changed. Run the command again if you change your mind.

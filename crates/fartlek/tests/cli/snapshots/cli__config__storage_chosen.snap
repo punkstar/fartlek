@@ -1,0 +1,33 @@
+---
+source: crates/fartlek/tests/cli/config.rs
+expression: "story.replace(&dir, \"[DIR]\")"
+---
+$ fartlek plan
+exit code 0
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Create
+  runner web: for pretend-person/app; as the account `ci`
+
+Change
+  storage [DIR]/Volumes/Data/my runners: for runners' files, instead of [DIR]/state/data
+
+1 to create, 1 to change.
+Nothing was changed. To do it, run `fartlek apply`.
+--- standard error
+warning: There is a space in "[DIR]/Volumes/Data/my runners". Many build tools cannot work in a directory with a space in its path, so jobs may fail there.
+
+$ fartlek plan
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not make "[DIR]/Volumes/Data/my runners/gone" the storage root, because there is nothing at "[DIR]/Volumes/Data/my runners/gone".
+  Fartlek does not make it, so that nothing is put where a volume is not mounted. Mount the volume if it is to be on one, make the directory with `mkdir`, then run the command again.
+
+$ fartlek plan
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not make "[DIR]/Volumes/Data" the storage root, because "[DIR]/Volumes/Data" is not empty, and is no storage root of Fartlek's: it holds "other".
+  Choose an empty directory. If you meant to use the whole volume, make a directory on it.

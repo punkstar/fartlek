@@ -1,5 +1,6 @@
 //! `fartlek env <name…>`
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use clap::Args;
@@ -156,6 +157,18 @@ fn named<'a>(names: impl Iterator<Item = &'a str>) -> String {
         [name] => format!("the variable `{name}`"),
         names => format!("the variables `{}`", names.join("`, `")),
     }
+}
+
+/// Gives a runner these variables, in place of the ones it has.
+pub async fn set_env(
+    client: &Client,
+    name: &str,
+    env: &BTreeMap<EnvName, String>,
+) -> Result<Entry, Failure> {
+    let set = env.iter().map(|(name, value)| (name.as_str(), &**value));
+    let change = EnvChange::new(set, [], true);
+    let change = change.map_err(|invalid| Failure::invalid(&setting(name), invalid))?;
+    change_env(client, name, &change, false).await
 }
 
 /// Has the daemon change the variables of a runner, or only say whether it would. Returns the runner

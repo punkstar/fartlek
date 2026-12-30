@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/config.rs
+expression: shown
+---
+$ fartlek plan
+exit code 0
+--- standard output
+This machine is as ./fartlek.toml says. There is nothing to change.
+--- standard error: nothing
