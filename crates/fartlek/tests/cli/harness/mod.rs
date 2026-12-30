@@ -227,6 +227,11 @@ impl Started {
         self.running.stdout.wait_for(text);
     }
 
+    /// Waits until this text is on standard error.
+    pub fn wait_for_note(&self, text: &str) {
+        self.running.stderr.wait_for(text);
+    }
+
     /// Waits for its end.
     pub fn finish(self) -> Shown {
         let (status, stdout, stderr) = self.running.wait();
