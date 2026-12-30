@@ -65,7 +65,7 @@ async fn ls_puts_the_runners_of_a_pool_together_below_a_line_that_sums_up() {
         ("web-2", "web"),
         // By name, these three would stand between or before the ones above.
         ("web-1a", ""),
-        ("web", ""),
+        ("web-1", ""),
         ("api-1", "api"),
         ("docs", ""),
     ] {

@@ -11,9 +11,9 @@ STATE  NAME      TARGET     ACCOUNT  JOB  FOR
        api       1 runner
 idle     api-1   acme/web   ci       —    [DAYS]
 idle   docs      acme/web   ci       —    [DAYS]
-idle   web       acme/web   ci       —    [DAYS]
        web       2 runners
 idle     web-2   acme/web   ci       —    [DAYS]
 idle     web-10  acme/web   ci       —    [DAYS]
+idle   web-1     acme/web   ci       —    [DAYS]
 idle   web-1a    acme/web   ci       —    [DAYS]
 --- standard error: nothing
