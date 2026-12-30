@@ -43,6 +43,15 @@ service SimulationService {
   // machine forgets this when the daemon stops.
   rpc SetPretendVolume(SetPretendVolumeRequest) returns (SetPretendVolumeResponse);
 
+  // Unplugs a volume of the pretend machine, with everything on it. Nothing is left where it was
+  // mounted. Returns once the daemon has seen that and has stopped the runners that need it. The
+  // volume stays away when the daemon stops, so that the next one starts without it.
+  rpc TakePretendVolumeAway(TakePretendVolumeAwayRequest) returns (TakePretendVolumeAwayResponse);
+
+  // Plugs a volume in again that was taken away, where it was. Returns once the daemon has seen that
+  // and has started the runners that waited for it.
+  rpc BringPretendVolumeBack(BringPretendVolumeBackRequest) returns (BringPretendVolumeBackResponse);
+
   // Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
   // github.com or the person's own token.
   rpc GetFakeGithub(GetFakeGithubRequest) returns (GetFakeGithubResponse);
@@ -200,6 +209,27 @@ message SetPretendVolumeRequest {
 }
 
 message SetPretendVolumeResponse {}
+
+message TakePretendVolumeAwayRequest {
+  // Where it is mounted. Any directory of the pretend machine will do. Empty for the volume that the
+  // storage root is on, or for the storage root itself if that is on no volume of its own.
+  string mounted_at = 1;
+}
+
+message TakePretendVolumeAwayResponse {
+  // Where it was mounted.
+  string mounted_at = 1;
+}
+
+message BringPretendVolumeBackRequest {
+  // As in TakePretendVolumeAwayRequest.
+  string mounted_at = 1;
+}
+
+message BringPretendVolumeBackResponse {
+  // Where it is mounted.
+  string mounted_at = 1;
+}
 
 message GetFakeGithubRequest {}
 

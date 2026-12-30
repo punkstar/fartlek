@@ -10,7 +10,7 @@ use tonic::transport::Channel;
 
 use crate::accounts::answer_within;
 use crate::daemon::Client;
-use crate::failure::Failure;
+use crate::failure::{Exit, Failure};
 
 /// How long the daemon gets for a call about storage. A volume can be slow, and the daemon stops
 /// waiting for one before that.
@@ -115,6 +115,29 @@ impl Entry {
 
 pub fn service(client: &Client) -> StorageServiceClient<Channel> {
     StorageServiceClient::new(client.channel.clone())
+}
+
+/// Makes sure that the storage root is there, before anything is asked of GitHub for a command that
+/// needs it. The daemon looks again. One that does not know storage says nothing here.
+pub async fn require(client: &Client, what: &str) -> Result<(), Failure> {
+    let mut service = service(client);
+    let call = service.get_storage(GetStorageRequest {});
+    let Ok(found) = answer_within(PATIENCE, what, call).await else {
+        return Ok(());
+    };
+    let storage = found.storage.unwrap_or_default();
+    if storage.unavailable_why.is_empty() {
+        return Ok(());
+    }
+    Err(Failure {
+        exit: Exit::CommandFailed,
+        what: what.to_owned(),
+        why: storage.unavailable_why,
+        next: format!(
+            "{} Once it is, run the command again.",
+            storage.unavailable_next
+        ),
+    })
 }
 
 /// Asks the daemon for the storage root.

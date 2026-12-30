@@ -1,13 +1,13 @@
 //! The pretend machine's volumes: which there are, and unplugging one.
 //!
 //! What is on a volume is really in the directory that it is mounted at. A volume that is taken away
-//! is moved, with all that is on it, to the same place inside `unplugged` in the machine's directory.
-//! Nothing is left where it was mounted, as on a Mac. A program that uses it goes on as long as it
-//! can with what it has open. Because the files say where the volume is, a machine that is started
-//! again without one can be given it back.
+//! is moved, with all that is on it, into `unplugged` in the machine's directory, under a name that
+//! says where it was mounted. Nothing is left there, as on a Mac. A program that uses it goes on as
+//! long as it can with what it has open. A machine that is started again without a volume can be given
+//! it back.
 
 use std::fs;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -34,24 +34,36 @@ impl FakePlatform {
     /// own will do.
     pub fn take_volume_away(&self, at: &Path) -> Result<()> {
         let away = self.unplugged(at)?;
-        self.move_volume(at, &away, "take away")
+        self.move_volume(at, &away, "take away", "nothing is mounted there")
     }
 
     /// Plugs a volume in again that was taken away from here. If there is something else here by now,
     /// the volume cannot be mounted, and this fails.
     pub fn bring_volume_back(&self, at: &Path) -> Result<()> {
         let away = self.unplugged(at)?;
-        self.move_volume(&away, at, "bring back")
+        self.move_volume(&away, at, "bring back", "it is not unplugged")
+    }
+
+    /// Where the volume that a path is on is mounted, or was before it was taken away. A directory of
+    /// the machine's own disk counts as a volume by itself.
+    pub fn mount_point_of(&self, path: &Path) -> PathBuf {
+        let is_volume = |at: &Path| {
+            let away = self.unplugged(at).is_ok_and(|away| away.exists());
+            away || self.machine().volumes.contains_key(at)
+        };
+        let found = path.ancestors().find(|at| is_volume(at));
+        found.unwrap_or(path).to_owned()
     }
 
     fn unplugged(&self, at: &Path) -> Result<PathBuf> {
         self.require_inside(at)?;
         // It is inside.
-        let inside = at.strip_prefix(&self.dir).unwrap_or(at);
-        Ok(self.dir.join(UNPLUGGED).join(inside))
+        let inside = at.strip_prefix(&self.dir).unwrap_or(at).to_string_lossy();
+        let name = inside.replace('%', "%25").replace('/', "%2F");
+        Ok(self.dir.join(UNPLUGGED).join(name))
     }
 
-    fn move_volume(&self, from: &Path, to: &Path, verb: &str) -> Result<()> {
+    fn move_volume(&self, from: &Path, to: &Path, verb: &str, missing: &str) -> Result<()> {
         let moved = || {
             if !fs::symlink_metadata(from)?.is_dir() {
                 return Err(io::Error::other("it is not a directory"));
@@ -64,7 +76,10 @@ impl FakePlatform {
         };
         moved().map_err(|error| Error::Failed {
             what: format!("{verb} the pretend volume in {from:?}"),
-            why: error.to_string(),
+            why: match error.kind() {
+                ErrorKind::NotFound => missing.to_owned(),
+                _ => error.to_string(),
+            },
         })?;
         self.machine().mounts.send_replace(());
         Ok(())

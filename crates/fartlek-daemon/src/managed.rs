@@ -32,7 +32,7 @@ use crate::problem::Problem;
 use crate::programs::{COUNT_ALL, DU, KILL, KILL_ALL};
 use crate::runner_files::MOMENT;
 use crate::runners::new_mark;
-use crate::storage::Storage;
+use crate::storage::{Storage, not_prepared};
 
 /// They are stored, so they never change.
 const CREATE: &str = "create-account";
@@ -95,6 +95,7 @@ impl ManagedAccounts {
     /// The account as it would be recorded if somebody created it now. One that is there and managed
     /// is as it is, whatever is missing of it.
     pub async fn check_creation(&self, name: &AccountName) -> Result<KnownAccount, Problem> {
+        self.storage.check().await?;
         if let Some(known) = self.hub.account(name) {
             return match known.account.managed() {
                 Some(_) => Ok(KnownAccount::clone(&known)),
@@ -151,6 +152,7 @@ impl ManagedAccounts {
         name: &AccountName,
     ) -> Result<Deletion, Problem> {
         let (known, managed) = self.find(name)?;
+        self.storage.check().await?;
         let free = operations.claims().check_free(&subject(name));
         free.map_err(|taken| Problem::Busy(taken.0))?;
         removed(self.store.remove_account(name, true).await?)?;
@@ -178,6 +180,7 @@ impl ManagedAccounts {
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
             let (known, managed) = this.find(&name)?;
+            this.storage.check().await?;
             let mut known = KnownAccount::clone(&known);
             known.account.kind = AccountKind::Managed(Managed {
                 state: ManagedState::Deleting,
@@ -421,14 +424,8 @@ impl Working {
         let user = user.ok_or_else(|| {
             self.failed(format!("the user `{}` is not there any more", account.user))
         })?;
-        self.managed.storage.prepare().map_err(|error| {
-            tracing::error!(account = %self.name, "{error}");
-            let (why, next) = error.because();
-            Failure {
-                next: format!("{next} {}", self.again),
-                ..self.failed(why)
-            }
-        })?;
+        let prepared = self.managed.storage.prepare();
+        prepared.map_err(|error| not_prepared(error, &self.again))?;
         let given = &self.managed.platform.directories;
         let given = given.give(&self.home, &user).await;
         given.map_err(|error| {
@@ -446,10 +443,19 @@ impl Working {
         let Some(uid) = managed.uid else {
             return Ok(());
         };
+        // Without the storage root it would look as if the home were deleted already (STO-22).
+        self.require_storage().await?;
+        let deleted = self.delete_home_of(&account, uid).await;
+        // It may have gone meanwhile. Then nobody knows what is left.
+        self.require_storage().await?;
+        deleted
+    }
+
+    async fn delete_home_of(&self, account: &Account, uid: u32) -> Result<(), Failure> {
         let platform = &self.managed.platform;
         // Jobs leave programs behind (RUN-31). They would write to the home while it is deleted, and
         // belong to whoever gets the id next. If somebody else has it by now, theirs go on.
-        let user = self.user(&account).await?;
+        let user = self.user(account).await?;
         let homes = self.managed.storage.root().homes();
         if user.is_some_and(|user| user.uid == uid) && homes.is_dir() {
             let what = "ending what still runs as its user";
@@ -460,6 +466,11 @@ impl Working {
         }
         let removed = given::remove_directory(platform, &self.home, Some(uid)).await;
         removed.map_err(|why| self.failed(why))
+    }
+
+    async fn require_storage(&self) -> Result<(), Failure> {
+        let there = self.managed.storage.check().await;
+        there.map_err(|unavailable| unavailable.failure(&self.again))
     }
 
     /// `delete.user`: deletes the user, if it is the one that Fartlek made.
@@ -548,7 +559,13 @@ impl Work for Working {
     async fn run(&self, step: &str, _secret: Option<&Secret>) -> Result<(), Failure> {
         match step {
             CREATE_USER => self.create_user().await,
-            CREATE_HOME => self.create_home().await,
+            CREATE_HOME => {
+                let made = self.create_home().await;
+                match (made, self.managed.storage.check().await) {
+                    (Err(failure), Err(gone)) => Err(gone.explains(failure, &self.again)),
+                    (made, _) => made,
+                }
+            }
             DELETE_HOME => self.delete_home().await,
             DELETE_USER => self.delete_user().await,
             DELETE_RECORD => self.forget().await,

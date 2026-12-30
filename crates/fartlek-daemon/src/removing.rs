@@ -84,6 +84,7 @@ impl Remover {
         now: bool,
     ) -> Result<Arc<Runner>, Problem> {
         let runner = self.find(name)?;
+        self.services.storage().check().await?;
         let free = operations.claims().check_free(&subject(runner.name()));
         // A drain makes room for what cannot wait.
         let makes_room = now && self.services.listener().drains().has(runner.name());
@@ -110,6 +111,7 @@ impl Remover {
             mode,
         } = removal;
         let runner = self.find(name)?;
+        self.services.storage().check().await?;
         if now {
             self.services.make_room(operations, runner.name()).await;
         }
@@ -221,8 +223,15 @@ struct Removing {
 }
 
 impl Removing {
+    async fn require_storage(&self) -> Result<(), Failure> {
+        let there = self.remover.services.storage().check().await;
+        there.map_err(|unavailable| unavailable.failure(&self.files.again))
+    }
+
     /// `rm.dir`: deletes the runner's directory, and its log, which is root's (RUN-64, RUN-70).
     async fn delete_files(&self) -> Result<(), Failure> {
+        // Without the storage root it would look as if everything were deleted already (STO-22).
+        self.require_storage().await?;
         let deleted = self.files.remove_directory().await;
         deleted.map_err(|why| self.files.failed(why))?;
         let log = self.log.clone();
@@ -266,7 +275,12 @@ impl Work for Removing {
                 let removed = self.remover.services.remove(&self.name).await;
                 removed.map_err(|failure| self.files.failed(failure.why))
             }
-            DIR => self.delete_files().await,
+            DIR => {
+                let deleted = self.delete_files().await;
+                // It may have gone meanwhile. Then nobody knows what is left.
+                self.require_storage().await?;
+                deleted
+            }
             RECORD => self.remover.runners.remove(&self.name).await,
             step => Err(self.files.failed(format!("there is no step {step}"))),
         }

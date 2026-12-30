@@ -31,7 +31,7 @@ use crate::logs;
 use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::problem::Problem;
 use crate::runners::Runners;
-use crate::storage::Storage;
+use crate::storage::{Storage, not_prepared};
 
 mod reconciling;
 mod unplugged;
@@ -108,6 +108,10 @@ impl Services {
             watched: Mutex::default(),
             said: Mutex::default(),
         }))
+    }
+
+    pub fn storage(&self) -> &Storage {
+        &self.0.storage
     }
 
     pub fn listener(&self) -> &Listener {
@@ -377,14 +381,8 @@ impl Services {
             next: try_again(name),
         };
         let working_dir = self.directory(name);
-        let root = self.0.storage.prepare().map_err(|error| {
-            tracing::error!(runner = %name, "{error}");
-            let (why, next) = error.because();
-            Failure {
-                next: format!("{next} {}", try_again(name)),
-                ..failed(why)
-            }
-        })?;
+        let root = self.0.storage.prepare();
+        let root = root.map_err(|error| not_prepared(error, &try_again(name)))?;
         let log = root.log(name);
         let prepared = logs::prepare(&*self.0.platform.directories, &log, &user.name).await;
         prepared.map_err(|error| {

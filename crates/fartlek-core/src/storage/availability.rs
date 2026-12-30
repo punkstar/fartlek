@@ -1,6 +1,7 @@
 //! Whether the storage root is there (STO-20).
 
 use super::{StorageId, StorageRecord};
+use crate::operation::{Failure, Reason};
 
 /// What there is in the place of a directory's marker file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,30 @@ pub struct Unavailable {
     pub next: String,
 }
 
+impl Unavailable {
+    /// What an operation fails with that needs the storage root. `again` says how to go on once it is
+    /// back, in whole sentences.
+    pub fn failure(self, again: &str) -> Failure {
+        Failure {
+            reason: Reason::StorageUnavailable,
+            why: self.why,
+            next: format!("{} {again}", self.next),
+        }
+    }
+
+    /// The same for one that has failed already, in a way that can only be explained by this. Whether it
+    /// is known what became of the step stays as it was.
+    pub fn explains(self, failure: Failure, again: &str) -> Failure {
+        match failure.reason {
+            Reason::OutcomeUnknown => Failure {
+                reason: failure.reason,
+                ..self.failure(&failure.next)
+            },
+            _ => self.failure(again),
+        }
+    }
+}
+
 impl StorageRecord {
     /// Whether the storage root is available, when this is the marker at its path. Whatever else is
     /// there does not matter.
@@ -41,7 +66,7 @@ impl StorageRecord {
         Err(Unavailable {
             why,
             next: "If it is on a volume of its own, connect that volume, so that it is mounted \
-                   where it was. Fartlek notices by itself, and starts the runners that wait for it. \
+                   where it was. The runners that wait for it then start by themselves. \
                    `fartlek storage status` shows whether it is there."
                 .to_owned(),
         })
@@ -70,7 +95,7 @@ mod tests {
             assert!(why.contains(says), "{why}");
             assert!(why.contains("/Volumes/Data/fartlek"), "{why}");
             assert!(next.contains("connect that volume"), "{next}");
-            assert!(next.contains("starts the runners"), "{next}");
+            assert!(next.contains("start by themselves"), "{next}");
         }
     }
 }

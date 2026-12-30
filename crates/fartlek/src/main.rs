@@ -36,6 +36,7 @@ use commands::jobs::{self, JobsArgs};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
 use commands::pretend::{self, PretendArgs};
+use commands::pretend_volume::{self, PretendVolumeArgs};
 use commands::repair::{self, RepairArgs};
 use commands::rm::{self, RmArgs};
 use commands::running::{self as start_stop, RestartArgs, StartArgs, StopArgs};
@@ -85,6 +86,9 @@ enum Command {
     /// Try following an operation that does nothing.
     #[command(hide = true)]
     Pretend(PretendArgs),
+    /// Unplug the volume with runners' files on a pretend machine, or plug it in again.
+    #[command(hide = true)]
+    PretendVolume(PretendVolumeArgs),
     /// Run GitHub's runner. Only a runner's service does this.
     #[command(hide = true)]
     Shim {
@@ -286,6 +290,11 @@ fn main() -> ExitCode {
         Some(Command::Follow(args)) => {
             wait_for(follow::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::PretendVolume(args)) => wait_for(pretend_volume::run(
+            &output,
+            cli.global.socket.as_deref(),
+            args,
+        )),
         Some(Command::Pretend(args)) => {
             wait_for(pretend::run(&output, cli.global.socket.as_deref(), args))
         }

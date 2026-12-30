@@ -38,6 +38,16 @@ impl Daemon {
         self.repair_without_looking(machine, false).await
     }
 
+    pub async fn look_at_repair(&self) -> Result<Arc<fartlek_core::runner::Runner>, Problem> {
+        self.adder
+            .check_repair(&self.operations, "web", false)
+            .await
+    }
+
+    pub async fn repair_with_a_new_token(&self, machine: &Machine) -> Result<u64, Problem> {
+        self.repair_without_looking(machine, true).await
+    }
+
     async fn repair_without_looking(
         &self,
         machine: &Machine,

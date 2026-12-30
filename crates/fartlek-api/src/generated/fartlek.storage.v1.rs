@@ -56,6 +56,14 @@ pub struct Storage {
     /// system did not say.
     #[prost(message, optional, tag = "6")]
     pub volume: ::core::option::Option<Volume>,
+    /// Why the storage root is not available, to complete "because …". Empty if it is available, which it
+    /// is only while its marker matches. Then runners cannot run, and nothing can be done that needs their
+    /// files.
+    #[prost(string, tag = "7")]
+    pub unavailable_why: ::prost::alloc::string::String,
+    /// What to do about that, and what happens then. Whole sentences.
+    #[prost(string, tag = "8")]
+    pub unavailable_next: ::prost::alloc::string::String,
 }
 /// A volume, as the operating system describes it.
 #[allow(clippy::all)]

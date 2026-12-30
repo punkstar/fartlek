@@ -178,6 +178,35 @@ pub struct SetPretendVolumeRequest {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetPretendVolumeResponse {}
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TakePretendVolumeAwayRequest {
+    /// Where it is mounted. Any directory of the pretend machine will do. Empty for the volume that the
+    /// storage root is on, or for the storage root itself if that is on no volume of its own.
+    #[prost(string, tag = "1")]
+    pub mounted_at: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TakePretendVolumeAwayResponse {
+    /// Where it was mounted.
+    #[prost(string, tag = "1")]
+    pub mounted_at: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BringPretendVolumeBackRequest {
+    /// As in TakePretendVolumeAwayRequest.
+    #[prost(string, tag = "1")]
+    pub mounted_at: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BringPretendVolumeBackResponse {
+    /// Where it is mounted.
+    #[prost(string, tag = "1")]
+    pub mounted_at: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFakeGithubRequest {}
 #[allow(clippy::all)]
@@ -656,6 +685,69 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Unplugs a volume of the pretend machine, with everything on it. Nothing is left where it was
+        /// mounted. Returns once the daemon has seen that and has stopped the runners that need it. The
+        /// volume stays away when the daemon stops, so that the next one starts without it.
+        pub async fn take_pretend_volume_away(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TakePretendVolumeAwayRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TakePretendVolumeAwayResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/TakePretendVolumeAway",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "TakePretendVolumeAway",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Plugs a volume in again that was taken away, where it was. Returns once the daemon has seen that
+        /// and has started the runners that waited for it.
+        pub async fn bring_pretend_volume_back(
+            &mut self,
+            request: impl tonic::IntoRequest<super::BringPretendVolumeBackRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::BringPretendVolumeBackResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/BringPretendVolumeBack",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "BringPretendVolumeBack",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
         /// github.com or the person's own token.
         pub async fn get_fake_github(
@@ -836,6 +928,25 @@ pub mod simulation_service_server {
             request: tonic::Request<super::SetPretendVolumeRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetPretendVolumeResponse>,
+            tonic::Status,
+        >;
+        /// Unplugs a volume of the pretend machine, with everything on it. Nothing is left where it was
+        /// mounted. Returns once the daemon has seen that and has stopped the runners that need it. The
+        /// volume stays away when the daemon stops, so that the next one starts without it.
+        async fn take_pretend_volume_away(
+            &self,
+            request: tonic::Request<super::TakePretendVolumeAwayRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TakePretendVolumeAwayResponse>,
+            tonic::Status,
+        >;
+        /// Plugs a volume in again that was taken away, where it was. Returns once the daemon has seen that
+        /// and has started the runners that waited for it.
+        async fn bring_pretend_volume_back(
+            &self,
+            request: tonic::Request<super::BringPretendVolumeBackRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::BringPretendVolumeBackResponse>,
             tonic::Status,
         >;
         /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
@@ -1314,6 +1425,104 @@ pub mod simulation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetPretendVolumeSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/TakePretendVolumeAway" => {
+                    #[allow(non_camel_case_types)]
+                    struct TakePretendVolumeAwaySvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::TakePretendVolumeAwayRequest>
+                    for TakePretendVolumeAwaySvc<T> {
+                        type Response = super::TakePretendVolumeAwayResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TakePretendVolumeAwayRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::take_pretend_volume_away(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = TakePretendVolumeAwaySvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/BringPretendVolumeBack" => {
+                    #[allow(non_camel_case_types)]
+                    struct BringPretendVolumeBackSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::BringPretendVolumeBackRequest>
+                    for BringPretendVolumeBackSvc<T> {
+                        type Response = super::BringPretendVolumeBackResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::BringPretendVolumeBackRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::bring_pretend_volume_back(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = BringPretendVolumeBackSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

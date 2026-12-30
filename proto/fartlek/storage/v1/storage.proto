@@ -65,6 +65,14 @@ message Storage {
   // The volume that the path is on now. Not set if there is nothing at the path, or if the operating
   // system did not say.
   Volume volume = 6;
+
+  // Why the storage root is not available, to complete "because …". Empty if it is available, which it
+  // is only while its marker matches. Then runners cannot run, and nothing can be done that needs their
+  // files.
+  string unavailable_why = 7;
+
+  // What to do about that, and what happens then. Whole sentences.
+  string unavailable_next = 8;
 }
 
 enum MarkerState {

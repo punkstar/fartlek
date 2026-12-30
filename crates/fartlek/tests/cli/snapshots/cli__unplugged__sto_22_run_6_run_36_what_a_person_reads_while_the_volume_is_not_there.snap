@@ -1,0 +1,92 @@
+---
+source: crates/fartlek/tests/cli/unplugged.rs
+expression: story
+---
+$ fartlek pretend-volume away
+exit code 0
+--- standard output
+The volume at [DIR]/state/data is unplugged. To plug it in again, run `fartlek pretend-volume back`.
+--- standard error: nothing
+
+$ fartlek status busy
+exit code 0
+--- standard output
+Name        busy
+State       blocked for [TIME]
+Target      pretend-person/app
+Account     ci (existing)
+Should be   running
+Registered  once
+Mark        [MARK]
+
+busy is blocked, because the storage its files are on is not available. It starts by itself when that storage is back. To stop it from waiting, run `fartlek stop busy`.
+--- standard error: nothing
+
+$ fartlek add pretend-person/app --account ci
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-person/app, because Fartlek's storage root, "[DIR]/state/data", is not there now.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+
+$ fartlek add pretend-person/app --account ci --dry-run
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-person/app, because Fartlek's storage root, "[DIR]/state/data", is not there now.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+
+$ fartlek repair failed --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not repair the runner "failed", because Fartlek's storage root, "[DIR]/state/data", is not there now.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+
+$ fartlek rm idle --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not remove the runner "idle", because Fartlek's storage root, "[DIR]/state/data", is not there now.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+
+$ fartlek rm idle --local --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not remove the runner "idle", because Fartlek's storage root, "[DIR]/state/data", is not there now.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+
+$ fartlek account create more
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not create the account "more", because Fartlek's storage root, "[DIR]/state/data", is not there now.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+
+$ fartlek account rm builds --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not delete the account "builds", because Fartlek's storage root, "[DIR]/state/data", is not there now.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+
+$ fartlek logs idle
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not read the log of "idle", because Fartlek's storage root, "[DIR]/state/data", is not there now.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+
+$ fartlek pretend-volume away
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not unplug the pretend volume, because nothing is mounted there.
+  `fartlek storage status` shows whether the storage root is there.
+
+$ fartlek pretend-volume back
+exit code 0
+--- standard output
+The volume at [DIR]/state/data is plugged in.
+--- standard error: nothing

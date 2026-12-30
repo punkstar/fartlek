@@ -254,6 +254,38 @@ impl SimulationService for Service {
         Ok(Response::new(api::SetPretendVolumeResponse {}))
     }
 
+    async fn take_pretend_volume_away(
+        &self,
+        request: Request<api::TakePretendVolumeAwayRequest>,
+    ) -> Result<Response<api::TakePretendVolumeAwayResponse>, Status> {
+        let moved = self.move_volume(
+            request.into_inner().mounted_at,
+            FakePlatform::take_volume_away,
+        );
+        let mounted_at = moved
+            .await
+            .map_err(|problem| problem.status("unplug the pretend volume"))?;
+        Ok(Response::new(api::TakePretendVolumeAwayResponse {
+            mounted_at,
+        }))
+    }
+
+    async fn bring_pretend_volume_back(
+        &self,
+        request: Request<api::BringPretendVolumeBackRequest>,
+    ) -> Result<Response<api::BringPretendVolumeBackResponse>, Status> {
+        let moved = self.move_volume(
+            request.into_inner().mounted_at,
+            FakePlatform::bring_volume_back,
+        );
+        let mounted_at = moved
+            .await
+            .map_err(|problem| problem.status("plug the pretend volume in"))?;
+        Ok(Response::new(api::BringPretendVolumeBackResponse {
+            mounted_at,
+        }))
+    }
+
     async fn get_fake_github(
         &self,
         _request: Request<api::GetFakeGithubRequest>,
@@ -312,6 +344,33 @@ impl Service {
             supervisor.remove(&service).await
         });
         Ok(removing.await.map_err(|_| Problem::Mistake)??)
+    }
+
+    /// Unplugs a volume or plugs it in, and returns where it is mounted.
+    async fn move_volume(
+        &self,
+        mounted_at: String,
+        change: fn(&FakePlatform, &Path) -> fartlek_platform::Result<()>,
+    ) -> Result<String, Problem> {
+        let at = match &*mounted_at {
+            "" => self
+                .machine
+                .mount_point_of(self.services.storage().root().path()),
+            given => StorageRoot::parse(given)?.path().to_owned(),
+        };
+        change(&self.machine, &at).map_err(|error| {
+            Problem::from(Invalid {
+                field: "mounted_at",
+                why: match error {
+                    fartlek_platform::Error::Failed { why, .. } => why,
+                    error => error.to_string(),
+                },
+                next: "`fartlek storage status` shows whether the storage root is there."
+                    .to_owned(),
+            })
+        })?;
+        self.look().await;
+        text(&at)
     }
 
     async fn look(&self) {
