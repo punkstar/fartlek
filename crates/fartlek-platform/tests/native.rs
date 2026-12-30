@@ -2,8 +2,9 @@
 
 use std::path::Path;
 
+use fartlek_core::runner::Mark;
 use fartlek_platform::{
-    Command, Environment, Error, Result, RunAs, ServiceName, ServiceSpec, native,
+    Command, Environment, Error, ManagedUser, Result, RunAs, ServiceName, ServiceSpec, native,
 };
 
 fn assert_not_implemented<T: std::fmt::Debug>(result: Result<T>) {
@@ -37,6 +38,14 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.accounts.user("ci").await);
     assert_not_implemented(platform.accounts.user_by_id(501).await);
     assert_not_implemented(platform.accounts.control_group().await);
+    let ci = ManagedUser {
+        name: "_fartlek-ci".to_owned(),
+        mark: Mark::new(1),
+        home: "/nonexistent/ci".into(),
+        uid: None,
+    };
+    assert_not_implemented(platform.managed_users.ensure(&ci).await);
+    assert_not_implemented(platform.managed_users.delete(&ci.name, &ci.mark).await);
     for user in [RunAs::User("ci".to_owned()), RunAs::Id(501)] {
         let command = Command {
             user,

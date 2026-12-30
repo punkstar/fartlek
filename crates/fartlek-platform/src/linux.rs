@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use fartlek_core::Secret;
 use fartlek_core::package::MachineKind;
+use fartlek_core::runner::Mark;
 
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
-    Hardware, Keychain, Layout, Output, Paths, Place, ProcessIds, Result, ServiceName, ServiceSpec,
-    ServiceStatus, Supervisor, User, hardware, token_file::TokenFile,
+    Hardware, Keychain, Layout, ManagedUser, ManagedUsers, Output, Paths, Place, ProcessIds,
+    Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, hardware,
+    token_file::TokenFile,
 };
 
 pub struct Linux;
@@ -84,6 +86,17 @@ impl Accounts for Linux {
 
     async fn control_group(&self) -> Result<Group> {
         not_implemented("look up groups")
+    }
+}
+
+#[async_trait]
+impl ManagedUsers for Linux {
+    async fn ensure(&self, _user: &ManagedUser) -> Result<User> {
+        not_implemented("create users")
+    }
+
+    async fn delete(&self, _name: &str, _mark: &Mark) -> Result<bool> {
+        not_implemented("delete users")
     }
 }
 

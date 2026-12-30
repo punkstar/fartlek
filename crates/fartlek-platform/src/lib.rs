@@ -33,7 +33,7 @@ pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
 
-pub use accounts::{Accounts, Group, User};
+pub use accounts::{Accounts, Group, ManagedUser, ManagedUsers, User};
 pub use daemon_service::{DAEMON_SERVICE, DaemonService, DaemonServiceStatus};
 pub use directories::Directories;
 pub use error::{Error, Result};
@@ -53,6 +53,7 @@ pub struct Platform {
     pub layout: Arc<dyn Layout>,
     pub hardware: Arc<dyn Hardware>,
     pub accounts: Arc<dyn Accounts>,
+    pub managed_users: Arc<dyn ManagedUsers>,
     pub directories: Arc<dyn Directories>,
     pub exec: Arc<dyn Exec>,
     pub supervisor: Arc<dyn Supervisor>,
@@ -63,13 +64,22 @@ impl Platform {
     /// Uses one value for every part of the seam.
     fn from_one<P>(platform: P) -> Self
     where
-        P: Layout + Hardware + Accounts + Directories + Exec + Supervisor + DaemonService + 'static,
+        P: Layout
+            + Hardware
+            + Accounts
+            + ManagedUsers
+            + Directories
+            + Exec
+            + Supervisor
+            + DaemonService
+            + 'static,
     {
         let platform = Arc::new(platform);
         Self {
             layout: platform.clone(),
             hardware: platform.clone(),
             accounts: platform.clone(),
+            managed_users: platform.clone(),
             directories: platform.clone(),
             exec: platform.clone(),
             supervisor: platform.clone(),

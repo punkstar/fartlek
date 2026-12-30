@@ -18,6 +18,8 @@ pub enum Error {
         what: &'static str,
     },
     NoSuchUser(String),
+    /// There is a user with this name already, and Fartlek did not make it.
+    UserExists(String),
     /// Something was about to run as root on an account's behalf. Accounts are never root.
     RunsAsRoot(String),
     NoSuchProgram(PathBuf),
@@ -46,6 +48,10 @@ impl fmt::Display for Error {
                  To try Fartlek on a pretend machine, use `fartlek daemon run --simulate`."
             ),
             Self::NoSuchUser(user) => write!(f, "This machine has no user named {user:?}."),
+            Self::UserExists(user) => write!(
+                f,
+                "This machine already has a user named {user:?}, and Fartlek did not make it."
+            ),
             Self::RunsAsRoot(user) => write!(
                 f,
                 "Refused to run anything as {user:?}, because that user is root. \
