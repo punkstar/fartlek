@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "adopt(\"ci\", \"desktop\")"
+---
+$ fartlek account adopt ci --user desktop
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not adopt the user "desktop" as an account, because this machine already has an account called `ci`.
+  Choose another name. `fartlek account ls` shows the ones in use.

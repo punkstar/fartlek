@@ -1,0 +1,5 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "daemon.run(&[\"ls\"]).stderr"
+---
+warning: Jobs of `safe` run as `ci`, who may use Fartlek's daemon, so they can control it and every runner. It is safer to remove these runners and add them again with another account.

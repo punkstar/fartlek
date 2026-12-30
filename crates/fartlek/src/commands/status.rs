@@ -7,6 +7,7 @@ use anstyle::Style;
 use clap::Args;
 use serde::Serialize;
 
+use crate::accounts;
 use crate::daemon;
 use crate::failure::Failure;
 use crate::output::{Output, ResultArgs};
@@ -29,6 +30,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
     let all = runners::list(&client).await?;
     if args.names.is_empty() {
         runners::warn_if_crowded(output, &client, &all);
+        accounts::warn_of_runners(output, &client, &all).await?;
         let summary = Summary::new(all, client.info.processor_cores);
         return output.page(&args.result, &summary, |_| summary.page());
     }
@@ -41,6 +43,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
             Failure::no_such("runner", name, known, "fartlek ls")
         })?);
     }
+    accounts::warn_of_runners(output, &client, runners.iter().copied()).await?;
     let details = Details { runners };
     output.page(&args.result, &details, |stream| details.page(stream))
 }

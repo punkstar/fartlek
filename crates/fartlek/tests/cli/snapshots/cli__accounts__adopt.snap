@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: daemon.run(&adopt)
+---
+$ fartlek account adopt builds --user ci
+exit code 0
+--- standard output
+The user `ci` is now the account `builds`. Jobs of runners that use it run as `ci`.
+--- standard error: nothing

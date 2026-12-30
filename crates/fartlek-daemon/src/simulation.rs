@@ -13,16 +13,19 @@ use fartlek_api::simulation::v1 as api;
 use fartlek_api::simulation::v1::simulation_service_server::{
     SimulationService, SimulationServiceServer,
 };
+use fartlek_core::account::UserName;
 use fartlek_core::pretend::{github_call, github_slowness, runner_status};
 use fartlek_core::runner::Runner;
 use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault};
-use fartlek_platform::Paths;
+use fartlek_platform::fake::FakePlatform;
+use fartlek_platform::{Paths, User};
 use tokio::net::UnixListener;
 use tokio::task::AbortHandle;
 use tonic::{Request, Response, Status};
 
 use crate::Error;
+use crate::accounts::Accounts;
 use crate::api::requested_by;
 use crate::operations::{Kinds, Operations};
 use crate::pretend::Pretender;
@@ -32,6 +35,7 @@ use crate::socket::{self, SocketFile};
 
 /// The parts of a simulation, before they answer anyone.
 pub struct Simulation {
+    machine: FakePlatform,
     pretender: Pretender,
     github: UnixListener,
     github_socket: SocketFile,
@@ -39,10 +43,15 @@ pub struct Simulation {
 
 impl Simulation {
     /// Opens the fake GitHub's socket. The caller holds the daemon's lock.
-    pub async fn start(paths: &Paths, control_gid: u32) -> Result<Self, Error> {
+    pub async fn start(
+        machine: FakePlatform,
+        paths: &Paths,
+        control_gid: u32,
+    ) -> Result<Self, Error> {
         let socket = paths.socket.with_file_name("github.sock");
         let (github, github_socket) = socket::listen(&socket, control_gid).await?;
         Ok(Self {
+            machine,
             pretender: Pretender::new(&paths.state_dir),
             github,
             github_socket,
@@ -62,13 +71,16 @@ impl Simulation {
     pub fn serve(
         self,
         operations: Operations,
+        accounts: Accounts,
         runners: Runners,
     ) -> SimulationServiceServer<impl SimulationService> {
         let github = FakeGitHub::default();
         let serving = tokio::spawn(github.clone().serve(self.github));
         SimulationServiceServer::new(Service {
+            machine: self.machine,
             pretender: self.pretender,
             operations,
+            accounts,
             runners,
             github,
             github_socket: self.github_socket,
@@ -86,8 +98,10 @@ impl Drop for AbortOnDrop {
 }
 
 struct Service {
+    machine: FakePlatform,
     pretender: Pretender,
     operations: Operations,
+    accounts: Accounts,
     runners: Runners,
     github: FakeGitHub,
     github_socket: SocketFile,
@@ -132,6 +146,34 @@ impl SimulationService for Service {
         }))
     }
 
+    async fn set_pretend_user(
+        &self,
+        request: Request<api::SetPretendUserRequest>,
+    ) -> Result<Response<api::SetPretendUserResponse>, Status> {
+        let request = request.into_inner();
+        let name = user_name(&request.name, "change a pretend user")?;
+        let mut users = self.machine.users().into_iter();
+        let user = users.find(|user| user.name == name.as_str());
+        let user = user.unwrap_or_else(|| self.machine.add_user(name.as_str()));
+        self.machine.put_user(User {
+            administrator: request.administrator,
+            in_control_group: request.in_control_group,
+            ..user
+        });
+        self.look().await;
+        Ok(Response::new(api::SetPretendUserResponse {}))
+    }
+
+    async fn remove_pretend_user(
+        &self,
+        request: Request<api::RemovePretendUserRequest>,
+    ) -> Result<Response<api::RemovePretendUserResponse>, Status> {
+        let name = user_name(&request.into_inner().name, "remove a pretend user")?;
+        self.machine.remove_user(name.as_str());
+        self.look().await;
+        Ok(Response::new(api::RemovePretendUserResponse {}))
+    }
+
     async fn get_fake_github(
         &self,
         _request: Request<api::GetFakeGithubRequest>,
@@ -155,6 +197,19 @@ impl SimulationService for Service {
         }
         Ok(Response::new(api::SetGithubFaultResponse {}))
     }
+}
+
+impl Service {
+    /// Lets the daemon see at once what it would see at its next look.
+    async fn look(&self) {
+        let accounts = self.accounts.clone();
+        // In a task of its own, because this future is dropped when the caller hangs up.
+        let _ = tokio::spawn(async move { accounts.look().await }).await;
+    }
+}
+
+fn user_name(name: &str, what: &str) -> Result<UserName, Status> {
+    UserName::parse(name).map_err(|invalid| Problem::from(invalid).status(what))
 }
 
 /// The API carries the path as text. A client could not name the daemon's own socket, which is

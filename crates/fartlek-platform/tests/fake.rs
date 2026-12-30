@@ -173,6 +173,16 @@ async fn users_are_found_by_name_and_by_id() {
 }
 
 #[tokio::test]
+async fn acc_12_the_control_group_can_be_the_administrators_own_as_on_macos() {
+    let (_dir, fake) = machine();
+    let accounts = fake.platform().accounts;
+    assert!(!accounts.control_group().await.unwrap().makes_administrators);
+    fake.let_administrators_control();
+    let group = accounts.control_group().await.unwrap();
+    assert_eq!((&*group.name, group.makes_administrators), ("admin", true));
+}
+
+#[tokio::test]
 async fn a_program_gets_the_command_and_can_change_the_machine() {
     let (dir, fake) = machine();
     fake.add_user("ci");
@@ -364,7 +374,10 @@ async fn the_person_running_the_simulation_is_in_the_control_group() {
         assert_eq!(accounts.user_by_id(ids.uid).await, Ok(None));
     }
 
+    // Whoever is already there has another id.
+    let ci = fake.add_user("ci");
     fake.add_person_running_this();
+    assert_ne!(ci.uid, ids.uid);
 
     let person = accounts.user_by_id(ids.uid).await;
     let person = person.expect("an answer").expect("the person");

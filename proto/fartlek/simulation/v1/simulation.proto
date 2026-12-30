@@ -19,6 +19,13 @@ service SimulationService {
   // come of the record.
   rpc AddPretendRunner(AddPretendRunnerRequest) returns (AddPretendRunnerResponse);
 
+  // Makes a user on the pretend machine, or changes one, behind the daemon's back. Then lets the
+  // daemon look. The machine forgets these users when the daemon stops.
+  rpc SetPretendUser(SetPretendUserRequest) returns (SetPretendUserResponse);
+
+  // Takes a user off the pretend machine, behind the daemon's back. Then lets the daemon look.
+  rpc RemovePretendUser(RemovePretendUserRequest) returns (RemovePretendUserResponse);
+
   // Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
   // github.com or the person's own token.
   rpc GetFakeGithub(GetFakeGithubRequest) returns (GetFakeGithubResponse);
@@ -84,6 +91,22 @@ message AddPretendRunnerResponse {
   // The runner as it is recorded.
   fartlek.runners.v1.Runner runner = 1;
 }
+
+message SetPretendUserRequest {
+  string name = 1;
+  bool administrator = 2;
+
+  // Whether it is in the group whose members may use the daemon.
+  bool in_control_group = 3;
+}
+
+message SetPretendUserResponse {}
+
+message RemovePretendUserRequest {
+  string name = 1;
+}
+
+message RemovePretendUserResponse {}
 
 message GetFakeGithubRequest {}
 

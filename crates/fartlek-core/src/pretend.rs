@@ -3,8 +3,9 @@
 
 use std::time::{Duration, SystemTime};
 
+use crate::account::AccountName;
 use crate::runner::{
-    AccountName, Blocked, Failed, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
+    Blocked, Failed, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
 };
 use crate::{Invalid, Target};
 
@@ -127,6 +128,10 @@ pub fn runner_status(
     })?;
     Ok((known, since))
 }
+
+/// The users that every pretend machine has besides root and the person who started it. A new
+/// one also has an account for each, by the same name, which its runners use.
+pub const USERS: [&str; 2] = ["ci", "desktop"];
 
 /// What a new pretend machine has on it, so that there is something to look at.
 pub fn runners(now: SystemTime) -> Result<Vec<Runner>, Invalid> {
@@ -258,6 +263,10 @@ mod tests {
         let now = SystemTime::UNIX_EPOCH + SECOND * 1_000_000;
         let runners = runners(now).unwrap();
         let mut states: Vec<_> = runners.iter().map(|r| r.state().name()).collect();
+        for runner in &runners {
+            let account = runner.identity().account().as_str();
+            assert!(USERS.contains(&account), "{account}");
+        }
         states.sort_unstable();
         states.dedup();
         assert_eq!(states, ["blocked", "busy", "failed", "idle", "stopped"]);

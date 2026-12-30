@@ -111,6 +111,14 @@ impl Fartlek {
         self
     }
 
+    /// Gives it a terminal at which somebody has typed this.
+    pub fn typed(mut self, text: &str) -> Self {
+        self = self.stdin_on_terminal();
+        let keyboard = self.keyboard.as_ref().expect("a terminal");
+        rustix::io::write(keyboard, text.as_bytes()).expect("typing");
+        self
+    }
+
     pub fn uid(mut self, uid: u32) -> Self {
         self.command.uid(uid).gid(uid);
         self

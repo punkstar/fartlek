@@ -102,6 +102,7 @@ mod tests {
         let (end, has_ended) = oneshot::channel();
         let subscription = Subscription {
             operations: vec![],
+            accounts: vec![],
             runners: vec![],
             changes,
             end: has_ended,

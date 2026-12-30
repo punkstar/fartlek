@@ -16,7 +16,7 @@ use crate::access::Caller;
 use crate::follow::{Messages, Tell, follow};
 use crate::hub::{Change, Hub};
 use crate::problem::Problem;
-use crate::runners;
+use crate::{accounts, runners};
 
 /// Answers for the daemon itself.
 pub struct Api {
@@ -78,7 +78,10 @@ impl DaemonService for Api {
             subscription,
             move |change| match change {
                 Change::Operation(operation) => tell(operation),
-                Change::OperationDeleted(_) | Change::Runner(_) => Tell::Nothing,
+                Change::OperationDeleted(_)
+                | Change::Runner(_)
+                | Change::Account(_)
+                | Change::AccountDeleted(_) => Tell::Nothing,
             },
         )))
     }
@@ -94,9 +97,11 @@ impl DaemonService for Api {
         let peer = request.extensions().get().cloned();
         let mut subscription = self.hub.subscribe();
         let operations = std::mem::take(&mut subscription.operations).into_iter();
+        let accounts = std::mem::take(&mut subscription.accounts).into_iter();
         let runners = std::mem::take(&mut subscription.runners).into_iter();
         let snapshot = operations
             .map(|now| Event::Operation(operation(&now)))
+            .chain(accounts.map(|now| Event::Account(accounts::to_api(&now))))
             .chain(runners.map(|now| Event::Runner(runners::to_api(&now))))
             .chain([Event::SnapshotComplete(api::SnapshotComplete {})]);
         Ok(Response::new(follow(
@@ -109,6 +114,8 @@ impl DaemonService for Api {
                     Change::Operation(now) => Event::Operation(operation(&now)),
                     Change::OperationDeleted(id) => Event::DeletedOperationId(id),
                     Change::Runner(now) => Event::Runner(runners::to_api(&now)),
+                    Change::Account(now) => Event::Account(accounts::to_api(&now)),
+                    Change::AccountDeleted(name) => Event::DeletedAccount(name.to_string()),
                 })
             },
         )))
@@ -135,6 +142,8 @@ pub fn operation(operation: &Operation) -> api::Operation {
     };
     let subject_kind = match operation.subject.kind {
         SubjectKind::Pretend => api::SubjectKind::Pretend,
+        SubjectKind::Account => api::SubjectKind::Account,
+        SubjectKind::Runner => api::SubjectKind::Runner,
     };
     api::Operation {
         id: operation.id,

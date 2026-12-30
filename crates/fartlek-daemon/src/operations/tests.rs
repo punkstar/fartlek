@@ -66,7 +66,7 @@ fn kinds() -> Kinds {
 
 async fn open(dir: &TempDir, kinds: &Kinds) -> Operations {
     let store = Store::open(dir.path()).await.unwrap();
-    Operations::resume(store, Hub::new(vec![]), kinds)
+    Operations::resume(store, Hub::new(vec![], vec![]), kinds)
         .await
         .unwrap()
 }

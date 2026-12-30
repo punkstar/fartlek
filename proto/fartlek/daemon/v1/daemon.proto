@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package fartlek.daemon.v1;
 
+import "fartlek/accounts/v1/account.proto";
 import "fartlek/daemon/v1/operation.proto";
 import "fartlek/runners/v1/runner.proto";
 import "google/protobuf/timestamp.proto";
@@ -81,6 +82,12 @@ message WatchResponse {
 
     // A runner as it is now, in place of what was known of it.
     fartlek.runners.v1.Runner runner = 4;
+
+    // An account as it is now, in place of what was known of it.
+    fartlek.accounts.v1.Account account = 5;
+
+    // The account with this name is gone.
+    string deleted_account = 6;
   }
 }
 

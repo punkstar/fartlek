@@ -64,4 +64,22 @@ enum Reason {
 
   // There is no runner with that name.
   REASON_NO_SUCH_RUNNER = 10;
+
+  // There is no account with that name.
+  REASON_NO_SUCH_ACCOUNT = 11;
+
+  // Runners use the account, so it stays.
+  REASON_ACCOUNT_IN_USE = 12;
+
+  // The operating system has no user with that name.
+  REASON_NO_SUCH_USER = 13;
+
+  // The user is root, which is never an account.
+  REASON_USER_IS_ROOT = 14;
+
+  // The user is an administrator, and the request did not allow that.
+  REASON_USER_IS_ADMINISTRATOR = 15;
+
+  // The user may use the daemon, so its jobs could too. Nothing overrides this.
+  REASON_USER_CONTROLS_DAEMON = 16;
 }

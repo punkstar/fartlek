@@ -42,7 +42,7 @@ async fn start(prepare: impl FnOnce(&FakePlatform)) -> Running {
     let fake = FakePlatform::new(dir.path()).expect("a machine");
     fake.set_control_gid(ProcessIds::current().gid);
     prepare(&fake);
-    let daemon = Daemon::start(fake.platform(), true)
+    let daemon = Daemon::start(fake.platform(), Some(fake.clone()))
         .await
         .expect("a daemon");
     let (stop, stopped) = oneshot::channel::<()>();
@@ -138,7 +138,7 @@ async fn dmn_3_without_root_nothing_is_created_outside_simulation() {
     let dir = tempfile::tempdir().unwrap();
     let fake = FakePlatform::new(dir.path()).unwrap();
 
-    let result = Daemon::start(fake.platform(), false).await;
+    let result = Daemon::start(fake.platform(), None).await;
 
     assert!(matches!(result, Err(Error::NotRoot)));
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);

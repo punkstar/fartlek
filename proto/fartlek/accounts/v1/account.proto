@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package fartlek.accounts.v1;
+
+// An account: the user of the operating system that a runner's jobs run as. Every runner names
+// one, and there is no default.
+message Account {
+  // Fartlek's name for it. Unique on this machine. 1 to 63 lower-case letters, digits, ".",
+  // "_" and "-", starting with a letter or a digit.
+  string name = 1;
+
+  AccountKind kind = 2;
+
+  // The operating system's name for the user. No two accounts have the same one.
+  string user = 3;
+
+  UserState user_state = 4;
+
+  // Whether the user is an administrator. Its jobs can then change anything on the machine,
+  // and whoever lists its runners should be told. Set only while the user is present.
+  bool administrator = 5;
+
+  // Whether the user may use the daemon. No user is taken as an account that may, so this one
+  // got the right later. Set only while the user is present.
+  bool controls_daemon = 6;
+}
+
+// Where an account's user comes from.
+enum AccountKind {
+  ACCOUNT_KIND_UNSPECIFIED = 0;
+
+  // Somebody else created the user. Fartlek uses it, and never changes or deletes it.
+  ACCOUNT_KIND_EXISTING = 1;
+}
+
+// Whether an account's user exists, as the daemon last saw it. It looks about every half
+// minute.
+enum UserState {
+  // The operating system did not say.
+  USER_STATE_UNSPECIFIED = 0;
+  USER_STATE_PRESENT = 1;
+
+  // There is no such user any more. Runners that should run as it are blocked, with
+  // BLOCKED_REASON_ACCOUNT_MISSING, until it is back.
+  USER_STATE_MISSING = 2;
+}

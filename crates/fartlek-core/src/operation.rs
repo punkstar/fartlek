@@ -29,15 +29,19 @@ pub struct Subject {
 pub enum SubjectKind {
     /// Something that exists only in simulation mode, to try operations on.
     Pretend,
+    Account,
+    Runner,
 }
 
 impl SubjectKind {
-    const ALL: [Self; 1] = [Self::Pretend];
+    const ALL: [Self; 3] = [Self::Pretend, Self::Account, Self::Runner];
 
     /// Its name in the store. It never changes.
     pub fn name(self) -> &'static str {
         match self {
             Self::Pretend => "pretend",
+            Self::Account => "account",
+            Self::Runner => "runner",
         }
     }
 

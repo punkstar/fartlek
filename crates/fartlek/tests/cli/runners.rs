@@ -92,7 +92,7 @@ fn cli_4_cli_5_cli_6_ls_on_a_terminal_has_colour_and_links_and_fits() {
 
 #[tokio::test]
 async fn cli_2_a_runner_as_json() {
-    let daemon = SimulatedDaemon::start();
+    let daemon = SimulatedDaemon::start_with_account();
     let mut shared = runner("shared");
     let identity = shared.identity.as_mut().unwrap();
     identity.target = target(Kind::Organisation("example-org".to_owned()));
@@ -139,7 +139,7 @@ fn run_5_status_of_runners_names_the_command_that_leads_on() {
 /// Every state there is can be recorded, listed and shown, each with its way out.
 #[tokio::test]
 async fn run_5_run_6_every_state_can_be_shown() {
-    let daemon = SimulatedDaemon::start();
+    let daemon = SimulatedDaemon::start_with_account();
     let mut statuses = vec![];
     for state in 1..=10 {
         let state = RunnerState::try_from(state).unwrap();
@@ -180,7 +180,7 @@ async fn run_5_run_6_every_state_can_be_shown() {
 
 #[tokio::test]
 async fn run_68_status_reports_how_often_a_runner_was_registered() {
-    let daemon = SimulatedDaemon::start();
+    let daemon = SimulatedDaemon::start_with_account();
     for (name, registrations, shown) in [("a", 0, "never"), ("b", 1, "once"), ("c", 3, "3 times")] {
         let request = AddPretendRunnerRequest {
             registrations,
@@ -204,7 +204,7 @@ fn cli_11_cli_12_a_mistyped_runner_gets_a_suggestion() {
 
 #[tokio::test]
 async fn run_1_dmn_31_a_name_that_is_taken_changes_nothing() {
-    let daemon = SimulatedDaemon::start();
+    let daemon = SimulatedDaemon::start_with_account();
     let first = daemon.add_runner(runner("web")).await.unwrap();
     let mut second = runner("web");
     let elsewhere = target(Kind::Repository("acme/api".to_owned()));
@@ -225,7 +225,7 @@ async fn run_1_dmn_31_a_name_that_is_taken_changes_nothing() {
 #[tokio::test]
 async fn run_2_run_4_dmn_31_a_wrong_field_is_named_and_nothing_is_recorded() {
     type Change = fn(&mut RunnerIdentity, &mut RunnerSettings);
-    let daemon = SimulatedDaemon::start();
+    let daemon = SimulatedDaemon::start_with_account();
     let wrong: [(&str, Change); 11] = [
         ("name", |identity, _| identity.name = "../web".to_owned()),
         ("target", |identity, _| identity.target = None),
@@ -261,7 +261,7 @@ async fn run_2_run_4_dmn_31_a_wrong_field_is_named_and_nothing_is_recorded() {
 
 #[tokio::test]
 async fn run_90_run_91_many_runners_share_a_target_and_an_account() {
-    let daemon = SimulatedDaemon::start();
+    let daemon = SimulatedDaemon::start_with_account();
     let mut added = vec![];
     for number in 0..40 {
         let request = runner(&format!("web-{number:02}"));
@@ -278,7 +278,7 @@ async fn run_90_run_91_many_runners_share_a_target_and_an_account() {
 
 #[tokio::test]
 async fn run_93_more_runners_than_cores_gets_a_warning() {
-    let daemon = SimulatedDaemon::start();
+    let daemon = SimulatedDaemon::start_with_account();
     for number in 0..8 {
         daemon
             .add_runner(runner(&number.to_string()))
@@ -313,6 +313,7 @@ async fn run_93_more_runners_than_cores_gets_a_warning() {
 async fn a_runner_is_got_by_its_name_and_survives_the_daemon() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = SimulatedDaemon::start_in(dir.path());
+    daemon.adopt_ci();
     let added = daemon.add_runner(runner("web")).await.unwrap();
     let log = daemon.kill().log;
     assert!(log.contains("A runner was recorded."), "{log}");
@@ -334,13 +335,14 @@ async fn a_runner_is_got_by_its_name_and_survives_the_daemon() {
 
 #[tokio::test]
 async fn dmn_50_runners_are_watched_with_everything_else() {
-    let daemon = SimulatedDaemon::start();
+    let daemon = SimulatedDaemon::start_with_account();
     let before = daemon.add_runner(runner("before")).await.unwrap();
     let mut client = DaemonServiceClient::new(daemon.connect().await);
     let stream = client.watch(WatchRequest {}).await.unwrap();
     let mut stream = stream.into_inner();
     let mut next = async || stream.message().await.unwrap().unwrap().event.unwrap();
 
+    assert!(matches!(next().await, Event::Account(_)));
     assert_eq!(next().await, Event::Runner(before));
     assert!(matches!(next().await, Event::SnapshotComplete(_)));
     let after = daemon.add_runner(runner("after")).await.unwrap();

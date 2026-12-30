@@ -5,6 +5,7 @@ use std::path::Path;
 use clap::Args;
 use serde::Serialize;
 
+use crate::accounts;
 use crate::daemon;
 use crate::failure::Failure;
 use crate::output::{Output, Report, ResultArgs};
@@ -53,6 +54,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &LsArgs) -> Resul
     let client = daemon::connect(output, socket).await?;
     let runners = runners::list(&client).await?;
     runners::warn_if_crowded(output, &client, &runners);
+    accounts::warn_of_runners(output, &client, &runners).await?;
     let listing = Listing { runners };
     if listing.runners.is_empty() {
         return output.outcome(&args.result, &listing, NO_RUNNERS);

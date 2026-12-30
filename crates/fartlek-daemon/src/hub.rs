@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use fartlek_core::account::{Account, AccountName, UserStatus};
 use fartlek_core::operation::Operation;
 use fartlek_core::runner::{Runner, RunnerName};
 use tokio::sync::{mpsc, oneshot};
@@ -18,9 +19,18 @@ pub struct Hub(Arc<Mutex<State>>);
 
 struct State {
     operations: BTreeMap<u64, Arc<Operation>>,
+    accounts: BTreeMap<AccountName, Arc<KnownAccount>>,
     runners: BTreeMap<RunnerName, Arc<Runner>>,
     /// `None` once the daemon is stopping.
     clients: Option<Vec<Client>>,
+}
+
+/// An account, and what was last found out about its user. Only the account is stored, because
+/// a daemon that starts looks again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnownAccount {
+    pub account: Account,
+    pub status: UserStatus,
 }
 
 struct Client {
@@ -36,6 +46,9 @@ pub enum Change {
     OperationDeleted(u64),
     /// It is new, or it is not what it was.
     Runner(Arc<Runner>),
+    /// It is new, or it or its user is not what it was.
+    Account(Arc<KnownAccount>),
+    AccountDeleted(AccountName),
 }
 
 /// Why a client gets no more changes.
@@ -48,6 +61,7 @@ pub enum End {
 /// How things are now, and every change after that. None is missing or there twice.
 pub struct Subscription {
     pub operations: Vec<Arc<Operation>>,
+    pub accounts: Vec<Arc<KnownAccount>>,
     pub runners: Vec<Arc<Runner>>,
     pub changes: mpsc::Receiver<Change>,
     /// Says why, as soon as there will be no more changes.
@@ -55,12 +69,20 @@ pub struct Subscription {
 }
 
 impl Hub {
-    /// Starts with the runners in the store. The operations come once it is known what becomes
-    /// of the ones that were not finished.
-    pub fn new(runners: Vec<Runner>) -> Self {
+    /// Starts with the accounts and the runners in the store. The operations come once it is
+    /// known what becomes of the ones that were not finished.
+    pub fn new(accounts: Vec<Account>, runners: Vec<Runner>) -> Self {
+        let accounts = accounts.into_iter().map(|account| {
+            let known = KnownAccount {
+                account,
+                status: UserStatus::Unknown,
+            };
+            (known.account.name.clone(), Arc::new(known))
+        });
         let runners = runners.into_iter();
         Self(Arc::new(Mutex::new(State {
             operations: BTreeMap::new(),
+            accounts: accounts.collect(),
             runners: runners.map(|r| (r.name().clone(), Arc::new(r))).collect(),
             clients: Some(vec![]),
         })))
@@ -91,6 +113,40 @@ impl Hub {
         state.announce(&Change::Runner(runner));
     }
 
+    /// Announces a new account, after it was stored.
+    pub fn put_account(&self, known: KnownAccount) {
+        self.state().put_account(known);
+    }
+
+    /// Announces what is known of an account's user now. Returns `false` if that is nothing new,
+    /// or if the account is not there any more.
+    pub fn update_account(&self, account: &Account, status: UserStatus) -> bool {
+        let mut state = self.state();
+        let known = state.accounts.get(&account.name);
+        let news = known.is_some_and(|known| known.account == *account && known.status != status);
+        if news {
+            let account = account.clone();
+            state.put_account(KnownAccount { account, status });
+        }
+        news
+    }
+
+    /// Announces that an account is gone, after it was deleted from the store.
+    pub fn delete_account(&self, name: &AccountName) {
+        let mut state = self.state();
+        state.accounts.remove(name);
+        state.announce(&Change::AccountDeleted(name.clone()));
+    }
+
+    /// Every account, ordered by name.
+    pub fn accounts(&self) -> Vec<Arc<KnownAccount>> {
+        self.state().accounts.values().cloned().collect()
+    }
+
+    pub fn account(&self, name: &AccountName) -> Option<Arc<KnownAccount>> {
+        self.state().accounts.get(name).cloned()
+    }
+
     /// Every runner, ordered by name.
     pub fn runners(&self) -> Vec<Arc<Runner>> {
         self.state().runners.values().cloned().collect()
@@ -112,6 +168,7 @@ impl Hub {
         }
         Subscription {
             operations: state.operations.values().cloned().collect(),
+            accounts: state.accounts.values().cloned().collect(),
             runners: state.runners.values().cloned().collect(),
             changes,
             end: has_ended,
@@ -131,6 +188,13 @@ impl Hub {
 }
 
 impl State {
+    fn put_account(&mut self, known: KnownAccount) {
+        let known = Arc::new(known);
+        self.accounts
+            .insert(known.account.name.clone(), known.clone());
+        self.announce(&Change::Account(known));
+    }
+
     /// Never waits for a client.
     fn announce(&mut self, change: &Change) {
         let Some(clients) = &mut self.clients else {
@@ -174,7 +238,7 @@ mod tests {
 
     #[tokio::test]
     async fn dmn_50_a_change_is_in_the_snapshot_or_after_it_and_never_both() {
-        let hub = Hub::new(vec![]);
+        let hub = Hub::new(vec![], vec![]);
         hub.put(&operation(1));
         hub.put(&operation(2));
         let mut subscription = hub.subscribe();
@@ -193,7 +257,7 @@ mod tests {
 
     #[tokio::test]
     async fn dmn_51_only_the_client_that_does_not_read_is_dropped() {
-        let hub = Hub::new(vec![]);
+        let hub = Hub::new(vec![], vec![]);
         let slow = hub.subscribe();
         let mut quick = hub.subscribe();
         // Nothing here waits, whatever the slow one does.

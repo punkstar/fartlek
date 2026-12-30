@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: daemon.run(&rm)
+---
+$ fartlek account rm ci
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not remove the account `ci`, because that needs a yes, and there is nobody at a terminal to ask.
+  Pass `--yes` to go ahead, or `--dry-run` to see what it would do.

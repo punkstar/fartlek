@@ -58,6 +58,39 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.supervisor.list().await);
 }
 
+/// The proof of the checks on accounts on a real Mac: they are only as good as what the
+/// system is read to say. It changes nothing, so it needs no throwaway machine.
+///
+/// Whoever writes the macOS half of `Accounts` takes `ignore` away. Until then,
+/// `cargo test -p fartlek-platform -- --ignored macos_track` finds it, and it fails.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "macOS track: looking up users is not implemented on macOS yet"]
+async fn macos_track_acc_10_acc_11_acc_12_acc_13_users_and_their_groups_are_read_as_they_are() {
+    let accounts = native().accounts;
+    let group = accounts.control_group().await.unwrap();
+    assert_eq!(group.name, "admin");
+    assert!(group.makes_administrators);
+
+    let root = accounts.user("root").await.unwrap().expect("root");
+    assert!(root.is_root());
+    let ordinary = accounts.user("_www").await.unwrap().expect("a system user");
+    assert!(!ordinary.is_root() && !ordinary.administrator && !ordinary.in_control_group);
+    let nobody = accounts.user("fartlek-no-such-user").await;
+    assert_eq!(nobody, Ok(None));
+
+    // Whoever runs this, who is an administrator on GitHub's machines.
+    let id = |flag| {
+        let output = std::process::Command::new("/usr/bin/id").arg(flag).output();
+        String::from_utf8(output.unwrap().stdout).unwrap()
+    };
+    let me = accounts.user(id("-un").trim()).await.unwrap().expect("me");
+    let administrator = id("-Gn").split_whitespace().any(|group| group == "admin");
+    assert_eq!(me.uid.to_string(), id("-u").trim());
+    assert_eq!(me.administrator, administrator);
+    assert_eq!(me.in_control_group, administrator);
+}
+
 /// GH-3: a token is never saved in a plain file on macOS, so until F-011b nothing saves one.
 #[cfg(target_os = "macos")]
 #[test]

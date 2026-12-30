@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "daemon.run(&[\"account\", \"rm\", \"desktp\", \"--yes\"])"
+---
+$ fartlek account rm desktp --yes
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not find the account `desktp`, because there is no account with that name.
+  Did you mean `desktop`? Run `fartlek account ls` to see every account.

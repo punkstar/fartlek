@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "adopt(\"boss\", &[])"
+---
+$ fartlek account adopt ci --user boss
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not adopt the user "boss" as an account, because `boss` is an administrator, and a job that runs as an administrator can change anything on this machine.
+  Name a user who is not an administrator, or let Fartlek make one with `fartlek account create <name>`. To use this one anyway, add `--allow-admin`.

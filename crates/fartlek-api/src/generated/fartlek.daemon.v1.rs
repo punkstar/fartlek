@@ -58,6 +58,18 @@ pub enum Reason {
     FellBehind = 9,
     /// There is no runner with that name.
     NoSuchRunner = 10,
+    /// There is no account with that name.
+    NoSuchAccount = 11,
+    /// Runners use the account, so it stays.
+    AccountInUse = 12,
+    /// The operating system has no user with that name.
+    NoSuchUser = 13,
+    /// The user is root, which is never an account.
+    UserIsRoot = 14,
+    /// The user is an administrator, and the request did not allow that.
+    UserIsAdministrator = 15,
+    /// The user may use the daemon, so its jobs could too. Nothing overrides this.
+    UserControlsDaemon = 16,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -77,6 +89,12 @@ impl Reason {
             Self::UnknownOperation => "REASON_UNKNOWN_OPERATION",
             Self::FellBehind => "REASON_FELL_BEHIND",
             Self::NoSuchRunner => "REASON_NO_SUCH_RUNNER",
+            Self::NoSuchAccount => "REASON_NO_SUCH_ACCOUNT",
+            Self::AccountInUse => "REASON_ACCOUNT_IN_USE",
+            Self::NoSuchUser => "REASON_NO_SUCH_USER",
+            Self::UserIsRoot => "REASON_USER_IS_ROOT",
+            Self::UserIsAdministrator => "REASON_USER_IS_ADMINISTRATOR",
+            Self::UserControlsDaemon => "REASON_USER_CONTROLS_DAEMON",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -93,6 +111,12 @@ impl Reason {
             "REASON_UNKNOWN_OPERATION" => Some(Self::UnknownOperation),
             "REASON_FELL_BEHIND" => Some(Self::FellBehind),
             "REASON_NO_SUCH_RUNNER" => Some(Self::NoSuchRunner),
+            "REASON_NO_SUCH_ACCOUNT" => Some(Self::NoSuchAccount),
+            "REASON_ACCOUNT_IN_USE" => Some(Self::AccountInUse),
+            "REASON_NO_SUCH_USER" => Some(Self::NoSuchUser),
+            "REASON_USER_IS_ROOT" => Some(Self::UserIsRoot),
+            "REASON_USER_IS_ADMINISTRATOR" => Some(Self::UserIsAdministrator),
+            "REASON_USER_CONTROLS_DAEMON" => Some(Self::UserControlsDaemon),
             _ => None,
         }
     }
@@ -172,6 +196,8 @@ pub enum SubjectKind {
     Unspecified = 0,
     /// Something that exists only in simulation mode, to try operations on.
     Pretend = 1,
+    Account = 2,
+    Runner = 3,
 }
 impl SubjectKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -182,6 +208,8 @@ impl SubjectKind {
         match self {
             Self::Unspecified => "SUBJECT_KIND_UNSPECIFIED",
             Self::Pretend => "SUBJECT_KIND_PRETEND",
+            Self::Account => "SUBJECT_KIND_ACCOUNT",
+            Self::Runner => "SUBJECT_KIND_RUNNER",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -189,6 +217,8 @@ impl SubjectKind {
         match value {
             "SUBJECT_KIND_UNSPECIFIED" => Some(Self::Unspecified),
             "SUBJECT_KIND_PRETEND" => Some(Self::Pretend),
+            "SUBJECT_KIND_ACCOUNT" => Some(Self::Account),
+            "SUBJECT_KIND_RUNNER" => Some(Self::Runner),
             _ => None,
         }
     }
@@ -318,7 +348,7 @@ pub struct WatchRequest {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct WatchResponse {
-    #[prost(oneof = "watch_response::Event", tags = "1, 2, 3, 4")]
+    #[prost(oneof = "watch_response::Event", tags = "1, 2, 3, 4, 5, 6")]
     pub event: ::core::option::Option<watch_response::Event>,
 }
 /// Nested message and enum types in `WatchResponse`.
@@ -338,6 +368,12 @@ pub mod watch_response {
         /// A runner as it is now, in place of what was known of it.
         #[prost(message, tag = "4")]
         Runner(super::super::super::runners::v1::Runner),
+        /// An account as it is now, in place of what was known of it.
+        #[prost(message, tag = "5")]
+        Account(super::super::super::accounts::v1::Account),
+        /// The account with this name is gone.
+        #[prost(string, tag = "6")]
+        DeletedAccount(::prost::alloc::string::String),
     }
 }
 #[allow(clippy::all)]

@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "daemon.run(&[\"account\", \"ls\"])"
+---
+$ fartlek account ls
+exit code 0
+--- standard output
+This machine has no accounts yet. Make a user one with `fartlek account adopt <name> --user <user>`.
+--- standard error: nothing

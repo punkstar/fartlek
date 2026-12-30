@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "daemon.run(&[&rm[..], &[\"--dry-run\"]].concat())"
+---
+$ fartlek account rm ci --dry-run
+exit code 0
+--- standard output
+This would remove the account `ci`. The user `ci`, its files and its groups stay as they are. Nothing was changed.
+--- standard error: nothing

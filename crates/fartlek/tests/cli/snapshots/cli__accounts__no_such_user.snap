@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "adopt(\"other\", \"nobody-here\")"
+---
+$ fartlek account adopt other --user nobody-here
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not adopt the user "nobody-here" as an account, because this machine has no user called `nobody-here`.
+  Check the name. Adopting never creates a user. To have one made, run `fartlek account create <name>`.
