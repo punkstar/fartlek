@@ -124,21 +124,23 @@ The stack is built in this order. Planning items are part of it.
 42. F-042a Storage checks
 43. F-043a Homes on storage
 44. F-050 Organisations
-45. F-051 Pools and parallel work
-46. F-052 Labels, environment and paths
-47. F-053 The file: reading and planning
-48. F-054 The file: applying and exporting
-49. F-055 Doctor
-50. F-056 Setup
-51. F-057 CLI delights
-52. F-060 The shell of the TUI
-53. F-061 Dashboard
-54. F-062 Runner view: overview and jobs
-55. F-063 Runner view: logs
-56. F-064 Actions
-57. F-065 Adding a runner
-58. F-066 Doctor and the palette
-59. F-067 Demos and the README
+45. P-12 Clarifications from M3, and P-11 corrected
+46. F-028 What M3 found, fixed
+47. F-051 Pools and parallel work
+48. F-052 Labels, environment and paths
+49. F-053 The file: reading and planning
+50. F-054 The file: applying and exporting
+51. F-055 Doctor
+52. F-056 Setup
+53. F-057 CLI delights
+54. F-060 The shell of the TUI
+55. F-061 Dashboard
+56. F-062 Runner view: overview and jobs
+57. F-063 Runner view: logs
+58. F-064 Actions
+59. F-065 Adding a runner
+60. F-066 Doctor and the palette
+61. F-067 Demos and the README
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
 F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
@@ -727,6 +729,31 @@ On the Mac mini, with an existing account and the default storage root:
 
 ## M4 Many runners, organisations, the file
 
+### P-12 Clarifications from M3, and P-11 corrected
+- **Goal:** The specs say what M3 built, P-11's mistakes are corrected, and a lost disk
+  has a way out.
+- **Depends on:** F-043a. F-027 found the mistakes; F-041a found the missing way out.
+- **Done when:** the five places F-027 listed are corrected; what F-040 to F-042a read is
+  in the storage spec; the model has the repair of RUN-49; a rule says how runners and
+  accounts are removed when their volume is gone for good.
+- **Result:** STO-26 is new, for F-028. Corrected: ACC-21, ACC-24, ACC-25, ACC-31, RUN-3
+  and the `.env` line of `upstream.md`. The model has `ReqRepair` and holds with 257,215
+  distinct states. "Not proven yet" loses its first row: the real release was checked.
+
+### F-028 What M3 found, fixed
+- **Goal:** A lost disk has a way out, only Fartlek's own users have their programs
+  ended, and no advice is given that nobody has tried.
+- **Rules:** STO-26, ACC-24, STO-12.
+- **Depends on:** P-12. **Verify:** anywhere.
+- **Done when:** with storage unavailable, `fartlek rm --leave-data` and
+  `fartlek account rm --leave-data` remove a runner and a managed account and leave
+  every file where it is, ask first, and say what they left; both are refused while
+  storage is available; after them another storage root can be chosen; a user without
+  Fartlek's mark never has what it runs ended, whatever its name and id; `storage init`
+  no longer names `diskutil enableOwnership`; every sentence P-12 added to STO-22,
+  STO-23, STO-24, ACC-21, ACC-25, ACC-31, RUN-3 and RUN-49 has a test, and where the
+  code does something else the pull request says so and changes nothing.
+
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
 - **Depends on:** F-015. **Verify:** anywhere.
@@ -861,9 +888,9 @@ run for real, and nothing in CI stands in for them.
 | What | First proven by |
 |---|---|
 | The GitHub client against the real GitHub: every call in [github/spec.md](github/spec.md) | C-1 |
-| That a release reports a digest for each asset, and a real package download | The "Real release" workflow, started by hand once it is on `main` |
 | GitHub's real configuration script, run as an account | F-015b, then C-1 |
 | Removing a real registration through the API, and what GitHub answers for a busy runner | C-1 |
+| An organisation's runner, and what GitHub says to someone who may not manage its runners (GH-31) | C-1, with a real organisation (H-4) |
 | A program run under a user id that has no user | F-015b |
 | Services under launchd, and reconciling against it | F-016b |
 | The daemon installed as a system service | F-021b |
@@ -871,6 +898,11 @@ run for real, and nothing in CI stands in for them.
 | Who owns a runner's log files, and the groups of a process run under a bare user id | F-015b |
 | That an administrator is refused as a runner's account on a real Mac (ACC-11, ACC-12) | F-014b |
 | That a program a job left running in a session of its own can be ended | S-1 |
+
+Proven since this list was first written:
+
+- That a release reports a digest for each asset, and a real package download. The "Real
+  release" workflow ran on `main` on 2026-12-30 against release v2.339.1 and passed.
 
 ## What only Nick can do
 

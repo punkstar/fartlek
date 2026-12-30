@@ -168,6 +168,22 @@ ReqAdd ==
     /\ UNCHANGED << mode, daemon, machine, github, leftBehind, foreignHarmed,
                     client, bounds >>
 
+\* `fartlek repair` of a runner that has not failed.  It is taken only when the
+\* runner's directory was given to another user id than its account's user has
+\* now (RUN-49).  The model does not have user ids, so here it may happen to any
+\* runner that is stopped or running.  The runner ends as it was meant to be.
+ReqRepair ==
+    /\ Idle /\ ~wantGone
+    /\ rec \in {"stopped", "running"}
+    /\ github = "up"
+    /\ serial < MaxRegs
+    /\ rec' = "adding" /\ op' = "add.unpack"
+    /\ secret' = TRUE
+    /\ serial' = serial + 1
+    /\ thenRun' = (rec = "running")
+    /\ replace' \in BOOLEAN
+    /\ UNCHANGED << mode, daemon, machine, hub, client, bounds >>
+
 ReqStart ==
     /\ Idle /\ ~wantGone
     /\ rec = "stopped"
@@ -240,11 +256,15 @@ ReqRemove(m) ==
 (* The steps of an operation.  Each is recorded in the store, so a daemon  *)
 (* that restarts knows where it was (DMN-42).                              *)
 
+\* The directory is made, or made anew.  A repair first removes a service that
+\* is in the way, so that nothing runs in the directory while it is emptied
+\* (RUN-29, RUN-49).  A new runner has none: RemovedIsGone says so.
 AddUnpack ==
     /\ Up /\ op = "add.unpack"
     /\ dir' = TRUE
+    /\ services' = 0
     /\ op' = "add.register"
-    /\ UNCHANGED << rec, mode, thenRun, replace, serial, memory, creds, services,
+    /\ UNCHANGED << rec, mode, thenRun, replace, serial, memory, creds,
                     hub, client, bounds >>
 
 \* GitHub accepts the registration.  If something else holds the name, GitHub
@@ -442,7 +462,7 @@ Decide ==
 -----------------------------------------------------------------------------
 
 Next ==
-    \/ ReqAdd \/ ReqStart \/ ReqStop
+    \/ ReqAdd \/ ReqRepair \/ ReqStart \/ ReqStop
     \/ ClientLook \/ ClientApiDelete
     \/ \E m \in {"confirmed", "local"} : ReqRemove(m)
     \/ DaemonStep

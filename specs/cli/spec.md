@@ -110,8 +110,8 @@ terminal, it prints help.
 | `fartlek start <name…>` | Starts runners |
 | `fartlek stop <name…>` | Stops runners after their current jobs. `--now`, `--timeout` |
 | `fartlek restart <name…>` | Stops, then starts |
-| `fartlek rm <name…>` | Removes runners from this machine and from GitHub. `--now`, `--local` |
-| `fartlek repair <name…>` | Registers a runner again when its registration was lost. `--replace` |
+| `fartlek rm <name…>` | Removes runners from this machine and from GitHub. `--now`, `--local`, and `--leave-data` when the storage root is lost (STO-26) |
+| `fartlek repair <name…>` | Registers a runner again when its registration was lost. `--replace`, `--now` |
 | `fartlek label <name…>` | Sets a runner's labels |
 | `fartlek env <name…>` | Shows a runner's extra environment variables, or changes them. `KEY=VALUE…`, `--unset KEY`, `--clear`. Says that a change applies at the next start, and names the command that restarts |
 | `fartlek logs <name>` | Prints a runner's log. `--follow`, `--since`, `--lines` |
@@ -121,7 +121,7 @@ terminal, it prints help.
 | `fartlek plan` | Shows what `apply` would change |
 | `fartlek apply` | Makes the machine match `fartlek.toml`. `--prune` |
 | `fartlek export` | Prints the machine's runners as `fartlek.toml` |
-| `fartlek account ls`, `create`, `adopt`, `rm`, `path` | Manages accounts. `create` and `adopt` take `--path`. `account path <name>` shows the `PATH` an account's runners start with, `account path <name> <path>` sets it, and `--default` goes back to the default |
+| `fartlek account ls`, `create`, `adopt`, `rm`, `path` | Manages accounts. `create` and `adopt` take `--path`. `account path <name>` shows the `PATH` an account's runners start with, `account path <name> <path>` sets it, and `--default` goes back to the default. `rm` takes `--leave-data` when the storage root is lost (STO-26) |
 | `fartlek storage status`, `init` | Shows or chooses the storage root |
 | `fartlek auth status`, `login`, `logout` | Manages GitHub sign-in |
 | `fartlek doctor` | Checks the daemon, storage, accounts, sign-in and every runner, and says how to fix what it finds |

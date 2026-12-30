@@ -40,7 +40,8 @@ app registered for Fartlek, which is a step only Nick can take.
 
 - **GH-10** A target is a repository, written `owner/name`, or an organisation, written
   as its name. `fartlek add` takes either. A bare name is an organisation; `--org` and
-  `--repo` say so explicitly when a script should not rely on the form.
+  `--repo` say so explicitly when a script should not rely on the form. Neither takes a
+  value. Listings mark an organisation's runners with `(org)`.
 - **GH-11** Before registering a runner, the client checks that the target exists and
   that the token can manage its runners, and stops with a precise message if not.
 - **GH-12** Targets are on github.com. The model carries a host so that other hosts can
@@ -122,6 +123,11 @@ GitHub refuses with little detail. Fartlek turns a refusal into what the person 
 
 ## To be checked
 
+- What GitHub says to a member of an organisation who is not an owner, and the name it
+  gives the missing permission in its answer's header. GH-31's message was built from
+  memory of both. A real organisation (H-4) will show.
+- A runner group that does not exist is found out only when the runner registers.
+  Checking before would need a call that this spec's table does not have.
 - Whether GitHub refuses to forget a runner while it is running a job. Its documentation
   lists a "validation failed" answer (422) for the call and does not say when. Fartlek
   does not depend on the answer: a busy runner is stopped first (RUN-94), and any refusal

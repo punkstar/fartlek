@@ -38,7 +38,11 @@ ownership.
   volume the path is on.
 - **STO-12** Initialising refuses a filesystem that cannot keep ownership and
   permissions (FAT, exFAT, NTFS), a network share, and a volume mounted with ownership
-  ignored. The message says how to fix the last one.
+  ignored. The message will say how to fix the last one once spike S-2 has found out
+  how. Until then it says that Fartlek cannot say yet, and gives no advice that nobody
+  has tried. It also refuses a directory that
+  every user could replace with another, because the daemon would then use whatever was
+  put in its place.
 - **STO-13** Initialising warns, and asks, when the path contains a space, because many
   build tools mishandle one.
 - **STO-14** The storage root can be changed only while no runner and no managed account
@@ -56,14 +60,34 @@ A storage root on an external volume may not be there. Fartlek never guesses.
   that path.
 - **STO-22** While storage is unavailable, no runner starts and no operation touches
   runner data. Runners that should be running are `blocked` with `storage-unavailable`.
+  Only a start waits: `start` and `restart` are accepted and leave the runner blocked.
+  `add`, `repair`, `rm`, creating and deleting a managed account, a package download and
+  `logs` are refused at once, and say that the storage root is not there. `stop`,
+  `account adopt` and removing an existing account work, because they touch no runner
+  data. An operation that was in progress when the storage went fails at the step that
+  needs it, and running its command again finishes the job once the storage is back.
 - **STO-23** When storage becomes available, blocked runners start by themselves. The
   daemon learns of it from the operating system's mount events and also checks every
-  10 seconds.
+  10 seconds. A mount event says only that something changed; the daemon then reads the
+  marker. A volume that does not answer within 2 seconds counts as unavailable.
 - **STO-24** When storage becomes unavailable while runners are running, the daemon
   stops their services and marks them `blocked`. Jobs in flight are lost, and the log
-  says so.
+  says so. A runner shows `blocked` before its service has stopped. A process that was
+  running when the storage went is always stopped, also if the storage is back sooner:
+  what it had open is gone. A stop that was waiting for a job ends, because the job is
+  lost.
 - **STO-25** Starting the daemon before the volume has mounted is normal, not an error.
   The daemon waits for as long as it takes.
+- **STO-26** A volume can be lost for good, and there must be a way out (RUN-5). While
+  storage is unavailable, `fartlek rm <name> --leave-data` removes a runner without
+  touching its files: its registration, its service and its record go, and whatever is
+  on the storage root stays where it is. `fartlek account rm <name> --leave-data` does
+  the same for a managed account: the user and the record go, and the home stays. Each
+  asks first and says what it leaves. Each is refused while storage is available, when
+  the ordinary command works. Once no runner and no managed account is left, another
+  storage root can be chosen (STO-14). What stays on a lost volume still belongs to the
+  user ids that owned it. If the volume ever comes back, those ids may be somebody
+  else's by then, and the commands say so.
 
 ## Checks
 
@@ -77,7 +101,8 @@ to do about it.
 - **STO-33** Can the daemon, and can a runner's account, actually read and write it. On
   macOS the privacy system can refuse even root. When it does, the check says exactly
   which permission to grant and to what.
-- **STO-34** Is there less free space than a threshold, 20 GB by default.
+- **STO-34** Is there less free space than a threshold, 20 GB by default. The threshold
+  cannot be changed in the MVP.
 - **STO-35** Is the volume encrypted in a way that needs unlocking by a person after a
   restart.
 
@@ -106,6 +131,10 @@ All by spike S-2, on the Mac mini with the real external volume:
   ownership on.
 - How to identify a volume so that the same volume is recognised after it is unplugged
   and plugged back in.
+- Whether the directories macOS makes for a volume can be written by a group, which
+  would let its members replace the storage root (STO-12).
+- Whether `diskutil enableOwnership` is the right advice for a volume that ignores
+  ownership. Nobody has tried it, so Fartlek does not say it yet.
 
 Until S-2 reports, STO-32 and STO-33 describe what must be true, not how. If S-2 finds
 that Fartlek cannot do better than today's workaround of granting Full Disk Access to a
