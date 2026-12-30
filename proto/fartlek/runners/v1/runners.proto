@@ -63,16 +63,23 @@ service RunnersService {
   // something else is changing it.
   rpc SetRunnerEnv(SetRunnerEnvRequest) returns (SetRunnerEnvResponse);
 
-  // Starts the operation that registers a runner again that has failed: it deletes all that is in the
+  // Starts the operation that registers a runner again: it stops it, deletes all that is in the
   // runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
   // say that it should run.
+  //
+  // The runner has failed, or its directory was given to another user id than its account's user has
+  // now. If it runs a job, it is to be stopped with StopRunner before its earlier registration is
+  // removed, and `start` says that it is to run again.
+  //
+  // With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
   //
   // The daemon cannot ask GitHub anything, so whoever asks for this first looks for the runner's
   // earlier registration on GitHub, by its name and its `mark`, and removes it there through GitHub's
   // API. Otherwise GitHub refuses the new one, because the name is taken.
   //
-  // It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if the runner has not failed,
-  // and otherwise for the same reasons as CreateRunner.
+  // It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if nothing is wrong with the
+  // runner, with REASON_RUNNER_BUSY if it runs a job, without `now`, and otherwise for the same
+  // reasons as CreateRunner.
   rpc RepairRunner(RepairRunnerRequest) returns (RepairRunnerResponse);
 
   // Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
@@ -230,6 +237,12 @@ message RepairRunnerRequest {
   // Whether to take the runner's name over if GitHub has a runner with that name for the target
   // that something else registered. Only if the person asked for that.
   bool replace = 4;
+
+  // Whether it is to be repaired although it runs a job, which is cancelled.
+  bool now = 5;
+
+  // Whether it is to run afterwards although its settings say that it should be stopped.
+  bool start = 6;
 }
 
 message RepairRunnerResponse {

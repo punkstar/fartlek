@@ -8,11 +8,15 @@ use fartlek_api::daemon::v1::about::Kind;
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::{About, Finding, ListFindingsRequest};
 
+use fartlek_api::runners::v1::RunnerState;
+use fartlek_api::simulation::v1::GithubFault;
+use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use insta::assert_snapshot;
 use serde_json::{Value, json};
 
+use crate::adding::app;
 use crate::harness::SimulatedDaemon;
-use crate::running::add_web;
+use crate::running::{add_web, wait_for_state};
 
 /// Everything that the daemon finds.
 async fn findings(daemon: &SimulatedDaemon) -> Vec<Finding> {
@@ -70,6 +74,82 @@ async fn acc_43_acc_44_acc_45_findings_come_and_go_with_what_is_wrong() {
     assert_eq!((found.len(), &*found[0].rule), (1, "ACC-45"));
     assert_eq!(found[0].about, about([web, ci]));
     assert_eq!(found[0].command, "fartlek repair web");
+}
+
+/// From the fault to a runner that runs again, with the command that the finding names and no other.
+#[tokio::test]
+async fn acc_45_run_49_the_command_of_the_finding_brings_the_runner_back() {
+    for job in [None, Some("build")] {
+        let daemon = SimulatedDaemon::start_with_account();
+        add_web(&daemon).await;
+        let github = daemon.github();
+        let before = github.runners(&app()).await.unwrap();
+        // A pretend runner works in a directory that is not its own, as a real one goes on that had
+        // entered it before. So nothing has failed.
+        daemon.remove_user("ci").await;
+        daemon.set_user("ci", false, false).await;
+        wait_for_state(&daemon, RunnerState::Idle).await;
+        if let Some(job) = job {
+            daemon.tell("web", Order::StartJob(job.to_owned())).await;
+            wait_for_state(&daemon, RunnerState::Busy).await;
+        }
+        let found = findings(&daemon).await;
+        assert_eq!((found.len(), &*found[0].rule), (1, "ACC-45"));
+        let command = &found[0].command;
+        assert!(found[0].next.contains(&format!("`{command}`")));
+
+        let args: Vec<_> = command.split(' ').skip(1).collect();
+        let expected = match job {
+            None => &["repair", "web"][..],
+            Some(_) => &["repair", "web", "--now"],
+        };
+        assert_eq!(args, expected);
+        if job.is_some() {
+            let refused = daemon.run(&["repair", "web", "--yes"]);
+            assert_snapshot!("run_49_busy", refused);
+            assert_eq!(github.runners(&app()).await.unwrap(), before);
+            let dry_run = daemon.run(&["repair", "web", "--now", "--dry-run"]);
+            assert_snapshot!("run_49_busy_dry_run", dry_run);
+            wait_for_state(&daemon, RunnerState::Busy).await;
+        }
+        let repaired = daemon.command(&args).typed("y\n").run();
+        assert_eq!(repaired.code, 0, "{repaired}");
+        wait_for_state(&daemon, RunnerState::Idle).await;
+        assert_eq!(findings(&daemon).await, []);
+        let after = github.runners(&app()).await.unwrap();
+        assert!(after.len() == 1 && after[0].id != before[0].id);
+        // It does what it is told.
+        daemon.tell("web", Order::StartJob("last".into())).await;
+        wait_for_state(&daemon, RunnerState::Busy).await;
+        let again = daemon.run(&["repair", "web", "--now", "--yes"]);
+        assert_eq!(again.code, 1, "nothing is wrong with it: {again}");
+    }
+}
+
+/// It was stopped to be repaired, and then GitHub did not answer. Whoever goes on from there has
+/// everything that is needed.
+#[tokio::test]
+async fn run_49_a_repair_that_stops_halfway_says_how_to_go_on() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add_web(&daemon).await;
+    daemon.remove_user("ci").await;
+    daemon.set_user("ci", false, false).await;
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    daemon.tell("web", Order::StartJob("build".into())).await;
+    wait_for_state(&daemon, RunnerState::Busy).await;
+    let token = "POST /repos/{owner}/{repo}/actions/runners/registration-token";
+    daemon.break_github(token, GithubFault::Fail).await;
+    let repair = ["repair", "web", "--now", "--yes"];
+    let failed = daemon.run(&repair);
+    assert_eq!(failed.code, 1, "{failed}");
+    for command in ["`fartlek repair web`", "`fartlek start web`"] {
+        assert!(failed.stderr.contains(command), "{failed}");
+    }
+    daemon.break_github(token, GithubFault::Unspecified).await;
+    assert_eq!(daemon.run(&["repair", "web", "--yes"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Stopped).await;
+    assert_eq!(daemon.run(&["start", "web"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Idle).await;
 }
 
 /// It is a warning: the runner is added, and also shown when it only would be.

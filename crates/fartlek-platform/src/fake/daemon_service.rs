@@ -144,7 +144,8 @@ impl DaemonProcess {
         self.save(&record)
     }
 
-    async fn stop(&self, grace: Duration) -> io::Result<()> {
+    /// Returns once it has gone.
+    pub async fn stop(&self, grace: Duration) -> io::Result<()> {
         if !self.files.is_held()? {
             return Ok(());
         }

@@ -680,6 +680,7 @@ On the Mac mini, with an existing account and the default storage root:
   makes a service in between; every sentence P-11 added to ACC-21, ACC-24, ACC-25,
   ACC-30, ACC-31 and RUN-3 has a test, and where the code does something else the pull
   request says so and changes nothing.
+- **PR:** #63
 
 ### F-040 The storage root
 - **Rules:** STO-1 to STO-4, STO-10 to STO-14.

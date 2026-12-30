@@ -130,12 +130,13 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
             platform.daemon_service.install(&program, "0.1.0").await
         }
         Call::RestartDaemon => platform.daemon_service.restart().await,
+        Call::StopDaemon => platform.daemon_service.stop().await,
         Call::RemoveDaemon => platform.daemon_service.remove().await,
         Call::InspectDaemon => platform.daemon_service.inspect().await.map(drop),
     }
 }
 
-const EVERY_CALL: [Call; 24] = [
+const EVERY_CALL: [Call; 25] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
@@ -158,6 +159,7 @@ const EVERY_CALL: [Call; 24] = [
     Call::ChangeableByOthers,
     Call::InstallDaemon,
     Call::RestartDaemon,
+    Call::StopDaemon,
     Call::RemoveDaemon,
     Call::InspectDaemon,
 ];

@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use fartlek_core::Target;
 use fartlek_core::account::SearchPath;
-use fartlek_core::operation::OperationState;
+use fartlek_core::operation::{OperationState, StepState};
 use fartlek_core::runner::{Blocked, Identity, Mark, Run, Runner, RunnerName, Settings, State};
 use fartlek_platform::RunAs;
 use fartlek_platform::fake::{Call, When};
@@ -416,6 +416,80 @@ async fn acc_25_acc_30_a_new_account_has_no_path_from_the_one_that_was_deleted()
     assert_eq!(daemon.does(How::Delete).await.state, OperationState::Failed);
     daemon.succeeds(How::Create).await;
     assert_eq!(path_now().await, None);
+}
+
+/// What was done stays, and the record says that there is more to do.
+#[tokio::test]
+async fn acc_25_nothing_is_undone_when_a_step_fails() {
+    let machine = machine().await;
+    let daemon = machine.daemon().await;
+    let states =
+        |ended: &Operation| -> Vec<_> { ended.steps.iter().map(|step| step.state).collect() };
+    machine.fake.fail_next(Call::GiveDirectory);
+    let failed = daemon.does(How::Create).await;
+    assert_eq!(states(&failed), [StepState::Done, StepState::Failed]);
+    assert!(machine.fake.made_user(USER).is_some());
+    let (_, managed) = daemon.account().unwrap();
+    assert_eq!(
+        (managed.state, managed.uid),
+        (ManagedState::Creating, machine.account_uid())
+    );
+    daemon.succeeds(How::Create).await;
+    machine.assert_account_whole(&daemon, "finished");
+
+    machine.fake.fail_next(Call::DeleteUser);
+    let failed = daemon.does(How::Delete).await;
+    let (done, not_begun) = (StepState::Done, StepState::Pending);
+    assert_eq!(states(&failed), [done, StepState::Failed, not_begun]);
+    assert!(!machine.home().exists());
+    assert_eq!(daemon.account().unwrap().1.state, ManagedState::Deleting);
+    daemon.succeeds(How::Delete).await;
+    machine.assert_account_gone(&daemon, "deleted");
+}
+
+/// The specs say that Fartlek knows its users by the mark. That is so where it makes and deletes one.
+/// Where something is run as one, it goes by the name.
+#[tokio::test]
+async fn acc_21_a_user_with_the_name_and_without_the_mark_is_used_for_programs() {
+    let (machine, daemon) = machine_with_account().await;
+    machine.fake.remove_user(USER);
+    let stranger = machine.fake.add_user(USER);
+    let users = machine.fake.platform().accounts;
+    let hub = daemon.operations.hub();
+    let used = crate::accounts::usable_user(&*users, hub, &builds()).await;
+    assert_eq!(used.unwrap(), stranger);
+    let ended = daemon.does(How::Create).await;
+    assert_eq!(ended.state, OperationState::Failed, "it is not taken over");
+    daemon.succeeds(How::Delete).await;
+    let users = machine.fake.users();
+    assert!(users.contains(&stranger), "nor deleted");
+}
+
+/// The specs say that whatever runs under the account's id is ended. If somebody else deleted the
+/// user, nothing is, although what a job left goes on under the id.
+#[tokio::test]
+async fn acc_24_nothing_is_ended_once_the_user_is_gone() {
+    let (machine, daemon) = machine_with_account().await;
+    machine.use_home();
+    machine.fake.remove_user(USER);
+    daemon.succeeds(How::Delete).await;
+    machine.assert_account_gone(&daemon, "its user was gone");
+    assert_eq!(machine.times(KILL), 0);
+}
+
+/// Nor does it take the mark to be taken for the account's user here. The user stays, and all that it
+/// runs is ended.
+#[tokio::test]
+async fn acc_21_acc_24_what_a_user_without_the_mark_runs_is_ended() {
+    let (machine, daemon) = machine_with_account().await;
+    let mut users = machine.fake.users().into_iter();
+    let user = users.find(|user| user.name == USER).unwrap();
+    machine.fake.remove_user(USER);
+    machine.fake.put_user(user.clone());
+    assert_eq!(machine.fake.made_user(USER), None);
+    daemon.succeeds(How::Delete).await;
+    assert_eq!(machine.times(KILL), 1);
+    assert!(machine.fake.users().contains(&user));
 }
 
 /// Its runners' directories and its home belong to the id that it had.

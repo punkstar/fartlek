@@ -5,9 +5,10 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use fartlek_core::runner::{Blocked, Failed, JobResult, Run, State};
+use fartlek_core::account::{AccountName, SearchPath};
+use fartlek_core::runner::{Blocked, EnvName, Failed, JobResult, Run, State};
 use fartlek_platform::fake::When as At;
-use fartlek_platform::{ServiceName, ServiceSpec};
+use fartlek_platform::{RESTART_DELAY, ServiceName, ServiceSpec};
 
 use super::*;
 use crate::adding::tests::{Daemon, Machine, app, files_in, machine, web};
@@ -162,6 +163,40 @@ async fn run_40_a_runner_whose_service_was_stopped_is_started_again() {
     daemon.look().await;
     assert!(machine.runs().await);
     assert_eq!(*daemon.runner().state(), State::Starting);
+}
+
+/// The service manager starts what it was given. Fartlek makes a service from what is set by then,
+/// whoever asks for it.
+#[tokio::test(start_paused = true)]
+async fn run_3_acc_30_what_was_changed_waits_until_fartlek_starts_the_runner() {
+    let (machine, daemon) = machine_with_runner(Run::Running).await;
+    let has = || {
+        let service = machine.fake.service(&web()).unwrap();
+        let value = |name| service.env.get(name).unwrap().to_owned();
+        (value("A"), value("PATH"))
+    };
+    let was = has();
+    let mut runner = daemon.runner();
+    runner
+        .settings
+        .env
+        .insert(EnvName::parse("A").unwrap(), "2".into());
+    daemon.put(runner).await;
+    let path = SearchPath::parse("/opt/tools").unwrap();
+    let ci = AccountName::parse("ci").unwrap();
+    daemon.operations.hub().set_account_path(&ci, Some(path));
+
+    // It dies, and the service manager starts it again.
+    assert!(machine.fake.kill_service(&web()));
+    daemon.look().await;
+    tokio::time::advance(RESTART_DELAY).await;
+    daemon.look().await;
+    assert!(machine.runs().await);
+    assert_eq!(has(), was);
+
+    machine.lose_service().await;
+    daemon.look().await;
+    assert_eq!(has(), ("2".to_owned(), "/opt/tools".to_owned()));
 }
 
 #[tokio::test]

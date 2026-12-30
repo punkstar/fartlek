@@ -215,6 +215,25 @@ async fn dmn_2_a_restart_waits_for_the_old_daemon_and_starts_one_that_died() {
     assert_eq!(machine.command().inspect().await.unwrap(), machine.is(true));
 }
 
+/// It has gone when this returns, and everything is there to start it again (DMN-14).
+#[tokio::test]
+async fn dmn_14_a_daemon_that_is_stopped_is_still_installed() {
+    let machine = machine(PATIENT);
+    machine.command().stop().await.unwrap();
+    assert_eq!(machine.command().inspect().await.unwrap(), None);
+    machine.install().await;
+    machine.wait_for("started", 1);
+    for _ in 0..2 {
+        machine.command().stop().await.unwrap();
+        assert_eq!(machine.printed().matches("asked").count(), 1);
+        let found = machine.command().inspect().await.unwrap();
+        assert_eq!(found, machine.is(false));
+        assert!(machine.copy().exists());
+    }
+    machine.command().restart().await.unwrap();
+    machine.wait_for("started", 2);
+}
+
 #[tokio::test]
 async fn dmn_2_a_daemon_that_does_not_end_is_killed() {
     let machine = machine(STUBBORN);

@@ -7,18 +7,20 @@ use std::time::{Duration, SystemTime};
 
 use fartlek_core::Secret;
 use fartlek_core::operation::{Operation, OperationState, Reason};
-use fartlek_core::runner::{Failed, Run, State};
+use fartlek_core::runner::{Blocked, Failed, JobResult, Run, State};
 use fartlek_github::Listed;
 use fartlek_github::fake::{Call as GitHubCall, Fault};
 use fartlek_platform::RunAs;
 use fartlek_platform::fake::When as At;
 
+use crate::adding::Repair;
 use crate::adding::tests::{Daemon, Machine, app, nick, web};
-use crate::listening::tests::{heard, line};
+use crate::listening::tests::{heard, line, started};
 use crate::problem::Problem;
 use crate::programs::CONFIGURE;
 use crate::removing::tests::machine_with_runner;
 use crate::running::Change;
+use crate::running::tests::after_job;
 
 const GITHUB_LOST_IT: &str = "Failed to create a session. The runner registration has been deleted \
                               from the server, please re-configure. Runner registrations are \
@@ -41,10 +43,18 @@ impl Daemon {
         machine: &Machine,
         replace: bool,
     ) -> Result<u64, Problem> {
+        let how = Repair {
+            replace,
+            ..Repair::default()
+        };
+        self.repair_as(machine, how).await
+    }
+
+    async fn repair_as(&self, machine: &Machine, how: Repair) -> Result<u64, Problem> {
         let token = machine.github.make_registration_token(&app());
         let token = Secret::new(token).unwrap();
         self.adder
-            .repair(&self.operations, "web", replace, token, nick())
+            .repair(&self.operations, "web", how, token, nick())
             .await
     }
 
@@ -68,6 +78,23 @@ async fn failed_runner(reason: Failed) -> (Machine, Daemon) {
     daemon.services.remove(&name).await.unwrap();
     daemon.fail_with(reason).await;
     (machine, daemon)
+}
+
+/// A runner that has not failed, and whose user was deleted and made again.
+async fn runner_of_a_new_user(run: Run) -> (Machine, Daemon) {
+    let (machine, daemon) = machine_with_runner(run).await;
+    machine.make_user_again();
+    (machine, daemon)
+}
+
+impl Machine {
+    /// Gives the account's user another id.
+    fn make_user_again(&self) {
+        let old = self.uid();
+        self.fake.remove_user("ci");
+        self.fake.add_user("desktop");
+        assert_ne!(self.fake.add_user("ci").uid, old);
+    }
 }
 
 #[tokio::test]
@@ -107,7 +134,7 @@ async fn run_28_run_29_run_42_a_runner_that_failed_is_installed_and_registered_a
 }
 
 #[tokio::test]
-async fn run_42_only_a_runner_that_has_failed_is_repaired() {
+async fn run_42_run_49_a_runner_that_nothing_is_wrong_with_is_not_repaired() {
     let (machine, daemon) = machine_with_runner(Run::Running).await;
     let not_ready = |refused| matches!(refused, Err(Problem::NotReady { .. }));
     for state in [
@@ -120,6 +147,13 @@ async fn run_42_only_a_runner_that_has_failed_is_repaired() {
         runner.enter(state.clone(), SystemTime::now());
         daemon.put(runner).await;
         assert!(not_ready(daemon.repair(&machine).await), "{state:?}");
+        let forced = Repair {
+            replace: true,
+            now: true,
+            start: true,
+        };
+        let refused = daemon.repair_as(&machine, forced).await;
+        assert!(not_ready(refused), "{state:?}");
     }
     daemon.fail_with(Failed::RegistrationLost).await;
     machine.fake.remove_user("ci");
@@ -135,10 +169,8 @@ async fn run_42_only_a_runner_that_has_failed_is_repaired() {
 async fn run_29_run_98_a_runner_whose_user_has_a_new_id_is_repaired_and_removed() {
     let (machine, daemon) = failed_runner(Failed::RegistrationLost).await;
     let old = machine.uid();
-    machine.fake.remove_user("ci");
-    machine.fake.add_user("desktop");
-    let new = machine.fake.add_user("ci").uid;
-    assert_ne!(old, new);
+    machine.make_user_again();
+    let new = machine.uid();
     let before = machine.fake.ran().len();
     let ended = daemon.repair_and_wait(&machine).await;
     assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
@@ -148,6 +180,95 @@ async fn run_29_run_98_a_runner_whose_user_has_a_new_id_is_repaired_and_removed(
     let ended = daemon.remove(&machine).await;
     assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
     assert!(!machine.runner_dir().exists());
+}
+
+/// Whatever it does, it cannot enter its own directory any more.
+#[tokio::test]
+async fn run_49_a_runner_whose_user_was_made_again_is_repaired_before_it_fails() {
+    let blocked = State::Blocked(Blocked::AccountMissing);
+    for state in [State::Stopped, State::Starting, State::Idle, blocked] {
+        let run = match state {
+            State::Stopped => Run::Stopped,
+            _ => Run::Running,
+        };
+        let (machine, daemon) = runner_of_a_new_user(run).await;
+        let mut runner = daemon.runner();
+        runner.enter(state.clone(), SystemTime::now());
+        daemon.put(runner).await;
+        let before = machine.fake.service(&web());
+        assert_eq!(before.is_some(), run == Run::Running);
+
+        let ended = daemon.repair_and_wait(&machine).await;
+
+        assert_eq!(ended.state, OperationState::Succeeded, "{state:?}");
+        let new = machine.uid();
+        assert_eq!(machine.fake.owner(&machine.runner_dir()), Some(new));
+        let runner = daemon.runner();
+        assert_eq!((runner.uid, runner.registrations), (Some(new), 2));
+        assert_eq!(runner.settings.run, run, "{state:?}");
+        assert_eq!(machine.runs().await, run == Run::Running, "{state:?}");
+        // Now there is nothing wrong with it.
+        let again = daemon.repair(&machine).await;
+        assert!(matches!(again, Err(Problem::NotReady { .. })), "{state:?}");
+    }
+}
+
+/// The daemon's half. That a job is cancelled before GitHub is asked for anything is the client's.
+#[tokio::test]
+async fn run_49_dmn_45_a_busy_runner_is_repaired_only_with_now_which_ends_a_drain() {
+    for draining in [false, true] {
+        let mut web_ = heard().await;
+        web_.hear(line("Listening for Jobs") + &started("a")).await;
+        web_.machine.make_user_again();
+        let (machine, daemon) = (&web_.machine, &web_.daemon);
+        let drain = match draining {
+            false => None,
+            true => {
+                let wait = after_job(Duration::from_secs(3600));
+                Some(daemon.change(Change::Stop(wait)).await.unwrap())
+            }
+        };
+        let refused = daemon.repair_without_looking(machine, true).await;
+        assert!(matches!(refused, Err(Problem::RunnerBusy { .. })));
+        assert!(machine.runs().await);
+
+        let now = Repair {
+            replace: true,
+            now: true,
+            start: false,
+        };
+        let id = daemon.repair_as(machine, now).await.unwrap();
+        let ended = daemon.end(id).await;
+        assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+        if let Some(drain) = drain {
+            let failure = daemon.end(drain).await.failure.unwrap();
+            assert_eq!(failure.reason, Reason::Replaced);
+        }
+        assert_eq!(*daemon.runner().state(), State::Starting);
+        assert_eq!(daemon.runner().uid, Some(machine.uid()));
+        let cancelled = ("a".to_owned(), Some(JobResult::Unknown));
+        assert_eq!(web_.jobs().await, [cancelled]);
+    }
+}
+
+/// A client that stopped it says that it is to run again.
+#[tokio::test]
+async fn run_49_a_runner_that_was_stopped_to_be_repaired_runs_again() {
+    for start in [false, true] {
+        let (machine, daemon) = runner_of_a_new_user(Run::Running).await;
+        daemon.stop_now().await;
+        let how = Repair {
+            replace: true,
+            start,
+            ..Repair::default()
+        };
+        let id = daemon.repair_as(&machine, how).await.unwrap();
+        let ended = daemon.end(id).await;
+        assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+        assert_eq!(machine.runs().await, start);
+        let run = daemon.runner().settings.run;
+        assert_eq!(run == Run::Running, start);
+    }
 }
 
 /// Something else has the name by the time GitHub hears of this one: the model's `ForeignUntouched`
@@ -204,16 +325,26 @@ async fn run_95_a_refused_repair_does_not_forget_what_github_may_still_have() {
 /// becomes of it, repairing it again works, and so does removing it.
 #[tokio::test]
 async fn run_27_run_28_run_44_dmn_42_wherever_a_repair_ends_the_next_one_works() {
+    end_repairs_everywhere(async || failed_runner(Failed::RegistrationLost).await).await;
+}
+
+/// The same for one that has a service when it begins.
+#[tokio::test]
+async fn run_44_run_49_dmn_42_wherever_a_repair_of_a_running_runner_ends_the_next_one_works() {
+    end_repairs_everywhere(async || runner_of_a_new_user(Run::Running).await).await;
+}
+
+async fn end_repairs_everywhere(broken: impl AsyncFn() -> (Machine, Daemon)) {
     for (dies, when) in [
         (false, At::Before),
         (false, At::After),
         (true, At::Before),
         (true, At::After),
     ] {
-        // The first two are made before anything is recorded.
-        for calls in 2.. {
+        // The first four are made before anything is recorded.
+        for calls in 4.. {
             let how = format!("dies: {dies}, {when:?} call {calls}");
-            let (machine, mut daemon) = failed_runner(Failed::RegistrationLost).await;
+            let (machine, mut daemon) = broken().await;
             let mut worked = false;
             if dies {
                 let reached = machine.fake.hang_after_calls(calls, when);

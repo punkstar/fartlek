@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/service.rs
+expression: machine.named(&refused)
+---
+$ fartlek daemon uninstall --yes --simulate --dir [DIR]
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not remove the daemon's service, because this runner still has a service that needs it: web.
+  An operation was still in progress, and made this while the daemon was stopping. Nothing was deleted. The daemon is not running, so start it first with `fartlek daemon restart --simulate --dir [DIR]`. Stop it with `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek stop web`, then run the command again.

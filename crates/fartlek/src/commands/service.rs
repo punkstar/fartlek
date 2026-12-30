@@ -243,7 +243,7 @@ pub async fn uninstall(
             target.require_no_runners().await?;
         }
     }
-    target.uninstall().await?;
+    target.uninstall(changed).await?;
     let start = match changed {
         true => "The daemon is not installed any more.",
         false => "The daemon was not installed.",
@@ -519,9 +519,30 @@ impl Target {
         installed.map_err(|error| self.failure(INSTALL, &error))
     }
 
-    /// Done even if nothing seems to be there, so that it finishes what was interrupted.
-    async fn uninstall(&self) -> Result<(), Failure> {
-        let removed = self.platform.daemon_service.remove().await;
+    /// Done even if nothing seems to be there, so that it finishes what was interrupted. `installed`
+    /// is whether there is a service.
+    ///
+    /// An operation that is in progress can make a runner's service until the daemon has gone. So the
+    /// daemon is stopped first, and nothing is deleted if there is one then (DMN-14).
+    async fn uninstall(&self, installed: bool) -> Result<(), Failure> {
+        let service = &self.platform.daemon_service;
+        let stopped = service.stop().await;
+        stopped.map_err(|error| self.failure(UNINSTALL, &error))?;
+        let looked = self.require_no_runners().await;
+        looked.map_err(|mut failure| {
+            if installed {
+                let before = match failure.exit {
+                    Exit::Refused => {
+                        "An operation was still in progress, and made this while the daemon was \
+                         stopping. Nothing was deleted."
+                    }
+                    _ => "The daemon was stopped, and nothing was deleted.",
+                };
+                failure.next = format!("{before} {}", failure.next);
+            }
+            failure
+        })?;
+        let removed = service.remove().await;
         removed.map_err(|error| self.failure(UNINSTALL, &error))
     }
 

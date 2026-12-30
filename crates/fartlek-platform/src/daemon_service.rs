@@ -48,6 +48,11 @@ pub trait DaemonService: Send + Sync {
     /// [`Error::DaemonNotInstalled`]: crate::Error::DaemonNotInstalled
     async fn restart(&self) -> Result<()>;
 
+    /// Stops the daemon as [`restart`](Self::restart) does and returns once it has gone. The service and
+    /// the copy stay, so [`restart`](Self::restart) starts it again, and so does the next boot. One
+    /// that is not running, or that has no service, is left as it is.
+    async fn stop(&self) -> Result<()>;
+
     /// Stops the daemon as [`restart`](Self::restart) does, removes the service, and then deletes the
     /// copy. Without a service this changes nothing, apart from what an earlier call left unfinished.
     ///

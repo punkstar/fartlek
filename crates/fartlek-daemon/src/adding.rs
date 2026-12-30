@@ -1,7 +1,7 @@
 //! Adding a runner: unpacking GitHub's runner, registering it with GitHub (RUN-14, RUN-20 to
-//! RUN-29) and, if it is to run, starting it. Repairing one that has failed is the same again, with
-//! a fresh token and in place of whatever there was on this machine (RUN-29, RUN-42). What there was
-//! on GitHub, the client has removed by then (RUN-28).
+//! RUN-29) and, if it is to run, starting it. Repairing one that has failed, or that cannot enter its
+//! directory, is the same again, with a fresh token and in place of whatever there was on this machine
+//! (RUN-29, RUN-42, RUN-49). What there was on GitHub, the client has removed by then (RUN-28).
 //!
 //! The steps have the names they have in `specs/runners/lifecycle.tla`, and end as they do
 //! there. The model's `secret` is the registration token, `dir` the runner's directory, `creds`
@@ -21,9 +21,10 @@ use fartlek_platform::{Environment, Platform};
 use fartlek_store::RunnerAdded;
 use serde::{Deserialize, Serialize};
 
+use crate::accounts::Unusable;
 use crate::files::own_directory;
 use crate::given::LONGEST_WRITING;
-use crate::operations::{Kinds, Operations, Work};
+use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::packages::Packages;
 use crate::problem::Problem;
 use crate::programs::{CONFIGURE, TAR, TOUCH};
@@ -137,38 +138,81 @@ impl Adder {
             .await
     }
 
-    /// Whether a runner can be repaired now.
-    pub async fn check_repair(&self, name: &str) -> Result<Arc<Runner>, Problem> {
-        let runner = self.runners.hub().runner(name);
-        let runner = runner.ok_or(Problem::NoSuchRunner)?;
-        repairable(&runner)?;
-        let work = self.adding(runner.name().clone(), How::Repair, false, false);
-        work.files.user(&runner).await?;
-        Ok(runner)
+    /// Finds out whether a runner can be repaired now. The runner is as it is after the last that it
+    /// printed.
+    pub async fn check_repair(
+        &self,
+        operations: &Operations,
+        name: &str,
+        now: bool,
+    ) -> Result<Arc<Runner>, Problem> {
+        let find = || self.runners.hub().runner(name);
+        let runner = find().ok_or(Problem::NoSuchRunner)?;
+        // First, because it may be that nothing is wrong with it, whatever else goes on (DMN-45).
+        self.repairable(runner.name(), now).await?;
+        let free = operations.claims().check_free(&subject(runner.name()));
+        // A drain makes room for what cannot wait.
+        let makes_room = now && self.services.listener().drains().has(runner.name());
+        if let (Err(Taken(holder)), false) = (free, makes_room) {
+            return Err(Problem::Busy(holder));
+        }
+        find().ok_or(Problem::NoSuchRunner)
     }
 
-    /// Starts to register a runner again that has failed (RUN-28, RUN-42).
+    /// Makes sure that a runner can be repaired, and returns the id that its account's user has now.
+    async fn repairable(&self, name: &RunnerName, now: bool) -> Result<u32, Problem> {
+        let find = || self.runners.hub().runner(name.as_str());
+        if find().ok_or(Problem::NoSuchRunner)?.is_live() {
+            self.services.listener().listen(name).await;
+        }
+        let runner = find().ok_or(Problem::NoSuchRunner)?;
+        let work = self.adding(name.clone(), How::Repair, false, false);
+        let uid = match work.files.user(&runner).await {
+            Ok(user) => Ok(user.uid),
+            // Then nobody knows whether something is wrong with it.
+            Err(unusable @ Unusable::Platform(_)) => return Err(unusable.into()),
+            Err(unusable) => Err(unusable),
+        };
+        runner.check_repair(uid.as_ref().ok().copied(), now)?;
+        Ok(uid?)
+    }
+
+    /// Starts to register a runner again that has failed, or that cannot enter its directory (RUN-28,
+    /// RUN-42, RUN-49).
     pub async fn repair(
         &self,
         operations: &Operations,
         name: &str,
-        replace: bool,
+        repair: Repair,
         token: Secret,
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
-        let runner = self.check_repair(name).await?;
+        let Repair {
+            replace,
+            now,
+            start,
+        } = repair;
+        let runner = self.check_repair(operations, name, now).await?;
         let name = runner.name().clone();
-        let start = runner.settings.run == Run::Running;
+        if now {
+            self.services.make_room(operations, &name).await;
+        }
+        let start = start || runner.settings.run == Run::Running;
         let work = self.adding(name.clone(), How::Repair, replace, start);
-        let runners = self.runners.clone();
+        let this = self.clone();
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
+            let uid = this.repairable(&name, now).await?;
             let begin = |runner: &mut Runner| {
-                repairable(runner)?;
+                // It may have begun a job since.
+                runner.check_repair(Some(uid), now)?;
+                if start {
+                    runner.settings.run = Run::Running;
+                }
                 runner.enter(State::Installing, SystemTime::now());
                 Ok(())
             };
-            runners.start_changing(&name, begin, &operation).await
+            this.runners.start_changing(&name, begin, &operation).await
         };
         operations
             .start_with(Arc::new(work), Some(token), requested_by, save)
@@ -194,9 +238,15 @@ impl Adder {
     }
 }
 
-fn repairable(runner: &Runner) -> Result<(), Problem> {
-    let ready = runner.check_repair();
-    ready.map_err(|(why, next)| Problem::NotReady { why, next })
+/// How a client wants a runner repaired.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Repair {
+    /// Whether the name may be taken from something else (RUN-28).
+    pub replace: bool,
+    /// Whether it is repaired although it runs a job (RUN-49).
+    pub now: bool,
+    /// Whether it is to run afterwards, also if it is meant to be stopped now.
+    pub start: bool,
 }
 
 /// Whether there is anything at the place of a runner's directory or of a home, also a link that leads nowhere. That is all root
@@ -256,6 +306,11 @@ impl Adding {
 
     /// `add.unpack`: makes sure that the runner's directory is there and has everything in it.
     async fn unpack(&self) -> Result<(), Failure> {
+        if self.how == How::Repair {
+            // One that has failed has no service, and any other is not to go on while it is repaired
+            // (RUN-49). What it runs is about to be deleted.
+            self.adder.services.remove(&self.name).await?;
+        }
         let runner = self.runner()?;
         let user = self.files.user(&runner).await;
         let user = user.map_err(|unusable| self.unusable(unusable))?;
@@ -274,8 +329,6 @@ impl Adding {
                 .failed(format!("{:?} cannot be used", self.adder.dir))
         })?;
         if self.how == How::Repair {
-            // One that has failed has no service. If there is one after all, it is in the way.
-            self.adder.services.remove(&self.name).await?;
             // Nothing of it is trusted or needed. The script refuses to register where there is a
             // registration, and jobs could have changed the script that gets the token (RUN-29). The
             // directory goes too, because the account's user may be another one by now.
@@ -332,6 +385,15 @@ impl Adding {
             Some(_) => self.files.remove_directory().await,
             None => Ok(()),
         }
+    }
+
+    /// Leaves nothing of it on this machine. A runner that had not failed may still have its service.
+    async fn remove_what_is_there(&self) -> Result<(), String> {
+        if self.how == How::Repair {
+            let removed = self.adder.services.remove(&self.name).await;
+            removed.map_err(|failure| failure.why)?;
+        }
+        self.remove_own_directory().await
     }
 
     /// `add.register`: has GitHub's runner register itself. The token goes to its script, through
@@ -559,14 +621,14 @@ impl Work for Adding {
                     ..
                 },
             ) => Ok(()),
-            (UNPACK, State::Failed { .. }) => self.remove_own_directory().await,
+            (UNPACK, State::Failed { .. }) => self.remove_what_is_there().await,
             (UNPACK, _) => {
                 let why = match because.reason {
                     Reason::SecretLost => "the daemon stopped while it was being installed",
                     _ => &because.why,
                 };
                 self.fail(Failed::InstallationFailed, why).await;
-                self.remove_own_directory().await
+                self.remove_what_is_there().await
             }
             _ => Ok(()),
         }

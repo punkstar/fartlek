@@ -4,20 +4,26 @@ use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 use anstyle::{AnsiColor, Style};
+use fartlek_api::daemon::v1::OperationState;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::target::Kind;
-use fartlek_api::runners::v1::{ListRunnersRequest, Run, Runner, RunnerState};
+use fartlek_api::runners::v1::{ListRunnersRequest, Run, Runner, RunnerState, StopRunnerRequest};
 use fartlek_core::runner::crowded;
 use fartlek_core::{Organisation, Repository, Target, short_duration};
 use serde::Serialize;
 
 use crate::daemon::{self, Client};
 use crate::failure::Failure;
+use crate::operation;
 use crate::output::Output;
 use crate::table::Cell;
 
 /// How long the daemon gets to list its runners.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// How long the daemon gets to begin to stop one. It may first have to end a stop that waits for a
+/// job.
+const STOPPING: Duration = Duration::from_secs(20);
 
 /// What stands where there is nothing to say.
 pub const NOTHING: &str = "—";
@@ -110,6 +116,31 @@ pub fn all_named(all: &[Entry], names: &[String]) -> Result<Vec<String>, Failure
         }
     }
     Ok(known)
+}
+
+/// Stops a runner at once, and returns when it has stopped. GitHub does not forget one that runs a
+/// job. `what` is what that is needed for.
+pub async fn stop_now(
+    output: &Output,
+    client: &Client,
+    what: &str,
+    name: &str,
+) -> Result<(), Failure> {
+    let request = StopRunnerRequest {
+        name: name.to_owned(),
+        now: true,
+        ..Default::default()
+    };
+    let mut daemon = RunnersServiceClient::new(client.channel.clone());
+    let started = tokio::time::timeout(STOPPING, daemon.stop_runner(request)).await;
+    let started = started.map_err(|_| daemon::no_answer(what, STOPPING))?;
+    let started = started.map_err(|status| daemon::failure(what, &status))?;
+    let id = started.into_inner().operation_id;
+    let ended = operation::follow(output, client, id).await?;
+    match ended.state() {
+        OperationState::Succeeded => Ok(()),
+        _ => Err(daemon::failure_from(ended.error.unwrap_or_default())),
+    }
 }
 
 /// Says which of these runners are not running although they were started, and why (RUN-6).
