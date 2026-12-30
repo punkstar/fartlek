@@ -1031,10 +1031,8 @@ pub mod runners_service_client {
         /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
         ///
         /// Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
-        /// read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. As only the
-        /// account may delete what is in the runner's directory, it fails with REASON_NO_SUCH_USER if the
-        /// account's user is gone, and with REASON_USER_IS_ROOT or REASON_USER_CONTROLS_DAEMON if the user
-        /// got rights since that no account may have.
+        /// read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. The account's
+        /// user need not exist any more.
         pub async fn remove_runner(
             &mut self,
             request: impl tonic::IntoRequest<super::RemoveRunnerRequest>,
@@ -1263,10 +1261,8 @@ pub mod runners_service_server {
         /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
         ///
         /// Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
-        /// read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. As only the
-        /// account may delete what is in the runner's directory, it fails with REASON_NO_SUCH_USER if the
-        /// account's user is gone, and with REASON_USER_IS_ROOT or REASON_USER_CONTROLS_DAEMON if the user
-        /// got rights since that no account may have.
+        /// read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. The account's
+        /// user need not exist any more.
         async fn remove_runner(
             &self,
             request: tonic::Request<super::RemoveRunnerRequest>,

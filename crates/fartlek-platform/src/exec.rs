@@ -12,7 +12,7 @@ use crate::error::require_absolute;
 /// more, and only the end is kept, so that a job's account cannot fill the daemon's memory.
 pub const MOST_OUTPUT: usize = 64 * 1024;
 
-/// Runs programs as an account.
+/// Runs programs as an account, or as whoever an account's user was.
 #[async_trait]
 pub trait Exec: Send + Sync {
     /// Runs a program to its end, with nothing on its standard input.
@@ -26,11 +26,30 @@ pub trait Exec: Send + Sync {
     async fn run(&self, command: Command) -> Result<Output>;
 }
 
+/// Whose rights a program gets. It never is root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunAs {
+    /// The user with this name, who has to exist, with that user's groups and no others.
+    User(String),
+    /// Whoever has this number, whether or not there is a user with it (RUN-98). It can do no more
+    /// than use what belongs to that number: it has no other groups, and its one group is the
+    /// system's group for nobody, which nothing belongs to.
+    Id(u32),
+}
+
+impl fmt::Display for RunAs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::User(name) => f.write_str(name),
+            Self::Id(uid) => write!(f, "user id {uid}"),
+        }
+    }
+}
+
 /// One program to run. There is no shell and no joined-up command line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
-    /// The user to run as, with that user's groups and no others.
-    pub user: String,
+    pub user: RunAs,
     /// An absolute path. `PATH` is never searched.
     pub program: PathBuf,
     /// Visible to every user of the machine while the program runs. Never a secret.

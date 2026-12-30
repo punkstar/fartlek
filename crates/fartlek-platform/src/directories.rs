@@ -2,7 +2,7 @@ use std::path::Path;
 
 use async_trait::async_trait;
 
-use crate::Result;
+use crate::{Result, User};
 
 /// What root does with a directory that will be an account's: it creates the directory itself and
 /// gives it away, and in the end takes the empty directory away again. What is in it is the
@@ -20,7 +20,10 @@ pub trait Directories: Send + Sync {
     /// One that belongs to the user already is left as it is, whatever is in it. An empty one
     /// that is still root's was left by a call that was interrupted, and is given away now.
     /// Anything else that is here is refused, and so is giving a directory to root.
-    async fn give(&self, path: &Path, user: &str) -> Result<()>;
+    ///
+    /// It goes to the user's id and group, as they are here. So a caller that has kept the id knows
+    /// whose the directory is, also when the user does not exist any more (RUN-98).
+    async fn give(&self, path: &Path, user: &User) -> Result<()>;
 
     /// Makes sure that there is a file here that this user can read and write, and that nobody else
     /// can open. As its parent is one that only root can change, the user can neither delete it

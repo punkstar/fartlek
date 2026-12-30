@@ -251,19 +251,21 @@ impl Adding {
         if self.how == How::Repair {
             // One that has failed has no service. If there is one after all, it is in the way.
             self.adder.services.remove(&self.name).await?;
+            // Nothing of it is trusted or needed. The script refuses to register where there is a
+            // registration, and jobs could have changed the script that gets the token (RUN-29). The
+            // directory goes too, because the account's user may be another one by now.
+            let removed = self.files.remove_directory().await;
+            removed.map_err(|why| self.files.failed(why))?;
         }
+        // Stored first, so that a directory never belongs to somebody whom nobody wrote down.
+        self.change(|runner| runner.uid = Some(user.uid)).await?;
         let directories = &self.adder.platform.directories;
-        let given = directories.give(&self.files.dir, &user.name).await;
+        let given = directories.give(&self.files.dir, &user).await;
         given.map_err(|error| {
             tracing::error!(runner = %self.name, "{error}");
             self.files
                 .failed(format!("its directory {:?} cannot be used", self.files.dir))
         })?;
-        if self.how == How::Repair {
-            // Nothing of it is trusted or needed. The script refuses to register where there is a
-            // registration, and jobs could have changed the script that gets the token.
-            self.files.empty().await?;
-        }
         // A runner that was unpacked may have updated itself since, so it is not done again.
         if self.files.has(UNPACKED).await? {
             return Ok(());

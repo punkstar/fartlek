@@ -7,7 +7,7 @@ use std::time::Duration;
 use fartlek_core::package::MachineKind;
 use fartlek_platform::fake::{Call, FakePlatform, When};
 use fartlek_platform::{
-    Command, Environment, Error, MOST_OUTPUT, Output, ProcessIds, RESTART_DELAY, Result,
+    Command, Environment, Error, MOST_OUTPUT, Output, ProcessIds, RESTART_DELAY, Result, RunAs,
     ServiceName, ServiceSpec, ServiceState, ServiceStatus, User,
 };
 use tempfile::TempDir;
@@ -24,7 +24,7 @@ fn name(name: &str) -> ServiceName {
 
 fn command(dir: &TempDir, user: &str, program: &str) -> Command {
     Command {
-        user: user.to_owned(),
+        user: RunAs::User(user.to_owned()),
         program: program.into(),
         args: vec![],
         env: Environment::new(),
@@ -57,6 +57,11 @@ fn status(state: ServiceState, runs: u32) -> Option<ServiceStatus> {
 }
 
 /// Makes one call of the seam, on a machine that has the user `ci` and the service `web`.
+fn user(fake: &FakePlatform, name: &str) -> User {
+    let mut users = fake.users().into_iter();
+    users.find(|user| user.name == name).expect("a user")
+}
+
 async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     let platform = fake.platform();
     let web = name("web");
@@ -69,7 +74,8 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::ControlGroup => platform.accounts.control_group().await.map(drop),
         Call::GiveDirectory => {
             let directories = platform.directories;
-            directories.give(&dir.path().join("given"), "ci").await
+            let ci = user(fake, "ci");
+            directories.give(&dir.path().join("given"), &ci).await
         }
         Call::GiveFile => {
             let directories = platform.directories;
@@ -248,12 +254,12 @@ async fn commands_that_must_not_run_are_refused() {
     let refused = async |command: Command| fake.platform().exec.run(command).await.unwrap_err();
 
     let as_root = Command {
-        user: "root".to_owned(),
+        user: RunAs::User("root".to_owned()),
         ..good.clone()
     };
     assert_eq!(refused(as_root).await, Error::RunsAsRoot("root".to_owned()));
     let as_nobody = Command {
-        user: "ghost".to_owned(),
+        user: RunAs::User("ghost".to_owned()),
         ..good.clone()
     };
     assert_eq!(
@@ -429,14 +435,14 @@ fn run_93_it_has_eight_cores_until_told_otherwise() {
 #[tokio::test]
 async fn run_44_a_call_can_fail_after_it_took_effect() {
     let (dir, fake) = machine();
-    fake.add_user("ci");
+    let ci = fake.add_user("ci");
     let platform = fake.platform();
     let given = dir.path().join("given");
     fake.fail_next_after(Call::GiveDirectory);
-    let error = platform.directories.give(&given, "ci").await;
+    let error = platform.directories.give(&given, &ci).await;
     assert!(matches!(error, Err(Error::Failed { .. })), "{error:?}");
-    assert_eq!(fake.owner(&given).as_deref(), Some("ci"));
-    platform.directories.give(&given, "ci").await.unwrap();
+    assert_eq!(fake.owner(&given), Some(ci.uid));
+    platform.directories.give(&given, &ci).await.unwrap();
 
     fake.fail_next_after(Call::CreateService);
     let web = service(&dir, "web", "ci");
@@ -447,7 +453,7 @@ async fn run_44_a_call_can_fail_after_it_took_effect() {
 #[tokio::test]
 async fn run_44_any_one_call_of_a_piece_of_work_can_fail_or_hang() {
     let (dir, fake) = machine();
-    fake.add_user("ci");
+    let ci = fake.add_user("ci");
     let given = dir.path().join("given");
     for (when, exists) in [(When::Before, false), (When::After, true)] {
         fake.fail_after_calls(1, when);
@@ -459,7 +465,8 @@ async fn run_44_any_one_call_of_a_piece_of_work_can_fail_or_hang() {
         let reached = fake.hang_after_calls(0, when);
         let never = tokio::spawn({
             let (directories, given) = (fake.platform().directories, given.clone());
-            async move { directories.give(&given, "ci").await }
+            let ci = ci.clone();
+            async move { directories.give(&given, &ci).await }
         });
         assert_eq!(reached.await, Ok(Call::GiveDirectory));
         assert!(!never.is_finished());
@@ -475,18 +482,20 @@ async fn run_44_any_one_call_of_a_piece_of_work_can_fail_or_hang() {
 #[tokio::test]
 async fn run_14_a_directory_that_was_given_away_is_closed_to_everybody_else() {
     let (dir, fake) = machine();
-    fake.add_user("ci");
-    fake.add_user("other");
+    let ci = fake.add_user("ci");
+    let other = fake.add_user("other");
     fake.add_program("/bin/true", |_, _| async { printed("") });
     let given = dir.path().join("given");
     let directories = fake.platform().directories;
     for _ in 0..2 {
-        directories.give(&given, "ci").await.unwrap();
+        directories.give(&given, &ci).await.unwrap();
     }
     let mode = fs::metadata(&given).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
-    assert!(directories.give(&given, "other").await.is_err());
-    let as_root = directories.give(&dir.path().join("b"), "root").await;
+    assert!(directories.give(&given, &other).await.is_err());
+    let as_root = directories
+        .give(&dir.path().join("b"), &user(&fake, "root"))
+        .await;
     assert_eq!(as_root, Err(Error::RunsAsRoot("root".to_owned())));
 
     let inside = given.join("inside");
@@ -516,6 +525,42 @@ async fn run_14_a_directory_that_was_given_away_is_closed_to_everybody_else() {
         assert_eq!(directories.remove_empty(&given).await, Ok(true));
     }
     assert_eq!(fake.owner(&given), None);
+}
+
+/// A user who is gone leaves files behind, and a new one with the same name does not own them.
+#[tokio::test]
+async fn run_98_a_program_can_run_under_the_id_of_a_user_who_is_gone() {
+    let (dir, fake) = machine();
+    let ci = fake.add_user("ci");
+    let platform = fake.platform();
+    fake.add_program("/bin/true", |_, _| async { printed("") });
+    let given = dir.path().join("given");
+    platform.directories.give(&given, &ci).await.unwrap();
+    fake.remove_user("ci");
+    let run = async |user: RunAs| {
+        let command = Command {
+            user,
+            working_dir: given.clone(),
+            ..command(&dir, "ci", "/bin/true")
+        };
+        platform.exec.run(command).await
+    };
+    let by_name = || RunAs::User("ci".to_owned());
+    let gone = Error::NoSuchUser("ci".to_owned());
+    assert_eq!(run(by_name()).await, Err(gone));
+    assert!(run(RunAs::Id(ci.uid)).await.unwrap().success());
+    assert_eq!(fake.ran().pop().unwrap().user, RunAs::Id(ci.uid));
+
+    fake.put_user(User {
+        uid: ci.uid + 7,
+        ..ci.clone()
+    });
+    for other in [by_name(), RunAs::Id(ci.uid + 7)] {
+        assert!(matches!(run(other).await, Err(Error::Failed { .. })));
+    }
+    // It never is root, however it is written.
+    let as_root = run(RunAs::Id(0)).await;
+    assert_eq!(as_root, Err(Error::RunsAsRoot("user id 0".to_owned())));
 }
 
 #[tokio::test]
@@ -557,7 +602,7 @@ async fn run_70_a_file_is_given_away_with_what_is_in_it_and_a_link_is_not_follow
 #[tokio::test]
 async fn run_14_only_what_is_known_to_be_harmless_is_given_away() {
     let (dir, fake) = machine();
-    fake.add_user("ci");
+    let ci = fake.add_user("ci");
     let directories = fake.platform().directories;
     let path = |name: &str| dir.path().join(name);
     fs::create_dir(path("elsewhere")).unwrap();
@@ -565,11 +610,11 @@ async fn run_14_only_what_is_known_to_be_harmless_is_given_away() {
     fs::write(path("file"), "").unwrap();
     fs::create_dir_all(path("full/of/things")).unwrap();
     for name in ["link", "file", "full", "no/parent", "../outside"] {
-        let given = directories.give(&path(name), "ci").await;
+        let given = directories.give(&path(name), &ci).await;
         assert!(matches!(given, Err(Error::Failed { .. })), "{name}");
     }
     // An interrupted call leaves one like this.
-    directories.give(&path("elsewhere"), "ci").await.unwrap();
+    directories.give(&path("elsewhere"), &ci).await.unwrap();
 }
 
 #[tokio::test]
@@ -589,7 +634,8 @@ async fn a_script_is_wherever_a_file_with_its_name_is() {
     fs::write(&path, "").unwrap();
     assert_eq!(exec.run(configure).await.unwrap().stdout, b"configured");
     let ran = fake.ran();
-    assert_eq!((&*ran[0].user, &ran[0].program), ("ci", &path));
+    assert_eq!(ran[0].user, RunAs::User("ci".to_owned()));
+    assert_eq!(ran[0].program, path);
     assert_eq!(ran[0].args, ["--check"]);
     assert_eq!(ran[0].env, ["TOKEN"]);
     assert!(!format!("{ran:?}").contains("hunter2"));

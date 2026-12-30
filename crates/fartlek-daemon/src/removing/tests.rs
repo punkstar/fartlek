@@ -8,10 +8,9 @@ use std::time::Duration;
 
 use fartlek_core::operation::{OperationState, Reason};
 use fartlek_core::runner::{Blocked, Failed, Run, State};
-use fartlek_github::fake::{Call as GitHubCall, Fault};
 use fartlek_github::{GitHub, Listed};
 use fartlek_platform::fake::{Call, FakePlatform, When as At};
-use fartlek_platform::{Output, User};
+use fartlek_platform::{Output, RunAs, User};
 
 use super::*;
 use crate::adding::tests::{Daemon, Machine, app, machine, nick, web};
@@ -143,15 +142,13 @@ async fn run_94_run_95_a_runner_is_taken_off_github_and_then_off_the_machine() {
     assert_eq!(states, ["removing", "gone"]);
     let stored = daemon.remover.runners.store().runners().await.unwrap();
     assert_eq!(stored, []);
-    // Everything ran as the account and in the runner's directory. None of it came from there, where
+    // Everything ran under the account's id and in the runner's directory. None of it came from there, where
     // a job could have changed it, and none of it was given anything to know.
     for ran in &machine.fake.ran()[before..] {
-        assert_eq!(
-            (&*ran.user, &ran.working_dir),
-            ("ci", &machine.runner_dir())
-        );
+        assert_eq!(ran.user, RunAs::Id(machine.uid()));
+        assert_eq!(ran.working_dir, machine.runner_dir());
         assert!(!ran.program.starts_with(machine.runner_dir()), "{ran:?}");
-        assert_eq!(ran.env, ["HOME", "LOGNAME", "PATH", "USER"]);
+        assert_eq!(ran.env, ["PATH"]);
     }
 
     // Its name is free, and nothing of it is left in the next one.
@@ -416,26 +413,16 @@ fn prepare(machine: &Machine, mode: Mode) {
 }
 
 /// What has to hold whenever a removal has ended early, and that a person who keeps trying succeeds
-/// from there: the model's `Gone`. Returns whether the first try had been accepted.
-async fn check_rest(machine: &Machine, daemon: &Daemon, mode: Mode, how: &str) -> bool {
+/// from there: the model's `Gone`.
+async fn check_rest(machine: &Machine, daemon: &Daemon, mode: Mode, how: &str) {
     let free = daemon
         .operations
         .claims()
         .check_free(&subject(&RunnerName::parse("web").unwrap()));
     assert!(free.is_ok(), "{how}");
     let was_there = daemon.is_there();
-    let mut accepted = true;
     if was_there {
-        let runner = daemon.runner();
-        accepted = *runner.state() == State::Removing;
-        let how = format!("{how}: {runner:?}");
-        if !accepted {
-            // RUN-97: nothing on this machine has changed.
-            assert_eq!(runner.settings.run, Run::Running, "{how}");
-            assert!(machine.has_registration(), "{how}");
-            assert!(machine.log_dir().exists(), "{how}");
-            assert!(machine.runs().await, "{how}");
-        }
+        assert_eq!(*daemon.runner().state(), State::Removing, "{how}");
         // It goes on without `--local`, also if the first try was with it.
         let ended = daemon.remove(machine).await;
         assert_eq!(ended.state, OperationState::Succeeded, "{how}: {ended:?}");
@@ -444,7 +431,6 @@ async fn check_rest(machine: &Machine, daemon: &Daemon, mode: Mode, how: &str) -
     // NoSilentOrphan: it is there only if it was to be left there.
     let left = mode == Mode::Local && !was_there;
     assert_eq!(machine.is_on_github(), left, "{how}");
-    accepted
 }
 
 /// Fails each call that a removal makes of the operating system, one at a time, before and after it
@@ -455,34 +441,28 @@ async fn run_44_run_66_run_97_whichever_call_fails_the_next_removal_goes_on_from
         .into_iter()
         .flat_map(|way| [(way, At::Before), (way, At::After)])
     {
-        let mut ends = vec![];
+        let mut failed = 0;
         for calls in 0.. {
             let how = format!("{mode:?}, {when:?} call {calls}");
             let (machine, daemon) = machine_with_runner(Run::Running).await;
             prepare(&machine, mode);
             machine.fake.fail_after_calls(calls, when);
-            let worked = match daemon.ask(1, false, mode).await {
-                Ok(id) => {
-                    let ended = daemon.end(id).await;
-                    ended.state == OperationState::Succeeded
-                }
-                Err(problem) => {
-                    assert!(matches!(problem, Problem::Platform(_)), "{problem:?}");
-                    false
-                }
-            };
+            // It is accepted without a call of the operating system, so all of them come after the
+            // point at which nothing leads back.
+            let id = daemon.ask(1, false, mode).await.unwrap();
+            let worked = daemon.end(id).await.state == OperationState::Succeeded;
             let untouched = machine.fake.forget_countdown();
             // One of the calls only makes deleting easier, and one that fails before it did
             // anything is the only one that is told apart.
             assert!(worked || !untouched, "{how}");
-            ends.push(check_rest(&machine, &daemon, mode, &how).await);
+            check_rest(&machine, &daemon, mode, &how).await;
             if untouched {
                 break;
             }
+            failed += usize::from(!worked);
         }
-        // Both happen, or the loop looked at too little.
-        assert!(ends.contains(&true) && ends.contains(&false), "{mode:?}");
-        assert!(ends.is_sorted(), "{mode:?}: there is a way back: {ends:?}");
+        // Or the loop looked at too little.
+        assert!(failed >= 3, "{mode:?}: only {failed}");
     }
 }
 
@@ -495,8 +475,7 @@ async fn run_66_run_97_dmn_42_wherever_the_daemon_dies_the_next_one_removes_the_
         .flat_map(|way| [(way, At::Before), (way, At::After)])
     {
         let mut went_on = 0;
-        // The first two are made before anything is recorded.
-        for calls in 2.. {
+        for calls in 0.. {
             let how = format!("{mode:?}, {when:?} call {calls}");
             let (machine, daemon) = machine_with_runner(Run::Running).await;
             prepare(&machine, mode);
@@ -661,38 +640,52 @@ fn run_64_a_log_is_deleted_by_name_and_no_link_is_followed() {
     assert!(outside.join("precious").exists());
 }
 
-/// Nobody but the account may delete its files, so without its user nothing is begun.
+/// Whatever became of the account's user, the files are deleted under the id that they were given
+/// to, and never as root.
 #[tokio::test]
-async fn run_64_acc_10_acc_12_acc_13_nothing_is_begun_that_the_account_cannot_finish() {
-    let changes: [fn(&FakePlatform); 3] = [
+async fn run_64_run_98_a_runner_is_removed_whatever_became_of_its_user() {
+    let changes: [fn(&FakePlatform); 4] = [
         |fake| fake.remove_user("ci"),
+        // Somebody made a new one with the same name.
+        |fake| change_ci(fake, |user| user.uid += 100),
         |fake| change_ci(fake, |user| user.uid = 0),
         |fake| change_ci(fake, |user| user.in_control_group = true),
     ];
     for change in changes {
-        let (machine, daemon) = machine_with_runner(Run::Running).await;
-        change(&machine.fake);
-        let before = machine.fake.ran().len();
-        let refused = daemon.look_at_removal(true).await;
-        let expected = |problem| matches!(problem, Problem::UserGone(_) | Problem::Refused(_));
-        assert!(expected(refused.unwrap_err()));
         for mode in WAYS {
-            let refused = daemon.ask(1, true, mode).await;
-            assert!(expected(refused.unwrap_err()), "{mode:?}");
+            let (machine, daemon) = machine_with_runner(Run::Running).await;
+            let owner = RunAs::Id(machine.uid());
+            prepare(&machine, mode);
+            change(&machine.fake);
+            let before = machine.fake.ran().len();
+            daemon.look_at_removal(false).await.unwrap();
+            let id = daemon.ask(1, false, mode).await.unwrap();
+            let ended = daemon.end(id).await;
+            assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+            machine.assert_gone(&daemon, "without its user");
+            let ran = machine.fake.ran().split_off(before);
+            assert!(!ran.is_empty() && ran.iter().all(|ran| ran.user == owner));
         }
-        assert!(machine.runs().await && machine.has_registration());
-        assert_eq!(machine.fake.ran().len(), before);
     }
-    // One that has no files needs nobody.
-    let machine = machine().await;
-    let hide = Fault::Hide;
-    machine.github.fault_next(GitHubCall::RegisterRunner, hide);
-    let daemon = machine.daemon().await;
-    daemon.add_and_wait(&machine, false).await;
-    machine.fake.remove_user("ci");
+}
+
+/// Only a record from before the ids were written down can be like this.
+#[tokio::test]
+async fn run_98_a_directory_that_nobody_wrote_down_an_owner_for_is_left_to_a_person() {
+    let (machine, daemon) = machine_with_runner(Run::Stopped).await;
+    let mut runner = daemon.runner();
+    runner.uid = None;
+    daemon.put(runner).await;
+    // Before anything is taken off GitHub.
+    let refused = daemon.look_at_removal(false).await;
+    assert!(matches!(refused, Err(Problem::NotReady { .. })));
+    let refused = daemon.ask(1, false, Mode::Local).await;
+    assert!(matches!(refused, Err(Problem::NotReady { .. })));
+    assert_eq!(*daemon.runner().state(), State::Stopped);
+    fs::remove_dir_all(machine.runner_dir()).unwrap();
     let ended = daemon.remove(&machine).await;
     assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
-    machine.assert_gone(&daemon, "without files");
+    machine.assert_gone(&daemon, "deleted by hand");
 }
 
 fn change_ci(machine: &FakePlatform, change: fn(&mut User)) {

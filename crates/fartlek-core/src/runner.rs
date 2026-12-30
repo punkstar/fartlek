@@ -295,6 +295,9 @@ pub struct Runner {
     /// Whether GitHub may have a registration that this runner made. That is so from the moment it
     /// begins to register until its removal begins with somebody saying that GitHub has none.
     pub on_github: bool,
+    /// The id of the user that its directory was given to, which outlives the user (RUN-98). `None`
+    /// if it never had a directory.
+    pub uid: Option<u32>,
     /// What was made of its output since it was last started.
     pub output: Output,
 }
@@ -317,6 +320,7 @@ impl Runner {
             since: whole_milliseconds(since),
             registrations,
             on_github: registrations > 0,
+            uid: None,
             output: Output::default(),
         }
     }

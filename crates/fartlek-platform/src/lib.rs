@@ -34,7 +34,7 @@ pub mod macos;
 pub use accounts::{Accounts, Group, User};
 pub use directories::Directories;
 pub use error::{Error, Result};
-pub use exec::{Command, Environment, Exec, MOST_OUTPUT, Output};
+pub use exec::{Command, Environment, Exec, MOST_OUTPUT, Output, RunAs};
 pub use hardware::Hardware;
 pub use keychain::{Keychain, Place};
 pub use layout::{Layout, Paths};

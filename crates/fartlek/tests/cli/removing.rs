@@ -297,6 +297,23 @@ async fn run_94_several_runners_are_removed_with_one_command() {
     assert_eq!(directories(&daemon), 0);
 }
 
+/// Without the user, nothing can run as the account. What it left goes all the same.
+#[tokio::test]
+async fn run_64_run_98_a_runner_whose_user_was_deleted_is_removed() {
+    let daemon = with_stopped(&["api", "web"]);
+    daemon.run(&["start", "web"]);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    daemon.remove_user("ci").await;
+    wait_for_state(&daemon, RunnerState::Blocked).await;
+    let removed = daemon.run(&["rm", "web", "--yes"]);
+    assert_eq!(removed.code, 0, "{removed}");
+    assert_eq!(on_github(&daemon).await, ["api"]);
+    let removed = daemon.run(&["rm", "api", "--local", "--yes"]);
+    assert_eq!(removed.code, 0, "{removed}");
+    assert_eq!(on_github(&daemon).await, ["api"]);
+    assert_eq!(directories(&daemon), 0);
+}
+
 async fn check(daemon: &SimulatedDaemon) -> Result<(u32, bool), Status> {
     let mut client = RunnersServiceClient::new(daemon.connect().await);
     let request = CheckRemovalRequest {

@@ -72,7 +72,7 @@ impl Accounts for MacOs {
 
 #[async_trait]
 impl Directories for MacOs {
-    async fn give(&self, _path: &Path, _user: &str) -> Result<()> {
+    async fn give(&self, _path: &Path, _user: &User) -> Result<()> {
         not_implemented("give a directory to a user")
     }
 

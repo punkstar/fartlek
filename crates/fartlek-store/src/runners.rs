@@ -153,7 +153,7 @@ pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let state = runner.state();
     let saved = t.execute(
         "UPDATE runners SET run = ?2, state = ?3, reason = ?4, why = ?5, job = ?6, since = ?7,
-                            registrations = ?8, on_github = ?9
+                            registrations = ?8, on_github = ?9, uid = ?10
          WHERE name = ?1",
         params![
             runner.name().as_str(),
@@ -165,6 +165,7 @@ pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             milliseconds(runner.since()),
             runner.registrations,
             runner.on_github,
+            runner.uid,
         ],
     )?;
     // Without a row nothing was read, and so nothing seen.
@@ -194,7 +195,7 @@ fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Runner>> {
     t.prepare(
         "SELECT name, host, target_kind, target, account, runner_group, pool, run, state,
                 reason, why, job, since, registrations,
-                (SELECT seen FROM runner_output WHERE runner = runners.name), on_github, mark
+                (SELECT seen FROM runner_output WHERE runner = runners.name), on_github, mark, uid
          FROM runners ORDER BY name",
     )?
     .query_map([], |row| {
@@ -249,6 +250,7 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
         row.get(13)?,
     );
     runner.on_github = row.get(15)?;
+    runner.uid = row.get(17)?;
     if let Some(output) = maybe(14)? {
         runner.output = Output::from_name(&output).ok_or_else(|| unknown(14, &output))?;
     }
@@ -497,7 +499,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn run_3_settings_and_state_can_change() {
+    async fn run_3_run_98_settings_and_state_can_change() {
         let dir = TempDir::new().unwrap();
         let store = store_with_account(&dir).await;
         let mut web = runner("web", "acme/web", State::Idle);
@@ -509,6 +511,7 @@ mod tests {
         web.settings = Settings::new(["gpu", "new"], [("B", "2")], Run::Stopped).unwrap();
         web.enter(State::Stopped, SystemTime::UNIX_EPOCH);
         web.registrations += 1;
+        web.uid = Some(u32::MAX);
         assert_eq!(store.save_runner(&web).await, Ok(true));
         assert_eq!(store.runners().await.unwrap(), [other, web]);
     }

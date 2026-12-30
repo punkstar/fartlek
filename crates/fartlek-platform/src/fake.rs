@@ -28,7 +28,7 @@ use tokio::time::Instant;
 
 use crate::{
     Accounts, Command, Directories, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT,
-    OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result, STOP_GRACE,
+    OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result, RunAs, STOP_GRACE,
     ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User, token_file::TokenFile,
 };
 
@@ -78,8 +78,8 @@ struct Machine {
     /// The ones that are real, in place of those.
     real_services: Option<Arc<Services>>,
     pace: Arc<Mutex<Pace>>,
-    /// The directories that were given to a user, by name. Any other belongs to root.
-    owners: BTreeMap<PathBuf, String>,
+    /// The directories that were given to a user, by the user's id. Any other belongs to root.
+    owners: BTreeMap<PathBuf, u32>,
     faults: HashMap<Call, Fault>,
     /// A fault for whichever call comes after this many others.
     countdown: Option<(usize, Fault)>,
@@ -88,7 +88,7 @@ struct Machine {
 /// A program that was run. It leaves out the values in the environment, which can be secrets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ran {
-    pub user: String,
+    pub user: RunAs,
     pub program: PathBuf,
     pub args: Vec<OsString>,
     /// The names of its environment variables, in order.
@@ -385,9 +385,9 @@ impl FakePlatform {
         self.machine().ran.iter().cloned().collect()
     }
 
-    /// Whose directory this is, if it was given to a user.
-    pub fn owner(&self, dir: &Path) -> Option<String> {
-        self.machine().owners.get(dir).cloned()
+    /// The id of whose directory this is, if it was given to a user.
+    pub fn owner(&self, dir: &Path) -> Option<u32> {
+        self.machine().owners.get(dir).copied()
     }
 
     /// Makes its services real processes from now on, which go on without this one. If there are
@@ -547,21 +547,21 @@ impl FakePlatform {
         Ok(done)
     }
 
-    fn read_owners(&self) -> std::io::Result<BTreeMap<PathBuf, String>> {
+    fn read_owners(&self) -> std::io::Result<BTreeMap<PathBuf, u32>> {
         let text = match fs::read_to_string(self.dir.join(OWNERS)) {
             Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
             text => text?,
         };
         let entries = text.lines().filter_map(|line| line.split_once(' '));
         Ok(entries
-            .map(|(user, dir)| (self.dir.join(dir), user.to_owned()))
+            .filter_map(|(uid, dir)| Some((self.dir.join(dir), uid.parse().ok()?)))
             .collect())
     }
 
     fn write_owners(&self, machine: &Machine) -> std::io::Result<()> {
-        let entries = machine.owners.iter().map(|(dir, user)| {
+        let entries = machine.owners.iter().map(|(dir, uid)| {
             let dir = dir.strip_prefix(&self.dir).unwrap_or(dir);
-            format!("{user} {}\n", dir.display())
+            format!("{uid} {}\n", dir.display())
         });
         fs::write(self.dir.join(OWNERS), entries.collect::<String>())
     }
@@ -606,15 +606,27 @@ impl Machine {
         }
     }
 
+    /// The id that a program would run with, if it may run at all.
+    fn require_uid(&self, user: &RunAs) -> Result<u32> {
+        match user {
+            RunAs::User(name) => {
+                self.require_account(name)?;
+                Ok(self.users[name].uid)
+            }
+            RunAs::Id(0) => Err(Error::RunsAsRoot(user.to_string())),
+            RunAs::Id(uid) => Ok(*uid),
+        }
+    }
+
     /// Checks that a user can enter a directory. One that was given to somebody is closed to
     /// everybody else, and so is all that is in it.
-    fn require_open(&self, dir: &Path, user: &str) -> Result<()> {
+    fn require_open(&self, dir: &Path, uid: u32) -> Result<()> {
         let owner = dir.ancestors().find_map(|dir| self.owners.get(dir));
-        match owner.filter(|owner| *owner != user) {
+        match owner.filter(|owner| **owner != uid) {
             None => Ok(()),
             Some(owner) => Err(Error::Failed {
-                what: format!("enter {dir:?} as {user:?}"),
-                why: format!("it belongs to {owner:?}, and nobody else may"),
+                what: format!("enter {dir:?} as user id {uid}"),
+                why: format!("it belongs to user id {owner}, and nobody else may"),
             }),
         }
     }
@@ -693,13 +705,15 @@ impl Accounts for FakePlatform {
 
 #[async_trait]
 impl Directories for FakePlatform {
-    async fn give(&self, path: &Path, user: &str) -> Result<()> {
+    async fn give(&self, path: &Path, user: &User) -> Result<()> {
         self.make_on(Call::GiveDirectory, |machine| {
             let failed = |why: String| Error::Failed {
-                what: format!("give {path:?} to {user:?}"),
+                what: format!("give {path:?} to {:?}", user.name),
                 why,
             };
-            machine.require_account(user)?;
+            if user.is_root() {
+                return Err(Error::RunsAsRoot(user.name.clone()));
+            }
             self.require_inside(path)?;
             match DirBuilder::new().mode(0o700).create(path) {
                 Ok(()) => {}
@@ -711,8 +725,10 @@ impl Directories for FakePlatform {
                         return Err(failed("it is not a directory".to_owned()));
                     }
                     match machine.owners.get(path) {
-                        Some(owner) if owner == user => return Ok(()),
-                        Some(owner) => return Err(failed(format!("it belongs to {owner:?}"))),
+                        Some(owner) if *owner == user.uid => return Ok(()),
+                        Some(owner) => {
+                            return Err(failed(format!("it belongs to user id {owner}")));
+                        }
                         None => {}
                     }
                     let mut entries =
@@ -723,7 +739,7 @@ impl Directories for FakePlatform {
                 }
                 Err(error) => return Err(failed(error.to_string())),
             }
-            machine.owners.insert(path.to_owned(), user.to_owned());
+            machine.owners.insert(path.to_owned(), user.uid);
             self.write_owners(machine)
                 .map_err(|error| failed(error.to_string()))
         })
@@ -797,7 +813,7 @@ impl FakePlatform {
             working_dir,
         } = command;
         command.check()?;
-        machine.require_account(user)?;
+        let uid = machine.require_uid(user)?;
         self.require_inside(working_dir)?;
         if !working_dir.is_dir() {
             return Err(Error::Failed {
@@ -805,7 +821,7 @@ impl FakePlatform {
                 why: format!("{working_dir:?} is not a directory"),
             });
         }
-        machine.require_open(working_dir, user)?;
+        machine.require_open(working_dir, uid)?;
         let script = || {
             self.require_inside(program).ok()?;
             let there = program.is_file();
