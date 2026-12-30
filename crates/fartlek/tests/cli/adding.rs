@@ -19,7 +19,7 @@ use tonic::{Code, Status};
 use crate::harness::SimulatedDaemon;
 
 /// What GitHub's runner asks when it registers.
-const REGISTER: &str = "POST /actions/runner-registration";
+pub const REGISTER: &str = "POST /actions/runner-registration";
 
 pub fn app() -> Named {
     Named::parse("pretend-person/app").expect("a repository")
@@ -83,7 +83,7 @@ pub async fn end(daemon: &SimulatedDaemon, operation_id: u64) -> Operation {
     last.expect("a result")
 }
 
-async fn until_registering(daemon: &SimulatedDaemon, name: &str) {
+pub async fn until_registering(daemon: &SimulatedDaemon, name: &str) {
     let given_up = Instant::now() + Duration::from_secs(20);
     loop {
         let state = runner(daemon, name)

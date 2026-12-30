@@ -168,6 +168,12 @@ pub async fn would(client: &Client, root: &StorageRoot) -> Result<(Change, Vec<S
     Ok((change(&would), warnings))
 }
 
+/// Has the daemon choose the storage root, for a command that has asked already.
+pub async fn choose(client: &Client, root: &StorageRoot) -> Result<(), Failure> {
+    let path = root.path().to_string_lossy();
+    ask(client, &making(&path), &path, false).await.map(drop)
+}
+
 fn making(path: &str) -> String {
     format!("make {path} the storage root")
 }

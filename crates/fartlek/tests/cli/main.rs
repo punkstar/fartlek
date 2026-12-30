@@ -5,6 +5,7 @@ mod harness;
 
 mod accounts;
 mod adding;
+mod applying;
 mod auth;
 mod completions;
 mod config;

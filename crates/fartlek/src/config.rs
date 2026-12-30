@@ -52,6 +52,8 @@ pub struct Planned {
     /// The file, as people are told of it.
     pub path: String,
     pub plan: Plan,
+    /// What the daemon says that choosing the storage root would do, if that is in the plan.
+    pub storage: Option<ask::Change>,
 }
 
 /// Reads the file. This needs no daemon.
@@ -179,7 +181,7 @@ pub async fn plan(
     };
     let mut plan = Plan::new(&file, &machine, prune, &[]).map_err(no_plan)?;
     // Without it nothing else can be done, so GitHub is not asked for nothing.
-    choosing_storage(output, client, &plan).await?;
+    let storage = choosing_storage(output, client, &plan).await?;
     let targets = plan.targets();
     if !targets.is_empty() {
         let connection = github::connect(output, Some(client), what).await?;
@@ -187,7 +189,11 @@ pub async fn plan(
         let file = file.with_targets(&named);
         plan = Plan::new(&file, &machine, prune, &unusable).map_err(no_plan)?;
     }
-    Ok(Planned { path, plan })
+    Ok(Planned {
+        path,
+        plan,
+        storage,
+    })
 }
 
 /// Has the daemon check the directory that would become the storage root, as `fartlek storage init` does

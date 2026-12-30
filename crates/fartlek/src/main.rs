@@ -33,6 +33,7 @@ mod watch;
 
 use commands::account::{self, AccountCommand};
 use commands::add::{self, AddArgs};
+use commands::apply::{self, ApplyArgs};
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
 use commands::doctor::{self, DoctorArgs};
@@ -98,6 +99,8 @@ enum Command {
     Jobs(JobsArgs),
     /// Show what would make this machine as `fartlek.toml` says.
     Plan(PlanArgs),
+    /// Make this machine as `fartlek.toml` says.
+    Apply(ApplyArgs),
     /// Follow an operation until it has ended, and show its result.
     Follow(FollowArgs),
     /// Try following an operation that does nothing.
@@ -323,6 +326,9 @@ fn main() -> ExitCode {
         }
         Some(Command::Plan(args)) => {
             wait_for(plan::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Apply(args)) => {
+            wait_for(apply::run(&output, cli.global.socket.as_deref(), args))
         }
         Some(Command::Follow(args)) => {
             wait_for(follow::run(&output, cli.global.socket.as_deref(), args))
