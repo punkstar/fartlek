@@ -80,6 +80,66 @@ fn tui_20_each_part_has_a_symbol_and_a_word_for_its_state() {
     assert_snapshot!(page);
 }
 
+fn with_free(bytes: u64) -> Said {
+    Said::Storage(Storage {
+        free_bytes: Some(bytes),
+        ..storage()
+    })
+}
+
+#[test]
+fn tui_20_the_header_shows_how_much_room_there_is() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![named("web")]);
+        screen.hear(with_free(412_000_000_000));
+    }));
+}
+
+#[test]
+fn tui_11_tui_20_sto_34_too_little_room_is_amber_with_what_to_do() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![named("web")]);
+        screen.hear(with_free(12_000_000_000));
+    }));
+}
+
+/// It is said at every width, and only below the threshold.
+#[test]
+fn tui_20_sto_34_what_to_do_is_there_as_long_as_there_is_too_little_room() {
+    for width in 60..140 {
+        let mut screen = Screen::new(width, 15);
+        screen.connect(vec![]);
+        for (free, is_enough) in [
+            (20_000_000_000, true),
+            (19_000_000_000, false),
+            (0, false),
+            (21_000_000_000, true),
+        ] {
+            screen.hear(with_free(free));
+            let top = top(&screen);
+            let symbol = if is_enough {
+                "storage ●"
+            } else {
+                "storage ▲"
+            };
+            assert!(top.contains(symbol), "{free} at {width}:\n{top}");
+            assert_eq!(top.contains("storage: Only "), !is_enough, "{top}");
+        }
+    }
+}
+
+/// An older daemon does not say it.
+#[test]
+fn tui_20_dmn_61_without_an_answer_about_room_the_storage_is_ready() {
+    let mut screen = Screen::new(100, 24);
+    screen.connect(vec![]);
+    assert!(top(&screen).contains("storage ● ready"));
+    screen.hear(with_free(412_000_000_000));
+    assert!(top(&screen).contains("storage ● 412 GB free"));
+    screen.hear(Said::Storage(storage()));
+    assert!(top(&screen).contains("storage ● ready"));
+}
+
 #[test]
 fn tui_20_what_was_wrong_is_gone_when_it_is_put_right() {
     let mut screen = Screen::new(100, 24);

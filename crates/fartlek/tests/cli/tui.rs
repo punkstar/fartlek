@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
-use fartlek_api::simulation::v1::{GithubFault, LoseRegistration, PrintLines};
+use fartlek_api::simulation::v1::{
+    GithubFault, LoseRegistration, PrintLines, SetPretendVolumeConditionRequest,
+};
 use rustix::process::Signal;
 
 use crate::adding::app;
@@ -19,7 +21,7 @@ fn tui_1_without_arguments_it_opens_and_shows_the_machine() {
     window.wait_for("daemon ●");
     window.wait_for("6 runners");
     // The fake GitHub's own person. The one who runs this is not even looked for.
-    window.wait_for("daemon ● · storage ● · github ●");
+    window.wait_for("daemon ● · storage ● 412 GB free · github ●");
     window.wait_for("a pretend machine");
     window.type_in("q");
     let left = window.finish();
@@ -600,6 +602,23 @@ async fn tui_71_run_42_a_runner_that_lost_its_registration_is_repaired_from_the_
     window.wait_for("● Repaired web.");
     window.wait_for("● idle");
     assert_eq!(on_github(&daemon).await, ["web"]);
+    window.type_in("q");
+    window.finish();
+}
+
+/// From the pretend machine to the header, when the volume fills up while the screen is open.
+#[tokio::test]
+async fn tui_20_sto_34_the_header_shows_how_much_room_there_is() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("storage ● 412 GB free");
+    let nearly_full = SetPretendVolumeConditionRequest {
+        free_bytes: Some(3_000_000_000),
+        ..Default::default()
+    };
+    daemon.set_volume_condition(nearly_full).await;
+    window.wait_for("storage ▲ 3.0 GB free");
+    window.wait_for("storage: Only 3.0 GB free.");
     window.type_in("q");
     window.finish();
 }
