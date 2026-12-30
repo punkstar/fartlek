@@ -5,6 +5,7 @@ pub mod account;
 pub mod add;
 pub mod auth;
 pub mod completions;
+pub mod env;
 pub mod follow;
 pub mod jobs;
 pub mod label;

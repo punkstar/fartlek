@@ -803,7 +803,7 @@ On the Mac mini, with an existing account and the default storage root:
   variables, refuses the names RUN-4 refuses, and says when a change applies;
   `fartlek account path` shows, sets and resets an account's `PATH`. F-031 built both
   in the API; this adds the commands.
-- **PR:** #85
+- **PR:** #85, #89
 
 ### F-053 The file: reading and planning
 - **Rules:** CFG-1 to CFG-7, CFG-10, CFG-20 to CFG-25.

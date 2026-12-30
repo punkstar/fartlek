@@ -157,6 +157,31 @@ pub async fn warn_of_blocked(
     Ok(())
 }
 
+/// What to say when something was changed that a runner has from its next start on (RUN-3, ACC-30),
+/// with the commands that start these with it.
+pub fn applies_at_start<'a>(runners: impl IntoIterator<Item = &'a Entry>) -> String {
+    let (mut live, mut commands) = (vec![], vec![]);
+    for runner in runners {
+        match runner.known_state {
+            RunnerState::Stopped | RunnerState::Failed => {
+                let way_out = runner.way_out.as_ref();
+                commands.extend(way_out.map(|way_out| way_out.command.clone()));
+            }
+            // It starts by itself, or not at all.
+            RunnerState::Blocked | RunnerState::Removing | RunnerState::Unspecified => {}
+            _ => live.push(runner.name.as_str()),
+        }
+    }
+    if !live.is_empty() {
+        commands.insert(0, format!("fartlek restart {}", live.join(" ")));
+    }
+    let mut text = "This applies the next time Fartlek starts a runner.".to_owned();
+    if !commands.is_empty() {
+        text += &format!(" To do that now, run `{}`.", commands.join("` and `"));
+    }
+    text
+}
+
 /// Warns if more runners should be running than the machine has processor cores (RUN-93).
 pub fn warn_if_crowded(output: &Output, client: &Client, runners: &[Entry]) {
     let wanted = runners.iter().filter(|runner| runner.should_run()).count();

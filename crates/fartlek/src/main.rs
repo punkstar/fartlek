@@ -31,6 +31,7 @@ use commands::account::{self, AccountCommand};
 use commands::add::{self, AddArgs};
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
+use commands::env::{self, EnvArgs};
 use commands::follow::{self, FollowArgs};
 use commands::jobs::{self, JobsArgs};
 use commands::label::{self, LabelArgs};
@@ -80,6 +81,8 @@ enum Command {
     Repair(RepairArgs),
     /// Set the labels of runners, here and on GitHub.
     Label(LabelArgs),
+    /// Show or change the extra environment variables of runners' jobs.
+    Env(EnvArgs),
     /// Print a runner's log.
     Logs(LogsArgs),
     /// Show the jobs that runners have run.
@@ -287,6 +290,7 @@ fn main() -> ExitCode {
         Some(Command::Label(args)) => {
             wait_for(label::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Env(args)) => wait_for(env::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Logs(args)) => {
             wait_for(logs::run(&output, cli.global.socket.as_deref(), args))
         }
