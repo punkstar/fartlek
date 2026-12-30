@@ -803,6 +803,10 @@ impl Work for Changing {
         }
     }
 
+    fn only_waits(&self, step: &str) -> bool {
+        step == DRAIN
+    }
+
     async fn run(&self, step: &str, _secret: Option<&Secret>) -> Result<(), Failure> {
         let (services, name) = (&self.services, &self.name);
         match (step, self.change.wait()) {
