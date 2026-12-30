@@ -29,6 +29,16 @@ pub struct Condition {
     pub refused: BTreeMap<Option<String>, Access>,
 }
 
+impl Condition {
+    /// The calls that it answers.
+    pub const CALLS: [Call; 4] = [
+        Call::FreeSpace,
+        Call::MountsByItself,
+        Call::NeedsUnlocking,
+        Call::Access,
+    ];
+}
+
 impl Default for Condition {
     /// All is well.
     fn default() -> Self {

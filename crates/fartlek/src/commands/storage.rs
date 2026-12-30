@@ -10,13 +10,14 @@ use crate::accounts::answer_within;
 use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
-use crate::output::{Output, Report, ResultArgs};
-use crate::storage::{self, Entry, PATIENCE};
-use crate::table::{Cell, Column, Table};
+use crate::output::{Output, ResultArgs};
+use crate::storage::{self, Check, Entry, PATIENCE};
+use crate::table::{Cell, Column, Table, printable};
+use crate::terminal::Stream;
 
 #[derive(Subcommand)]
 pub enum StorageCommand {
-    /// Show where runners' files are, and whether that is there.
+    /// Show where runners' files are, and check whether runners can work there, also after a restart.
     Status(StatusArgs),
     /// Have runners' files go into another directory, which may be on another volume. There can be no
     /// runners yet, and no accounts that Fartlek created.
@@ -67,26 +68,55 @@ pub async fn run(
     }
 }
 
-impl Report<2> for Entry {
+/// What `status` prints.
+#[derive(Serialize)]
+struct Shown {
+    #[serde(flatten)]
+    storage: Entry,
+    /// `null` if the daemon is an older one that makes none.
+    checks: Option<Vec<Check>>,
+}
+
+impl Shown {
+    fn page(&self, stream: Stream) -> String {
+        let mut page = self.table().render(stream);
+        let checks = self.checks.as_deref().unwrap_or_default();
+        for paragraph in storage::paragraphs(checks) {
+            page += &format!("\n{}\n", printable(&paragraph));
+        }
+        page
+    }
+
     fn table(&self) -> Table<2> {
-        let (marker, style) = self.marker_words();
-        let volume = self.volume.as_ref().map(storage::OnVolume::words);
-        Table {
+        let storage = &self.storage;
+        let (marker, style) = storage.marker_words();
+        let volume = storage.volume.as_ref().map(storage::OnVolume::words);
+        let mut table = Table {
             columns: [Column::new("PART", 2), Column::new("STATUS", 1)],
             rows: vec![
-                ["Path", &self.path].map(Cell::new),
-                ["Id", self.id.as_deref().unwrap_or("none yet")].map(Cell::new),
+                ["Path", &storage.path].map(Cell::new),
+                ["Id", storage.id.as_deref().unwrap_or("none yet")].map(Cell::new),
                 ["Volume", volume.as_deref().unwrap_or("not known")].map(Cell::new),
                 [Cell::new("Marker"), Cell::new(marker).style(style)],
             ],
-        }
+        };
+        let checks = self.checks.iter().flatten();
+        table.rows.extend(checks.map(|check| {
+            let answer = Cell::new(&check.answer).style(check.style());
+            [Cell::new(&check.title), answer]
+        }));
+        table
     }
 }
 
 async fn status(output: &Output, client: &Client, args: &StatusArgs) -> Result<(), Failure> {
-    let storage = storage::get(client).await?;
-    output.result(&args.result, &storage)?;
-    if let Some(warning) = storage.warning() {
+    let shown = Shown {
+        storage: storage::get(client).await?,
+        checks: storage::check(client).await?,
+    };
+    output.page(&args.result, &shown, |stream| shown.page(stream))?;
+    // The first check says the same, if there are any.
+    if let (None, Some(warning)) = (&shown.checks, shown.storage.warning()) {
         output.warn(&warning);
     }
     Ok(())

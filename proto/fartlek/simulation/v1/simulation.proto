@@ -43,6 +43,10 @@ service SimulationService {
   // machine forgets this when the daemon stops.
   rpc SetPretendVolume(SetPretendVolumeRequest) returns (SetPretendVolumeResponse);
 
+  // Changes what the pretend machine says about its volumes when storage is checked. Whether they keep
+  // ownership is said by SetPretendVolume. The machine forgets this when the daemon stops.
+  rpc SetPretendVolumeCondition(SetPretendVolumeConditionRequest) returns (SetPretendVolumeConditionResponse);
+
   // Unplugs a volume of the pretend machine, with everything on it. Nothing is left where it was
   // mounted. Returns once the daemon has seen that and has stopped the runners that need it. The
   // volume stays away when the daemon stops, so that the next one starts without it.
@@ -209,6 +213,34 @@ message SetPretendVolumeRequest {
 }
 
 message SetPretendVolumeResponse {}
+
+// What is left out is as it is on a machine on which all is well.
+message SetPretendVolumeConditionRequest {
+  // How many bytes are free. 412 GB without this.
+  optional uint64 free_bytes = 1;
+
+  // Whether a volume is only mounted after a restart when somebody signs in.
+  bool waits_for_sign_in = 2;
+
+  // Whether a person has to unlock it after a restart.
+  bool needs_unlocking = 3;
+
+  // Who cannot read and write there.
+  repeated PretendRefusal refusals = 4;
+
+  // Whether the machine says nothing about any of this, as a real one does until it is known how to ask.
+  bool is_silent = 5;
+}
+
+message PretendRefusal {
+  // The name of a user. Empty for the daemon.
+  string user = 1;
+
+  // What the system says. Empty if its privacy protection refuses.
+  string why = 2;
+}
+
+message SetPretendVolumeConditionResponse {}
 
 message TakePretendVolumeAwayRequest {
   // Where it is mounted. Any directory of the pretend machine will do. Empty for the volume that the
