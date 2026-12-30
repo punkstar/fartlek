@@ -24,7 +24,20 @@ covers the process itself, its socket, the rules every API call follows, and the
   operating system (D-008).
 - **DMN-7** On start the daemon reconciles: it compares what the store says should exist
   with what the operating system reports, and repairs the difference
-  ([runners/spec.md](../runners/spec.md), RUN-40 onwards).
+  ([runners/spec.md](../runners/spec.md), RUN-40 onwards). It answers callers while it
+  does so.
+- **DMN-8** `fartlek daemon run --simulate --dir <directory>` keeps the simulated machine
+  in that directory, and a later simulated daemon given the same directory finds it as
+  it was left. Its runners go on running after the daemon stops, as real ones do
+  (DMN-6), until the directory is deleted: deleting it is how a person cleans up. Without
+  `--dir` the daemon makes a temporary directory, prints it and the `FARTLEK_SOCKET` to
+  use, and deletes it when it stops. A simulated daemon that is killed outright leaves
+  its temporary directory behind.
+- **DMN-9** A simulated machine starts with six pretend runners, so that there is
+  something to look at. `--empty` starts it with none. The fake GitHub listens on a Unix
+  socket beside the daemon's. A client learns where from the simulation-only API, and
+  asks only a daemon that says it is simulated, so DMN-20 holds unchanged for a real
+  one.
 
 ## Where things live
 
@@ -44,6 +57,10 @@ covers the process itself, its socket, the rules every API call follows, and the
   or create anything in it, and every file directly in it, the store included, is
   readable only by root. Other users can pass through it and nothing more, which is what
   lets a runner's account reach the default storage root.
+- **DMN-13** The daemon's service runs a copy of `fartlek` that `daemon install` makes in
+  a place only root can change (D-014). The place comes from `Layout` and is the same
+  however Fartlek was installed. Installing again replaces the copy and restarts the
+  daemon. `daemon uninstall` deletes it. Runners' services run the shim from that copy.
 
 ## The socket
 
@@ -90,7 +107,8 @@ operation.
   ends, and then the final result.
 - **DMN-41** One operation at a time may change a given runner. A second call for the
   same runner is refused with `FAILED_PRECONDITION` and the id of the operation in
-  progress. Operations on different runners run side by side.
+  progress. Operations on different runners run side by side. DMN-45 has the one
+  exception.
 - **DMN-42** Each step of an operation is recorded in the store before it starts and
   when it ends. If the daemon dies in the middle, the next start finds the record and
   either finishes the operation or undoes it. No operation is ever left in a state that
@@ -99,6 +117,9 @@ operation.
   continue. It is marked failed with a reason that tells the person to run the command
   again.
 - **DMN-44** Finished operations are kept for 7 days, then deleted.
+- **DMN-45** A stop that waits for a job can last hours (RUN-50). A stop, restart or
+  removal with `--now` for the same runner ends that wait and takes its place. Every
+  other call for the runner is refused while it waits, as DMN-41 says.
 
 ### Events
 

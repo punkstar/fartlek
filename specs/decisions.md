@@ -214,3 +214,27 @@ Consequences:
   trust each other completely ([accounts/spec.md](accounts/spec.md), ACC-44).
 - A registration that someone strips of its mark on GitHub's website is no longer
   recognised. `rm` then says that a runner of that name is there and was left alone.
+
+## D-014 The daemon runs an installed copy of the program
+
+`fartlek daemon install` copies the program it is running as to a place only root can
+change, and the daemon's service runs that copy. Runners' services run the shim from it
+too.
+
+- The daemon is root. If its service pointed at a program that somebody else can change,
+  changing that program would be a way to become root. A Homebrew installation belongs
+  to a person, not to root, and so does a build in a home directory. Building F-021a
+  showed this: with no rule, the only safe thing it could do was refuse both.
+- Refusing would have made Homebrew unusable for Fartlek (REL-12). Copying keeps it: the
+  person runs `sudo fartlek daemon install` once, and from then on nothing they or their
+  programs can change is run as root.
+- The service then points at one path however Fartlek was installed, which REL-13 wants
+  anyway.
+
+Consequences:
+
+- Upgrading has a second step: after the new program is in place, `sudo fartlek daemon
+  install` again. Until then the client is newer than the daemon. `fartlek version`
+  shows both, and `doctor` names the command.
+- Where the copy lives on macOS waits for spike S-2, which also decides whether it has to
+  be inside an application bundle.

@@ -82,8 +82,14 @@ The daemon is written against the traits and never against an operating system.
 | `Supervisor` | Create, start, stop, remove and inspect a runner's service |
 | `Volumes` | What filesystem holds this path, is ownership honoured, how much space is free, tell me when mounts change |
 | `Sessions` | Is this user signed in to a desktop session, tell me when that changes |
-| `Exec` | Run this program as this account, with this environment, and give me its output |
-| `Layout` | Where the state directory, the socket and the logs go on this system |
+| `Exec` | Run this program as this account, or under a bare user id (RUN-98), with this environment, and give me its output |
+| `Directories` | Make a directory or a file that belongs to an account, inside a directory only root can change, and remove the directory when it is empty |
+| `Hardware` | Which operating system and processor this is, and how many cores it has |
+| `Layout` | Where the state directory, the socket, the logs and the installed copy of the program go on this system |
+| `DaemonService` | Install, remove, inspect and restart the daemon's own system service. It never sees a runner's service, as `Supervisor` never sees the daemon's |
+
+The client has one seam of its own, `Keychain`, which keeps the saved GitHub token
+(GH-3). It is in `fartlek-platform` with the others and is no part of the daemon.
 
 There are three implementations:
 

@@ -28,6 +28,8 @@ has to be pleasant for a person and dependable for a script at the same time.
   environment variable, to say which daemon it talks to. The option wins over the
   variable. With neither, it talks to the system's daemon. This is how a client reaches
   a simulated daemon.
+- **CLI-9** A command that follows something, such as `logs --follow` or `follow`, prints
+  one JSON document per line with `--json`, for as long as it follows.
 
 ### Errors
 
@@ -57,11 +59,12 @@ has to be pleasant for a person and dependable for a script at the same time.
 ### Asking
 
 - **CLI-20** A command that removes or replaces something shows what it will do and
-  asks first. `--yes` answers for it.
+  asks first. `--yes` answers for it. That is runners, accounts and the storage root,
+  and a name taken over with `--replace`. Signing in and out do not ask.
 - **CLI-21** When standard input is not a terminal, a command that would ask does not
   ask. It stops with exit code 7 and says to pass `--yes`.
 - **CLI-22** `--dry-run` is accepted by every command that changes something, and shows
-  what it would do without doing it.
+  what it would do without doing it. Signing in and out are among them.
 
 ### Names
 
@@ -111,7 +114,7 @@ terminal, it prints help.
 | `fartlek storage status`, `init` | Shows or chooses the storage root |
 | `fartlek auth status`, `login`, `logout` | Manages GitHub sign-in |
 | `fartlek doctor` | Checks the daemon, storage, accounts, sign-in and every runner, and says how to fix what it finds |
-| `fartlek daemon install`, `uninstall`, `status`, `restart`, `run` | Manages the daemon itself |
+| `fartlek daemon install`, `uninstall`, `status`, `restart`, `run` | Manages the daemon itself. `run` takes `--simulate`, `--dir` and `--empty` (DMN-8, DMN-9) |
 | `fartlek completions <shell>` | Prints a completion script |
 | `fartlek version` | Versions of the client and the daemon |
 | `fartlek shim <name>` | Internal. Run by a runner's service; hidden from help |
@@ -122,6 +125,14 @@ terminal, it prints help.
   replaces them.
 - **CLI-52** `daemon install`, `daemon uninstall` and `daemon restart` need root and say
   so, with the exact `sudo` command, when run without it. No other command needs `sudo`.
+  With `--dry-run` they need no root. `uninstall` asks first (CLI-20). `install` and
+  `restart` wait up to 30 seconds for the daemon to answer, and end with exit code 3 if
+  it does not.
+- **CLI-57** `daemon install`, `uninstall`, `status` and `restart` take
+  `--simulate --dir <directory>` and then act on a pretend machine in that directory,
+  without root. The two options go together. When `--socket` or `FARTLEK_SOCKET` names
+  a daemon and `--simulate` is not given, the three that change the service refuse:
+  that is somebody trying things out who forgot the options.
 - **CLI-53** `fartlek doctor` exits 0 when everything is healthy, 5 when something needs
   attention, and prints each finding with the rule it comes from.
 - **CLI-54** `fartlek setup` can be run again at any time. It skips what is already done

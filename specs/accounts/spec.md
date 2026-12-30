@@ -24,7 +24,9 @@ desktop of the person who owns the machine.
 - **ACC-3** Every runner names one account. Several runners can share an account.
   Runners that should not see each other's files use different accounts.
 - **ACC-4** There is no way to run a runner without an account, and no default that
-  silently uses the calling person's own user.
+  silently uses the calling person's own user. When exactly one account exists, a runner
+  added without `--account` uses it. With none or several, `add` says which to name.
+- **ACC-5** One operating-system user is at most one account.
 
 ## Rules for every account
 
@@ -32,10 +34,13 @@ desktop of the person who owns the machine.
 - **ACC-11** An account that has administrator rights (on macOS, membership of `admin`;
   on Linux, of `sudo` or `wheel`) is refused, unless the person passes
   `--allow-admin`. Using it anyway prints a warning every time its runners are listed.
+  On macOS the administrators' group is also the daemon's control group, so ACC-12
+  refuses every administrator there, and `--allow-admin` has an effect on Linux only.
 - **ACC-12** An account that is in the daemon's control group is refused, with no
   override. A job running as it could control the daemon.
 - **ACC-13** The operating-system user must exist when a runner starts. If it has
-  disappeared, its runners are `blocked` with `account-missing`.
+  disappeared, its runners are `blocked` with `account-missing`. The daemon looks when a
+  runner starts and every 30 seconds.
 - **ACC-14** An account cannot be removed while a runner uses it.
 
 ## Managed accounts
@@ -86,6 +91,10 @@ An existing account is the way to give jobs a desktop session
 - **ACC-44** Runners that share an account are not kept apart at all. `fartlek add` says
   so when the account it is given already has a runner for a different target, and
   `fartlek doctor` reports every account whose runners have different targets.
+- **ACC-45** `fartlek doctor` reports a runner whose directory was given to a different
+  user id than its account's user has now, which happens when a user is deleted and made
+  again. Such a runner cannot enter its own directory and keeps dying. The finding says
+  to run `fartlek repair`, which makes the directory anew.
 
 Runners that share an account trust each other completely. A job on one can read and
 change the other's directory, can interfere with its processes, and can read the token
@@ -94,6 +103,11 @@ runners of its own for the other's repository or organisation. An account shared
 runners of one repository gives a job nothing it did not have. An account shared by
 runners of different repositories, or of a repository and an organisation, lets a job
 from one reach the other. Different accounts are the way to keep them apart (ACC-3).
+
+A job can also make its own runner, and any other that shares its account, look busy or
+idle, write their job history and end a polite stop early, because the account writes
+their logs (RUN-74) and Fartlek learns what a runner is doing from its log (RUN-80). It
+cannot do that to a runner under another account.
 
 A separate account is a separation of files and rights. It is not a sandbox or a virtual
 machine. Jobs share the machine's network, processor and memory, can see which processes
