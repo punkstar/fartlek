@@ -376,6 +376,12 @@ async fn cfg_34_run_27_an_apply_whose_daemon_died_is_finished_by_the_next() {
             .all(|runner| runner["state"] == "failed")
     })
     .await;
+    // The daemon says whether something still holds one of them.
+    wait_until("left alone", async || {
+        let repair = ["repair", "web", "api", "--dry-run"];
+        daemon.run(&repair).code == 0
+    })
+    .await;
     let plan = run(&daemon, &text, &["plan"]);
     assert!(
         plan.stdout.contains("runner web: repair it, because"),
