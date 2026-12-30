@@ -104,7 +104,8 @@ pub struct ServiceSpec {
     pub env: Environment,
     pub working_dir: PathBuf,
     /// The file that everything the service itself prints is added to. A runner's service prints
-    /// only what keeps it from writing the runner's log, which it writes itself (RUN-70).
+    /// only what keeps it from writing the runner's log, which it writes itself (RUN-70). It is there
+    /// already and belongs to the user, because launchd opens it with no more rights than the user has.
     pub output: PathBuf,
 }
 

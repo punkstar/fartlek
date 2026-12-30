@@ -350,7 +350,10 @@ async fn destructive_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_enviro
     let path = SearchPath::parse("/opt/tools:/usr/bin:/bin").unwrap();
     for path in [None, Some(&path)] {
         let service = service("#!/bin/sh\nexec /usr/bin/env\n");
-        for owned in file_names().map(|name| service.logs.path().join(name)) {
+        let output = service.logs.path().join("service.log");
+        fs::write(&output, "").unwrap();
+        let logs = file_names().map(|name| service.logs.path().join(name));
+        for owned in logs.chain([output.clone()]) {
             chown(owned, Some(user.uid), Some(user.gid)).unwrap();
         }
         chown(service.dir.path(), Some(user.uid), Some(user.gid)).unwrap();
@@ -374,13 +377,23 @@ async fn destructive_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_enviro
             args: vec!["shim".into(), "environment-test".into()],
             env,
             working_dir: service.dir.path().to_owned(),
-            output: service.logs.path().join("service.log"),
+            output,
         };
         platform.supervisor.create(spec).await.unwrap();
         platform.supervisor.start(&name).await.unwrap();
         let given_up = Instant::now() + Duration::from_secs(20);
         while without_the_shell_s(&service.log()).len() < expected.len() {
-            assert!(Instant::now() < given_up, "{}", service.caught());
+            let print = [
+                "print",
+                "system/tech.nickjones.fartlek.runner.environment-test",
+            ];
+            let print = || Command::new("/bin/launchctl").args(print).output();
+            assert!(
+                Instant::now() < given_up,
+                "{} {:?}",
+                service.caught(),
+                print()
+            );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         platform.supervisor.remove(&name).await.unwrap();

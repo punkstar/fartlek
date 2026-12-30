@@ -313,12 +313,15 @@ impl Service {
         format!("tech.nickjones.fartlek.runner.{}", self.name)
     }
 
-    /// It runs this script, and prints into a file that belongs to root, as `service.log` does.
+    /// It runs this script, and prints into a file that is its account's, as `service.log` is.
     async fn runs(&self, platform: &Platform, script: &str) -> ServiceSpec {
         let theirs = self.dir.path().join("theirs");
         let user = nobody(platform).await;
         let given = platform.directories.give(&theirs, &user);
         given.await.expect("a directory");
+        let output = self.output();
+        let given = platform.directories.give_file(&output, "nobody");
+        given.await.expect("a file");
         let mut env = Environment::new();
         env.set("GREETING", "two\nlines & <more>");
         ServiceSpec {
@@ -328,12 +331,30 @@ impl Service {
             args: ["-c", script, "sh", "an argument"].map(Into::into).to_vec(),
             env,
             working_dir: theirs,
-            output: self.output(),
+            output,
         }
     }
 
     fn output(&self) -> std::path::PathBuf {
         self.dir.path().join("service.log")
+    }
+
+    async fn has_printed(&self, text: &str) {
+        let given_up = Instant::now() + Duration::from_secs(20);
+        while !self.printed().contains(text) {
+            let target = format!("system/{}", self.label());
+            let print = || {
+                let mut launchctl = std::process::Command::new("/bin/launchctl");
+                launchctl.args(["print", &target]).output()
+            };
+            assert!(
+                Instant::now() < given_up,
+                "{:?} {:?}",
+                self.printed(),
+                print()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     fn printed(&self) -> String {
@@ -387,7 +408,7 @@ async fn destructive_run_30_run_32_run_43_a_service_runs_as_its_account_and_star
     // A runner's environment is nobody's business, and launchd takes only what is root's alone.
     let found = fs::metadata(at_boot).unwrap();
     assert_eq!((found.uid(), found.mode() & 0o7777), (0, 0o600));
-    wait_until("printed", || service.printed().ends_with("out\n")).await;
+    service.has_printed("out\n").await;
     let printed = service.printed();
     let lines: Vec<_> = printed.lines().map(str::trim).collect();
     let dir = spec.working_dir.canonicalize().unwrap();
@@ -468,7 +489,7 @@ async fn destructive_run_53_a_service_is_asked_and_then_killed_with_what_it_star
     let mut spec = service.runs(&platform, polite).await;
     services.create(spec.clone()).await.unwrap();
     services.start(&service.name).await.unwrap();
-    wait_until("ready", || service.printed().contains("ready")).await;
+    service.has_printed("ready").await;
     let asked = Instant::now();
     services.remove(&service.name).await.unwrap();
     assert!(
@@ -478,11 +499,11 @@ async fn destructive_run_53_a_service_is_asked_and_then_killed_with_what_it_star
     );
     assert!(asked.elapsed() < STOP_GRACE);
 
-    fs::remove_file(service.output()).unwrap();
+    fs::write(service.output(), "").unwrap();
     spec.args[1] = stubborn.into();
     services.create(spec).await.unwrap();
     services.start(&service.name).await.unwrap();
-    wait_until("ready", || service.printed().contains("ready")).await;
+    service.has_printed("ready").await;
     let printed = service.printed();
     let processes = printed.lines().next().unwrap().split_whitespace();
     let processes: Vec<_> = processes.collect();
