@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::accounts;
 use crate::daemon;
 use crate::failure::Failure;
+use crate::findings::{self, Findings};
 use crate::output::{Output, ResultArgs};
 use crate::runners::{self, Entry, NO_RUNNERS};
 use crate::table::{Cell, Column, Table, printable};
@@ -32,7 +33,11 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
     if args.names.is_empty() {
         runners::warn_if_crowded(output, &client, &all);
         accounts::warn_of_runners(output, &accounts, &all);
-        let summary = Summary::new(all, client.info.processor_cores);
+        let summary = Summary::new(
+            all,
+            client.info.processor_cores,
+            findings::list(&client).await?,
+        );
         return output.page(&args.result, &summary, |_| summary.page());
     }
 
@@ -118,10 +123,13 @@ struct Summary {
     processor_cores: Option<u32>,
     /// The runners that wait for a person to do something.
     needs_attention: Vec<Entry>,
+    /// What is wrong with the machine itself, and what could not be looked at.
+    #[serde(flatten)]
+    findings: Findings,
 }
 
 impl Summary {
-    fn new(runners: Vec<Entry>, processor_cores: u32) -> Self {
+    fn new(runners: Vec<Entry>, processor_cores: u32, findings: Findings) -> Self {
         let mut states = BTreeMap::new();
         for runner in &runners {
             *states.entry(runner.state.clone()).or_default() += 1;
@@ -131,10 +139,20 @@ impl Summary {
             states,
             processor_cores: (processor_cores > 0).then_some(processor_cores),
             needs_attention: runners.into_iter().filter(Entry::needs_someone).collect(),
+            findings,
         }
     }
 
     fn page(&self) -> String {
+        let mut page = self.counts();
+        let runners = self.needs_attention.iter().map(Entry::sentences);
+        for paragraph in runners.chain(self.findings.paragraphs()) {
+            page += &format!("\n{}\n", printable(&paragraph));
+        }
+        page
+    }
+
+    fn counts(&self) -> String {
         if self.total == 0 {
             return format!("{NO_RUNNERS}\n");
         }
@@ -143,10 +161,6 @@ impl Summary {
         let states: Vec<_> = states
             .map(|(state, count)| format!("{count} {state}"))
             .collect();
-        let mut page = format!("{} {runners}: {}.\n", self.total, states.join(", "));
-        for runner in &self.needs_attention {
-            page += &format!("\n{}\n", printable(&runner.sentences()));
-        }
-        page
+        format!("{} {runners}: {}.\n", self.total, states.join(", "))
     }
 }

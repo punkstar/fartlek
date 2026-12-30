@@ -16,6 +16,7 @@ mod checklist;
 mod commands;
 mod daemon;
 mod failure;
+mod findings;
 mod github;
 mod operation;
 mod output;

@@ -1,0 +1,5 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: only_shown
+---
+warning: The account `ci` already has runners that are not for pretend-org/website: `app` and `app-2`. Runners that share an account are not kept apart at all, so a job of one can read and change what belongs to another. To keep them apart, name an account for this target alone with `--account <name>`. `fartlek account create <name>` makes one.
