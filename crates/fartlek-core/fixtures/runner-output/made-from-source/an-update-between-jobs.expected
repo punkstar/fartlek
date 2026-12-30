@@ -1,0 +1,11 @@
+2026-12-29 17:18:00Z: Listening for Jobs
+    idle
+2026-12-29 17:19:12Z: Listening for Jobs
+    idle
+2026-12-29 17:20:11Z: Running job: deploy
+    busy with deploy
+2026-12-29 17:20:59Z: Job deploy completed with result: Failed
+    idle
+
+Jobs
+    deploy from line 20 to line 21: failed

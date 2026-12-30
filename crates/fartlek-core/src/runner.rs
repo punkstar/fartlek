@@ -17,12 +17,14 @@ use crate::{Invalid, Target};
 mod adding;
 mod deaths;
 mod environment;
+mod heard;
 pub mod log;
 mod state;
 
 pub use adding::{default_name, registration_inputs};
 pub use deaths::Deaths;
 pub use environment::{LISTED_IN, environment, service_environment};
+pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, News, Output};
 pub use state::{Blocked, Failed, Rec, State, WayOut};
 
 /// Far more than a real one has. It keeps a request that makes no sense out of the store.
@@ -272,6 +274,8 @@ pub struct Runner {
     /// How many times it has been registered with GitHub. A request to remove it says which
     /// registration it means by this number (RUN-68). It only grows.
     pub registrations: u32,
+    /// What was made of its output since it was last started.
+    pub output: Output,
 }
 
 impl Runner {
@@ -289,6 +293,7 @@ impl Runner {
             state,
             since: whole_milliseconds(since),
             registrations,
+            output: Output::default(),
         }
     }
 
@@ -357,7 +362,50 @@ impl Runner {
     pub fn started(&mut self, now: SystemTime) {
         self.settings.run = Run::Running;
         if self.state.rec() != Rec::Running || matches!(self.state, State::Blocked(_)) {
-            self.enter(State::Starting, now);
+            self.starts(now);
+        }
+    }
+
+    fn starts(&mut self, now: SystemTime) {
+        self.enter(State::Starting, now);
+        self.output = Output::Nothing;
+    }
+
+    /// Whether its service is meant to have a process, so that what it prints says what it does
+    /// (RUN-81).
+    pub fn is_live(&self) -> bool {
+        matches!(
+            self.state,
+            State::Starting | State::Idle | State::Busy { .. } | State::Draining { .. }
+        )
+    }
+
+    /// Takes in what it says: that it runs this job, or that it is ready for one, and since when
+    /// (RUN-81). Whatever else it is, its output does not change that.
+    pub fn does(&mut self, job: Option<&str>, since: SystemTime) {
+        if self.is_live() {
+            self.state = match job {
+                Some(job) => State::Busy {
+                    job: job.to_owned(),
+                },
+                None => State::Idle,
+            };
+            self.since = whole_milliseconds(since);
+            self.output = Output::Recognised;
+        }
+    }
+
+    /// Takes in that it has printed something, whatever that is (RUN-82).
+    pub fn has_printed(&mut self) {
+        if self.is_live() && self.output == Output::Nothing {
+            self.output = Output::Unrecognised;
+        }
+    }
+
+    /// Takes in that its process has ended without being asked to. Its service is started again.
+    pub fn died(&mut self, now: SystemTime) {
+        if self.is_live() && self.state != State::Starting {
+            self.starts(now);
         }
     }
 

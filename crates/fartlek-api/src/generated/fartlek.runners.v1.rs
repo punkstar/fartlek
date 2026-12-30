@@ -102,6 +102,11 @@ pub struct RunnerStatus {
     /// How a person gets it out of its state.
     #[prost(message, optional, tag = "7")]
     pub way_out: ::core::option::Option<WayOut>,
+    /// What was made of its output since it was last started. A runner that has been running for a
+    /// while with OUTPUT_SEEN_UNRECOGNISED may print something else than this version of Fartlek
+    /// knows. Then its jobs are not seen.
+    #[prost(enumeration = "OutputSeen", tag = "8")]
+    pub output_seen: i32,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -140,6 +145,43 @@ impl Run {
             "RUN_UNSPECIFIED" => Some(Self::Unspecified),
             "RUN_RUNNING" => Some(Self::Running),
             "RUN_STOPPED" => Some(Self::Stopped),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum OutputSeen {
+    Unspecified = 0,
+    /// It has printed nothing.
+    Nothing = 1,
+    /// It has printed something, and none of it was recognised. It is also this for a moment after
+    /// each start.
+    Unrecognised = 2,
+    /// Something was recognised.
+    Recognised = 3,
+}
+impl OutputSeen {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "OUTPUT_SEEN_UNSPECIFIED",
+            Self::Nothing => "OUTPUT_SEEN_NOTHING",
+            Self::Unrecognised => "OUTPUT_SEEN_UNRECOGNISED",
+            Self::Recognised => "OUTPUT_SEEN_RECOGNISED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "OUTPUT_SEEN_UNSPECIFIED" => Some(Self::Unspecified),
+            "OUTPUT_SEEN_NOTHING" => Some(Self::Nothing),
+            "OUTPUT_SEEN_UNRECOGNISED" => Some(Self::Unrecognised),
+            "OUTPUT_SEEN_RECOGNISED" => Some(Self::Recognised),
             _ => None,
         }
     }

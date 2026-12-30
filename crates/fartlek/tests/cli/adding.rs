@@ -255,13 +255,19 @@ mod command {
         serde_json::from_str(&shown.stdout).expect("one JSON document")
     }
 
-    /// The names of the runners, and the state of each.
+    /// The names of the runners, and the state of each. One that starts is idle soon after, so
+    /// both are `running` here.
     fn listed(daemon: &SimulatedDaemon) -> Vec<(String, String)> {
         let runners = json(daemon, &["ls"])["runners"].take();
         let text = |runner: &Value, field: &str| runner[field].as_str().unwrap_or("").to_owned();
         let runners = runners.as_array().expect("runners").iter();
         runners
-            .map(|runner| (text(runner, "name"), text(runner, "state")))
+            .map(|runner| {
+                let state = text(runner, "state");
+                let runs = ["starting", "idle"].contains(&&*state);
+                let state = if runs { "running".to_owned() } else { state };
+                (text(runner, "name"), state)
+            })
             .collect()
     }
 
@@ -274,7 +280,7 @@ mod command {
     fn cli_40_cli_50_add_shows_each_step_and_names_the_runner_after_the_repository() {
         let daemon = SimulatedDaemon::start_with_account();
         assert_snapshot!(daemon.run(&["add", APP]));
-        assert_eq!(listed(&daemon), all("starting", &["app"]));
+        assert_eq!(listed(&daemon), all("running", &["app"]));
         assert_eq!(daemon.run(&["stop", "app", "--now"]).code, 0);
         let shown = daemon.run(&["add", APP, "--stopped"]);
         assert!(!shown.stderr.contains("service"), "{shown}");
@@ -287,7 +293,7 @@ mod command {
         for _ in 0..3 {
             assert_eq!(daemon.run(&["add", APP]).code, 0);
         }
-        assert_eq!(listed(&daemon), all("starting", &["app", "app-2", "app-3"]));
+        assert_eq!(listed(&daemon), all("running", &["app", "app-2", "app-3"]));
         let known = daemon.github().runners(&app()).await.unwrap();
         assert_eq!(known.len(), 3);
         for name in ["app", "app-2", "app-3"] {
@@ -301,10 +307,10 @@ mod command {
         let daemon = SimulatedDaemon::start_with_account();
         daemon.add_github_runner(APP, "app").await;
         assert_eq!(daemon.run(&["add", APP]).code, 0);
-        assert_eq!(listed(&daemon), all("starting", &["app-2"]));
+        assert_eq!(listed(&daemon), all("running", &["app-2"]));
         // Whoever wants to take it over gets that name.
         assert_eq!(daemon.run(&["add", APP, "--replace"]).code, 0);
-        assert_eq!(listed(&daemon), all("starting", &["app", "app-2"]));
+        assert_eq!(listed(&daemon), all("running", &["app", "app-2"]));
     }
 
     #[tokio::test]

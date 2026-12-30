@@ -10,7 +10,7 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 
-use fartlek_core::runner::log::{FILES, HEADER, LONGEST_RECORD, Piece};
+use fartlek_core::runner::log::{FILES, HEADER, LARGEST_FILE, LONGEST_RECORD, Piece, Position};
 
 use super::{number_of, open};
 
@@ -18,22 +18,9 @@ use super::{number_of, open};
 pub const AT_ONCE: usize = 64 * 1024;
 const _: () = assert!(AT_ONCE > LONGEST_RECORD);
 
-/// A place in a log, between two pieces.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Position {
-    /// Of the file.
-    number: u64,
-    offset: u64,
-}
-
-impl Position {
-    fn beginning_of(number: u64) -> Self {
-        Self {
-            number,
-            offset: HEADER as u64,
-        }
-    }
-}
+/// What is behind this in a file was not written by a shim, and is not read. A job can make a file
+/// of any size, with nothing in it, and nobody would ever get to its end.
+const READ_UP_TO: u64 = LARGEST_FILE + LONGEST_RECORD as u64;
 
 /// What came next in a log.
 #[derive(Debug, PartialEq, Eq)]
@@ -90,7 +77,7 @@ impl Reader {
         };
         Ok(Position {
             number,
-            offset: length.max(HEADER as u64),
+            offset: length.clamp(HEADER as u64, READ_UP_TO),
         })
     }
 
@@ -165,8 +152,7 @@ impl Reader {
             self.meanwhile();
             let Some(mut read) = self.read(*at)? else {
                 self.meanwhile();
-                let later = self.numbers()?.into_iter().filter(|n| *n > at.number);
-                return Ok(match later.min() {
+                return Ok(match self.after(at.number)? {
                     Some(oldest) => {
                         *at = Position::beginning_of(oldest);
                         Next::Missed
@@ -185,10 +171,25 @@ impl Reader {
             } else if is_finished {
                 *at = Position::beginning_of(at.number + 1);
             } else {
-                // If this is part of a line, the rest is being written.
-                return Ok(Next::Nothing);
+                self.meanwhile();
+                // The shim leaves no number out. If one is missing, a job has made up a number, and
+                // the shim went on from that.
+                return Ok(match self.after(at.number)? {
+                    Some(next) if next > at.number + 1 => {
+                        *at = Position::beginning_of(next);
+                        Next::Missed
+                    }
+                    // If this is part of a line, the rest is being written.
+                    _ => Next::Nothing,
+                });
             }
         }
+    }
+
+    /// The number of the oldest file that is newer than this one.
+    fn after(&self, number: u64) -> io::Result<Option<u64>> {
+        let numbers = self.numbers()?.into_iter();
+        Ok(numbers.filter(|found| *found > number).min())
     }
 
     /// What is in the file from here on, but not more than [`AT_ONCE`]. `None` if the file is not
@@ -198,9 +199,10 @@ impl Reader {
             return Ok(None);
         };
         self.meanwhile();
-        let mut read = vec![0; AT_ONCE];
+        let most = READ_UP_TO.saturating_sub(at.offset).min(AT_ONCE as u64);
+        let mut read = vec![0; most as usize];
         let mut length = 0;
-        while length < AT_ONCE {
+        while length < read.len() {
             match file.read_at(&mut read[length..], at.offset + length as u64) {
                 Ok(0) => break,
                 Ok(more) => length += more,
@@ -434,6 +436,21 @@ mod tests {
                 expected = number + 1;
             }
         }
+    }
+
+    #[test]
+    fn run_70_nobody_reads_for_ever_in_a_file_that_a_job_made_huge() {
+        let mut log = log();
+        log.write(0..1);
+        let mut at = log.reader.oldest().unwrap();
+        let file = fs::OpenOptions::new()
+            .append(true)
+            .open(log.dir.path().join(file_name(1)));
+        file.unwrap().set_len(1 << 40).unwrap();
+        let end = log.reader.end().unwrap();
+        assert_eq!(end.offset, READ_UP_TO);
+        assert_eq!(log.read(&mut at), (vec![0], 0));
+        assert!(at <= end);
     }
 
     /// The daemon reads as root, so a link could show anyone anything.

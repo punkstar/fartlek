@@ -24,6 +24,7 @@ use fartlek_platform::{
 use tokio::time::Instant;
 
 use crate::accounts::{Unusable, usable_user};
+use crate::listening::Listener;
 use crate::logs;
 use crate::operations::{Kinds, Operations, Work};
 use crate::problem::Problem;
@@ -42,6 +43,7 @@ pub struct Services(Arc<Inner>);
 
 struct Inner {
     runners: Runners,
+    listener: Listener,
     platform: Platform,
     machine: MachineKind,
     /// Where things are, from the storage root.
@@ -81,6 +83,7 @@ impl Services {
         program: PathBuf,
     ) -> Self {
         Self(Arc::new(Inner {
+            listener: Listener::new(runners.clone(), storage_root.clone()),
             runners,
             platform,
             machine,
@@ -88,6 +91,10 @@ impl Services {
             program,
             watched: Mutex::default(),
         }))
+    }
+
+    pub fn listener(&self) -> &Listener {
+        &self.0.listener
     }
 
     pub fn kinds(&self) -> Kinds {
@@ -170,6 +177,8 @@ impl Services {
                 // Made by a start that was interrupted. What it was made from may have changed.
                 supervisor.remove(&service).await.map_err(failed)?;
             }
+            // What it printed before is not from the one that is started now.
+            self.0.listener.has_no_process(name).await;
             let spec = self.describe(&runner, service.clone(), &user).await?;
             supervisor.create(spec).await.map_err(failed)?;
             self.watched().insert(
@@ -192,6 +201,7 @@ impl Services {
             Ok(()) | Err(Error::NoSuchService(_)) => {}
             Err(error) => return Err(failed("stopping its service", &error)),
         }
+        self.0.listener.has_no_process(name).await;
         self.watched().remove(name);
         Ok(())
     }
@@ -205,11 +215,6 @@ impl Services {
     /// The runner's own directory.
     pub fn directory(&self, name: &RunnerName) -> PathBuf {
         self.0.storage_root.join("runners").join(name.as_str())
-    }
-
-    /// The runner's log, which may not have begun.
-    pub fn log(&self, name: &RunnerName) -> logs::Reader {
-        logs::Reader::new(logs::directory(&self.0.storage_root, name))
     }
 
     /// What a runner's service is, right now (RUN-30, RUN-31, RUN-33).
@@ -289,6 +294,7 @@ impl Services {
     }
 
     async fn look_at(&self, operations: &Operations, name: &RunnerName) -> Result<(), Failure> {
+        self.notice_death(name).await?;
         if self.need(name).await? == Need::Nothing {
             return Ok(());
         }
@@ -322,6 +328,29 @@ impl Services {
                 Ok(())
             }
         }
+    }
+
+    /// Notices that a runner does not do any more what it said, because its process has ended. The
+    /// service manager waits longer than a look takes to come round before it starts the next one,
+    /// so it is seen while it is dead.
+    async fn notice_death(&self, name: &RunnerName) -> Result<(), Failure> {
+        let service = service_name(name)?;
+        let dead = async || {
+            let status = self.0.platform.supervisor.inspect(&service).await;
+            let status = status.map_err(|error| failed("looking at its service", &error))?;
+            let dead = |status: &ServiceStatus| status.state == ServiceState::Restarting;
+            Ok::<_, Failure>(status.filter(dead).map(|status| status.runs))
+        };
+        let runner = self.runner(name)?;
+        if !runner.is_live() || *runner.state() == State::Starting {
+            return Ok(());
+        }
+        let Some(runs) = dead().await? else {
+            return Ok(());
+        };
+        let still = async || matches!(dead().await, Ok(Some(now)) if now == runs);
+        self.0.listener.has_died(name, still).await;
+        Ok(())
     }
 
     async fn need(&self, name: &RunnerName) -> Result<Need, Failure> {
@@ -368,9 +397,10 @@ impl Services {
         name: &RunnerName,
         change: impl FnOnce(&mut Runner, SystemTime) + Send,
     ) -> Result<(), Failure> {
-        let mut runner = (*self.runner(name)?).clone();
-        change(&mut runner, SystemTime::now());
-        self.0.runners.save(runner).await.map_err(|error| {
+        self.runner(name)?;
+        let change = |runner: &mut Runner| change(runner, SystemTime::now());
+        let changed = self.0.runners.change(name, change).await;
+        changed.map_err(|error| {
             tracing::error!(runner = %name, "{error}");
             Failure {
                 reason: Reason::Internal,

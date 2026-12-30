@@ -46,6 +46,23 @@ impl Daemon {
         Accounts::new(users, store, &self.operations).look().await;
     }
 
+    pub async fn stop_now(&self) {
+        let ended = self.change_and_wait(Change::Stop).await;
+        assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+    }
+
+    pub async fn start_again(&self) {
+        let ended = self.change_and_wait(Change::Start).await;
+        assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+    }
+
+    /// Records a runner as it is here.
+    async fn put(&self, runner: Runner) {
+        let name = runner.name().clone();
+        let runners = &self.services.0.runners;
+        runners.change(&name, |now| *now = runner).await.unwrap();
+    }
+
     fn state(&self) -> State {
         self.runner().state().clone()
     }
@@ -137,7 +154,7 @@ async fn run_3_a_changed_variable_is_there_after_the_next_start() {
     let mut runner = daemon.runner();
     let name = EnvName::parse("A").unwrap();
     runner.settings.env.insert(name, "2".to_owned());
-    daemon.services.0.runners.save(runner).await.unwrap();
+    daemon.put(runner).await;
     let value = || {
         let service = machine.fake.service(&web()).unwrap();
         service.env.get("A").unwrap().to_owned()
@@ -276,7 +293,7 @@ async fn dmn_41_a_runner_that_is_not_ready_is_neither_started_nor_stopped() {
     ] {
         let mut runner = daemon.runner();
         runner.enter(state, SystemTime::now());
-        daemon.services.0.runners.save(runner).await.unwrap();
+        daemon.put(runner).await;
         for change in [Change::Start, Change::Stop] {
             let Err(Problem::NotReady { next, .. }) = daemon.change(change).await else {
                 panic!("it was not refused");

@@ -15,7 +15,11 @@ const QUEUE: usize = 1024;
 /// The store is what counts, and this is a copy of it in memory: a change is announced only
 /// once it is stored. Reads are answered from here, so they wait for nothing (DMN-34).
 #[derive(Clone)]
-pub struct Hub(Arc<Mutex<State>>);
+pub struct Hub {
+    state: Arc<Mutex<State>>,
+    /// Held by whoever changes the record of a runner, from reading it to announcing it.
+    changing_runner: Arc<tokio::sync::Mutex<()>>,
+}
 
 struct State {
     operations: BTreeMap<u64, Arc<Operation>>,
@@ -80,12 +84,23 @@ impl Hub {
             (known.account.name.clone(), Arc::new(known))
         });
         let runners = runners.into_iter();
-        Self(Arc::new(Mutex::new(State {
+        let state = State {
             operations: BTreeMap::new(),
             accounts: accounts.collect(),
             runners: runners.map(|r| (r.name().clone(), Arc::new(r))).collect(),
             clients: Some(vec![]),
-        })))
+        };
+        Self {
+            state: Arc::new(Mutex::new(state)),
+            changing_runner: Arc::default(),
+        }
+    }
+
+    /// To be held while a runner's record is read, stored and announced. What a runner prints
+    /// changes its record at any moment, also while an operation does, and neither may undo what
+    /// the other did.
+    pub async fn changing_runner(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.changing_runner.lock().await
     }
 
     /// Announces an operation as it is now, after it was stored.
@@ -183,7 +198,7 @@ impl Hub {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

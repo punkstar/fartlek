@@ -91,6 +91,25 @@ message RunnerStatus {
 
   // How a person gets it out of its state.
   WayOut way_out = 7;
+
+  // What was made of its output since it was last started. A runner that has been running for a
+  // while with OUTPUT_SEEN_UNRECOGNISED may print something else than this version of Fartlek
+  // knows. Then its jobs are not seen.
+  OutputSeen output_seen = 8;
+}
+
+enum OutputSeen {
+  OUTPUT_SEEN_UNSPECIFIED = 0;
+
+  // It has printed nothing.
+  OUTPUT_SEEN_NOTHING = 1;
+
+  // It has printed something, and none of it was recognised. It is also this for a moment after
+  // each start.
+  OUTPUT_SEEN_UNRECOGNISED = 2;
+
+  // Something was recognised.
+  OUTPUT_SEEN_RECOGNISED = 3;
 }
 
 enum RunnerState {

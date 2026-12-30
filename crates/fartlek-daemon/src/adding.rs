@@ -185,9 +185,9 @@ impl Adding {
     }
 
     async fn change(&self, change: impl Fn(&mut Runner) + Send) -> Result<(), Failure> {
-        let mut runner = (*self.runner()?).clone();
-        change(&mut runner);
-        self.adder.runners.save(runner).await.map_err(|error| {
+        self.runner()?;
+        let changed = self.adder.runners.change(&self.name, change).await;
+        changed.map_err(|error| {
             tracing::error!(runner = %self.name, "{error}");
             Failure {
                 reason: Reason::Internal,

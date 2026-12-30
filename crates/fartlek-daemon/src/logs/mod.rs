@@ -22,7 +22,7 @@ mod reader;
 mod stream;
 mod writer;
 
-pub use reader::Reader;
+pub use reader::{AT_ONCE, Next, Reader, piece};
 pub use stream::{Wanted, read_log};
 pub use writer::Writer;
 
