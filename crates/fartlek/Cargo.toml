@@ -13,3 +13,12 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+fartlek-daemon = { path = "../fartlek-daemon" }
+
+[dev-dependencies]
+fartlek-api = { path = "../fartlek-api" }
+rustix = { workspace = true, features = ["process"] }
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tonic.workspace = true

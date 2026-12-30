@@ -13,11 +13,12 @@ use async_trait::async_trait;
 use tokio::time::Instant;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Layout, Output, Paths, Platform, RESTART_DELAY, Result,
-    ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User,
+    Accounts, Command, Error, Exec, Group, Layout, Output, Paths, Platform, ProcessIds,
+    RESTART_DELAY, Result, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User,
 };
 
 const FIRST_UID: u32 = 1001;
+const CONTROL_GROUP: &str = "fartlek";
 const CONTROL_GID: u32 = 900;
 
 /// The pretend machine. Clones are the same machine, so a test keeps one to change things
@@ -31,6 +32,8 @@ pub struct FakePlatform {
 #[derive(Default)]
 struct Machine {
     users: BTreeMap<String, User>,
+    /// The control group's id, where it is not [`CONTROL_GID`].
+    control_gid: Option<u32>,
     programs: HashMap<PathBuf, Program>,
     services: BTreeMap<ServiceName, Service>,
     faults: HashMap<Call, Fault>,
@@ -128,6 +131,37 @@ impl FakePlatform {
         self.machine().users.insert(user.name.clone(), user);
     }
 
+    /// Adds the person running this process, with their real ids, as a member of the control
+    /// group. Without this, a simulated daemon refuses the person who started it.
+    ///
+    /// The control group gets the id of the person's own group, because that is a group they
+    /// may give a file to without being root.
+    pub fn add_person_running_this(&self) {
+        let ids = ProcessIds::current();
+        self.set_control_gid(ids.gid);
+        if ids.is_root() {
+            return;
+        }
+        // Only a label. What the person may do follows from the id.
+        let name = std::env::var("USER")
+            .ok()
+            .filter(|name| is_plain_name(name) && !self.machine().users.contains_key(name))
+            .unwrap_or_else(|| format!("user-{}", ids.uid));
+        self.put_user(User {
+            home: self.dir.join("homes").join(&name),
+            name,
+            uid: ids.uid,
+            gid: ids.gid,
+            administrator: true,
+            in_control_group: true,
+        });
+    }
+
+    /// Changes the control group's id. Who is a member stays as it is.
+    pub fn set_control_gid(&self, gid: u32) {
+        self.machine().control_gid = Some(gid);
+    }
+
     pub fn remove_user(&self, name: &str) {
         self.machine().users.remove(name);
     }
@@ -219,6 +253,14 @@ impl FakePlatform {
     }
 }
 
+/// Whether a name is safe to use as a directory's name and in a message.
+fn is_plain_name(name: &str) -> bool {
+    name.starts_with(|first: char| first.is_ascii_alphanumeric() || first == '_')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 impl Machine {
     /// Checks that something may run as this user.
     fn require_account(&self, name: &str) -> Result<()> {
@@ -270,10 +312,10 @@ impl Accounts for FakePlatform {
     }
 
     async fn control_group(&self) -> Result<Group> {
-        let _machine = self.call(Call::ControlGroup)?;
+        let machine = self.call(Call::ControlGroup)?;
         Ok(Group {
-            name: "fartlek".to_owned(),
-            gid: CONTROL_GID,
+            name: CONTROL_GROUP.to_owned(),
+            gid: machine.control_gid.unwrap_or(CONTROL_GID),
         })
     }
 }
