@@ -19,6 +19,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_accounts.sql"),
     include_str!("../migrations/0004_settled_steps.sql"),
     include_str!("../migrations/0005_jobs.sql"),
+    include_str!("../migrations/0006_on_github.sql"),
 ];
 
 pub fn version(connection: &Connection) -> rusqlite::Result<u32> {

@@ -9,13 +9,14 @@ use fartlek_core::{Repository, Target};
 use fartlek_github::Releases;
 use fartlek_github::fake::{self as github, FakeGitHub, Fault};
 use fartlek_platform::fake::{FakePlatform, When};
-use fartlek_platform::{ServiceName, ServiceState, ServiceStatus, User};
+use fartlek_platform::{Output, ServiceName, ServiceState, ServiceStatus, User};
 use fartlek_store::Store;
 use tempfile::TempDir;
 use tokio::net::UnixListener;
 
 use super::*;
 use crate::hub::{Change, Hub};
+use crate::removing::Remover;
 use crate::{pretend_runner, running};
 
 /// A pretend machine with the account `ci`, and a pretend GitHub. Both outlive a daemon. Its
@@ -31,6 +32,7 @@ pub struct Machine {
 /// The part of a daemon that adds and runs runners.
 pub struct Daemon {
     pub adder: Adder,
+    pub remover: Remover,
     pub services: Services,
     pub operations: Operations,
 }
@@ -59,7 +61,7 @@ pub async fn machine() -> Machine {
     }
 }
 
-fn app() -> Repository {
+pub fn app() -> Repository {
     Repository::parse("pretend-person/app").unwrap()
 }
 
@@ -103,12 +105,15 @@ impl Machine {
             root.clone(),
             program,
         );
+        let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
         let adder = Adder::new(runners, platform, packages, services.clone(), &root);
         let mut kinds = adder.kinds();
+        kinds.extend(remover.kinds());
         kinds.extend(services.kinds());
         let operations = Operations::resume(store, hub, &kinds).await;
         Daemon {
             adder,
+            remover,
             services,
             operations: operations.unwrap(),
         }
@@ -118,11 +123,11 @@ impl Machine {
         self.github.make_registration_token(&app())
     }
 
-    fn runner_dir(&self) -> PathBuf {
+    pub fn runner_dir(&self) -> PathBuf {
         self.dir.path().join("data/runners/web")
     }
 
-    fn is_on_github(&self) -> bool {
+    pub fn is_on_github(&self) -> bool {
         !self.github.runner_names(&app()).is_empty()
     }
 
@@ -134,7 +139,7 @@ impl Machine {
     }
 
     /// How often a program was run.
-    fn times(&self, program: &str) -> usize {
+    pub fn times(&self, program: &str) -> usize {
         let ran = self.fake.ran();
         let name = OsStr::new(program);
         ran.iter()
@@ -315,7 +320,7 @@ async fn run_44_a_step_that_took_effect_does_nothing_the_second_time() {
     assert_eq!((machine.times(TAR), machine.times(CONFIGURE)), (1, 1));
     assert_eq!(machine.check_rest(&daemon, "twice").await.registrations, 1);
     // An undoing can be run again too.
-    let refused = work.failed("GitHub said no".to_owned());
+    let refused = work.files.failed("GitHub said no".to_owned());
     work.change(|runner| runner.enter(State::Registering, SystemTime::now()))
         .await
         .unwrap();
@@ -326,7 +331,7 @@ async fn run_44_a_step_that_took_effect_does_nothing_the_second_time() {
     assert!(!machine.runner_dir().exists());
 }
 
-fn files_in(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+pub fn files_in(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = vec![];
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -675,35 +680,4 @@ async fn run_21_dmn_35_the_token_reaches_the_script_and_nothing_else() {
         let found = content.windows(token.len()).any(|w| w == token.as_bytes());
         assert!(!found, "it is in {path:?}");
     }
-}
-
-#[test]
-fn run_21_what_a_program_said_is_quoted_without_the_secret_and_not_at_length() {
-    let secret = Secret::new("hunter2".to_owned()).unwrap();
-    let quote = |stdout: &str, stderr: &str| {
-        let output = Output {
-            code: Some(1),
-            stdout: stdout.into(),
-            stderr: stderr.into(),
-        };
-        last_words(&output, Some(&secret))
-    };
-    assert_eq!(quote("out", "one\ntwo.\n\n").as_deref(), Some("two"));
-    assert_eq!(
-        quote("a\x1b[31mhunter2\n", " \n").as_deref(),
-        Some("a[31m[secret]")
-    );
-    assert_eq!(quote("", ""), None);
-    // The secret would be cut in two where the quote ends.
-    let long = format!("{}hunter2", "a".repeat(LONGEST_QUOTE - 3));
-    let long = quote("", &long).unwrap();
-    assert_eq!(long.chars().count(), LONGEST_QUOTE);
-    assert!(!long.contains("hun"), "{long}");
-    // Only the end of a long output is there, and it begins in the middle of the secret.
-    let rest = "a".repeat(MOST_OUTPUT - 7);
-    assert_eq!(
-        quote("", &format!("unter2\n{rest}")).unwrap().len(),
-        LONGEST_QUOTE
-    );
-    assert_eq!(quote("", &format!("unter2 {rest}")), None);
 }

@@ -80,18 +80,21 @@ pub enum Reason {
     TimedOut,
     /// While it waited, somebody asked for something that cannot wait.
     Replaced,
+    /// The runner began a job, and the operation may not cancel one.
+    RunnerBusy,
     /// The daemon itself is wrong or broken.
     Internal,
 }
 
 impl Reason {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::StepFailed,
         Self::OutcomeUnknown,
         Self::SecretLost,
         Self::UnknownOperation,
         Self::TimedOut,
         Self::Replaced,
+        Self::RunnerBusy,
         Self::Internal,
     ];
 
@@ -104,6 +107,7 @@ impl Reason {
             Self::UnknownOperation => "unknown-operation",
             Self::TimedOut => "timed-out",
             Self::Replaced => "replaced",
+            Self::RunnerBusy => "runner-busy",
             Self::Internal => "internal",
         }
     }

@@ -253,8 +253,9 @@ fn run_70_all_that_the_runner_printed_is_kept_and_nothing_it_leaves_is_waited_fo
                   printf 'no end'\nexit 4\n";
     let mut service = service(script);
     assert_eq!(service.start().code(), Some(4));
-    let log = service.log();
-    let lines: Vec<_> = log.lines().filter(|line| !line.contains("left")).collect();
+    // What is left behind can print once more after "no end", and then on the same line.
+    let log = service.log().replace("left\n", "");
+    let lines: Vec<_> = log.lines().collect();
     assert_eq!(lines.len(), 20_002, "{:?}", lines.last());
     for (number, line) in lines[..20_000].iter().enumerate() {
         assert_eq!(*line, format!("line {}", number + 1));

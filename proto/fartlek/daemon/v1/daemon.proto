@@ -88,6 +88,9 @@ message WatchResponse {
 
     // The account with this name is gone.
     string deleted_account = 6;
+
+    // The runner with this name is gone.
+    string deleted_runner = 7;
   }
 }
 

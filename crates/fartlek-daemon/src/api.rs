@@ -80,6 +80,7 @@ impl DaemonService for Api {
                 Change::Operation(operation) => tell(operation),
                 Change::OperationDeleted(_)
                 | Change::Runner(_)
+                | Change::RunnerDeleted(_)
                 | Change::Account(_)
                 | Change::AccountDeleted(_) => Tell::Nothing,
             },
@@ -114,6 +115,7 @@ impl DaemonService for Api {
                     Change::Operation(now) => Event::Operation(operation(&now)),
                     Change::OperationDeleted(id) => Event::DeletedOperationId(id),
                     Change::Runner(now) => Event::Runner(runners::to_api(&now)),
+                    Change::RunnerDeleted(name) => Event::DeletedRunner(name.to_string()),
                     Change::Account(now) => Event::Account(accounts::to_api(&now)),
                     Change::AccountDeleted(name) => Event::DeletedAccount(name.to_string()),
                 })
@@ -194,6 +196,7 @@ fn error(what: &str, failure: &Failure) -> api::Error {
         Reason::UnknownOperation => api::Reason::UnknownOperation,
         Reason::TimedOut => api::Reason::TimedOut,
         Reason::Replaced => api::Reason::Replaced,
+        Reason::RunnerBusy => api::Reason::RunnerBusy,
         Reason::Internal => api::Reason::Internal,
     };
     api::Error {

@@ -3,7 +3,7 @@
 use fartlek_api::daemon::v1::{Error, Reason};
 use fartlek_core::Invalid;
 use fartlek_core::account::{Refusal, Refused, UserName, in_use};
-use fartlek_core::runner::RunnerName;
+use fartlek_core::runner::{RemovalRefused, RunnerName};
 use tonic::{Code, Status};
 
 use crate::accounts::Unusable;
@@ -20,6 +20,13 @@ pub enum Problem {
         why: String,
         next: String,
     },
+    /// The runner runs a job.
+    RunnerBusy {
+        why: String,
+        next: String,
+    },
+    /// The runner was registered again since the caller looked.
+    RunnerChanged,
     NoSuchAccount,
     /// These runners use the account.
     AccountInUse(Vec<RunnerName>),
@@ -47,6 +54,15 @@ impl From<Unusable> for Problem {
             Unusable::UserGone(user) => Self::UserGone(user),
             Unusable::Refused(refusal) => Self::Refused(refusal),
             Unusable::Platform(error) => Self::Platform(error),
+        }
+    }
+}
+
+impl From<RemovalRefused> for Problem {
+    fn from(refused: RemovalRefused) -> Self {
+        match refused {
+            RemovalRefused::Busy { why, next } => Self::RunnerBusy { why, next },
+            RemovalRefused::RegisteredAgain => Self::RunnerChanged,
         }
     }
 }
@@ -117,6 +133,15 @@ impl Problem {
             Self::NotReady { why, next } => {
                 (Code::FailedPrecondition, Reason::RunnerNotReady, why, next)
             }
+            Self::RunnerBusy { why, next } => {
+                (Code::FailedPrecondition, Reason::RunnerBusy, why, next)
+            }
+            Self::RunnerChanged => (
+                Code::FailedPrecondition,
+                Reason::RunnerChanged,
+                "it was registered with GitHub again in the meantime".to_owned(),
+                "Run the command again, which looks at it anew.".to_owned(),
+            ),
             Self::NoSuchAccount => (
                 Code::NotFound,
                 Reason::NoSuchAccount,

@@ -131,15 +131,8 @@ impl Services {
         let runner = self.0.runners.hub().runner(name);
         let runner = runner.ok_or(Problem::NoSuchRunner)?;
         let cannot_wait = matches!(change, Change::Stop(When::Now) | Change::Restart(When::Now));
-        if cannot_wait && self.0.listener.drains().replace(runner.name()) {
-            let subject = subject(runner.name());
-            let made_room = async {
-                while !operations.claims().is_free(&subject) {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-            };
-            // If it does not, whoever has the claim is named below.
-            let _ = tokio::time::timeout(MAKING_ROOM, made_room).await;
+        if cannot_wait {
+            self.make_room(operations, runner.name()).await;
         }
         let work = Arc::new(self.changing(runner.name().clone(), change));
         let this = self.clone();
@@ -154,6 +147,21 @@ impl Services {
             Ok(this.0.runners.store().save_operation(&operation).await?)
         };
         operations.start_with(work, None, requested_by, save).await
+    }
+
+    /// Ends a drain of this runner, and the operation that it is part of, for something that cannot
+    /// wait. If that takes too long, whoever comes next is told who has the claim.
+    pub async fn make_room(&self, operations: &Operations, name: &RunnerName) {
+        if !self.0.listener.drains().replace(name) {
+            return;
+        }
+        let subject = subject(name);
+        let made_room = async {
+            while !operations.claims().is_free(&subject) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let _ = tokio::time::timeout(MAKING_ROOM, made_room).await;
     }
 
     fn changing(&self, name: RunnerName, change: Change) -> Changing {
@@ -336,6 +344,11 @@ impl Services {
         })
     }
 
+    /// A runner's log.
+    pub fn log_directory(&self, name: &RunnerName) -> PathBuf {
+        logs::directory(&self.0.storage_root, name)
+    }
+
     /// Goes on looking after the runners for as long as the daemon runs.
     pub fn keep_looking(&self, operations: &Operations) {
         let this = self.clone();
@@ -457,12 +470,7 @@ impl Services {
     }
 
     fn runner(&self, name: &RunnerName) -> Result<Arc<Runner>, Failure> {
-        let runner = self.0.runners.hub().runner(name.as_str());
-        runner.ok_or_else(|| Failure {
-            reason: Reason::Internal,
-            why: "the runner's record is gone".to_owned(),
-            next: "Add it again with `fartlek add`.".to_owned(),
-        })
+        self.0.runners.required(name)
     }
 
     async fn save(
@@ -470,17 +478,8 @@ impl Services {
         name: &RunnerName,
         change: impl FnOnce(&mut Runner, SystemTime) + Send,
     ) -> Result<(), Failure> {
-        self.runner(name)?;
         let change = |runner: &mut Runner| change(runner, SystemTime::now());
-        let changed = self.0.runners.change(name, change).await;
-        changed.map_err(|error| {
-            tracing::error!(runner = %name, "{error}");
-            Failure {
-                reason: Reason::Internal,
-                why: "the daemon could not use its database".to_owned(),
-                next: "The daemon's log says what went wrong.".to_owned(),
-            }
-        })
+        self.0.runners.change_required(name, change).await
     }
 
     fn watched(&self) -> MutexGuard<'_, HashMap<RunnerName, Watched>> {

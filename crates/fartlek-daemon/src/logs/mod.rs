@@ -57,6 +57,22 @@ pub async fn prepare(directories: &dyn Directories, log: &Path, user: &str) -> R
     }
 }
 
+/// Deletes a log that nothing writes to any more, if it is there. The account may write into its
+/// files, but only root into the directory, so nothing here can be a link that somebody planted.
+/// Even so, this deletes names in that one directory, and never looks at what they lead to.
+pub fn remove(log: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(log) {
+        Ok(found) if found.is_dir() => {}
+        Ok(_) => return Err(io::Error::other("it is not a directory")),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+    for entry in fs::read_dir(log)? {
+        fs::remove_file(entry?.path())?;
+    }
+    fs::remove_dir(log)
+}
+
 /// How a log writes down a moment. One before 1970 is as early as it gets.
 pub fn milliseconds(moment: SystemTime) -> u64 {
     let since = moment.duration_since(UNIX_EPOCH).unwrap_or_default();

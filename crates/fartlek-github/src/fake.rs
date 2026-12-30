@@ -68,10 +68,12 @@ pub enum Call {
     Download,
     /// Only GitHub's runner makes it. Here it is no HTTP call, but [`FakeGitHub::register`].
     RegisterRunner,
+    /// The same, when it is told to take its registration back: [`FakeGitHub::unregister`].
+    UnregisterRunner,
 }
 
 impl Call {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::WhoAmI,
         Self::Repositories,
         Self::Repository,
@@ -84,6 +86,7 @@ impl Call {
         Self::Release,
         Self::Download,
         Self::RegisterRunner,
+        Self::UnregisterRunner,
     ];
 
     /// Its name, as the GitHub spec writes it.
@@ -103,12 +106,15 @@ impl Call {
             Self::Release => "GET /repos/actions/runner/releases/tags/{tag}",
             Self::Download => "GET /actions/runner/releases/download/{tag}/{name}",
             Self::RegisterRunner => "POST /actions/runner-registration",
+            Self::UnregisterRunner => {
+                "DELETE /repos/{owner}/{repo}/actions/runners/{id} from the runner itself"
+            }
         }
     }
 
     /// Whether Fartlek makes it. GitHub's runner makes the others.
     pub const fn is_fartleks(self) -> bool {
-        !matches!(self, Self::RegisterRunner)
+        !matches!(self, Self::RegisterRunner | Self::UnregisterRunner)
     }
 
     /// Whether only someone who is signed in may make it.
@@ -126,8 +132,8 @@ impl Call {
                 "administration=write"
             }
             Self::NewestRelease | Self::Release | Self::Download => "contents=read",
-            // It takes a registration token, which has no permissions.
-            Self::RegisterRunner => "",
+            // They take a runner's token, which has no permissions.
+            Self::RegisterRunner | Self::UnregisterRunner => "",
         }
     }
 }
@@ -191,6 +197,8 @@ struct World {
     releases: Vec<PretendRelease>,
     /// Which repository each registration token is for.
     registration_tokens: HashMap<String, Repository>,
+    /// The same for the tokens that take a registration back.
+    removal_tokens: HashMap<String, Repository>,
     /// How many runners and tokens it has made. Each gets the next number.
     made: u64,
 }
@@ -396,6 +404,41 @@ impl FakeGitHub {
         Ok(id)
     }
 
+    /// Takes a runner's registration back, as GitHub's runner does when it is told to. The token
+    /// has to be a removal token for this very repository. The error is the status that GitHub
+    /// answers with, which is 404 if it does not know the runner.
+    pub async fn unregister(&self, from: &Repository, token: &str, id: u64) -> Result<(), u16> {
+        match self.take_fault(Call::UnregisterRunner) {
+            None => {}
+            Some(Fault::Slow(time)) => tokio::time::sleep(time).await,
+            Some(Fault::BadToken) => return Err(401),
+            Some(Fault::Hide) => return Err(404),
+            Some(Fault::RateLimit(_)) => return Err(429),
+            Some(Fault::BreakOff | Fault::Fail) => return Err(503),
+            Some(Fault::Refuse | Fault::LackScope | Fault::NeedSingleSignOn) => return Err(403),
+        }
+        let mut world = self.world();
+        if world.removal_tokens.get(token) != Some(from) {
+            return Err(401);
+        }
+        let runners = &mut world.known(from).ok_or(404_u16)?.runners;
+        let index = runners.iter().position(|runner| runner.id == id);
+        runners.remove(index.ok_or(404_u16)?);
+        Ok(())
+    }
+
+    /// Makes GitHub forget a runner by itself, as it does with one that was not connected for long.
+    /// Returns whether it had one with this name.
+    pub fn lose_runner(&self, of: &Repository, name: &str) -> bool {
+        let mut world = self.world();
+        let Some(known) = world.known(of) else {
+            return false;
+        };
+        let before = known.runners.len();
+        known.runners.retain(|runner| runner.name != name);
+        known.runners.len() < before
+    }
+
     /// The names of the runners that a repository has.
     pub fn runner_names(&self, of: &Repository) -> Vec<String> {
         let mut world = self.world();
@@ -407,6 +450,11 @@ impl FakeGitHub {
     /// Makes a registration token, as if somebody had asked for one.
     pub fn make_registration_token(&self, to: &Repository) -> String {
         self.world().registration_token(to)
+    }
+
+    /// Makes a removal token, as if somebody had asked for one.
+    pub fn make_removal_token(&self, from: &Repository) -> String {
+        self.world().removal_token(from)
     }
 
     /// Publishes another version of GitHub's runner. It is the newest from now on.
@@ -536,6 +584,12 @@ impl World {
     fn registration_token(&mut self, to: &Repository) -> String {
         let token = self.runner_token("registration");
         self.registration_tokens.insert(token.clone(), to.clone());
+        token
+    }
+
+    fn removal_token(&mut self, from: &Repository) -> String {
+        let token = self.runner_token("removal");
+        self.removal_tokens.insert(token.clone(), from.clone());
         token
     }
 
@@ -731,7 +785,10 @@ async fn removal_token(
     Path(place): Path<Place>,
     uri: Uri,
 ) -> Result<impl IntoResponse, Response> {
-    let token = fake.administer(&place, &uri, |world, _| world.runner_token("removal"))?;
+    let token = fake.administer(&place, &uri, |world, index| {
+        let from = world.repositories[index].repository.clone();
+        world.removal_token(&from)
+    })?;
     Ok(runner_token(&token))
 }
 

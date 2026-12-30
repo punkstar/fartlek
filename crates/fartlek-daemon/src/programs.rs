@@ -15,6 +15,22 @@ pub const FIND: &str = "/usr/bin/find";
 /// Deletes everything in the directory that [`FIND`] runs in, and not the directory.
 pub const DELETE_ALL: [&str; 4] = [".", "-mindepth", "1", "-delete"];
 
+/// Lets the owner of each directory below the one that [`FIND`] runs in change what is in it, if
+/// that was taken away. It has to come before [`DELETE_ALL`], and it does not follow links either.
+pub const UNLOCK_ALL: [&str; 11] = [
+    ".",
+    "-type",
+    "d",
+    "!",
+    "-perm",
+    "-700",
+    "-exec",
+    "/bin/chmod",
+    "700",
+    "{}",
+    ";",
+];
+
 /// What GitHub's runner is configured with, and the directory it was unpacked into.
 pub const CONFIGURE: &str = "config.sh";
 
