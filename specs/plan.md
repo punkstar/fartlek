@@ -889,6 +889,7 @@ On the Mac mini, with an existing account and the default storage root:
   `stop` of the failed runner by its own name is refused as before; `start --all` with a
   failed runner still ends with 5; while 4 runners are being installed, `stop --now` of
   a fifth begins at once, and a plain `stop` waits for its place as before.
+- **PR:** #PRN
 
 ### F-070 Uninstalling leaves nothing
 - **Goal:** After the steps of CLI-55 nothing of Fartlek is on the machine.
