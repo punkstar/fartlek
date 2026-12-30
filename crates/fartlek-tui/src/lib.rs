@@ -15,7 +15,9 @@ mod adding;
 mod app;
 mod asking;
 mod away;
+mod checkup;
 mod dashboard;
+mod doctor;
 mod field;
 mod footer;
 mod header;
@@ -45,6 +47,7 @@ mod wishes;
 
 pub use adding::{Checked, Targets};
 pub use app::{App, Message};
+pub use checkup::{Finding, Findings, Unchecked};
 pub use machine::{SignIn, Trouble};
 pub use orders::{Begun, Deed, Errand, NewRunner};
 pub use outside::{Outside, Reached};

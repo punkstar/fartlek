@@ -34,7 +34,7 @@ use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Modifier};
 
 use crate::wishes::Answer;
-use crate::{App, Begun, Checked, Deed, Message, SignIn, Trouble};
+use crate::{App, Begun, Checked, Deed, Findings, Message, SignIn, Trouble};
 
 /// When every test begins.
 pub fn start() -> SystemTime {
@@ -157,6 +157,12 @@ impl Screen {
         };
         let wish = wish.expect("a wish");
         self.tell(Message::Answered { wish, answer });
+    }
+
+    /// Has the checkup that is wanted come back with this.
+    pub fn find(&mut self, found: Result<Findings, Trouble>) {
+        let turn = self.app.wants_checkup().expect("a checkup");
+        self.tell(Message::Found { turn, found });
     }
 
     /// What the daemon is asked to do since the last time. Tests answer with the numbers from 1 on.

@@ -13,7 +13,7 @@ use tonic::Status;
 use tonic::transport::Channel;
 
 use crate::wishes::{Wishes, serve};
-use crate::{Begun, Checked, Errand, Message, SignIn, Targets, Trouble};
+use crate::{Begun, Checked, Errand, Findings, Message, SignIn, Targets, Trouble};
 
 /// How long to wait before looking again for a daemon that could not be reached.
 pub const AGAIN: Duration = Duration::from_secs(1);
@@ -51,6 +51,9 @@ pub trait Outside {
     /// Makes sure that the person can add runners for this.
     async fn check_target(&self, daemon: &Reached, target: &str) -> Result<Checked, Trouble>;
 
+    /// Looks for what is wrong with the machine, as `fartlek doctor` does.
+    async fn check_machine(&self, daemon: &Reached) -> Result<Findings, Trouble>;
+
     /// Says what a call that failed means. `what` completes "Could not …".
     fn explain(&self, what: &str, status: &Status) -> Trouble;
 }
@@ -74,6 +77,13 @@ enum End {
     Refused(Trouble),
 }
 
+/// What the interface wants to know at the moment.
+pub struct Wanted {
+    pub wishes: watch::Receiver<Wishes>,
+    /// The number of a checkup of the machine.
+    pub checkup: watch::Receiver<Option<u64>>,
+}
+
 /// Tells everything the daemon says, for as long as somebody listens. If the daemon is not there, or
 /// goes away, it looks for it until it is (TUI-25). While it is there, it is also asked what is wished for.
 ///
@@ -82,12 +92,12 @@ enum End {
 pub async fn follow(
     outside: &dyn Outside,
     tell: Sender<Message>,
-    wishes: watch::Receiver<Wishes>,
+    wanted: Wanted,
     errands: UnboundedReceiver<Errand>,
 ) {
     let daemon = RefCell::new(None);
     tokio::select! {
-        () = listen_for_ever(outside, &tell, wishes, &daemon) => {}
+        () = listen_for_ever(outside, &tell, wanted, &daemon) => {}
         () = run_errands(outside, &tell, errands, &daemon) => {}
     }
 }
@@ -128,7 +138,7 @@ async fn run_errands(
 async fn listen_for_ever(
     outside: &dyn Outside,
     tell: &Sender<Message>,
-    wishes: watch::Receiver<Wishes>,
+    wanted: Wanted,
     daemon: &RefCell<Option<Reached>>,
 ) {
     loop {
@@ -146,7 +156,8 @@ async fn listen_for_ever(
                 let end = tokio::select! {
                     end = listen(outside, reached.channel.clone(), tell) => end,
                     () = ask_github(outside, &reached, tell) => return,
-                    () = serve(outside, &reached, &wishes, tell) => return,
+                    () = serve(outside, &reached, &wanted.wishes, tell) => return,
+                    () = check_machine(outside, &reached, wanted.checkup.clone(), tell) => return,
                 };
                 match end {
                     End::NotWanted => return,
@@ -181,6 +192,27 @@ async fn ask_github(outside: &dyn Outside, daemon: &Reached, tell: &Sender<Messa
             return;
         }
         tokio::time::sleep(again).await;
+    }
+}
+
+/// Looks for what is wrong with the machine, once for each checkup that is wanted.
+async fn check_machine(
+    outside: &dyn Outside,
+    daemon: &Reached,
+    mut wanted: watch::Receiver<Option<u64>>,
+    tell: &Sender<Message>,
+) {
+    let mut last = None;
+    loop {
+        let next = wanted.wait_for(|turn| turn.is_some() && *turn != last);
+        let Some(turn) = next.await.ok().and_then(|turn| *turn) else {
+            return;
+        };
+        last = Some(turn);
+        let found = outside.check_machine(daemon).await;
+        if tell.send(Message::Found { turn, found }).await.is_err() {
+            return;
+        }
     }
 }
 

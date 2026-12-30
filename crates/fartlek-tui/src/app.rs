@@ -10,6 +10,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
+use crate::checkup::{Checkup, Findings};
 use crate::dashboard::Dashboard;
 use crate::footer::{self, Footer};
 use crate::header;
@@ -58,6 +59,11 @@ pub enum Message {
         errand: u64,
         answer: Result<Begun, Trouble>,
     },
+    /// Somebody looked for what is wrong with the machine. The number is the one that was wanted.
+    Found {
+        turn: u64,
+        found: Result<Findings, Trouble>,
+    },
     /// The daemon had more to say than was listened to. It starts over (DMN-51).
     FellBehind,
     /// The daemon was there, and is not any more.
@@ -94,6 +100,7 @@ pub struct App {
     now: SystemTime,
     machine: Machine,
     orders: Orders,
+    checkup: Checkup,
     /// The one that is shown is last. There is always one.
     views: Vec<Box<dyn View>>,
     leaving: bool,
@@ -118,6 +125,7 @@ impl App {
             now,
             machine: Machine::new(),
             orders: Orders::default(),
+            checkup: Checkup::default(),
             views: vec![Box::new(Dashboard::default())],
             leaving: false,
         }
@@ -144,7 +152,9 @@ impl App {
         let view = self.view().moves_in(self.context());
         let orders = &self.orders;
         let orders = orders.moves_in(self.view().about(), &self.machine, self.now);
-        spinner.into_iter().chain(view).chain(orders).min()
+        let checkup = self.checkup.moves_in(&self.machine, self.now);
+        let moves = spinner.into_iter().chain(view).chain(orders);
+        moves.chain(checkup).min()
     }
 
     pub fn update(&mut self, message: Message) {
@@ -160,13 +170,16 @@ impl App {
             Message::Heard(said) => self.machine.heard(*said),
             Message::Answered { wish, answer } => self.answer(&wish, answer),
             Message::CameBack { errand, answer } => self.orders.came_back(errand, answer),
+            Message::Found { turn, found } => self.checkup.came_back(turn, found),
             Message::FellBehind => self.machine.fell_behind(),
             Message::Lost => {
                 self.machine.lost();
+                self.checkup.forget();
                 self.orders.daemon_left();
             }
             Message::Unreachable(trouble) => {
                 self.machine.unreachable(trouble);
+                self.checkup.forget();
                 self.orders.daemon_left();
             }
         }
@@ -190,7 +203,12 @@ impl App {
         }
         match self.with_view(|view, cx| view.press(key, cx)) {
             Next::Stay => {}
-            Next::Open(view) => self.views.push(view),
+            Next::Open(view) => {
+                if view.is_checkup() {
+                    self.checkup.look_again();
+                }
+                self.views.push(view);
+            }
             Next::Back => self.back(),
             Next::Do(order) => {
                 if self.view().is_question() {
@@ -229,6 +247,7 @@ impl App {
     /// Also the views below the one that is shown, so that they miss nothing.
     fn refresh(&mut self) {
         self.orders.refresh(&self.machine, self.now);
+        self.checkup.refresh(&self.machine, self.now);
         if self.is_too_small() {
             return;
         }
@@ -267,6 +286,12 @@ impl App {
         all
     }
 
+    /// Which checkup of the machine is to be run now, if any. Whoever runs it says what was found with this
+    /// number ([`Message::Found`]).
+    pub fn wants_checkup(&self) -> Option<u64> {
+        self.checkup.wanted()
+    }
+
     /// An answer that nobody waits for any more is dropped.
     fn answer(&mut self, wish: &Wish, answer: Answer) {
         let mut wishes = self.views.iter().map(|view| view.wishes());
@@ -294,6 +319,7 @@ impl App {
         let cx = Context {
             machine: &self.machine,
             orders: &self.orders,
+            checkup: &self.checkup,
             now: self.now,
             body,
         };
@@ -304,6 +330,7 @@ impl App {
         Context {
             machine: &self.machine,
             orders: &self.orders,
+            checkup: &self.checkup,
             now: self.now,
             body: self.layout().body,
         }

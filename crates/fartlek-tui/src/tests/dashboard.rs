@@ -11,6 +11,7 @@ use insta::assert_snapshot;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
 
+use crate::checkup::Checkup;
 use crate::dashboard::Dashboard;
 use crate::keys::Key;
 use crate::machine::Machine;
@@ -503,6 +504,7 @@ fn chosen(dashboard: &Dashboard, machine: &Machine) -> Vec<String> {
     dashboard.chosen(Context {
         machine,
         orders: &Orders::default(),
+        checkup: &Checkup::default(),
         now: start(),
         body: Rect::new(0, 2, 80, 18),
     })
@@ -519,11 +521,12 @@ fn tui_23_what_is_chosen_is_what_is_selected_and_shown_or_the_current_runner() {
     }
     say(&mut machine, Said::SnapshotComplete(SnapshotComplete {}));
     let mut dashboard = Dashboard::default();
-    let orders = Orders::default();
+    let (orders, checkup) = (Orders::default(), Checkup::default());
     let press = |dashboard: &mut Dashboard, machine: &Machine, keys: &[Key]| {
         let cx = Context {
             machine,
             orders: &orders,
+            checkup: &checkup,
             now: start(),
             body: Rect::new(0, 2, 80, 18),
         };

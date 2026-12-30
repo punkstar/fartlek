@@ -3,6 +3,7 @@
 mod acts;
 mod adding;
 mod dashboard;
+mod doctor;
 mod header;
 mod jobs;
 mod log;

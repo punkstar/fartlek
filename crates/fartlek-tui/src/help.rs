@@ -144,9 +144,11 @@ mod tests {
         };
         let machine = Machine::new();
         let orders = crate::orders::Orders::default();
+        let checkup = crate::checkup::Checkup::default();
         let cx = |height| Context {
             machine: &machine,
             orders: &orders,
+            checkup: &checkup,
             now: start(),
             body: Rect::new(0, 2, 60, height),
         };

@@ -444,6 +444,30 @@ async fn run_63_tui_52_a_removal_that_github_refuses_leaves_the_runner() {
     window.finish();
 }
 
+/// All that `fartlek doctor` lists is on the page, and nothing that it does not.
+#[tokio::test]
+async fn tui_60_d_shows_what_doctor_finds() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    let found = daemon.run(&["doctor", "--json"]);
+    let found: serde_json::Value = serde_json::from_str(&found.stdout).unwrap();
+    let findings = found["findings"].as_array().unwrap();
+    assert!(!findings.is_empty(), "{found}");
+    let window = Window::open(daemon.command(&[]));
+    window.resize(200, 80);
+    window.wait_for("6 runners");
+    window.type_in("D");
+    window.wait_for(&format!("{} need you", findings.len()));
+    let shown = words(&window.text());
+    for finding in findings {
+        for part in ["rule", "what", "why", "next"] {
+            let text = words(finding[part].as_str().unwrap());
+            assert!(shown.contains(&text), "no {text:?}:\n{}", window.text());
+        }
+    }
+    window.type_in("q");
+    window.finish();
+}
+
 /// What GitHub says the person can add runners for, and what it says about one that they cannot.
 #[tokio::test]
 async fn tui_40_tui_43_a_target_is_chosen_from_what_github_says() {
