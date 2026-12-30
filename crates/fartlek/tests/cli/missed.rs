@@ -23,7 +23,7 @@ fn rotate_away(log: &Path) {
     let newest = 1 + FILES;
     for number in 2..=newest {
         let text = format!("{}1 F something else\n", header(number));
-        fs::write(log.join(file_name(number)), text).unwrap();
+        fs::write(log.join(file_name(number)), text).expect("a log rotated");
     }
 }
 
@@ -35,7 +35,7 @@ struct Machine {
 impl Machine {
     /// One whose runner `web` listens for jobs.
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("a directory");
         let daemon = SimulatedDaemon::start_in(dir.path());
         daemon.adopt_ci();
         let added = daemon.run(&["add", APP, "--name", "web"]);
@@ -69,22 +69,22 @@ impl Machine {
     /// place, and where the file is now.
     async fn hide_log(&self) -> [PathBuf; 2] {
         let (file, aside) = (self.log().join(file_name(1)), self.dir.path().join("aside"));
-        fs::rename(&file, &aside).unwrap();
-        std::os::unix::fs::symlink(&aside, &file).unwrap();
+        fs::rename(&file, &aside).expect("a file moved");
+        std::os::unix::fs::symlink(&aside, &file).expect("a link");
         wait_for_state(&self.daemon, RunnerState::Busy).await;
         [file, aside]
     }
 
     fn web(&self) -> Value {
         let shown = self.daemon.run(&["status", "web", "--json"]).stdout;
-        let shown: Value = serde_json::from_str(&shown).unwrap();
+        let shown: Value = serde_json::from_str(&shown).expect("one JSON document");
         shown["runners"][0].clone()
     }
 
     fn jobs(&self) -> usize {
         let shown = self.daemon.run(&["jobs", "--json"]).stdout;
-        let shown: Value = serde_json::from_str(&shown).unwrap();
-        shown["jobs"].as_array().unwrap().len()
+        let shown: Value = serde_json::from_str(&shown).expect("one JSON document");
+        shown["jobs"].as_array().expect("jobs").len()
     }
 }
 
