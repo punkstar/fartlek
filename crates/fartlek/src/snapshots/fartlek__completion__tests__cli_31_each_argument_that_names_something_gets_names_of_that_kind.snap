@@ -1,0 +1,24 @@
+---
+source: crates/fartlek/src/completion.rs
+expression: "seen.join(\"\\n\")"
+---
+account adopt name: nothing
+account create name: nothing
+account path name: Accounts
+account path path: nothing
+account rm name: Accounts
+add account: Accounts
+add target: Targets
+completions shell: nothing
+env names: Runners
+follow operation: nothing
+jobs names: Runners
+label names: Runners
+logs name: Runners
+repair names: Runners
+restart names: Runners
+rm names: Runners
+start names: Runners
+status names: Runners
+stop names: Runners
+storage init path: nothing

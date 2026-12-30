@@ -274,6 +274,11 @@ impl Socket {
     }
 }
 
+/// The socket that [`connect`] would use, if it is known.
+pub fn socket(chosen: Option<&Path>) -> Option<PathBuf> {
+    Socket::resolve(chosen).ok().map(|socket| socket.path)
+}
+
 /// An error's text without its full stop, to go inside a sentence.
 fn sentence_part(error: &impl ToString) -> String {
     error.to_string().trim_end_matches('.').to_owned()

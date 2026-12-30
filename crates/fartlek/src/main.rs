@@ -14,6 +14,7 @@ mod accounts;
 mod ask;
 mod checklist;
 mod commands;
+mod completion;
 mod daemon;
 mod failure;
 mod findings;
@@ -236,6 +237,11 @@ impl From<LogFormatArg> for LogFormat {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
+    if let Some((shell, words)) = completion::asked_for(&args) {
+        completion::answer(&shell, words);
+        // Whatever went wrong, whoever pressed Tab is typing something else (CLI-31).
+        return ExitCode::SUCCESS;
+    }
     let cli = match Cli::try_parse_from(&args) {
         Ok(cli) => cli,
         Err(answer) => {

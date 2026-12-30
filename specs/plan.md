@@ -838,7 +838,7 @@ On the Mac mini, with an existing account and the default storage root:
   half a second; `fartlek add --dry-run` asks the daemon whether it would accept the
   runner, so that it reports a name that is taken or a directory that is in the way
   (RUN-48).
-- **PR:** #92, #94
+- **PR:** #92, #94, #97
 
 ---
 
