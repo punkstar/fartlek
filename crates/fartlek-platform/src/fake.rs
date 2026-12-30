@@ -289,6 +289,7 @@ pub enum Call {
     Administrators,
     ControlGroup,
     EnsureUser,
+    ListUsers,
     DeleteUser,
     GiveDirectory,
     GiveFile,
@@ -963,6 +964,13 @@ impl ManagedUsers for FakePlatform {
     async fn ensure(&self, user: &ManagedUser) -> Result<User> {
         self.make_on(Call::EnsureUser, |machine| {
             self.make_user(machine, user, MadeUser::new)
+        })
+        .await
+    }
+
+    async fn list(&self) -> Result<Vec<String>> {
+        self.make_on(Call::ListUsers, |machine| {
+            Ok(machine.made.keys().cloned().collect())
         })
         .await
     }

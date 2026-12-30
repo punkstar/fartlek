@@ -8,6 +8,7 @@ mod adding;
 mod auth;
 mod completions;
 mod daemon;
+mod doctor;
 mod environment;
 mod errors;
 mod findings;

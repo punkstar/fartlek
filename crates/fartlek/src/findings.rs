@@ -1,10 +1,10 @@
-//! What the daemon finds wrong with the machine, as commands show it.
+//! What is wrong with the machine, as commands show it.
 
 use std::time::Duration;
 
 use fartlek_api::daemon::v1::about::Kind;
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
-use fartlek_api::daemon::v1::{About, ListFindingsRequest, ListFindingsResponse};
+use fartlek_api::daemon::v1::{About, ListFindingsRequest};
 use serde::Serialize;
 use tonic::{Code, Response};
 
@@ -28,6 +28,7 @@ pub struct Findings {
 pub struct Finding {
     /// The rule that it comes from, such as `ACC-44`.
     pub rule: String,
+    /// Empty if it is the whole machine, or who is signed in to GitHub.
     pub about: Vec<Thing>,
     pub what: String,
     pub why: String,
@@ -68,6 +69,19 @@ impl Thing {
 }
 
 impl Finding {
+    /// One that only a client can make, about the machine as a whole. All but `rule` are whole
+    /// sentences.
+    pub fn new(rule: &str, what: &str, why: &str, next: &str, command: Option<String>) -> Self {
+        Self {
+            rule: rule.to_owned(),
+            about: vec![],
+            what: what.to_owned(),
+            why: why.to_owned(),
+            next: next.to_owned(),
+            command,
+        }
+    }
+
     /// Whether it says that a runner waits for somebody, which `status` says for each runner itself.
     pub fn is_state_of_runner(&self) -> bool {
         self.rule == "RUN-5"
@@ -75,12 +89,32 @@ impl Finding {
 }
 
 impl Findings {
-    /// A paragraph for each, which says what is wrong, why and what to do (CLI-10), and which rule it
-    /// comes from (CLI-53). `status` has its own sentences for a runner that waits for somebody.
-    pub fn paragraphs(&self) -> impl Iterator<Item = String> {
+    pub fn add(&mut self, more: Self) {
+        self.findings.extend(more.findings);
+        self.unchecked.extend(more.unchecked);
+    }
+
+    /// Whether all is well. What could not be checked is not known to be.
+    pub fn are_none(&self) -> bool {
+        self.findings.is_empty() && self.unchecked.is_empty()
+    }
+
+    /// How many there are, to go inside a sentence. `None` if there are none.
+    pub fn in_short(&self) -> Option<String> {
+        in_short(self.findings.len(), self.unchecked.len())
+    }
+
+    /// The same without the runners that wait for somebody.
+    pub fn in_short_without_runners(&self) -> Option<String> {
         let findings = self.findings.iter();
-        let findings = findings.filter(|finding| !finding.is_state_of_runner());
-        let findings = findings.map(|finding| {
+        let others = findings.filter(|finding| !finding.is_state_of_runner());
+        in_short(others.count(), self.unchecked.len())
+    }
+
+    /// A paragraph for each, which says what is wrong, why and what to do (CLI-10), and which rule it
+    /// comes from (CLI-53).
+    pub fn paragraphs(&self) -> impl Iterator<Item = String> {
+        let findings = self.findings.iter().map(|finding| {
             let Finding {
                 rule,
                 what,
@@ -98,20 +132,34 @@ impl Findings {
     }
 }
 
-/// Asks the daemon to look.
-pub async fn list(client: &Client) -> Result<Findings, Failure> {
+fn in_short(findings: usize, unchecked: usize) -> Option<String> {
+    let found = match findings {
+        0 => None,
+        1 => Some("1 thing needs attention".to_owned()),
+        count => Some(format!("{count} things need attention")),
+    };
+    match (found, unchecked) {
+        (found, 0) => found,
+        (Some(found), count) => Some(format!("{found}, and {count} could not be checked")),
+        (None, 1) => Some("1 thing could not be checked".to_owned()),
+        (None, count) => Some(format!("{count} things could not be checked")),
+    }
+}
+
+/// Asks the daemon to look. `None` if it is an older one, which cannot (DMN-61).
+pub async fn list(client: &Client) -> Result<Option<Findings>, Failure> {
     let mut service =
         DaemonServiceClient::new(client.channel.clone()).max_decoding_message_size(usize::MAX);
     let call = async {
         match service.list_findings(ListFindingsRequest {}).await {
-            // An older daemon looks for nothing (DMN-61).
-            Err(status) if status.code() == Code::Unimplemented => {
-                Ok(Response::new(ListFindingsResponse::default()))
-            }
-            answer => answer,
+            Err(status) if status.code() == Code::Unimplemented => Ok(Response::new(None)),
+            answer => answer.map(|answer| Response::new(Some(answer.into_inner()))),
         }
     };
     let found = answer_within(PATIENCE, "look for what is wrong with this machine", call).await?;
+    let Some(found) = found else {
+        return Ok(None);
+    };
     let things = |about: Vec<About>| about.into_iter().map(Thing::new).collect();
     let findings = found.findings.into_iter().map(|finding| Finding {
         rule: finding.rule,
@@ -126,8 +174,8 @@ pub async fn list(client: &Client) -> Result<Findings, Failure> {
         about: things(unchecked.about),
         why: unchecked.why,
     });
-    Ok(Findings {
+    Ok(Some(Findings {
         findings: findings.collect(),
         unchecked: unchecked.collect(),
-    })
+    }))
 }

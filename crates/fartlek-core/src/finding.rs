@@ -14,6 +14,12 @@ pub mod accounts;
 pub mod runners;
 pub mod storage;
 
+/// The rules that only the daemon can check, in the order in which it does.
+pub const BY_THE_DAEMON: [&str; 14] = [
+    "ACC-28", "ACC-43", "ACC-44", "ACC-45", "ACC-46", "STO-30", "STO-31", "STO-32", "STO-33",
+    "STO-34", "STO-35", "RUN-5", "RUN-46", "RUN-82",
+];
+
 /// Something that needs a person's attention. Nothing about it is stored: it is there for as long as
 /// the machine is like this.
 #[derive(Clone, Debug, PartialEq, Eq)]

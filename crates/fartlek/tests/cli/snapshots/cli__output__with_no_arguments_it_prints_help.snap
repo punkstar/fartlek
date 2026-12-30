@@ -26,6 +26,7 @@ Commands:
   auth         Manage how you are signed in to GitHub
   version      Show the versions of this program and of the daemon
   completions  Print a script that completes commands and flags in your shell
+  doctor       Check everything, and say what is wrong and what to do about it
   daemon       Manage the daemon, which does Fartlek's work
   help         Print this message or the help of the given subcommand(s)
 

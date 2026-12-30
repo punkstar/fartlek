@@ -36,7 +36,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
         let summary = Summary::new(
             all,
             client.info.processor_cores,
-            findings::list(&client).await?,
+            findings::list(&client).await?.unwrap_or_default(),
         );
         return output.page(&args.result, &summary, |_| summary.page());
     }
@@ -145,9 +145,12 @@ impl Summary {
 
     fn page(&self) -> String {
         let mut page = self.counts();
-        let runners = self.needs_attention.iter().map(Entry::sentences);
-        for paragraph in runners.chain(self.findings.paragraphs()) {
-            page += &format!("\n{}\n", printable(&paragraph));
+        for runner in &self.needs_attention {
+            page += &format!("\n{}\n", printable(&runner.sentences()));
+        }
+        // Only that there is something. What it is, and more, is what `doctor` is for.
+        if let Some(count) = self.findings.in_short_without_runners() {
+            page += &format!("\n{count}. `fartlek doctor` says what, and what to do about it.\n");
         }
         page
     }

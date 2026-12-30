@@ -31,6 +31,7 @@ use commands::account::{self, AccountCommand};
 use commands::add::{self, AddArgs};
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
+use commands::doctor::{self, DoctorArgs};
 use commands::follow::{self, FollowArgs};
 use commands::jobs::{self, JobsArgs};
 use commands::logs::{self, LogsArgs};
@@ -114,6 +115,8 @@ enum Command {
     Version(VersionArgs),
     /// Print a script that completes commands and flags in your shell.
     Completions(CompletionsArgs),
+    /// Check everything, and say what is wrong and what to do about it.
+    Doctor(DoctorArgs),
     /// Manage the daemon, which does Fartlek's work.
     #[command(subcommand)]
     Daemon(DaemonCommand),
@@ -309,6 +312,9 @@ fn main() -> ExitCode {
         Some(Command::Auth(command)) => {
             wait_for(auth::run(&output, cli.global.socket.as_deref(), command))
         }
+        Some(Command::Doctor(args)) => {
+            wait_for(doctor::run(&output, cli.global.socket.as_deref(), args))
+        }
         Some(Command::Completions(args)) => completions::run(&output, args),
         // The TUI opens here, on a terminal, once it exists.
         None => output.help(&mut Cli::command()),
@@ -413,7 +419,7 @@ mod tests {
     /// added here, and any other has to accept `--dry-run`.
     #[test]
     fn cli_22_every_command_that_changes_something_can_say_what_it_would_do() {
-        const CHANGE_NOTHING: [&str; 12] = [
+        const CHANGE_NOTHING: [&str; 13] = [
             "ls",
             "status",
             "logs",
@@ -421,6 +427,7 @@ mod tests {
             "follow",
             "version",
             "completions",
+            "doctor",
             "account ls",
             "storage status",
             "auth status",

@@ -84,6 +84,10 @@ impl ManagedUsers for MacOs {
         not_implemented("create users")
     }
 
+    async fn list(&self) -> Result<Vec<String>> {
+        not_implemented("list the users it made")
+    }
+
     async fn delete(&self, _name: &str, _mark: &Mark) -> Result<bool> {
         not_implemented("delete users")
     }
