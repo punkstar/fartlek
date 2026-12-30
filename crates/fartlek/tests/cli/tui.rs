@@ -103,7 +103,7 @@ fn tui_7_no_color_is_obeyed() {
     let has_color = |command: &[&str], no_color: &str| {
         let command = fartlek(command).socket(&socket).env("NO_COLOR", no_color);
         let window = Window::open(command);
-        window.wait_for("▲ not reached");
+        window.wait_for("▲ Could not reach the daemon");
         let emulator = window.emulator.lock().unwrap();
         let screen = emulator.screen();
         let mut cells = (0..24).flat_map(|y| (0..80).map(move |x| (y, x)));
