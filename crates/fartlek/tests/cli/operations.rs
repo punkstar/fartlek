@@ -1,8 +1,7 @@
 //! Operations, on a simulated daemon in a process of its own that can really be killed.
 
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
@@ -13,57 +12,36 @@ use fartlek_api::daemon::v1::{
 };
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
 use fartlek_api::simulation::v1::{Hold, Moment, StartPretendOperationRequest};
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::Signal;
 use tempfile::TempDir;
 use tonic::transport::Channel;
 use tonic::{Code, Status, Streaming};
 
+use crate::harness::SimulatedDaemon;
+
 const SECRET: &str = "ghs_not_a_real_token";
 const STEPS: [&str; 4] = ["prepare", "register", "configure", "finish"];
 
+/// A simulated daemon and a connection to it.
 struct Daemon {
-    process: Child,
+    process: SimulatedDaemon,
     channel: Channel,
 }
 
 impl Daemon {
     async fn start(dir: &TempDir) -> Self {
-        let log = dir.path().join("log");
-        let log = File::options()
-            .create(true)
-            .append(true)
-            .open(log)
-            .expect("a log");
-        let mut process = Command::new(env!("CARGO_BIN_EXE_fartlek"))
-            .args(["daemon", "run", "--simulate", "--dir"])
-            .arg(dir.path())
-            .stderr(log)
-            .stdout(Stdio::null())
-            .spawn()
-            .expect("a daemon");
-        let channel = loop {
-            // The socket may still be the one that a killed daemon left.
-            match fartlek_api::connect(&dir.path().join("daemon.sock")).await {
-                Ok(channel) => break channel,
-                Err(_) => assert!(
-                    process.try_wait().expect("a process").is_none(),
-                    "it stopped"
-                ),
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        };
+        let process = SimulatedDaemon::start_in(dir.path());
+        let channel = process.connect().await;
         Self { process, channel }
     }
 
-    /// Ends it as a power cut would: it gets to do nothing more.
-    fn kill(mut self) {
-        self.process.kill().expect("a process");
-        self.process.wait().expect("an exit");
+    /// Ends it as a power cut would. Returns its log.
+    fn kill(self) -> String {
+        self.process.kill().log
     }
 
-    fn stop(mut self) {
-        kill_process(Pid::from_child(&self.process), Signal::TERM).expect("a signal");
-        assert!(self.process.wait().expect("an exit").success());
+    fn stop(self) {
+        assert!(self.process.end(Signal::TERM).status.success());
     }
 
     async fn pretend(&self, request: StartPretendOperationRequest) -> Result<u64, Status> {
@@ -101,13 +79,6 @@ impl Daemon {
     async fn result(&self, id: u64) -> Operation {
         let ends = tokio::time::timeout(Duration::from_secs(20), self.follow(id));
         ends.await.expect("it is stuck").pop().expect("a result")
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
     }
 }
 
@@ -418,7 +389,6 @@ async fn dmn_35_a_secret_is_in_no_file_no_log_and_no_error() {
     };
     let not_written = |when: &str| {
         let files = files_in(dir.path());
-        assert!(files.iter().any(|(path, _)| path.ends_with("log")));
         assert!(files.iter().any(|(path, _)| path.ends_with("store.db-wal")));
         for (path, content) in files {
             let found = content
@@ -455,11 +425,14 @@ async fn dmn_35_a_secret_is_in_no_file_no_log_and_no_error() {
         assert!(!format!("{refused:?}").contains(SECRET), "{refused:?}");
     }
 
-    daemon.kill();
+    let log = daemon.kill();
     let daemon = Daemon::start(&dir).await;
     let again = daemon.pretend(with_secret("again")).await.unwrap();
     daemon.result(again).await;
     not_written("after a restart");
+    let log = log + &daemon.kill();
+    assert!(log.contains("The daemon is listening."), "{log}");
+    assert!(!log.contains(SECRET), "{log}");
 }
 
 #[tokio::test]
@@ -546,7 +519,7 @@ async fn dmn_51_a_client_that_stops_reading_is_disconnected_and_nobody_else_noti
     let mut slow = DaemonServiceClient::new(slow);
     let mut unread = slow.watch(WatchRequest {}).await.unwrap().into_inner();
     let mut quick = daemon.watch_all().await;
-    let log = || fs::read_to_string(dir.path().join("log")).unwrap();
+    let log = || daemon.process.log();
 
     let given_up = Instant::now() + Duration::from_secs(90);
     let mut last = 0;

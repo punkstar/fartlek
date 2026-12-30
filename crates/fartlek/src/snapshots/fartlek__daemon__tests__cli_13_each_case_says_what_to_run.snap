@@ -16,7 +16,7 @@ MacOs, NotRunningMaybeNotInstalled
 
 MacOs, NothingAtChosenSocket
   because it is not running: nothing answers at /path/to/daemon.sock.
-  That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate --dir <directory>`.
+  That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate`.
 
 MacOs, RefusesThisUser
   because it refused this user: only root and members of the `admin` group may use it.
@@ -40,7 +40,7 @@ Linux, NotRunningMaybeNotInstalled
 
 Linux, NothingAtChosenSocket
   because it is not running: nothing answers at /path/to/daemon.sock.
-  That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate --dir <directory>`.
+  That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate`.
 
 Linux, RefusesThisUser
   because it refused this user: only root and members of the `fartlek` group may use it.

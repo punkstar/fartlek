@@ -1,7 +1,7 @@
 //! An operation that only pretends to work (D-011).
 //!
 //! Only a simulated daemon can run it. [`Pretender`] is made in one place, for a simulated
-//! daemon, and both ways in go through it: the service that starts one, which a real daemon
+//! daemon, and both ways in go through it: the service in `simulation.rs`, which a real daemon
 //! does not serve, and the kind that a restarted daemon goes on with, which a real daemon
 //! does not know.
 
@@ -13,14 +13,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fartlek_api::simulation::v1 as api;
-use fartlek_api::simulation::v1::simulation_service_server::SimulationService;
 use fartlek_core::Secret;
-use fartlek_core::operation::{Failure, Plan, Reason, StepPlan, Subject, SubjectKind};
+use fartlek_core::operation::{Failure, Plan, Reason, RequestedBy, StepPlan, Subject, SubjectKind};
 use fartlek_core::pretend::{LAST_WITH_SECRET, Moment, PretendRequest, STEPS};
 use serde::{Deserialize, Serialize};
-use tonic::{Request, Response, Status};
 
-use crate::api::requested_by;
 use crate::operations::{Kinds, Operations, Work};
 use crate::problem::Problem;
 
@@ -48,35 +45,13 @@ impl Pretender {
         Kinds::from([(KIND, Box::new(restore) as _)])
     }
 
-    pub fn service(self, operations: Operations) -> impl SimulationService {
-        Simulation {
-            pretender: self,
-            operations,
-        }
-    }
-
-    fn work(&self, request: Stored) -> Pretend {
-        Pretend {
-            dir: self.dir.join(&request.name),
-            request,
-        }
-    }
-}
-
-struct Simulation {
-    pretender: Pretender,
-    operations: Operations,
-}
-
-#[tonic::async_trait]
-impl SimulationService for Simulation {
-    async fn start_pretend_operation(
+    /// Starts one, if the request is valid.
+    pub async fn start(
         &self,
-        request: Request<api::StartPretendOperationRequest>,
-    ) -> Result<Response<api::StartPretendOperationResponse>, Status> {
-        let failed = |problem: Problem| problem.status("start a pretend operation");
-        let requested_by = requested_by(&request).map_err(failed)?;
-        let request = request.into_inner();
+        operations: &Operations,
+        requested_by: RequestedBy,
+        request: api::StartPretendOperationRequest,
+    ) -> Result<u64, Problem> {
         let hold = request.hold.as_ref();
         let hold = hold.map(|hold| (hold.step.as_str(), moment(hold.moment())));
         let valid = PretendRequest::new(
@@ -84,19 +59,17 @@ impl SimulationService for Simulation {
             Duration::from_millis(request.step_milliseconds.into()),
             &request.fail_at,
             hold,
-        );
-        let valid = valid.map_err(|invalid| failed(invalid.into()))?;
+        )?;
         let secret = request.secret.and_then(|secret| Secret::new(secret.value));
+        let work = self.work(Stored::new(&valid, secret.is_some()));
+        operations.start(Arc::new(work), secret, requested_by).await
+    }
 
-        let work = self.pretender.work(Stored::new(&valid, secret.is_some()));
-        let operation_id = self
-            .operations
-            .start(Arc::new(work), secret, requested_by)
-            .await
-            .map_err(failed)?;
-        Ok(Response::new(api::StartPretendOperationResponse {
-            operation_id,
-        }))
+    fn work(&self, request: Stored) -> Pretend {
+        Pretend {
+            dir: self.dir.join(&request.name),
+            request,
+        }
     }
 }
 

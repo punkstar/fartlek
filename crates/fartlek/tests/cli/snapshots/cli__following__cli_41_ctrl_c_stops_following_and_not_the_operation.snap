@@ -3,7 +3,7 @@ source: crates/fartlek/tests/cli/following.rs
 expression: shown
 ---
 $ fartlek pretend thing --step-time 500
-exit code 1
+exit code 130
 --- standard output: nothing
 --- standard error
 Operation 1: pretend to change thing

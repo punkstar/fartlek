@@ -35,6 +35,35 @@ pub struct StartPretendOperationResponse {
     pub operation_id: u64,
 }
 #[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GetFakeGithubRequest {}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GetFakeGithubResponse {
+    /// The path of the Unix domain socket on which it speaks HTTP. It has no network address.
+    #[prost(string, tag = "1")]
+    pub socket: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetGithubFaultRequest {
+    /// The call, as the GitHub spec writes it, such as "GET /user".
+    #[prost(string, tag = "1")]
+    pub call: ::prost::alloc::string::String,
+    /// What happens to it, in place of what was said before.
+    #[prost(enumeration = "GithubFault", tag = "2")]
+    pub fault: i32,
+    /// How long the call takes with GITHUB_FAULT_SLOW, at most 60000.
+    #[prost(uint32, tag = "3")]
+    pub slow_milliseconds: u32,
+    /// Whether it happens every time. Otherwise only the next call is affected.
+    #[prost(bool, tag = "4")]
+    pub always: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetGithubFaultResponse {}
+#[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Moment {
@@ -69,6 +98,43 @@ impl Moment {
             "MOMENT_AFTER" => Some(Self::After),
             "MOMENT_BEFORE_UNDO" => Some(Self::BeforeUndo),
             "MOMENT_AFTER_UNDO" => Some(Self::AfterUndo),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum GithubFault {
+    /// The call works.
+    Unspecified = 0,
+    /// It is refused, as when a token lacks a permission.
+    Refuse = 1,
+    /// It is answered late.
+    Slow = 2,
+    /// It is answered with an error of GitHub's own.
+    Fail = 3,
+}
+impl GithubFault {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "GITHUB_FAULT_UNSPECIFIED",
+            Self::Refuse => "GITHUB_FAULT_REFUSE",
+            Self::Slow => "GITHUB_FAULT_SLOW",
+            Self::Fail => "GITHUB_FAULT_FAIL",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "GITHUB_FAULT_UNSPECIFIED" => Some(Self::Unspecified),
+            "GITHUB_FAULT_REFUSE" => Some(Self::Refuse),
+            "GITHUB_FAULT_SLOW" => Some(Self::Slow),
+            "GITHUB_FAULT_FAIL" => Some(Self::Fail),
             _ => None,
         }
     }
@@ -189,6 +255,67 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
+        /// github.com or the person's own token.
+        pub async fn get_fake_github(
+            &mut self,
+            request: impl tonic::IntoRequest<super::GetFakeGithubRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetFakeGithubResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/GetFakeGithub",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "GetFakeGithub",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Tells the fake GitHub to refuse, delay or fail a call, or to answer it again.
+        pub async fn set_github_fault(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetGithubFaultRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetGithubFaultResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/SetGithubFault",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "SetGithubFault",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -214,6 +341,23 @@ pub mod simulation_service_server {
             request: tonic::Request<super::StartPretendOperationRequest>,
         ) -> std::result::Result<
             tonic::Response<super::StartPretendOperationResponse>,
+            tonic::Status,
+        >;
+        /// Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
+        /// github.com or the person's own token.
+        async fn get_fake_github(
+            &self,
+            request: tonic::Request<super::GetFakeGithubRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetFakeGithubResponse>,
+            tonic::Status,
+        >;
+        /// Tells the fake GitHub to refuse, delay or fail a call, or to answer it again.
+        async fn set_github_fault(
+            &self,
+            request: tonic::Request<super::SetGithubFaultRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetGithubFaultResponse>,
             tonic::Status,
         >;
     }
@@ -329,6 +473,98 @@ pub mod simulation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = StartPretendOperationSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/GetFakeGithub" => {
+                    #[allow(non_camel_case_types)]
+                    struct GetFakeGithubSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::GetFakeGithubRequest>
+                    for GetFakeGithubSvc<T> {
+                        type Response = super::GetFakeGithubResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::GetFakeGithubRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::get_fake_github(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = GetFakeGithubSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/SetGithubFault" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetGithubFaultSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::SetGithubFaultRequest>
+                    for SetGithubFaultSvc<T> {
+                        type Response = super::SetGithubFaultResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetGithubFaultRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::set_github_fault(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetGithubFaultSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/simulation.rs
+expression: "daemon.run(&[\"whoami\"])"
+---
+$ fartlek whoami
+exit code 0
+--- standard output
+LOGIN
+pretend-person
+--- standard error: nothing

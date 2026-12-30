@@ -139,7 +139,7 @@ async fn follow(output: &Output, client: &Client, id: u64) -> Result<Operation, 
 
 fn stopped_following(id: u64) -> Failure {
     Failure {
-        exit: Exit::CommandFailed,
+        exit: Exit::Interrupted,
         what: format!("follow operation {id} to its end"),
         why: "you stopped following it".to_owned(),
         next: format!(

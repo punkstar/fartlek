@@ -10,4 +10,4 @@ Client  [VERSION]
 Daemon  not reached
 --- standard error
 error: Could not reach the daemon, because it is not running: nothing answers at [SOCKET].
-  That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate --dir <directory>`.
+  That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate`.

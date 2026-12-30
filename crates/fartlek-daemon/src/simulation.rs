@@ -1,0 +1,147 @@
+//! What only a simulated daemon has (D-011): a fake GitHub, operations that pretend to work,
+//! and the service that clients reach both through.
+//!
+//! The daemon itself never talks to GitHub for anyone (D-007), and neither does this. It only
+//! runs the fake one, on a socket beside its own, and says where that is. A daemon that
+//! manages a real machine has no [`Simulation`], and so none of this.
+
+use std::path::Path;
+use std::time::Duration;
+
+use fartlek_api::simulation::v1 as api;
+use fartlek_api::simulation::v1::simulation_service_server::{
+    SimulationService, SimulationServiceServer,
+};
+use fartlek_core::pretend::{github_call, github_slowness};
+use fartlek_github::fake::{Call, FakeGitHub, Fault};
+use fartlek_platform::Paths;
+use tokio::net::UnixListener;
+use tokio::task::AbortHandle;
+use tonic::{Request, Response, Status};
+
+use crate::Error;
+use crate::api::requested_by;
+use crate::operations::{Kinds, Operations};
+use crate::pretend::Pretender;
+use crate::problem::Problem;
+use crate::socket::{self, SocketFile};
+
+/// The parts of a simulation, before they answer anyone.
+pub struct Simulation {
+    pretender: Pretender,
+    github: UnixListener,
+    github_socket: SocketFile,
+}
+
+impl Simulation {
+    /// Opens the fake GitHub's socket. The caller holds the daemon's lock.
+    pub async fn start(paths: &Paths, control_gid: u32) -> Result<Self, Error> {
+        let socket = paths.socket.with_file_name("github.sock");
+        let (github, github_socket) = socket::listen(&socket, control_gid).await?;
+        Ok(Self {
+            pretender: Pretender::new(&paths.state_dir),
+            github,
+            github_socket,
+        })
+    }
+
+    pub fn kinds(&self) -> Kinds {
+        self.pretender.kinds()
+    }
+
+    /// Starts the fake GitHub, which goes on for as long as the service exists.
+    pub fn serve(self, operations: Operations) -> SimulationServiceServer<impl SimulationService> {
+        let github = FakeGitHub::default();
+        let serving = tokio::spawn(github.clone().serve(self.github));
+        SimulationServiceServer::new(Service {
+            pretender: self.pretender,
+            operations,
+            github,
+            github_socket: self.github_socket,
+            _serving: AbortOnDrop(serving.abort_handle()),
+        })
+    }
+}
+
+struct AbortOnDrop(AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+struct Service {
+    pretender: Pretender,
+    operations: Operations,
+    github: FakeGitHub,
+    github_socket: SocketFile,
+    _serving: AbortOnDrop,
+}
+
+#[tonic::async_trait]
+impl SimulationService for Service {
+    async fn start_pretend_operation(
+        &self,
+        request: Request<api::StartPretendOperationRequest>,
+    ) -> Result<Response<api::StartPretendOperationResponse>, Status> {
+        let started = async {
+            let requested_by = requested_by(&request)?;
+            let request = request.into_inner();
+            self.pretender
+                .start(&self.operations, requested_by, request)
+                .await
+        };
+        let operation_id = started
+            .await
+            .map_err(|problem: Problem| problem.status("start a pretend operation"))?;
+        Ok(Response::new(api::StartPretendOperationResponse {
+            operation_id,
+        }))
+    }
+
+    async fn get_fake_github(
+        &self,
+        _request: Request<api::GetFakeGithubRequest>,
+    ) -> Result<Response<api::GetFakeGithubResponse>, Status> {
+        let socket = text(self.github_socket.path())
+            .map_err(|problem| problem.status("say where the fake GitHub is"))?;
+        Ok(Response::new(api::GetFakeGithubResponse { socket }))
+    }
+
+    async fn set_github_fault(
+        &self,
+        request: Request<api::SetGithubFaultRequest>,
+    ) -> Result<Response<api::SetGithubFaultResponse>, Status> {
+        let request = request.into_inner();
+        let (call, fault) = fault(&request)
+            .map_err(|problem| problem.status("change what the fake GitHub does"))?;
+        match fault {
+            None => self.github.recover(call),
+            Some(fault) if request.always => self.github.fault_always(call, fault),
+            Some(fault) => self.github.fault_next(call, fault),
+        }
+        Ok(Response::new(api::SetGithubFaultResponse {}))
+    }
+}
+
+/// The API carries the path as text. A client could not name the daemon's own socket, which is
+/// in the same directory, if this one were anything else.
+fn text(path: &Path) -> Result<String, Problem> {
+    path.to_str().map(str::to_owned).ok_or(Problem::Mistake)
+}
+
+fn fault(request: &api::SetGithubFaultRequest) -> Result<(Call, Option<Fault>), Problem> {
+    let name = github_call(&request.call, &Call::ALL.map(Call::name))?;
+    let call = Call::ALL.into_iter().find(|call| call.name() == name);
+    let call = call.ok_or(Problem::Mistake)?;
+    let slowness = Duration::from_millis(request.slow_milliseconds.into());
+    let slowness = github_slowness(slowness)?;
+    let fault = match request.fault() {
+        api::GithubFault::Unspecified => None,
+        api::GithubFault::Refuse => Some(Fault::Refuse),
+        api::GithubFault::Slow => Some(Fault::Slow(slowness)),
+        api::GithubFault::Fail => Some(Fault::Fail),
+    };
+    Ok((call, fault))
+}

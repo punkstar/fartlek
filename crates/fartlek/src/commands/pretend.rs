@@ -49,9 +49,8 @@ pub async fn run(
             exit: Exit::CommandFailed,
             what: WHAT.to_owned(),
             why: "this daemon manages a real machine".to_owned(),
-            next: "Start a pretend machine with \
-                   `fartlek daemon run --simulate --dir <directory>`, and name its socket with \
-                   `--socket <directory>/daemon.sock`."
+            next: "Start a pretend machine with `fartlek daemon run --simulate`, which says how \
+                   to reach it."
                 .to_owned(),
         });
     }

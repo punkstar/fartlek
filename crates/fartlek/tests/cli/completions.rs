@@ -35,6 +35,7 @@ fn completions_work_in_bash() {
     };
     assert_eq!(complete("fartlek ver", 1), "version");
     assert_eq!(complete("fartlek version --js", 2), "--json");
+    assert_eq!(complete("fartlek pre", 1), "", "a hidden command");
 }
 
 #[test]

@@ -266,7 +266,7 @@ fn unreachable(case: &Case, socket: &Path, system: OperatingSystem) -> Failure {
             format!("it is not running: nothing answers at {socket}"),
             "That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to \
              reach this machine's own daemon, or start a pretend one with \
-             `fartlek daemon run --simulate --dir <directory>`."
+             `fartlek daemon run --simulate`."
                 .to_owned(),
         ),
         Case::RefusesThisUser => (

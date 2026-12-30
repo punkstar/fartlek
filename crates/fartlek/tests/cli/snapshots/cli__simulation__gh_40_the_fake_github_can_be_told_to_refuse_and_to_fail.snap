@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/simulation.rs
+expression: "daemon.run(&[\"whoami\"])"
+---
+$ fartlek whoami
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not ask GitHub who you are, because GitHub refused, with status 403.
+  Check that your token may do this.

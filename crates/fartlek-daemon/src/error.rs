@@ -42,8 +42,7 @@ impl fmt::Display for Error {
             Self::NotRoot => f.write_str(
                 "Could not start the daemon, because it was not started as root. It needs root \
                  to run each runner under its own account. Run `sudo fartlek daemon run`, or \
-                 try Fartlek on a pretend machine with \
-                 `fartlek daemon run --simulate --dir <directory>`.",
+                 try Fartlek on a pretend machine with `fartlek daemon run --simulate`.",
             ),
             Self::AlreadyRunning { holds, pid } => {
                 write!(

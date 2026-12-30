@@ -1,0 +1,264 @@
+//! Simulation mode, end to end (D-011, DMN-4, GH-40).
+
+use fartlek_api::simulation::v1::GithubFault;
+use insta::assert_snapshot;
+use rustix::process::Signal;
+
+use crate::harness::{ScriptedDaemon, SimulatedDaemon, fartlek};
+
+const WHO_AM_I: &str = "GET /user";
+
+#[test]
+fn dmn_4_one_command_makes_a_machine_says_how_to_reach_it_and_cleans_up() {
+    for signal in [Signal::INT, Signal::TERM] {
+        let parent = tempfile::tempdir().unwrap();
+        let daemon = SimulatedDaemon::start_without_dir(parent.path());
+        assert_eq!(daemon.dir().parent(), Some(parent.path()));
+
+        // The line it prints is run exactly as it is, by a shell that knows this program.
+        let said = daemon.stdout();
+        let line = said.lines().find(|line| line.contains("FARTLEK_SOCKET="));
+        let program = env!("CARGO_BIN_EXE_fartlek");
+        let line = format!("fartlek() {{ '{program}' \"$@\"; }}\n{}", line.unwrap());
+        let output = std::process::Command::new("sh")
+            .args(["-c", &line])
+            .output();
+        let output = output.unwrap();
+        let shown = String::from_utf8(output.stdout).unwrap();
+        assert!(output.status.success(), "{line}");
+        assert!(shown.contains("(simulated)"), "{shown}");
+
+        let ended = daemon.end(signal);
+        assert!(ended.status.success(), "{}", ended.log);
+        let left = std::fs::read_dir(parent.path()).unwrap().count();
+        assert_eq!(left, 0, "it left its directory behind");
+    }
+}
+
+#[test]
+fn dmn_4_a_directory_that_was_given_is_kept_and_used_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    let shown = daemon.run(&["pretend", "thing", "--step-time", "0"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    assert_eq!(daemon.end(Signal::TERM).stdout, "");
+
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    let shown = daemon.run(&["follow", "1"]);
+    assert_eq!(shown.code, 0, "{shown}");
+}
+
+/// The message a person gets where Fartlek does not work yet names a command. It has to be
+/// one that works.
+#[test]
+fn the_command_suggested_where_nothing_is_implemented_can_be_run() {
+    let shown = fartlek(&["version"]).run();
+    assert_eq!(shown.code, 3, "{shown}");
+    let mut words = shown.stderr.split('`');
+    let command = words.find(|words| words.starts_with("fartlek "));
+    let command: Vec<_> = command.expect("a command").split(' ').skip(1).collect();
+
+    let parent = tempfile::tempdir().unwrap();
+    SimulatedDaemon::start_without_dir_as(fartlek(&command), parent.path());
+}
+
+#[test]
+fn gh_40_a_client_of_a_simulated_daemon_uses_the_fake_github() {
+    let daemon = SimulatedDaemon::start();
+    assert_snapshot!(daemon.run(&["whoami"]));
+    let shown = daemon.run(&["whoami", "--json"]);
+    let me: serde_json::Value = serde_json::from_str(&shown.stdout).expect("one JSON document");
+    assert_eq!(me["login"], "pretend-person");
+}
+
+/// The fake refuses every token but its own, so this fails if the person's is sent.
+#[test]
+fn gh_40_the_person_s_own_token_and_proxy_are_not_used() {
+    let daemon = SimulatedDaemon::start();
+    let mut command = daemon.command(&["whoami", "--verbose"]);
+    for name in ["FARTLEK_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] {
+        command = command.env(name, "ghp_not_a_real_token");
+    }
+    for name in ["http_proxy", "HTTP_PROXY", "ALL_PROXY"] {
+        command = command.env(name, "http://127.0.0.1:9");
+    }
+    let shown = command.run();
+    assert_eq!(shown.code, 0, "{shown}");
+    assert!(!shown.stderr.contains("ghp_"), "{shown}");
+}
+
+#[tokio::test]
+async fn gh_40_the_fake_github_can_be_told_to_refuse_and_to_fail() {
+    let daemon = SimulatedDaemon::start();
+    daemon.break_github(WHO_AM_I, GithubFault::Refuse).await;
+    assert_snapshot!(daemon.run(&["whoami"]));
+    daemon.break_github(WHO_AM_I, GithubFault::Fail).await;
+    assert_eq!(daemon.run(&["whoami"]).code, 1);
+    daemon
+        .break_github(WHO_AM_I, GithubFault::Unspecified)
+        .await;
+    assert_eq!(daemon.run(&["whoami"]).code, 0);
+}
+
+#[test]
+fn a_real_daemon_is_not_asked_where_github_is() {
+    // It answers nothing but `GetInfo`, and says that it is not simulated.
+    let daemon = ScriptedDaemon::with_version(env!("CARGO_PKG_VERSION"));
+    let shown = fartlek(&["whoami"]).socket(&daemon.socket()).run();
+    assert_eq!(shown.code, 1);
+    assert!(shown.stderr.contains("cannot sign in to github.com yet"));
+}
+
+/// Watches every file and socket that a simulated daemon and its clients name, from the first
+/// moment to the last.
+#[cfg(target_os = "linux")]
+mod escape {
+    use std::path::{Component, Path};
+
+    use super::*;
+
+    /// What the C library, the Rust library and SQLite read of the system itself on Linux:
+    /// shared libraries, what the process may use, and random numbers. It says nothing about
+    /// the machine's people or their files, and may only be read.
+    const SYSTEM: [&str; 9] = [
+        "/lib/",
+        "/lib64/",
+        "/usr/lib/",
+        "/usr/local/lib/",
+        "/etc/ld.so.",
+        "/proc/self/",
+        "/sys/fs/cgroup/",
+        "/dev/urandom",
+        "/proc/sys/vm/overcommit_memory",
+    ];
+
+    const LOOKS: [&str; 4] = ["stat", "lstat", "statx", "newfstatat"];
+    const READS: [&str; 4] = ["open", "openat", "access", "readlink"];
+    const WRITES: [&str; 4] = ["O_WRONLY", "O_RDWR", "O_CREAT", "W_OK"];
+
+    /// Says what is wrong with one line of a trace, if anything is.
+    fn complaint(line: &str, dir: &Path) -> Option<&'static str> {
+        // A process id comes first. Lines about signals and exits have no bracket after a name.
+        let (process, call) = line.split_once(' ')?;
+        let (name, arguments) = call.trim_start().split_once('(')?;
+        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return None;
+        }
+        if ["socket", "socketpair", "connect", "bind"].contains(&name)
+            && !(arguments.contains("AF_UNIX") || arguments.contains("AF_LOCAL"))
+        {
+            return Some("it uses a network");
+        }
+        let program = env!("CARGO_BIN_EXE_fartlek");
+        let mut parts = arguments.split('"');
+        while let (Some(before), Some(path)) = (parts.next(), parts.next()) {
+            if name == "execve" {
+                return (path != program).then_some("it runs a program");
+            }
+            // A path may be relative to an open directory, which strace names before it.
+            let base = before.rsplit_once('<').map(|(_, rest)| rest);
+            let base = base
+                .and_then(|rest| rest.split_once('>'))
+                .map(|(base, _)| base);
+            let path = Path::new(base.unwrap_or("")).join(path);
+            let climbs = path.components().any(|part| part == Component::ParentDir);
+            if path.starts_with(dir) && !climbs {
+                continue;
+            }
+            // SQLite makes sure that no directory above its file is a link.
+            if dir.starts_with(&path) && LOOKS.contains(&name) {
+                continue;
+            }
+            let own = Path::new("/proc").join(process);
+            let path = path.to_string_lossy();
+            let system = SYSTEM.iter().any(|system| path.starts_with(system));
+            if !system && !Path::new(&*path).starts_with(own) {
+                return Some("it names something outside its directory");
+            }
+            let writes = WRITES.iter().any(|flag| arguments.contains(flag));
+            if writes || !(READS.contains(&name) || LOOKS.contains(&name)) {
+                return Some("it changes something outside its directory");
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn the_test_itself_would_notice() {
+        let complains =
+            |call: &str| complaint(&format!("12 {call}"), Path::new("/tmp/a")).is_some();
+        for wrong in [
+            r#"openat(AT_FDCWD</root>, "/etc/passwd", O_RDONLY|O_CLOEXEC) = 3</etc/passwd>"#,
+            r#"openat(AT_FDCWD</root>, "file", O_RDONLY) = 3"#,
+            r#"openat(AT_FDCWD</root>, "/tmp/a/../b", O_RDONLY) = 3"#,
+            r#"openat(AT_FDCWD</root>, "/usr/lib/x", O_RDWR|O_CREAT) = 3"#,
+            r#"openat(AT_FDCWD</root>, "/tmp", O_RDONLY|O_DIRECTORY) = 3"#,
+            r#"rename("/tmp/a/x", "/tmp/b") = 0"#,
+            r#"unlink("/usr/lib/x") = 0"#,
+            r#"execve("/bin/sh", ["sh"], 0x7ffd /* 1 var */) = 0"#,
+            r#"socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3"#,
+            r#"connect(3<socket:[1]>, {sa_family=AF_UNIX, sun_path="/run/nscd/socket"}, 110) = 0"#,
+        ] {
+            assert!(complains(wrong), "{wrong}");
+        }
+        for right in [
+            r#"openat(AT_FDCWD</root>, "/tmp/a/file", O_RDWR|O_CREAT) = 3"#,
+            r#"unlinkat(3</tmp/a/state>, "store.db", 0) = 0"#,
+            r#"openat(AT_FDCWD</root>, "/usr/lib/libc.so.6", O_RDONLY) = 3"#,
+            r#"bind(3<socket:[1]>, {sa_family=AF_UNIX, sun_path="/tmp/a/daemon.sock"}, 20) = 0"#,
+            r#"newfstatat(AT_FDCWD</root>, "/tmp", {st_mode=S_IFDIR|0777}, 0) = 0"#,
+            "+++ exited with 0 +++",
+        ] {
+            assert!(!complains(right), "{right}");
+        }
+    }
+
+    #[test]
+    fn dmn_4_nothing_outside_its_directory_is_read_or_written_and_no_network_is_used() {
+        assert!(
+            Path::new("/usr/bin/strace").exists(),
+            "This test needs strace. Install it with `sudo apt-get install strace`."
+        );
+        let traces = tempfile::tempdir().unwrap();
+        let trace = |number: usize| traces.path().join(number.to_string());
+        let parent = tempfile::tempdir().unwrap();
+
+        let daemon = fartlek(&["daemon", "run", "--simulate"]).traced(&trace(0));
+        let daemon = SimulatedDaemon::start_without_dir_as(daemon, parent.path());
+        let dir = daemon.dir().to_owned();
+        let fails = [
+            "pretend",
+            "thing",
+            "--step-time",
+            "0",
+            "--fail-at",
+            "finish",
+        ];
+        let commands: [(&[&str], i32); 5] = [
+            (&["version"], 0),
+            (&["whoami"], 0),
+            (&["pretend", "thing", "--step-time", "0"], 0),
+            (&fails, 1),
+            (&["follow", "1"], 0),
+        ];
+        let count = commands.len();
+        for (number, (command, code)) in commands.into_iter().enumerate() {
+            let shown = daemon.command(command).traced(&trace(number + 1)).run();
+            assert_eq!(shown.code, code, "{shown}");
+        }
+        assert!(daemon.end(Signal::TERM).status.success());
+
+        for number in 0..=count {
+            let trace = std::fs::read_to_string(trace(number)).unwrap();
+            // It did see what they do.
+            let socket = dir.join("daemon.sock");
+            assert!(trace.contains(&*socket.to_string_lossy()), "{trace}");
+            let wrong: Vec<_> = trace
+                .lines()
+                .filter_map(|line| complaint(line, &dir).map(|why| format!("{why}: {line}")))
+                .collect();
+            assert!(wrong.is_empty(), "command {number}:\n{}", wrong.join("\n"));
+        }
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+    }
+}
