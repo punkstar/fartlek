@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "without_starts(daemon.run(&[\"restart\", \"web\", \"--timeout\", \"0s\"]))"
+---
+$ fartlek restart web --timeout 0s
+exit code 7
+--- standard output: nothing
+--- standard error
+Operation 4: restart the runner web
+  ✗ Wait for its job to end (failed, undone)
+error: Could not restart the runner web, because it is running a job.
+  It goes on running. To cancel the job and stop it at once, run `fartlek stop web --now`.

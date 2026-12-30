@@ -114,8 +114,8 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::NoSuchRunner
         | Reason::NoSuchAccount
         | Reason::NoSuchUser => Exit::NoSuchThing,
-        // The only refusal that a flag overrides.
-        Reason::UserIsAdministrator => Exit::Refused,
+        // The ones that a flag overrides: for a runner that still runs a job, that is `--now`.
+        Reason::UserIsAdministrator | Reason::TimedOut => Exit::Refused,
         Reason::DaemonStopping => Exit::DaemonUnreachable,
         Reason::Unspecified
         | Reason::OperationInProgress
@@ -124,6 +124,7 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::OutcomeUnknown
         | Reason::SecretLost
         | Reason::UnknownOperation
+        | Reason::Replaced
         | Reason::FellBehind
         | Reason::AccountInUse
         | Reason::UserIsRoot
@@ -362,6 +363,7 @@ mod tests {
         assert_eq!(exit(Reason::NoSuchOperation.into()), Exit::NoSuchThing);
         assert_eq!(exit(Reason::DaemonStopping.into()), Exit::DaemonUnreachable);
         assert_eq!(exit(Reason::UserIsAdministrator.into()), Exit::Refused);
+        assert_eq!(exit(Reason::TimedOut.into()), Exit::Refused);
         assert_eq!(exit(Reason::UserIsRoot.into()), Exit::CommandFailed);
         assert_eq!(exit(Reason::SecretLost.into()), Exit::CommandFailed);
         assert_eq!(exit(9_999), Exit::CommandFailed, "from a newer daemon");

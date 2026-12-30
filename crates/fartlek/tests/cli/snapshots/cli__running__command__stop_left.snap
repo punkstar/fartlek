@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: without_starts(left)
+---
+$ fartlek stop web
+exit code 130
+--- standard output: nothing
+--- standard error
+Operation 3: stop the runner web
+error: Could not follow operation 3 to its end, because you stopped following it.
+  The operation itself was not cancelled and goes on. See it again with `fartlek follow 3`.

@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "without_starts(daemon.run(&[\"follow\", \"3\"]))"
+---
+$ fartlek follow 3
+exit code 1
+--- standard output: nothing
+--- standard error
+Operation 3: stop the runner web
+  ✗ Wait for its job to end (failed, undone)
+error: Could not stop the runner web, because while it waited for the runner's job to end, somebody asked for the runner to be stopped at once.
+  To see how the runner is now, run `fartlek status web`.

@@ -18,6 +18,7 @@ use fartlek_core::runner::log::{FILES, LARGEST_FILE, Position};
 use fartlek_core::runner::{Hearing, Job, News, Output, Runner, RunnerName};
 use fartlek_store::Heard;
 
+use crate::draining::Drains;
 use crate::logs::{self, AT_ONCE, Next, Reader, piece};
 use crate::operations::Operations;
 use crate::runners::Runners;
@@ -42,6 +43,7 @@ pub struct Listener(Arc<Inner>);
 
 struct Inner {
     runners: Runners,
+    drains: Drains,
     storage_root: PathBuf,
     ears: Mutex<HashMap<RunnerName, Arc<Ear>>>,
 }
@@ -89,9 +91,15 @@ impl Listener {
     pub fn new(runners: Runners, storage_root: PathBuf) -> Self {
         Self(Arc::new(Inner {
             runners,
+            drains: Drains::default(),
             storage_root,
             ears: Mutex::default(),
         }))
+    }
+
+    /// The runners that are being drained, for which a job is one more to wait for.
+    pub fn drains(&self) -> &Drains {
+        &self.0.drains
     }
 
     /// A runner's log, which may not have begun.
@@ -119,11 +127,12 @@ impl Listener {
         }
     }
 
-    /// Takes in what a runner has printed.
-    pub async fn listen(&self, name: &RunnerName) {
+    /// Takes in what a runner has printed. Returns `false` if there is more, which will be heard the
+    /// next time.
+    pub async fn listen(&self, name: &RunnerName) -> bool {
         let ear = self.ear(name);
         let mut heeding = ear.lock().await;
-        self.catch_up(name, &mut heeding, TURNS).await;
+        self.catch_up(name, &mut heeding, TURNS).await
     }
 
     /// Takes in that a runner has no process any more, after the last that it printed. So its job
@@ -147,15 +156,23 @@ impl Listener {
         }
     }
 
-    async fn catch_up(&self, name: &RunnerName, heeding: &mut Heeding, turns: usize) {
+    async fn catch_up(&self, name: &RunnerName, heeding: &mut Heeding, turns: usize) -> bool {
+        let mut all = false;
         for _ in 0..turns {
             match self.listen_once(name, heeding).await {
                 Ok(true) => {}
-                Ok(false) => break,
-                Err(deaf) => return complain(name, heeding, &deaf),
+                Ok(false) => {
+                    all = true;
+                    break;
+                }
+                Err(deaf) => {
+                    complain(name, heeding, &deaf);
+                    return true;
+                }
             }
         }
         heeding.complained = false;
+        all
     }
 
     /// Reads a limited part of the log, and stores what came of it. Returns whether there is more.
@@ -174,7 +191,10 @@ impl Listener {
         if news.since.is_some() || news.printed && is_first {
             let job = place.hearing.job().cloned();
             let change = |runner: &mut Runner| match news.since {
-                Some(since) => runner.does(job.as_ref().map(|job| &*job.name), since),
+                Some(since) => {
+                    let draining = self.0.drains.has(name);
+                    runner.does(job.as_ref().map(|job| &*job.name), since, draining);
+                }
                 None => runner.has_printed(),
             };
             self.store(name, change, news.ended, &place).await?;
@@ -296,4 +316,4 @@ fn complain(name: &RunnerName, heeding: &mut Heeding, deaf: &Deaf) {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

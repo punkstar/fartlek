@@ -9,18 +9,20 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fartlek_core::Secret;
 use fartlek_core::operation::{Failure, Plan, Reason, RequestedBy, StepPlan, Subject, SubjectKind};
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::log::LOG_IN;
 use fartlek_core::runner::{
-    Blocked, Deaths, Failed, Rec, Runner, RunnerName, State, environment, service_environment,
+    Blocked, Deaths, Failed, Rec, Runner, RunnerName, State, drain_timed_out, environment,
+    service_environment,
 };
 use fartlek_platform::{
     Environment, Error, Platform, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User,
 };
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use crate::accounts::{Unusable, usable_user};
@@ -30,12 +32,17 @@ use crate::operations::{Kinds, Operations, Work};
 use crate::problem::Problem;
 use crate::runners::Runners;
 
+const DRAIN: &str = "drain";
 const START: &str = "start";
 const STOP: &str = "stop";
 
 /// How often the daemon looks after the runners. It is less than the service manager waits before
 /// it starts one again, so a runner that keeps dying is found while it is dead.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
+
+/// How long someone who cannot wait waits for a drain to make room. It does nothing but store that it
+/// has ended.
+const MAKING_ROOM: Duration = Duration::from_secs(5);
 
 /// The runners' services. Clones are the same ones.
 #[derive(Clone)]
@@ -98,18 +105,22 @@ impl Services {
     }
 
     pub fn kinds(&self) -> Kinds {
-        let kind = |change: Change| {
+        let kind = |kind: &'static str| {
             let this = self.clone();
             let restore = move |request: &str| {
-                let name = RunnerName::parse(request).ok()?;
+                let (name, change) = Change::read(kind, request)?;
                 Some(Arc::new(this.changing(name, change)) as Arc<dyn Work>)
             };
-            (change.kind(), Box::new(restore) as _)
+            (kind, Box::new(restore) as _)
         };
-        Kinds::from([kind(Change::Start), kind(Change::Stop)])
+        Kinds::from(KINDS.map(kind))
     }
 
-    /// Starts the operation that starts or stops a runner.
+    /// Starts the operation that starts or stops a runner, or both.
+    ///
+    /// While a runner is drained, that is the operation in progress on it, and nothing else can be
+    /// (DMN-41). Only what is to happen at once does not wait for a wait: the drain ends first, and
+    /// its operation with it (RUN-51).
     pub async fn change(
         &self,
         operations: &Operations,
@@ -119,6 +130,17 @@ impl Services {
     ) -> Result<u64, Problem> {
         let runner = self.0.runners.hub().runner(name);
         let runner = runner.ok_or(Problem::NoSuchRunner)?;
+        let cannot_wait = matches!(change, Change::Stop(When::Now) | Change::Restart(When::Now));
+        if cannot_wait && self.0.listener.drains().replace(runner.name()) {
+            let subject = subject(runner.name());
+            let made_room = async {
+                while !operations.claims().is_free(&subject) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            // If it does not, whoever has the claim is named below.
+            let _ = tokio::time::timeout(MAKING_ROOM, made_room).await;
+        }
         let work = Arc::new(self.changing(runner.name().clone(), change));
         let this = self.clone();
         // Asked once nothing else can be changing it.
@@ -210,6 +232,57 @@ impl Services {
     pub async fn stop(&self, name: &RunnerName) -> Result<(), Failure> {
         self.remove(name).await?;
         self.save(name, Runner::stopped).await
+    }
+
+    /// Returns once a runner runs no job, as far as anyone can tell at that moment, so that it can be
+    /// stopped (RUN-50). It fails if that takes too long (RUN-51), or if somebody cannot wait.
+    ///
+    /// A job that comes right after another is waited for as well (RUN-52): the last thing this does
+    /// is to look for one. What nobody can see is a job that GitHub has sent and that the runner has
+    /// not printed yet.
+    async fn drain(&self, name: &RunnerName, wait: Wait) -> Result<(), Failure> {
+        let listener = &self.0.listener;
+        // From now on a job that starts makes it draining.
+        let mut drain = listener.drains().begin(name);
+        loop {
+            let heard_all = listener.listen(name).await;
+            let runner = self.runner(name)?;
+            if heard_all && runner.state().job().is_none() {
+                return Ok(());
+            }
+            if matches!(runner.state(), State::Busy { .. }) {
+                self.save(name, |runner, now| runner.drains(true, now))
+                    .await?;
+            }
+            if drain.looks_at_service() && !self.may_run_a_job(name).await? {
+                return Ok(());
+            }
+            let rest = wait.until.duration_since(SystemTime::now());
+            let rest = rest.unwrap_or_default();
+            if rest.is_zero() {
+                return Err(drain_timed_out(name, wait.limit));
+            }
+            if !drain.goes_on(rest).await {
+                return Err(Failure {
+                    reason: Reason::Replaced,
+                    why: "while it waited for the runner's job to end, somebody asked for the \
+                          runner to be stopped at once"
+                        .to_owned(),
+                    next: format!("To see how the runner is now, run `fartlek status {name}`."),
+                });
+            }
+        }
+    }
+
+    /// Whether a runner has a service that has not been stopped. Without one it runs no job, whatever
+    /// it said last.
+    async fn may_run_a_job(&self, name: &RunnerName) -> Result<bool, Failure> {
+        let service = service_name(name)?;
+        Ok(match self.0.platform.supervisor.inspect(&service).await {
+            Ok(status) => status.is_some_and(|status| status.state != ServiceState::Stopped),
+            // It may take hours, and this is asked again.
+            Err(_) => true,
+        })
     }
 
     /// The runner's own directory.
@@ -449,15 +522,109 @@ fn failed(what: &str, error: &Error) -> Failure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     Start,
-    Stop,
+    Stop(When),
+    /// Stop it and then start it (RUN-54).
+    Restart(When),
+}
+
+/// When a runner is stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    /// Whatever it does. Its job is cancelled.
+    Now,
+    AfterItsJob(Wait),
+}
+
+/// How long to wait for a job to end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wait {
+    /// It is a moment, so that a daemon that goes on with it does not begin to wait again.
+    until: SystemTime,
+    /// How long that was from the start, to be told to a person.
+    limit: Duration,
+}
+
+impl Wait {
+    pub fn starting_now(limit: Duration) -> Self {
+        Self {
+            until: SystemTime::now() + limit,
+            limit,
+        }
+    }
+}
+
+/// The kinds of these operations. They are stored, so they never change.
+const START_RUNNER: &str = "start-runner";
+const STOP_RUNNER: &str = "stop-runner";
+const DRAIN_RUNNER: &str = "drain-runner";
+const RESTART_RUNNER: &str = "restart-runner";
+const KINDS: [&str; 4] = [START_RUNNER, STOP_RUNNER, DRAIN_RUNNER, RESTART_RUNNER];
+
+/// What is stored of an operation that may wait. One that never does is only the runner's name.
+#[derive(Serialize, Deserialize)]
+struct Request {
+    name: String,
+    /// In milliseconds since 1970. `None` if it does not wait.
+    until: Option<u64>,
+    #[serde(default)]
+    limit_milliseconds: u64,
 }
 
 impl Change {
-    /// The operation's kind. It is stored, so it never changes.
     fn kind(self) -> &'static str {
         match self {
-            Self::Start => "start-runner",
-            Self::Stop => "stop-runner",
+            Self::Start => START_RUNNER,
+            Self::Stop(When::Now) => STOP_RUNNER,
+            Self::Stop(When::AfterItsJob(_)) => DRAIN_RUNNER,
+            Self::Restart(_) => RESTART_RUNNER,
+        }
+    }
+
+    fn wait(self) -> Option<Wait> {
+        match self {
+            Self::Stop(When::AfterItsJob(wait)) | Self::Restart(When::AfterItsJob(wait)) => {
+                Some(wait)
+            }
+            _ => None,
+        }
+    }
+
+    fn request(self, name: &RunnerName) -> String {
+        if let Self::Start | Self::Stop(When::Now) = self {
+            return name.to_string();
+        }
+        let wait = self.wait();
+        let milliseconds = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+        let request = Request {
+            name: name.to_string(),
+            until: wait.map(|wait| logs::milliseconds(wait.until)),
+            limit_milliseconds: wait.map_or(0, |wait| milliseconds(wait.limit)),
+        };
+        // Text and numbers always become JSON.
+        serde_json::to_string(&request).unwrap_or_default()
+    }
+
+    /// `None` if it makes no sense.
+    fn read(kind: &str, request: &str) -> Option<(RunnerName, Self)> {
+        let simple = |change| Some((RunnerName::parse(request).ok()?, change));
+        match kind {
+            START_RUNNER => return simple(Self::Start),
+            STOP_RUNNER => return simple(Self::Stop(When::Now)),
+            _ => {}
+        }
+        let request: Request = serde_json::from_str(request).ok()?;
+        let when = match request.until {
+            None => When::Now,
+            Some(until) => When::AfterItsJob(Wait {
+                until: UNIX_EPOCH.checked_add(Duration::from_millis(until))?,
+                limit: Duration::from_millis(request.limit_milliseconds),
+            }),
+        };
+        let name = RunnerName::parse(&request.name).ok()?;
+        match kind {
+            DRAIN_RUNNER => Some((name, Self::Stop(when))),
+            RESTART_RUNNER => Some((name, Self::Restart(when))),
+            _ => None,
         }
     }
 }
@@ -472,37 +639,78 @@ struct Changing {
 #[tonic::async_trait]
 impl Work for Changing {
     fn plan(&self) -> Plan {
-        let (name, title, verb) = match self.change {
-            Change::Start => (START, "Start its service", "start"),
-            Change::Stop => (STOP, "Stop its service", "stop"),
+        let step = |name, title: &str, can_undo| StepPlan {
+            name,
+            title: title.to_owned(),
+            needs_secret: false,
+            can_undo,
+            settles: false,
+        };
+        let drain = || step(DRAIN, "Wait for its job to end", true);
+        // One that could not be stopped is left running, as it was.
+        let stop = || step(STOP, "Stop its service", false);
+        let start = || step(START, "Start its service", true);
+        let mut steps = vec![];
+        steps.extend(self.change.wait().map(|_| drain()));
+        let verb = match self.change {
+            Change::Start => {
+                steps.push(start());
+                "start"
+            }
+            Change::Stop(_) => {
+                steps.push(stop());
+                "stop"
+            }
+            Change::Restart(_) => {
+                // One that cannot be started again stays stopped.
+                let stop = StepPlan {
+                    settles: true,
+                    ..stop()
+                };
+                steps.extend([stop, start()]);
+                "restart"
+            }
         };
         Plan {
             kind: self.change.kind(),
-            request: self.name.to_string(),
+            request: self.change.request(&self.name),
             what: format!("{verb} the runner {}", self.name),
             subject: subject(&self.name),
-            steps: vec![StepPlan {
-                name,
-                title: title.to_owned(),
-                needs_secret: false,
-                // One that could not be stopped is left running, as it was.
-                can_undo: self.change == Change::Start,
-                settles: false,
-            }],
+            steps,
         }
     }
 
-    async fn run(&self, _step: &str, _secret: Option<&Secret>) -> Result<(), Failure> {
-        match self.change {
-            Change::Start => self.services.start(&self.name).await,
-            Change::Stop => self.services.stop(&self.name).await,
+    async fn run(&self, step: &str, _secret: Option<&Secret>) -> Result<(), Failure> {
+        let (services, name) = (&self.services, &self.name);
+        match (step, self.change.wait()) {
+            (START, _) => services.start(name).await,
+            (DRAIN, Some(wait)) => services.drain(name, wait).await,
+            (STOP, wait) => {
+                // Another job may have come since the last one ended, or since the daemon that saw
+                // that is gone (RUN-52).
+                if let Some(wait) = wait {
+                    services.drain(name, wait).await?;
+                }
+                services.stop(name).await
+            }
+            _ => Err(Failure {
+                reason: Reason::Internal,
+                why: format!("there is no step {step}"),
+                next: "Run the command again.".to_owned(),
+            }),
         }
     }
 
-    /// Only of a start. The runner's record says what it was before.
-    async fn undo(&self, _step: &str, _because: &Failure) -> Result<(), String> {
+    /// The runner's record says what it was before.
+    async fn undo(&self, step: &str, _because: &Failure) -> Result<(), String> {
         let runner = self.services.runner(&self.name);
         let runner = runner.map_err(|failure| failure.why)?;
+        if step == DRAIN {
+            let saved = self
+                .services
+                .save(&self.name, |runner, now| runner.drains(false, now));
+            return saved.await.map_err(|failure| failure.why);
+        }
         if runner.state().rec() == Rec::Running {
             // It was running before, or it is now, and what failed came after that.
             return Ok(());
@@ -513,4 +721,4 @@ impl Work for Changing {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

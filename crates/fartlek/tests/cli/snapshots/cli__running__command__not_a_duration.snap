@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "daemon.run(&[\"stop\", \"web\", \"--timeout\", \"1\"])"
+---
+$ fartlek stop web --timeout 1
+exit code 2
+--- standard output: nothing
+--- standard error
+error: invalid value '1' for '--timeout <DURATION>': write a duration such as `90s` or `1h30m`
+
+For more information, try '--help'.

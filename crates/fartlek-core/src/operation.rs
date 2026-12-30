@@ -76,16 +76,22 @@ pub enum Reason {
     SecretLost,
     /// This daemon does not know the operation, so it can neither finish nor undo it.
     UnknownOperation,
+    /// It waited for as long as it was allowed to.
+    TimedOut,
+    /// While it waited, somebody asked for something that cannot wait.
+    Replaced,
     /// The daemon itself is wrong or broken.
     Internal,
 }
 
 impl Reason {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::StepFailed,
         Self::OutcomeUnknown,
         Self::SecretLost,
         Self::UnknownOperation,
+        Self::TimedOut,
+        Self::Replaced,
         Self::Internal,
     ];
 
@@ -96,6 +102,8 @@ impl Reason {
             Self::OutcomeUnknown => "outcome-unknown",
             Self::SecretLost => "secret-lost",
             Self::UnknownOperation => "unknown-operation",
+            Self::TimedOut => "timed-out",
+            Self::Replaced => "replaced",
             Self::Internal => "internal",
         }
     }

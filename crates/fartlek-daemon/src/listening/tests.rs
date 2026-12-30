@@ -11,14 +11,14 @@ use crate::adding::tests::{Daemon, Machine, machine, web};
 use crate::logs::Writer;
 
 /// Two runners would not show more: each has a log and an ear of its own.
-struct Heard {
-    machine: Machine,
-    daemon: Daemon,
-    writer: Writer,
+pub struct Heard {
+    pub machine: Machine,
+    pub daemon: Daemon,
+    pub writer: Writer,
 }
 
 /// A runner that was started, and has printed nothing.
-async fn heard() -> Heard {
+pub async fn heard() -> Heard {
     let machine = Machine {
         run: Run::Running,
         ..machine().await
@@ -37,42 +37,42 @@ fn log(machine: &Machine) -> PathBuf {
     machine.dir.path().join("data/logs/web")
 }
 
-fn line(text: &str) -> String {
+pub fn line(text: &str) -> String {
     format!("2026-12-29 17:18:00Z: {text}\n")
 }
 
-fn started(job: &str) -> String {
+pub fn started(job: &str) -> String {
     line(&format!("Running job: {job}"))
 }
 
-fn ended(job: &str) -> String {
+pub fn ended(job: &str) -> String {
     line(&format!("Job {job} completed with result: Succeeded"))
 }
 
-fn busy(job: &str) -> State {
+pub fn busy(job: &str) -> State {
     State::Busy {
         job: job.to_owned(),
     }
 }
 
 impl Heard {
-    fn print(&mut self, text: impl AsRef<[u8]>) {
+    pub fn print(&mut self, text: impl AsRef<[u8]>) {
         self.writer.take(text.as_ref(), SystemTime::now());
     }
 
-    async fn listen(&self) -> State {
+    pub async fn listen(&self) -> State {
         self.daemon.services.listener().listen_to_all().await;
         self.daemon.runner().state().clone()
     }
 
     /// Prints something and listens to it.
-    async fn hear(&mut self, text: impl AsRef<[u8]>) -> State {
+    pub async fn hear(&mut self, text: impl AsRef<[u8]>) -> State {
         self.print(text);
         self.listen().await
     }
 
     /// Kills the daemon, lets the runner print this, and starts the next daemon.
-    async fn meanwhile(mut self, text: impl AsRef<[u8]>) -> Self {
+    pub async fn meanwhile(mut self, text: impl AsRef<[u8]>) -> Self {
         self.daemon.die().await;
         self.writer.take(text.as_ref(), SystemTime::now());
         Self {
@@ -82,7 +82,7 @@ impl Heard {
     }
 
     /// The jobs in the store, oldest first, and how each ended.
-    async fn jobs(&self) -> Vec<(String, Option<JobResult>)> {
+    pub async fn jobs(&self) -> Vec<(String, Option<JobResult>)> {
         let store = Store::open(self.machine.dir.path()).await.unwrap();
         let jobs = store.jobs(JobsWanted::default(), None, 1000).await.unwrap();
         let result = |job: &Job| job.ended.map(|ended| ended.result);

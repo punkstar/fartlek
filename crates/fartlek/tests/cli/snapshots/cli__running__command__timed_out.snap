@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: without_starts(timed_out)
+---
+$ fartlek stop web --timeout 1s
+exit code 7
+--- standard output: nothing
+--- standard error
+Operation 3: stop the runner web
+  ✗ Wait for its job to end (failed, undone)
+error: Could not stop the runner web, because it was still running a job after 1s.
+  It goes on running. To cancel the job and stop it at once, run `fartlek stop web --now`.

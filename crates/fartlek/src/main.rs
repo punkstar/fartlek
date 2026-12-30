@@ -33,7 +33,7 @@ use commands::jobs::{self, JobsArgs};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
 use commands::pretend::{self, PretendArgs};
-use commands::running::{self as start_stop, StartArgs, StopArgs};
+use commands::running::{self as start_stop, RestartArgs, StartArgs, StopArgs};
 use commands::status::{self, StatusArgs};
 use commands::version::{self, VersionArgs};
 use failure::{Exit, Failure};
@@ -61,8 +61,10 @@ enum Command {
     Status(StatusArgs),
     /// Start runners, now and whenever this machine starts.
     Start(StartArgs),
-    /// Stop runners.
+    /// Stop runners after their current jobs, or at once.
     Stop(StopArgs),
+    /// Stop runners after their current jobs, or at once, and start them again.
+    Restart(RestartArgs),
     /// Print a runner's log.
     Logs(LogsArgs),
     /// Show the jobs that runners have run.
@@ -234,6 +236,11 @@ fn main() -> ExitCode {
             args,
         )),
         Some(Command::Stop(args)) => wait_for(start_stop::stop(
+            &output,
+            cli.global.socket.as_deref(),
+            args,
+        )),
+        Some(Command::Restart(args)) => wait_for(start_stop::restart(
             &output,
             cli.global.socket.as_deref(),
             args,

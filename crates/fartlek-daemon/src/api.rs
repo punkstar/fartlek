@@ -192,6 +192,8 @@ fn error(what: &str, failure: &Failure) -> api::Error {
         Reason::OutcomeUnknown => api::Reason::OutcomeUnknown,
         Reason::SecretLost => api::Reason::SecretLost,
         Reason::UnknownOperation => api::Reason::UnknownOperation,
+        Reason::TimedOut => api::Reason::TimedOut,
+        Reason::Replaced => api::Reason::Replaced,
         Reason::Internal => api::Reason::Internal,
     };
     api::Error {

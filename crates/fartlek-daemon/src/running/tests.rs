@@ -2,7 +2,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use fartlek_core::operation::{Operation, OperationState};
 use fartlek_core::runner::{EnvName, Run};
-use fartlek_platform::fake::When;
+use fartlek_platform::fake::When as At;
 use fartlek_platform::{ProcessIds, RESTART_DELAY};
 
 use super::*;
@@ -11,6 +11,25 @@ use crate::adding::tests::{Daemon, Machine, machine, nick, web};
 
 /// How often a runner that dies at once is started before it is given up on.
 const TOO_OFTEN: u32 = 5;
+
+const STOP_NOW: Change = Change::Stop(When::Now);
+
+/// Every change that there is.
+fn changes() -> [Change; 5] {
+    let when = [When::Now, after_job(Duration::from_secs(3600))];
+    let [now, later] = when;
+    [
+        Change::Start,
+        Change::Stop(now),
+        Change::Stop(later),
+        Change::Restart(now),
+        Change::Restart(later),
+    ]
+}
+
+pub fn after_job(limit: Duration) -> When {
+    When::AfterItsJob(Wait::starting_now(limit))
+}
 
 async fn machine_with_runner(run: Run) -> (Machine, Daemon) {
     let machine = Machine {
@@ -24,13 +43,13 @@ async fn machine_with_runner(run: Run) -> (Machine, Daemon) {
 }
 
 impl Daemon {
-    async fn change(&self, change: Change) -> Result<u64, Problem> {
+    pub async fn change(&self, change: Change) -> Result<u64, Problem> {
         self.services
             .change(&self.operations, "web", change, nick())
             .await
     }
 
-    async fn change_and_wait(&self, change: Change) -> Operation {
+    pub async fn change_and_wait(&self, change: Change) -> Operation {
         let id = self.change(change).await.unwrap();
         self.end(id).await
     }
@@ -47,7 +66,7 @@ impl Daemon {
     }
 
     pub async fn stop_now(&self) {
-        let ended = self.change_and_wait(Change::Stop).await;
+        let ended = self.change_and_wait(STOP_NOW).await;
         assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
     }
 
@@ -57,7 +76,7 @@ impl Daemon {
     }
 
     /// Records a runner as it is here.
-    async fn put(&self, runner: Runner) {
+    pub async fn put(&self, runner: Runner) {
         let name = runner.name().clone();
         let runners = &self.services.0.runners;
         runners.change(&name, |now| *now = runner).await.unwrap();
@@ -69,7 +88,7 @@ impl Daemon {
 }
 
 fn runs_after(change: Change) -> bool {
-    change == Change::Start
+    !matches!(change, Change::Stop(_))
 }
 
 /// What has to hold once nothing is being done to a runner, whatever went wrong: it has a
@@ -139,7 +158,7 @@ async fn run_70_a_log_is_the_account_s_to_write_in_a_directory_that_is_not() {
         fs::write(file, "a line").unwrap();
     }
     fs::write(log.join("service.log"), "from before").unwrap();
-    daemon.change_and_wait(Change::Stop).await;
+    daemon.change_and_wait(STOP_NOW).await;
     daemon.change_and_wait(Change::Start).await;
     // The log goes on, and what the service manager wrote begins again.
     assert_eq!(files().count(), 5);
@@ -163,7 +182,7 @@ async fn run_3_a_changed_variable_is_there_after_the_next_start() {
     let again = daemon.change_and_wait(Change::Start).await;
     assert_eq!(again.state, OperationState::Succeeded);
     assert_eq!(value(), "1");
-    daemon.change_and_wait(Change::Stop).await;
+    daemon.change_and_wait(STOP_NOW).await;
     daemon.change_and_wait(Change::Start).await;
     assert_eq!(value(), "2");
 }
@@ -172,7 +191,7 @@ async fn run_3_a_changed_variable_is_there_after_the_next_start() {
 async fn run_44_starting_and_stopping_twice_is_the_same_as_once() {
     let (machine, daemon) = machine_with_runner(Run::Stopped).await;
     check_rest(&machine, &daemon, "added").await;
-    for change in [Change::Start, Change::Stop] {
+    for change in changes() {
         for time in 1..=2 {
             let ended = daemon.change_and_wait(change).await;
             assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
@@ -185,22 +204,24 @@ async fn run_44_starting_and_stopping_twice_is_the_same_as_once() {
 /// Fails every call that starting and stopping make of the operating system.
 #[tokio::test]
 async fn run_44_whichever_call_fails_a_runner_is_as_it_was_or_as_it_should_be() {
-    for change in [Change::Start, Change::Stop] {
-        for when in [When::Before, When::After] {
+    for change in changes() {
+        for when in [At::Before, At::After] {
             let mut failures = 0;
             for calls in 0.. {
                 let how = format!("{change:?}, {when:?} call {calls}");
                 let before = match change {
                     Change::Start => Run::Stopped,
-                    Change::Stop => Run::Running,
+                    Change::Stop(_) | Change::Restart(_) => Run::Running,
                 };
                 let (machine, daemon) = machine_with_runner(before).await;
                 machine.fake.fail_after_calls(calls, when);
                 let ended = daemon.change_and_wait(change).await;
                 let worked = ended.state == OperationState::Succeeded;
                 assert_eq!(worked, machine.fake.forget_countdown(), "{how}: {ended:?}");
-                assert_eq!(daemon.runner().settings.run == before, !worked, "{how}");
-                if change == Change::Stop && !worked {
+                if !matches!(change, Change::Restart(_)) {
+                    assert_eq!(daemon.runner().settings.run == before, !worked, "{how}");
+                }
+                if change != Change::Start && !worked {
                     // Nobody knows whether it took effect. The runner is meant to run, so the
                     // next look sees to that.
                     daemon.look().await;
@@ -215,7 +236,11 @@ async fn run_44_whichever_call_fails_a_runner_is_as_it_was_or_as_it_should_be() 
                 assert_eq!(machine.runs().await, runs_after(change), "{how}");
                 check_rest(&machine, &daemon, &how).await;
             }
-            let least = if runs_after(change) { 3 } else { 1 };
+            let least = match change {
+                Change::Start => 3,
+                Change::Stop(_) => 1,
+                Change::Restart(_) => 4,
+            };
             assert!(failures >= least, "{change:?}, {when:?}: {failures}");
         }
     }
@@ -224,13 +249,13 @@ async fn run_44_whichever_call_fails_a_runner_is_as_it_was_or_as_it_should_be() 
 /// The model's `Crash`, with a service that was made just before the daemon died, or not.
 #[tokio::test]
 async fn run_44_dmn_42_wherever_the_daemon_dies_the_next_one_finishes_it() {
-    for change in [Change::Start, Change::Stop] {
-        for when in [When::Before, When::After] {
+    for change in changes() {
+        for when in [At::Before, At::After] {
             for calls in 0.. {
                 let how = format!("{change:?}, {when:?} call {calls}");
                 let before = match change {
                     Change::Start => Run::Stopped,
-                    Change::Stop => Run::Running,
+                    Change::Stop(_) | Change::Restart(_) => Run::Running,
                 };
                 let (machine, daemon) = machine_with_runner(before).await;
                 let reached = machine.fake.hang_after_calls(calls, when);
@@ -294,7 +319,7 @@ async fn dmn_41_a_runner_that_is_not_ready_is_neither_started_nor_stopped() {
         let mut runner = daemon.runner();
         runner.enter(state, SystemTime::now());
         daemon.put(runner).await;
-        for change in [Change::Start, Change::Stop] {
+        for change in [Change::Start, STOP_NOW] {
             let Err(Problem::NotReady { next, .. }) = daemon.change(change).await else {
                 panic!("it was not refused");
             };
@@ -404,7 +429,7 @@ async fn run_36_run_6_a_runner_without_its_user_is_blocked_until_the_user_is_bac
         // One that was told to stop meanwhile does not come back.
         machine.fake.remove_user("ci");
         daemon.look_at_accounts(&machine).await;
-        daemon.change_and_wait(Change::Stop).await;
+        daemon.change_and_wait(STOP_NOW).await;
         machine.fake.add_user("ci");
         daemon.look_at_accounts(&machine).await;
         daemon.look().await;
@@ -439,4 +464,24 @@ async fn run_45_a_runner_that_something_else_is_changing_is_left_for_later() {
     drop(claim);
     daemon.look().await;
     assert!(!machine.runs().await);
+}
+
+#[test]
+fn dmn_42_what_was_asked_for_can_be_read_back() {
+    let web = RunnerName::parse("web").unwrap();
+    for change in changes() {
+        let request = change.request(&web);
+        let (name, again) = Change::read(change.kind(), &request).unwrap();
+        assert_eq!(name, web);
+        assert_eq!(
+            (again.kind(), again.request(&web)),
+            (change.kind(), request)
+        );
+        assert_eq!(again.wait().is_some(), change.wait().is_some());
+    }
+    for kind in KINDS {
+        for wrong in ["", "{}", "../web", r#"{"name":"../web"}"#] {
+            assert!(Change::read(kind, wrong).is_none(), "{kind} {wrong}");
+        }
+    }
 }
