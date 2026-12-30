@@ -105,8 +105,9 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
             found.await.map(drop)
         }
         Call::InstallDaemon => {
-            let program = Path::new("/bin/fartlek");
-            platform.daemon_service.install(program).await
+            let program = dir.path().join("fartlek");
+            fs::write(&program, "").expect("a program");
+            platform.daemon_service.install(&program, "0.1.0").await
         }
         Call::RestartDaemon => platform.daemon_service.restart().await,
         Call::RemoveDaemon => platform.daemon_service.remove().await,

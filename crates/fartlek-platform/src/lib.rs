@@ -20,6 +20,7 @@ mod directories;
 mod error;
 mod exec;
 mod hardware;
+mod installed_copy;
 mod keychain;
 mod layout;
 mod process;

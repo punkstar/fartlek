@@ -61,6 +61,11 @@ impl Machine {
         Pid::from_raw(process.try_into().expect("a number")).expect("a process")
     }
 
+    /// The program that the daemon's service runs.
+    fn copy(&self) -> PathBuf {
+        self.dir.path().join("program/fartlek")
+    }
+
     fn daemon(&self) -> Pid {
         self.process("daemon-service.json")
     }
@@ -90,7 +95,7 @@ fn json(shown: &Shown) -> Value {
 }
 
 #[test]
-fn cli_57_dmn_2_a_daemon_is_installed_looked_at_restarted_and_removed() {
+fn cli_57_dmn_2_dmn_13_a_daemon_is_installed_looked_at_restarted_and_removed() {
     let machine = Machine::new();
     let absent = machine.command(&["status"]).run();
     assert_eq!(absent.code, 3, "{absent}");
@@ -115,6 +120,7 @@ fn cli_57_dmn_2_a_daemon_is_installed_looked_at_restarted_and_removed() {
     let gone = machine.command(&["status", "--json"]).run();
     assert_eq!(gone.code, 3, "{gone}");
     assert_eq!(json(&gone)["service"]["installed"], false);
+    assert!(!machine.copy().parent().unwrap().exists());
     let absent = machine.command(&["restart"]).run();
     assert_eq!(absent.code, 1, "{absent}");
     assert!(absent.stderr.contains("it is not installed"), "{absent}");
@@ -127,10 +133,9 @@ fn cli_2_each_prints_one_json_document() {
     assert_eq!(installed["changed"], true);
     let version = env!("CARGO_PKG_VERSION");
     assert_eq!(installed["version"], version);
-    assert_eq!(
-        json(&machine.does(&["install", "--json"]))["changed"],
-        false
-    );
+    let program = fs::canonicalize(env!("CARGO_BIN_EXE_fartlek")).unwrap();
+    assert_eq!(installed["copied_from"], &*program.to_string_lossy());
+    assert_eq!(installed["program"], &*machine.copy().to_string_lossy());
 
     let status = json(&machine.does(&["status", "--json"]));
     assert_eq!(status["client"]["version"], version);
@@ -142,6 +147,7 @@ fn cli_2_each_prints_one_json_document() {
         (&true.into(), &true.into())
     );
     assert_eq!(service["program"], installed["program"]);
+    assert_eq!(service["version"], version);
     assert_eq!(status["socket"], &*machine.socket().to_string_lossy());
 
     assert_eq!(json(&machine.does(&["restart", "--json"]))["changed"], true);
@@ -186,6 +192,71 @@ fn dmn_6_runners_go_on_through_a_restart_and_after_uninstalling() {
     machine.does(&["install"]);
     assert_eq!(machine.process("services/app.json"), runner);
     machine.run(&["stop", "app", "--now"]);
+}
+
+/// The daemon and the shims are the copy, whichever program was installed. Whoever changes that one
+/// changes neither.
+#[test]
+fn dmn_13_the_daemon_and_the_shims_run_the_copy() {
+    let machine = Machine::new();
+    let theirs = tempfile::tempdir().unwrap();
+    let theirs = theirs.path().join("fartlek");
+    // Not by this process. Another test may be starting something at this moment, which would have the
+    // new file open for writing, and then it could not be run.
+    let mut copying = std::process::Command::new("/bin/cp");
+    copying.arg(env!("CARGO_BIN_EXE_fartlek")).arg(&theirs);
+    assert!(copying.status().unwrap().success());
+    let name = machine.dir.path().to_str().unwrap();
+    let mut install = std::process::Command::new(&theirs);
+    install.args(["daemon", "install", "--simulate", "--dir", name]);
+    let installed = install.env_clear().output().unwrap();
+    assert!(installed.status.success(), "{installed:?}");
+    fs::remove_file(&theirs).unwrap();
+
+    machine.run(&["add", "pretend-person/app", "--account", "ci"]);
+    let runner = machine.process("services/app.json");
+    let copy = fs::canonicalize(machine.copy()).unwrap();
+    let record = fs::read(machine.dir.path().join("services/app.json")).unwrap();
+    let record: Value = serde_json::from_slice(&record).unwrap();
+    let program = fs::canonicalize(record["program"].as_str().unwrap()).unwrap();
+    assert_eq!(program, copy);
+    assert_eq!(record["args"][0]["Unix"], serde_json::json!(b"shim"));
+    // What really runs, where the system says so.
+    #[cfg(target_os = "linux")]
+    for process in [machine.daemon(), runner] {
+        let runs = fs::read_link(format!("/proc/{}/exe", process.as_raw_nonzero())).unwrap();
+        assert_eq!(runs, copy);
+    }
+
+    // The next daemon, which is another copy, starts them from the same path.
+    machine.does(&["install"]);
+    assert_eq!(machine.process("services/app.json"), runner);
+    machine.run(&["restart", "app", "--now"]);
+    let status = json(&machine.run(&["status", "app", "--json"]));
+    assert!(
+        status.to_string().contains("pretend-person/app"),
+        "{status}"
+    );
+    machine.run(&["stop", "app", "--now"]);
+}
+
+/// Only something else's service is asked about.
+#[test]
+fn cli_20_dmn_13_the_service_of_another_program_is_replaced_only_after_a_yes() {
+    let machine = Machine::new();
+    let record = machine.dir.path().join("daemon-service.json");
+    let other = r#"{"program":"/old/fartlek","process":null}"#;
+    fs::write(&record, other).unwrap();
+    let refused = machine.command(&["install"]).run();
+    assert_eq!(refused.code, 7, "{refused}");
+    let would = machine.does(&["install", "--dry-run"]);
+    let replaces = "replace the daemon that is /old/fartlek";
+    assert!(would.stdout.contains(replaces), "{would}");
+    assert_eq!(fs::read_to_string(&record).unwrap(), other);
+    assert!(!machine.copy().exists());
+    machine.does(&["install", "--yes"]);
+    machine.does(&["install"]);
+    assert!(machine.copy().exists());
 }
 
 #[test]

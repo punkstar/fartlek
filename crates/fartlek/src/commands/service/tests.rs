@@ -1,12 +1,15 @@
 //! What depends on who asks, on where the program is and on what fails. A daemon that really runs is
 //! in `tests/cli/service.rs`.
 
+use std::fs;
+
 use fartlek_platform::fake::{Call, When};
+use fartlek_platform::{DAEMON_SERVICE, Environment, ServiceSpec};
 use tempfile::TempDir;
 
 use super::*;
 
-const PROGRAM: &str = "/usr/local/bin/fartlek";
+/// Another program that is the daemon.
 const OLD: &str = "/usr/local/old/fartlek";
 
 /// A machine whose daemon's service exists only in memory. It is taken for the real one, to see
@@ -19,6 +22,34 @@ fn machine() -> (TempDir, FakePlatform, Target) {
         platform: fake.platform(),
     };
     (dir, fake, target)
+}
+
+/// The program that is being installed. It is in somebody's own directory.
+fn program(dir: &TempDir) -> PathBuf {
+    let home = dir.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let program = home.join("fartlek");
+    fs::write(&program, "the program").unwrap();
+    program
+}
+
+/// Where the copy goes.
+fn place(target: &Target) -> PathBuf {
+    target.paths(INSTALL).unwrap().daemon_program
+}
+
+/// Has the machine run the daemon from somewhere else, as no `install` does.
+fn plant_old(dir: &TempDir, fake: &FakePlatform) {
+    let service = ServiceSpec {
+        name: "daemon".parse().unwrap(),
+        user: "root".to_owned(),
+        program: OLD.into(),
+        args: vec![],
+        env: Environment::new(),
+        working_dir: dir.path().to_owned(),
+        output: dir.path().join("daemon.log"),
+    };
+    fake.plant_service(DAEMON_SERVICE, service);
 }
 
 fn typed(line: &str) -> Vec<String> {
@@ -55,52 +86,89 @@ fn cli_52_the_sudo_command_is_what_was_typed_and_safe_to_paste() {
     );
 }
 
+/// Homebrew's directories belong to a person, and so does a home. The copy is root's.
 #[tokio::test]
-async fn dmn_2_a_program_that_others_can_change_never_becomes_the_daemon() {
-    let (_dir, fake, target) = machine();
-    let program = Path::new(PROGRAM);
-    target.may_install(program).await.unwrap();
-    target.install(program).await.unwrap();
-    target.may_restart().await.unwrap();
+async fn dmn_13_a_program_that_others_can_change_is_installed_as_a_copy() {
+    let (dir, fake, target) = machine();
+    let (program, place) = (program(&dir), place(&target));
+    fake.let_others_change(program.parent().unwrap());
+    target.may_install(&place).await.unwrap();
+    target.install(&program).await.unwrap();
+    let found = target.may_restart().await.unwrap();
+    assert_eq!(found.program, place);
+    assert_eq!(found.version.as_deref(), Some(daemon::CLIENT_VERSION));
+    // Whoever changes it now does not change the daemon.
+    fs::write(&program, "something else").unwrap();
+    assert_eq!(fs::read(&place).unwrap(), b"the program");
+}
 
-    fake.let_others_change(Path::new("/usr/local/bin"));
-    let refused = [
-        target.may_install(program).await.unwrap_err(),
-        target.may_restart().await.unwrap_err(),
-    ];
-    for refused in refused {
-        let why = "users other than root can change /usr/local/bin";
-        assert!(refused.why.ends_with(why), "{refused:?}");
+#[tokio::test]
+async fn dmn_13_a_place_that_others_can_change_is_refused() {
+    for above in 0..3 {
+        let (dir, fake, target) = machine();
+        let (program, place) = (program(&dir), place(&target));
+        target.install(&program).await.unwrap();
+        fs::write(&program, "newer").unwrap();
+        let changeable = place.ancestors().nth(above).unwrap();
+        fake.let_others_change(changeable);
+        let refused = [
+            target.may_install(&place).await.unwrap_err(),
+            target.may_restart().await.unwrap_err(),
+        ];
+        for refused in refused {
+            let why = format!("users other than root can change {}", changeable.display());
+            assert!(refused.why.ends_with(&why), "{refused:?}");
+            let next = format!("Make {} root's own", changeable.display());
+            assert!(refused.next.starts_with(&next), "{refused:?}");
+        }
+        target.install(&program).await.unwrap_err();
+        assert_eq!(fs::read(&place).unwrap(), b"the program");
     }
     // Nor if nobody can tell.
     let (_dir, fake, target) = machine();
     fake.fail_next(Call::ChangeableByOthers);
-    target.may_install(program).await.unwrap_err();
+    target.may_install(&place(&target)).await.unwrap_err();
+}
+
+/// A service that runs a program from a place that is not root's gets a copy by installing.
+#[tokio::test]
+async fn dmn_13_a_daemon_that_is_no_copy_is_not_restarted_if_others_can_change_it() {
+    let (dir, fake, target) = machine();
+    plant_old(&dir, &fake);
+    target.may_restart().await.unwrap();
+    fake.let_others_change(Path::new("/usr/local/old"));
+    let refused = target.may_restart().await.unwrap_err();
+    let why = "users other than root can change /usr/local/old";
+    assert!(refused.why.ends_with(why), "{refused:?}");
+    assert!(refused.next.contains("`sudo fartlek daemon install`"));
+    target.may_install(&place(&target)).await.unwrap();
+    target.install(&program(&dir)).await.unwrap();
+    target.may_restart().await.unwrap();
 }
 
 #[tokio::test]
-async fn dmn_2_installing_finishes_whatever_an_earlier_one_left() {
-    let program = Path::new(PROGRAM);
+async fn dmn_2_dmn_13_installing_finishes_whatever_an_earlier_one_left() {
     // Over nothing, and over another program.
-    for old in [None, Some(Path::new(OLD))] {
+    for old in [false, true] {
         for when in [When::Before, When::After] {
             for calls in 0.. {
-                let (_dir, fake, target) = machine();
-                if let Some(old) = old {
-                    target.install(old).await.unwrap();
+                let (dir, fake, target) = machine();
+                let (program, place) = (program(&dir), place(&target));
+                if old {
+                    plant_old(&dir, &fake);
                 }
                 fake.fail_after_calls(calls, when);
                 let install = async || {
-                    target.may_install(program).await?;
-                    target.install(program).await
+                    target.may_install(&place).await?;
+                    target.install(&program).await
                 };
                 let first = install().await;
                 let failed = !fake.forget_countdown();
                 assert_eq!(first.is_err(), failed);
                 install().await.unwrap();
                 let found = target.look(INSTALL).await.unwrap().unwrap();
-                assert!(found.running && found.program == program);
-                assert!(target.changes_to_install(Some(&found), program).is_empty());
+                assert!(found.running && found.program == place);
+                assert_eq!(fs::read(&place).unwrap(), b"the program");
                 if !failed {
                     break;
                 }
@@ -110,11 +178,11 @@ async fn dmn_2_installing_finishes_whatever_an_earlier_one_left() {
 }
 
 #[tokio::test]
-async fn dmn_2_uninstalling_finishes_whatever_an_earlier_one_left() {
+async fn dmn_2_dmn_13_uninstalling_finishes_whatever_an_earlier_one_left() {
     for when in [When::Before, When::After] {
         for calls in 0.. {
-            let (_dir, fake, target) = machine();
-            target.install(Path::new(PROGRAM)).await.unwrap();
+            let (dir, fake, target) = machine();
+            target.install(&program(&dir)).await.unwrap();
             fake.fail_after_calls(calls, when);
             let uninstall = async || {
                 target.look(UNINSTALL).await?;
@@ -126,6 +194,7 @@ async fn dmn_2_uninstalling_finishes_whatever_an_earlier_one_left() {
             assert_eq!(first.is_err(), failed);
             uninstall().await.unwrap();
             assert_eq!(target.look(UNINSTALL).await.unwrap(), None);
+            assert!(!place(&target).exists());
             if !failed {
                 break;
             }
@@ -135,12 +204,23 @@ async fn dmn_2_uninstalling_finishes_whatever_an_earlier_one_left() {
 
 #[tokio::test]
 async fn cli_20_replacing_another_program_is_a_change_that_says_so() {
-    let (_dir, _fake, target) = machine();
-    target.install(Path::new(OLD)).await.unwrap();
-    let found = target.look(INSTALL).await.unwrap();
-    let changes = target.changes_to_install(found.as_ref(), Path::new(PROGRAM));
+    let (dir, fake, target) = machine();
+    plant_old(&dir, &fake);
+    let (program, place) = (program(&dir), place(&target));
+    let steps = async || {
+        let found = target.look(INSTALL).await.unwrap();
+        change_to_install(found.as_ref(), &program, &place).steps
+    };
     let replaces = format!("replace the daemon that is {OLD}");
-    assert!(changes[0].steps.contains(&replaces));
+    assert!(steps().await.contains(&replaces));
+    // Its own copy is no other program.
+    target.install(&program).await.unwrap();
+    assert!(
+        !steps()
+            .await
+            .iter()
+            .any(|step| step.contains("the daemon that is"))
+    );
 }
 
 /// The time passes by itself, because there is nothing else to wait for.

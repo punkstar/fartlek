@@ -433,8 +433,10 @@ mod tests {
         let fake = FakePlatform::new(dir.path()).unwrap();
         let platform = fake.platform();
         assert_eq!(installed(&platform).await, Installed::No);
-        let program = Path::new("/usr/local/bin/fartlek");
-        platform.daemon_service.install(program).await.unwrap();
+        let program = dir.path().join("fartlek");
+        std::fs::write(&program, "").unwrap();
+        let service = &platform.daemon_service;
+        service.install(&program, CLIENT_VERSION).await.unwrap();
         assert_eq!(installed(&platform).await, Installed::Yes);
         fake.fail_next(Call::InspectDaemon);
         assert_eq!(installed(&platform).await, Installed::Unknown);

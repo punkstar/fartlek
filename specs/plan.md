@@ -581,6 +581,7 @@ On the Mac mini, with an existing account and the default storage root:
   `uninstall` deletes the copy; `install` no longer refuses a program that others can
   change, and does refuse when the place for the copy can be changed by others;
   `daemon status` shows the installed copy's path and version beside the client's.
+- **PR:** #53
 
 ### C-1 The first real runner
 - **Who:** Nick with Opus. **Verify:** Mac mini.

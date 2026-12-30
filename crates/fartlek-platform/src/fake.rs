@@ -28,6 +28,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use crate::error::require_absolute;
+use crate::installed_copy::InstalledCopy;
 use crate::{
     Accounts, Command, DAEMON_SERVICE, DaemonService, DaemonServiceStatus, Directories,
     Environment, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT, OperatingSystem,
@@ -85,6 +86,8 @@ struct Machine {
     services: BTreeMap<String, Service>,
     /// The ones that are real, in place of those.
     real_services: Option<Arc<Services>>,
+    /// What the daemon's own service was installed with, if it exists only in memory.
+    daemon_version: Option<String>,
     /// The daemon's own, if that is a real process.
     daemon_process: Option<Arc<DaemonProcess>>,
     /// Whether the daemon's service is asked for something by root.
@@ -125,6 +128,7 @@ impl Default for Machine {
             ran: VecDeque::new(),
             services: BTreeMap::new(),
             real_services: None,
+            daemon_version: None,
             daemon_process: None,
             caller_is_root: true,
             changeable: vec![],
@@ -449,6 +453,22 @@ impl FakePlatform {
         self.machine().changeable.push(path.to_owned());
     }
 
+    fn daemon_program(&self) -> PathBuf {
+        self.dir.join("program/fartlek")
+    }
+
+    /// The place for the copy of the program, if only root can change it.
+    fn installed_copy(&self) -> Result<InstalledCopy> {
+        let path = self.daemon_program();
+        match self.machine().changeable(&path) {
+            None => Ok(InstalledCopy::at(path)),
+            Some(changeable) => Err(Error::Failed {
+                what: format!("use {path:?} for the daemon's program"),
+                why: format!("users other than root can change {changeable:?}"),
+            }),
+        }
+    }
+
     fn daemon_process(&self) -> Option<Arc<DaemonProcess>> {
         self.machine().daemon_process.clone()
     }
@@ -672,6 +692,13 @@ fn keep_end(printed: &mut Vec<u8>) {
 }
 
 impl Machine {
+    /// The first of this path and the directories above it that others than root can change.
+    fn changeable(&self, path: &Path) -> Option<PathBuf> {
+        let mut paths = path.ancestors();
+        let found = paths.find(|path| self.changeable.iter().any(|known| known == path));
+        found.map(Path::to_owned)
+    }
+
     /// Checks that something may run as this user.
     fn require_account(&self, name: &str) -> Result<()> {
         match self.users.get(name) {
@@ -734,6 +761,7 @@ impl Layout for FakePlatform {
             // characters long.
             socket: self.dir.join("daemon.sock"),
             daemon_log: Some(self.dir.join("daemon.log")),
+            daemon_program: self.daemon_program(),
         })
     }
 }
@@ -1085,11 +1113,7 @@ impl Supervisor for FakePlatform {
 
 /// The daemon's service in memory. It is among the others, under its own label.
 impl Machine {
-    fn install_daemon(&mut self, program: &Path, dir: &Path) -> Result<()> {
-        let found = self.inspect_daemon();
-        if found.is_some_and(|found| found.running && found.program == program) {
-            return Ok(());
-        }
+    fn install_daemon(&mut self, program: &Path, version: &str, dir: &Path) -> Result<()> {
         let spec = ServiceSpec {
             name: "daemon".parse()?,
             user: "root".to_owned(),
@@ -1105,6 +1129,7 @@ impl Machine {
             runs: 1,
         };
         self.services.insert(DAEMON_SERVICE.to_owned(), service);
+        self.daemon_version = Some(version.to_owned());
         Ok(())
     }
 
@@ -1112,6 +1137,7 @@ impl Machine {
         let service = self.services.get(DAEMON_SERVICE)?;
         Some(DaemonServiceStatus {
             program: service.spec.program.clone(),
+            version: self.daemon_version.clone(),
             running: matches!(service.process, Process::Running),
         })
     }
@@ -1134,23 +1160,28 @@ impl DaemonService for FakePlatform {
     async fn changeable_by_others(&self, program: &Path) -> Result<Option<PathBuf>> {
         self.make_on(Call::ChangeableByOthers, |machine| {
             require_absolute(program)?;
-            let mut paths = program.ancestors();
-            let found = paths.find(|path| machine.changeable.iter().any(|known| known == path));
-            Ok(found.map(Path::to_owned))
+            Ok(machine.changeable(program))
         })
         .await
     }
 
-    async fn install(&self, program: &Path) -> Result<()> {
+    async fn install(&self, program: &Path, version: &str) -> Result<()> {
         self.make(Call::InstallDaemon, async {
             require_absolute(program)?;
+            let copy = self.installed_copy()?;
             match self.daemon_process() {
                 Some(real) => {
                     let grace = self.machine().pace().stop_grace;
-                    let installed = real.install(program, grace).await;
+                    let installed = real.install(program, version, &copy, grace).await;
                     installed.map_err(daemon_failed("install"))
                 }
-                None => self.machine().install_daemon(program, &self.dir),
+                None => {
+                    let prepared = copy.prepare(program);
+                    let copied = prepared.and_then(|prepared| prepared.put_in_place());
+                    copied.map_err(daemon_failed("install"))?;
+                    let mut machine = self.machine();
+                    machine.install_daemon(copy.path(), version, &self.dir)
+                }
             }
         })
         .await
@@ -1183,13 +1214,16 @@ impl DaemonService for FakePlatform {
             match self.daemon_process() {
                 Some(real) => {
                     let grace = self.machine().pace().stop_grace;
-                    real.remove(grace).await.map_err(daemon_failed("remove"))
+                    let removed = real.remove(grace).await;
+                    removed.map_err(daemon_failed("remove"))?;
                 }
                 None => {
                     self.machine().services.remove(DAEMON_SERVICE);
-                    Ok(())
                 }
             }
+            // Last, so that there is never a service without its program.
+            let removed = self.installed_copy()?.remove();
+            removed.map_err(daemon_failed("delete the program of"))
         })
         .await
     }
