@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "daemon.run(&[\"start\", \"api\"])"
+---
+$ fartlek start api
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not start the runner "api", because it has failed: GitHub does not know its registration any more.
+  To register it again, run `fartlek repair api`.

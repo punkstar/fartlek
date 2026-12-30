@@ -8,7 +8,6 @@ exit code 0
 OPERATION  STATE      WHAT
 1          succeeded  add the runner app
 --- standard error
-warning: The runner `app` will be stopped, because this version of Fartlek cannot start runners yet.
 Operation 1: add the runner app
   … Download and unpack GitHub's runner
   ✓ Download and unpack GitHub's runner
@@ -16,3 +15,5 @@ Operation 1: add the runner app
   ✓ Register it with GitHub
   … Check its registration
   ✓ Check its registration
+  … Start its service
+  ✓ Start its service

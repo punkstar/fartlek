@@ -13,6 +13,8 @@ Commands:
   add          Add a runner for a repository
   ls           List the runners on this machine
   status       Show runners in detail, or a summary of the machine
+  start        Start runners, now and whenever this machine starts
+  stop         Stop runners
   follow       Follow an operation until it has ended, and show its result
   account      Manage the accounts that runners run as
   auth         Manage how you are signed in to GitHub

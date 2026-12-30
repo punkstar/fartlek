@@ -31,6 +31,7 @@ use commands::completions::{self, CompletionsArgs};
 use commands::follow::{self, FollowArgs};
 use commands::ls::{self, LsArgs};
 use commands::pretend::{self, PretendArgs};
+use commands::running::{self as start_stop, StartArgs, StopArgs};
 use commands::status::{self, StatusArgs};
 use commands::version::{self, VersionArgs};
 use failure::{Exit, Failure};
@@ -56,6 +57,10 @@ enum Command {
     Ls(LsArgs),
     /// Show runners in detail, or a summary of the machine.
     Status(StatusArgs),
+    /// Start runners, now and whenever this machine starts.
+    Start(StartArgs),
+    /// Stop runners.
+    Stop(StopArgs),
     /// Follow an operation until it has ended, and show its result.
     Follow(FollowArgs),
     /// Try following an operation that does nothing.
@@ -147,8 +152,9 @@ struct RunArgs {
     #[arg(long)]
     simulate: bool,
 
-    /// Keep the pretend machine in this directory, which must exist. Without it, it gets a new
-    /// one, which is deleted when the daemon stops.
+    /// Keep the pretend machine in this directory, which must exist. Its runners go on running
+    /// when the daemon stops, until the directory is deleted. Without this, the machine gets a new
+    /// directory, which is deleted when the daemon stops.
     #[arg(long, requires = "simulate", value_name = "DIRECTORY")]
     dir: Option<PathBuf>,
 
@@ -216,6 +222,16 @@ fn main() -> ExitCode {
         Some(Command::Status(args)) => {
             wait_for(status::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Start(args)) => wait_for(start_stop::start(
+            &output,
+            cli.global.socket.as_deref(),
+            args,
+        )),
+        Some(Command::Stop(args)) => wait_for(start_stop::stop(
+            &output,
+            cli.global.socket.as_deref(),
+            args,
+        )),
         Some(Command::Follow(args)) => {
             wait_for(follow::run(&output, cli.global.socket.as_deref(), args))
         }

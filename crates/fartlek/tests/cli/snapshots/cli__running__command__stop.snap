@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "without_starts(daemon.run(&[\"stop\", \"web\"]))"
+---
+$ fartlek stop web
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+4          succeeded  stop the runner web
+--- standard error
+warning: Stopping at once, because this version of Fartlek cannot wait for a job to end yet. A job that is running is cancelled.
+Operation 4: stop the runner web
+  ✓ Stop its service

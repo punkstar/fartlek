@@ -135,7 +135,7 @@ mod escape {
     /// What the C library, the Rust library and SQLite read of the system itself on Linux:
     /// shared libraries, what the process may use, and random numbers. It says nothing about
     /// the machine's people or their files, and may only be read.
-    const SYSTEM: [&str; 9] = [
+    const SYSTEM: [&str; 10] = [
         "/lib/",
         "/lib64/",
         "/usr/lib/",
@@ -143,9 +143,12 @@ mod escape {
         "/etc/ld.so.",
         "/proc/self/",
         "/sys/fs/cgroup/",
+        "/dev/null",
         "/dev/urandom",
         "/proc/sys/vm/overcommit_memory",
     ];
+
+    const RUN: &str = "run.sh";
 
     const LOOKS: [&str; 4] = ["stat", "lstat", "statx", "newfstatat"];
     const READS: [&str; 4] = ["open", "openat", "access", "readlink"];
@@ -168,7 +171,12 @@ mod escape {
         let mut parts = arguments.split('"');
         while let (Some(before), Some(path)) = (parts.next(), parts.next()) {
             if name == "execve" {
-                return (path != program).then_some("it runs a program");
+                // A service runs this program too, and starts the pretend runner, which is this
+                // program again.
+                let runner = Path::new(path);
+                let ours = path == program
+                    || runner.starts_with(dir.join("state/data/runners")) && runner.ends_with(RUN);
+                return (!ours).then_some("it runs a program");
             }
             // A path may be relative to an open directory, which strace names before it.
             let base = before.rsplit_once('<').map(|(_, rest)| rest);
@@ -215,6 +223,7 @@ mod escape {
             r#"rename("/tmp/a/x", "/tmp/b") = 0"#,
             r#"unlink("/usr/lib/x") = 0"#,
             r#"execve("/bin/sh", ["sh"], 0x7ffd /* 1 var */) = 0"#,
+            r#"execve("/tmp/b/run.sh", ["run.sh"], 0x7ffd /* 1 var */) = 0"#,
             r#"socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3"#,
             r#"connect(3<socket:[1]>, {sa_family=AF_UNIX, sun_path="/run/nscd/socket"}, 110) = 0"#,
         ] {
@@ -222,6 +231,7 @@ mod escape {
         }
         for right in [
             r#"openat(AT_FDCWD</root>, "/tmp/a/file", O_RDWR|O_CREAT) = 3"#,
+            r#"execve("/tmp/a/state/data/runners/web/run.sh", ["run.sh"], 0x7ffd /* 1 var */) = 0"#,
             r#"unlinkat(3</tmp/a/state>, "store.db", 0) = 0"#,
             r#"openat(AT_FDCWD</root>, "/usr/lib/libc.so.6", O_RDONLY) = 3"#,
             r#"bind(3<socket:[1]>, {sa_family=AF_UNIX, sun_path="/tmp/a/daemon.sock"}, 20) = 0"#,
@@ -260,7 +270,7 @@ mod escape {
         ];
         let add = ["add", "pretend-person/app", "--account", "ci"];
         let unknown = ["add", "pretend-person/other", "--account", "ci"];
-        let commands: [(&[&str], i32); 12] = [
+        let commands: [(&[&str], i32); 14] = [
             (&["version"], 0),
             (&["ls"], 0),
             (&["status", "web"], 0),
@@ -270,6 +280,8 @@ mod escape {
             (&["auth", "status"], 0),
             (&add, 0),
             (&unknown, 6),
+            (&["stop", "app", "--now"], 0),
+            (&["start", "app"], 0),
             (&["pretend", "thing", "--step-time", "0"], 0),
             (&fails, 1),
             (&["follow", "1"], 0),

@@ -37,11 +37,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
 
     let mut runners = vec![];
     for name in &args.names {
-        let found = all.iter().find(|runner| runner.name == *name);
-        runners.push(found.ok_or_else(|| {
-            let known = all.iter().map(|runner| runner.name.as_str());
-            Failure::no_such("runner", name, known, "fartlek ls")
-        })?);
+        runners.push(runners::named(&all, name)?);
     }
     accounts::warn_of_runners(output, &client, runners.iter().copied()).await?;
     let details = Details { runners };

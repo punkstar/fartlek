@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "without_starts(daemon.run(&[\"stop\", \"web\", \"--now\"]))"
+---
+$ fartlek stop web --now
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+3          succeeded  stop the runner web
+--- standard error
+Operation 3: stop the runner web
+  ✓ Stop its service

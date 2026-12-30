@@ -86,6 +86,30 @@ pub async fn list(client: &Client) -> Result<Vec<Entry>, Failure> {
     Ok(runners.map(|runner| Entry::new(runner, now)).collect())
 }
 
+/// Finds a runner by its name.
+pub fn named<'a>(all: &'a [Entry], name: &str) -> Result<&'a Entry, Failure> {
+    all.iter()
+        .find(|runner| runner.name == name)
+        .ok_or_else(|| {
+            let known = all.iter().map(|runner| runner.name.as_str());
+            Failure::no_such("runner", name, known, "fartlek ls")
+        })
+}
+
+/// Says which of these runners are not running although they were started, and why (RUN-6).
+pub async fn warn_of_blocked(
+    output: &Output,
+    client: &Client,
+    names: &[String],
+) -> Result<(), Failure> {
+    for runner in list(client).await? {
+        if runner.known_state == RunnerState::Blocked && names.contains(&runner.name) {
+            output.warn(&runner.sentences());
+        }
+    }
+    Ok(())
+}
+
 /// Warns if more runners should be running than the machine has processor cores (RUN-93).
 pub fn warn_if_crowded(output: &Output, client: &Client, runners: &[Entry]) {
     let wanted = runners.iter().filter(|runner| runner.should_run()).count();

@@ -57,13 +57,90 @@ pub async fn run(
 ) -> Result<(), Failure> {
     // First, so that Ctrl-C never leaves someone not knowing that an operation started.
     let interrupt = Interrupt::listen()?;
-    let started = tokio::time::timeout(PATIENCE, start).await;
-    let started = started.map_err(|_| daemon::no_answer(what, PATIENCE))?;
-    let id = started.map_err(|status| daemon::failure(what, &status))?;
+    let id = started(what, start).await?;
     if wait.no_wait {
         return output.answer(result, &Started { operation: id }, &id.to_string());
     }
     see_through(output, client, result, id, interrupt).await
+}
+
+/// The same for a command that does one thing to each of several runners. They all start before
+/// the first one is followed, so nothing waits for another. One that fails does not stop the
+/// others.
+///
+/// `starts` has what each is, to complete "Could not …", and the call that starts it. `verb` is
+/// what is done to a runner.
+pub async fn run_each<S>(
+    output: &Output,
+    client: &Client,
+    wait: &WaitArgs,
+    result: &ResultArgs,
+    verb: &str,
+    starts: impl Iterator<Item = (String, S)>,
+) -> Result<(), Failure>
+where
+    S: Future<Output = Result<u64, Status>>,
+{
+    let mut interrupt = Interrupt::listen()?;
+    let mut ids = vec![];
+    let mut failures = vec![];
+    for (what, start) in starts {
+        match started(&what, start).await {
+            Ok(id) => ids.push(id),
+            Err(failure) => failures.push(failure),
+        }
+    }
+    let count = ids.len() + failures.len();
+    if wait.no_wait {
+        let operations = ids.iter().map(|id| Started { operation: *id }).collect();
+        let lines: Vec<_> = ids.iter().map(u64::to_string).collect();
+        if !ids.is_empty() || result.is_json() {
+            output.answer(result, &Several { operations }, &lines.join("\n"))?;
+        }
+    } else {
+        let mut operations = vec![];
+        for id in ids {
+            let ended = follow_until(output, client, id, &mut interrupt).await?;
+            operations.push(Ended::from(&ended));
+            if ended.state() != OperationState::Succeeded {
+                failures.push(daemon::failure_from(ended.error.unwrap_or_default()));
+            }
+        }
+        let succeeded = |ended: &Ended| ended.error.is_none();
+        if operations.iter().any(succeeded) || result.is_json() {
+            output.result(result, &Several { operations })?;
+        }
+    }
+
+    let failed = failures.len();
+    match failures.pop() {
+        None => Ok(()),
+        Some(only) if count == 1 => Err(only),
+        Some(last) => {
+            for failure in failures.iter().chain([&last]) {
+                output.fail(failure);
+            }
+            Err(Failure {
+                exit: match failed < count {
+                    true => Exit::SomeFailed,
+                    false => Exit::CommandFailed,
+                },
+                what: format!("{verb} {failed} of {count} runners"),
+                why: "of what is said above".to_owned(),
+                next: "Run `fartlek status <name>` to see how a runner is now.".to_owned(),
+            })
+        }
+    }
+}
+
+/// Waits until an operation has started, and returns its number.
+async fn started(
+    what: &str,
+    start: impl Future<Output = Result<u64, Status>>,
+) -> Result<u64, Failure> {
+    let started = tokio::time::timeout(PATIENCE, start).await;
+    let started = started.map_err(|_| daemon::no_answer(what, PATIENCE))?;
+    started.map_err(|status| daemon::failure(what, &status))
 }
 
 /// Follows an operation to its end and prints its result.
@@ -74,11 +151,7 @@ pub async fn see_through(
     id: u64,
     mut interrupt: Interrupt,
 ) -> Result<(), Failure> {
-    let ended = tokio::select! {
-        biased;
-        _ = interrupt.0.recv() => return Err(stopped_following(id)),
-        ended = follow(output, client, id) => ended?,
-    };
+    let ended = follow_until(output, client, id, &mut interrupt).await?;
     let report = Ended::from(&ended);
     if ended.state() == OperationState::Succeeded {
         return output.result(result, &report);
@@ -87,6 +160,20 @@ pub async fn see_through(
         output.result(result, &report)?;
     }
     Err(daemon::failure_from(ended.error.unwrap_or_default()))
+}
+
+/// Follows an operation to its end, or until Ctrl-C.
+async fn follow_until(
+    output: &Output,
+    client: &Client,
+    id: u64,
+    interrupt: &mut Interrupt,
+) -> Result<Operation, Failure> {
+    tokio::select! {
+        biased;
+        _ = interrupt.0.recv() => Err(stopped_following(id)),
+        ended = follow(output, client, id) => ended,
+    }
 }
 
 /// Shows an operation's steps as they happen, until it has ended.
@@ -154,6 +241,12 @@ struct Started {
     operation: u64,
 }
 
+/// What a command prints that takes several names, also if it was given one.
+#[derive(Serialize)]
+struct Several<T> {
+    operations: Vec<T>,
+}
+
 /// An operation that has ended.
 #[derive(Serialize)]
 struct Ended {
@@ -213,19 +306,35 @@ fn word(name: &str, prefix: &str) -> String {
     name.trim_start_matches(prefix).to_lowercase()
 }
 
+impl Ended {
+    fn row(&self) -> [Cell; 3] {
+        [
+            Cell::new(self.operation.to_string()),
+            Cell::new(&self.state),
+            Cell::new(&self.what),
+        ]
+    }
+}
+
+fn table(rows: Vec<[Cell; 3]>) -> Table<3> {
+    Table {
+        columns: [
+            Column::new("OPERATION", 3),
+            Column::new("STATE", 2),
+            Column::new("WHAT", 1),
+        ],
+        rows,
+    }
+}
+
 impl Report<3> for Ended {
     fn table(&self) -> Table<3> {
-        Table {
-            columns: [
-                Column::new("OPERATION", 3),
-                Column::new("STATE", 2),
-                Column::new("WHAT", 1),
-            ],
-            rows: vec![[
-                Cell::new(self.operation.to_string()),
-                Cell::new(&self.state),
-                Cell::new(&self.what),
-            ]],
-        }
+        table(vec![self.row()])
+    }
+}
+
+impl Report<3> for Several<Ended> {
+    fn table(&self) -> Table<3> {
+        table(self.operations.iter().map(Ended::row).collect())
     }
 }

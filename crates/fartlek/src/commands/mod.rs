@@ -8,5 +8,6 @@ pub mod completions;
 pub mod follow;
 pub mod ls;
 pub mod pretend;
+pub mod running;
 pub mod status;
 pub mod version;

@@ -6,7 +6,6 @@ $ fartlek add pretend-person/app
 exit code 1
 --- standard output: nothing
 --- standard error
-warning: The runner `app` will be stopped, because this version of Fartlek cannot start runners yet.
 Operation 1: add the runner app
   … Download and unpack GitHub's runner
   ✓ Download and unpack GitHub's runner

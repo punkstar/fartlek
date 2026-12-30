@@ -45,7 +45,7 @@ pub struct AddArgs {
     #[arg(long)]
     replace: bool,
 
-    /// Do not start it. For now, a runner is never started.
+    /// Do not start it.
     #[arg(long)]
     stopped: bool,
 
@@ -114,12 +114,6 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             default_name(&target, taken.iter().map(String::as_str))
         }
     };
-    if !args.stopped {
-        output.warn(&format!(
-            "The runner `{name}` will be stopped, because this version of Fartlek cannot start \
-             runners yet."
-        ));
-    }
     let token = connection.github.registration_token(&repository).await;
     let token = token.map_err(failed)?;
     let request = CreateRunnerRequest {
@@ -143,7 +137,8 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
         let answer = service.create_runner(request).await?;
         Ok(answer.into_inner().operation_id)
     };
-    operation::run(output, &client, &args.wait, &args.result, &what, start).await
+    operation::run(output, &client, &args.wait, &args.result, &what, start).await?;
+    runners::warn_of_blocked(output, &client, &[name.to_string()]).await
 }
 
 /// Checks the labels and variables as the daemon will.
@@ -159,14 +154,17 @@ fn settings(what: &str, args: &AddArgs) -> Result<RunnerSettings, Failure> {
         })?);
     }
     let labels = args.labels.iter().map(String::as_str);
-    // Whether or not `--stopped` is given, until F-016a.
-    let settings = Settings::new(labels, env, runner::Run::Stopped);
+    let (wanted, run) = match args.stopped {
+        true => (runner::Run::Stopped, Run::Stopped),
+        false => (runner::Run::Running, Run::Running),
+    };
+    let settings = Settings::new(labels, env, wanted);
     let settings = settings.map_err(|invalid| Failure::invalid(what, invalid))?;
     let env = settings.env.into_iter();
     Ok(RunnerSettings {
         labels: settings.labels.iter().map(ToString::to_string).collect(),
         env: env.map(|(name, value)| (name.to_string(), value)).collect(),
-        run: Run::Stopped.into(),
+        run: run.into(),
     })
 }
 
