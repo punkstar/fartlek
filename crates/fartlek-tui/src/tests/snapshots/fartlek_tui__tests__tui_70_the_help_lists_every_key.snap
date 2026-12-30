@@ -8,6 +8,9 @@ expression: "both(|screen| screen.press(\"?\"))"
 │────────────────────────────────────────────────────────────────────────────────│
 │ Dashboard                                                                      │
 │   a           add a runner                                                     │
+│   Space       select the runner, or take it out, and go to the next            │
+│   /           show only runners with what you type. Esc shows all again        │
+│   o           order by name, state, target or time                             │
 │   j ↓         go to the next runner                                            │
 │   k ↑         go to the runner before                                          │
 │   g Home      go to the first runner                                           │
@@ -22,9 +25,6 @@ expression: "both(|screen| screen.press(\"?\"))"
 │                                                                                │
 │                                                                                │
 │                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │ j down · k up · ? help · q quit                                                │
@@ -33,14 +33,17 @@ expression: "both(|screen| screen.press(\"?\"))"
  2  dim ‹─…›
  3  bold ‹Dashboard›
  4  bold ‹  a           ›
- 5  bold ‹  j ↓         ›
- 6  bold ‹  k ↑         ›
- 7  bold ‹  g Home      ›
- 8  bold ‹  G End       ›
-10  bold ‹Everywhere›
-11  bold ‹  ?           ›
-12  bold ‹  Esc         ›
-13  bold ‹  q Ctrl-C    ›
+ 5  bold ‹  Space       ›
+ 6  bold ‹  /           ›
+ 7  bold ‹  o           ›
+ 8  bold ‹  j ↓         ›
+ 9  bold ‹  k ↑         ›
+10  bold ‹  g Home      ›
+11  bold ‹  G End       ›
+13  bold ‹Everywhere›
+14  bold ‹  ?           ›
+15  bold ‹  Esc         ›
+16  bold ‹  q Ctrl-C    ›
 22  dim ‹─…›
 24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
@@ -50,6 +53,9 @@ expression: "both(|screen| screen.press(\"?\"))"
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ Dashboard                                                                                                              │
 │   a           add a runner                                                                                             │
+│   Space       select the runner, or take it out, and go to the next                                                    │
+│   /           show only runners with what you type. Esc shows all again                                                │
+│   o           order by name, state, target or time                                                                     │
 │   j ↓         go to the next runner                                                                                    │
 │   k ↑         go to the runner before                                                                                  │
 │   g Home      go to the first runner                                                                                   │
@@ -81,9 +87,6 @@ expression: "both(|screen| screen.press(\"?\"))"
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
-│                                                                                                                        │
-│                                                                                                                        │
-│                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                                                        j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -91,13 +94,16 @@ expression: "both(|screen| screen.press(\"?\"))"
  2  dim ‹─…›
  3  bold ‹Dashboard›
  4  bold ‹  a           ›
- 5  bold ‹  j ↓         ›
- 6  bold ‹  k ↑         ›
- 7  bold ‹  g Home      ›
- 8  bold ‹  G End       ›
-10  bold ‹Everywhere›
-11  bold ‹  ?           ›
-12  bold ‹  Esc         ›
-13  bold ‹  q Ctrl-C    ›
+ 5  bold ‹  Space       ›
+ 6  bold ‹  /           ›
+ 7  bold ‹  o           ›
+ 8  bold ‹  j ↓         ›
+ 9  bold ‹  k ↑         ›
+10  bold ‹  g Home      ›
+11  bold ‹  G End       ›
+13  bold ‹Everywhere›
+14  bold ‹  ?           ›
+15  bold ‹  Esc         ›
+16  bold ‹  q Ctrl-C    ›
 39  dim ‹─…›
 40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

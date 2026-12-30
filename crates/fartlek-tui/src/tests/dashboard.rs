@@ -1,13 +1,21 @@
 use std::time::Duration;
 
-use crossterm::event::{MouseButton, MouseEventKind};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use fartlek_api::daemon::v1::watch_response::Event as Said;
+use fartlek_api::daemon::v1::{GetInfoResponse, SnapshotComplete, WatchResponse};
 use fartlek_api::runners::v1::target::Kind;
-use fartlek_api::runners::v1::{BlockedReason, FailedReason, Runner, RunnerState, Target};
+use fartlek_api::runners::v1::{
+    BlockedReason, FailedReason, Runner, RunnerIdentity, RunnerState, Target,
+};
 use insta::assert_snapshot;
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
 
+use crate::dashboard::Dashboard;
+use crate::keys::Key;
+use crate::machine::Machine;
 use crate::testing::{Screen, being, both, doing, in_state, named, start};
+use crate::view::{Context, View};
 
 const fn minutes(minutes: u64) -> Duration {
     Duration::from_secs(minutes * 60)
@@ -353,4 +361,212 @@ fn tui_10_a_clock_that_was_put_back_is_no_reason_to_fail() {
     let later = Some((start() + minutes(5)).into());
     screen.connect(vec![doing(named("web"), |status| status.since = later)]);
     assert!(screen.text().contains("0s"));
+}
+
+#[test]
+fn tui_21_o_changes_the_order_and_who_needs_someone_stays_at_the_top() {
+    let mut screen = Screen::new(80, 24);
+    let at = |target: &str| {
+        let kind = Kind::Repository(target.to_owned());
+        move |identity: &mut RunnerIdentity| {
+            identity.target = Some(Target {
+                kind: Some(kind),
+                ..Default::default()
+            });
+        }
+    };
+    screen.connect(vec![
+        being(
+            in_state("a", RunnerState::Stopped, minutes(1)),
+            at("acme/z"),
+        ),
+        being(in_state("b", RunnerState::Idle, minutes(3)), at("acme/y")),
+        being(busy("c", "build", minutes(2)), at("acme/x")),
+        blocked("d", BlockedReason::SessionRequired),
+    ]);
+    for (heading, expected) in [
+        ("NAME ↓", ["d", "a", "b", "c"]),
+        ("STATE ↓", ["d", "c", "b", "a"]),
+        ("TARGET ↓", ["d", "c", "b", "a"]),
+        ("FOR ↓", ["d", "a", "c", "b"]),
+        ("NAME ↓", ["d", "a", "b", "c"]),
+    ] {
+        assert!(screen.text().contains(heading), "{heading}");
+        assert_eq!(names(&screen), expected, "{heading}");
+        screen.press("o");
+    }
+}
+
+#[test]
+fn tui_21_a_filter_finds_any_text_in_the_row() {
+    let mut screen = Screen::new(120, 40);
+    screen.connect(machine());
+    for (words, expected) in [
+        ("web", vec!["web"]),
+        ("IDLE", vec!["ios-app-2", "web"]),
+        ("example-org", vec!["shared"]),
+        ("desktop session", vec!["mac-app"]),
+        ("ios busy", vec!["ios-app-1"]),
+        ("build-and-test / ios", vec!["ios-app-1"]),
+        ("nothing like it", vec![]),
+        // Times do not count.
+        ("41m", vec![]),
+    ] {
+        screen.press("/");
+        screen.type_in(words);
+        if expected.is_empty() {
+            assert!(screen.text().contains("No runner has"), "{words}");
+        } else {
+            assert_eq!(names(&screen), expected, "{words}");
+        }
+        screen.press("esc");
+        assert_eq!(names(&screen).len(), 5);
+    }
+}
+
+#[test]
+fn tui_21_a_filter_is_shown_while_it_is_typed_and_after() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(machine());
+        screen.press("/");
+        screen.type_in("acme q");
+        screen.press("backspace");
+        screen.type_in("app");
+    }));
+    let mut screen = Screen::new(80, 24);
+    screen.connect(machine());
+    screen.press("/");
+    screen.type_in("app");
+    screen.press("enter");
+    assert_snapshot!("kept", screen.frame());
+}
+
+#[test]
+fn tui_81_each_key_of_the_filter_does_what_it_says() {
+    let mut screen = Screen::new(80, 24);
+    screen.connect(machine());
+    screen.press("/");
+    screen.type_in("app");
+    // Letters are text now, and the arrows still move.
+    assert_eq!(current(&screen), "mac-app");
+    screen.press("down");
+    assert_eq!(current(&screen), "ios-app-1");
+    screen.press("up");
+    assert_eq!(current(&screen), "mac-app");
+    screen.press("q ?");
+    assert!(!screen.app.is_leaving());
+    assert!(screen.text().contains("/appq?"));
+    screen.press("backspace backspace enter j");
+    assert_eq!(current(&screen), "ios-app-1");
+    assert_eq!(names(&screen).len(), 3);
+    screen.press("esc");
+    assert_eq!(names(&screen).len(), 5);
+    // The filter that was kept can be changed.
+    screen.press("/ w enter / e");
+    assert!(screen.text().contains("/we"));
+    screen.press("ctrl-c");
+    assert!(screen.app.is_leaving());
+}
+
+#[test]
+fn tui_21_a_filter_can_be_pasted_and_a_paste_presses_no_keys() {
+    let mut screen = Screen::new(80, 24);
+    screen.connect(machine());
+    screen.report(Event::Paste("q".to_owned()));
+    assert!(!screen.app.is_leaving());
+    screen.press("/");
+    screen.report(Event::Paste("web\n".to_owned()));
+    assert_eq!(names(&screen), ["web"]);
+}
+
+#[test]
+fn tui_21_the_filter_goes_on_when_the_list_changes() {
+    let mut screen = Screen::new(80, 24);
+    screen.connect(vec![named("web"), named("api")]);
+    screen.press("/ b u s y enter");
+    assert!(screen.text().contains("No runner has “busy” in its row."));
+    screen.hear(Said::Runner(busy("api", "build", minutes(1))));
+    assert_eq!(names(&screen), ["api"]);
+    assert_eq!(current(&screen), "api");
+}
+
+#[test]
+fn tui_23_space_selects_several_runners() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(machine());
+        screen.press("j space space");
+    }));
+}
+
+fn chosen(dashboard: &Dashboard, machine: &Machine) -> Vec<String> {
+    dashboard.chosen(Context {
+        machine,
+        now: start(),
+        body: Rect::new(0, 2, 80, 18),
+    })
+}
+
+/// What will be done to several runners asks this.
+#[test]
+fn tui_23_what_is_chosen_is_what_is_selected_and_shown_or_the_current_runner() {
+    let mut machine = Machine::new();
+    machine.reached(GetInfoResponse::default());
+    let say = |machine: &mut Machine, event| machine.heard(WatchResponse { event: Some(event) });
+    for name in ["api", "docs", "web"] {
+        say(&mut machine, Said::Runner(named(name)));
+    }
+    say(&mut machine, Said::SnapshotComplete(SnapshotComplete {}));
+    let mut dashboard = Dashboard::default();
+    let press = |dashboard: &mut Dashboard, machine: &Machine, keys: &[Key]| {
+        let cx = Context {
+            machine,
+            now: start(),
+            body: Rect::new(0, 2, 80, 18),
+        };
+        dashboard.refresh(cx);
+        for key in keys {
+            dashboard.press(*key, cx);
+            dashboard.refresh(cx);
+        }
+    };
+    let (space, esc) = (Key::char(' '), Key::of(KeyCode::Esc));
+    press(&mut dashboard, &machine, &[Key::char('j')]);
+    assert_eq!(chosen(&dashboard, &machine), ["docs"]);
+    press(&mut dashboard, &machine, &[space, space]);
+    assert_eq!(chosen(&dashboard, &machine), ["docs", "web"]);
+    // It was on the last, and stays there. A second time takes it out.
+    press(&mut dashboard, &machine, &[space]);
+    assert_eq!(chosen(&dashboard, &machine), ["docs"]);
+
+    // Nothing is done to a runner that nobody sees.
+    let filter = [Key::char('/'), Key::char('w'), Key::of(KeyCode::Enter)];
+    press(&mut dashboard, &machine, &filter);
+    assert_eq!(chosen(&dashboard, &machine), ["web"]);
+    press(&mut dashboard, &machine, &[esc]);
+    assert_eq!(chosen(&dashboard, &machine), ["docs"]);
+
+    // One that is gone is not selected any more, also when another one gets its name.
+    say(&mut machine, Said::DeletedRunner("docs".to_owned()));
+    press(&mut dashboard, &machine, &[]);
+    say(&mut machine, Said::Runner(named("docs")));
+    press(&mut dashboard, &machine, &[Key::char('g')]);
+    assert_eq!(chosen(&dashboard, &machine), ["api"]);
+    press(&mut dashboard, &machine, &[space, esc, Key::char('G')]);
+    assert_eq!(chosen(&dashboard, &machine), ["web"]);
+}
+
+#[test]
+fn tui_70_every_key_of_the_dashboard_is_in_its_help() {
+    let mut screen = Screen::new(80, 24);
+    screen.connect(machine());
+    screen.press("?");
+    let help = screen.text();
+    let spec = include_str!("../../../../specs/tui/spec.md");
+    let (_, keys) = spec.split_once("## Keys everywhere").unwrap();
+    assert!(keys.contains("`j`/`k` and the arrow keys move. `g`/`G` jump to the ends."));
+    for key in [
+        "j ↓", "k ↑", "g Home", "G End", "/", "o", "Space", "a", "?", "Esc", "q Ctrl-C",
+    ] {
+        assert!(help.contains(&format!("\n   {key} ")), "{key}");
+    }
 }

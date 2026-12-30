@@ -27,7 +27,7 @@ expression: "both(|screen| { screen.tell(Message::Unreachable(not_installed()));
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ a add · j down · k up · ? help · q quit                                        │
+│ a add · Space select · / filter · o order · j down · k up · ? help · q quit    │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹fartlek›  dim ‹ · mini.local›  yellow ‹▲›
  2  dim ‹─…›
@@ -35,7 +35,7 @@ expression: "both(|screen| { screen.tell(Message::Unreachable(not_installed()));
  6  bold ‹sudo fartlek daemon install`›
  8  dim ‹This screen connects by itself as soon as the daemon answers.›
 22  dim ‹─…›
-24  bold ‹a›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -78,7 +78,7 @@ expression: "both(|screen| { screen.tell(Message::Unreachable(not_installed()));
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│                                                                                a add · j down · k up · ? help · q quit │
+│                                            a add · Space select · / filter · o order · j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹fartlek›  dim ‹ · mini.local›  yellow ‹▲›
  2  dim ‹─…›
@@ -86,4 +86,4 @@ expression: "both(|screen| { screen.tell(Message::Unreachable(not_installed()));
  6  bold ‹sudo fartlek daemon install`›
  8  dim ‹This screen connects by itself as soon as the daemon answers.›
 39  dim ‹─…›
-40  bold ‹a›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
