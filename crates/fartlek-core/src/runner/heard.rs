@@ -265,6 +265,9 @@ pub struct News {
     pub since: Option<SystemTime>,
     /// Whether it has printed anything at all.
     pub printed: bool,
+    /// Whether something is missing, and nothing after that says what it does (RUN-99). `since` is
+    /// `None` then.
+    pub missed: bool,
 }
 
 impl Hearing {
@@ -314,8 +317,15 @@ impl Hearing {
         true
     }
 
-    /// Something is missing here.
-    pub fn missed(&mut self) {
+    /// Something is missing here. The job that it ran may have ended, and it may run another one
+    /// (RUN-99). Which one that was stays known, for the case that its end comes.
+    pub fn missed(&mut self, news: &mut News) {
+        self.forget_line();
+        news.since = None;
+        news.missed = true;
+    }
+
+    fn forget_line(&mut self) {
         self.line.clear();
         self.too_long = false;
         self.ending = false;
@@ -323,7 +333,7 @@ impl Hearing {
 
     /// The runner's process has ended, so its job does not run any more, whatever it said.
     pub fn end(&mut self, now: SystemTime) -> Option<Job> {
-        self.missed();
+        self.forget_line();
         self.end_job(JobResult::Unknown, now)
     }
 
@@ -360,7 +370,8 @@ impl Hearing {
                 self.end_job(result, time)
             }
             Some(Said::Ending(name)) => {
-                self.ending = job == Some(&*name);
+                // Without a job, its start may have been missed.
+                self.ending = job.is_none_or(|job| job == name);
                 return;
             }
             None => match result(line) {
@@ -371,6 +382,7 @@ impl Hearing {
         self.ending = false;
         news.ended.extend(ended);
         news.since = Some(time);
+        news.missed = false;
     }
 
     fn end_job(&mut self, result: JobResult, at: SystemTime) -> Option<Job> {
@@ -604,6 +616,49 @@ mod tests {
         let ended = listener.hearing.end(at(START + 5000)).unwrap().ended;
         assert_eq!(ended.unwrap().result, JobResult::Unknown);
         assert_eq!(listener.hearing.end(at(START + 5000)), None);
+    }
+
+    #[test]
+    fn run_99_after_a_gap_nothing_is_known_until_one_of_three_lines() {
+        let split_end = ended("b\nc", "Succeeded");
+        for before in [None, Some("a")] {
+            for (line, runs) in [
+                (LISTENING, None),
+                (&*started("b"), Some("b")),
+                (&*ended("b", "Succeeded"), None),
+                // The end of a job whose name has several lines.
+                (&*split_end, None),
+            ] {
+                if before.is_some() && line == split_end {
+                    continue;
+                }
+                let mut listener = Listener::new();
+                listener.hear(before.map_or(LISTENING.to_owned(), started));
+                listener.hearing.missed(&mut listener.news);
+                assert!(listener.news.missed);
+                assert_eq!(listener.news.since, None, "what came before does not count");
+                listener.hear("anything");
+                assert!(listener.news.missed);
+                for line in line.lines() {
+                    listener.hear(line);
+                }
+                assert!(!listener.news.missed, "{line}");
+                assert!(listener.news.since.is_some());
+                assert_eq!(listener.job(), runs, "{line}");
+                // Nobody heard `b` start, so it is in no history as one that ended.
+                let expected: Vec<_> = before
+                    .map(|job| (job, JobResult::Unknown))
+                    .into_iter()
+                    .collect();
+                assert_eq!(listener.ended(), expected, "{line}");
+            }
+        }
+        // The job that was known before the gap ends after it.
+        let mut listener = Listener::new();
+        listener.hear(started("a"));
+        listener.hearing.missed(&mut listener.news);
+        listener.hear(ended("a", "Succeeded"));
+        assert_eq!(listener.ended(), [("a", JobResult::Succeeded)]);
     }
 
     #[test]

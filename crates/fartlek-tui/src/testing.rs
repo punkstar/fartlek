@@ -34,7 +34,7 @@ use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Modifier};
 
 use crate::wishes::Answer;
-use crate::{App, Begun, Deed, Message, SignIn, Trouble};
+use crate::{App, Begun, Checked, Deed, Message, SignIn, Trouble};
 
 /// When every test begins.
 pub fn start() -> SystemTime {
@@ -89,7 +89,7 @@ impl Screen {
     }
 
     /// Presses keys, one after the other: `"j j ctrl-c"`. Those without a letter are `up`, `down`,
-    /// `home`, `end`, `enter`, `esc`, `space`, `backspace`, `tab` and `shift-tab`.
+    /// `left`, `right`, `home`, `end`, `enter`, `esc`, `space`, `backspace`, `tab` and `shift-tab`.
     pub fn press(&mut self, keys: &str) {
         for name in keys.split_whitespace() {
             self.report(Event::Key(key(name)));
@@ -181,6 +181,16 @@ impl Screen {
     pub fn refuse(&mut self, errand: u64, trouble: Trouble) {
         let answer = Err(trouble);
         self.tell(Message::CameBack { errand, answer });
+    }
+
+    /// Chooses this target from a list that has it, and has GitHub agree.
+    pub fn answer_check(&mut self, target: &str) {
+        self.type_in(target);
+        self.press("enter");
+        self.answer(Answer::Checked(Checked {
+            target: target.to_owned(),
+            taken: vec![],
+        }));
     }
 
     /// Has the daemon answer, say that all is well, and list these runners.
@@ -336,6 +346,8 @@ fn key(name: &str) -> KeyEvent {
     let code = match name {
         "up" => KeyCode::Up,
         "down" => KeyCode::Down,
+        "left" => KeyCode::Left,
+        "right" => KeyCode::Right,
         "home" => KeyCode::Home,
         "end" => KeyCode::End,
         "enter" => KeyCode::Enter,

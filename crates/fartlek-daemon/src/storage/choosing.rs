@@ -161,16 +161,11 @@ fn look_at(root: &StorageRoot) -> Result<Option<StorageId>, Problem> {
         }
         Marker::Absent => {}
     }
-    let entries = fs::read_dir(path).and_then(|entries| {
-        let names = entries.map(|entry| entry.map(|entry| entry.file_name()));
-        names.collect::<io::Result<Vec<_>>>()
-    });
-    // By name, because each system lists them in an order of its own.
-    let first = entries
-        .map_err(failed("look into", root))?
-        .into_iter()
-        .min();
-    let Some(first) = first else {
+    let entries = fs::read_dir(path).map_err(failed("look into", root))?;
+    let names = entries.map(|entry| Ok(entry?.file_name()));
+    let names = names.collect::<io::Result<Vec<_>>>();
+    // Systems list a directory in an order of their own, and the same one is named every time.
+    let Some(first) = names.map_err(failed("look into", root))?.into_iter().min() else {
         return Ok(None);
     };
     Err(unusable(

@@ -161,6 +161,13 @@ impl Accounts {
         known.ok_or(Problem::NoSuchAccount)
     }
 
+    /// Whether [`set_path`](Self::set_path) would work now. Returns the account as it is.
+    fn check_path(&self, name: &AccountName) -> Result<Arc<KnownAccount>, Problem> {
+        let free = self.claims.check_free(&subject(name));
+        free.map_err(|Taken(holder)| Problem::Busy(holder))?;
+        self.hub.account(name).ok_or(Problem::NoSuchAccount)
+    }
+
     /// Lets nothing else change an account meanwhile, or says that something does (DMN-41).
     fn claim(&self, name: &AccountName) -> Result<Claim, Problem> {
         let claim = self.claims.take(&subject(name), None);
@@ -494,6 +501,22 @@ impl AccountsService for Service {
         });
         let known = set.await.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::SetAccountPathResponse {
+            account: Some(to_api(&known)),
+        }))
+    }
+
+    async fn check_account_path(
+        &self,
+        request: Request<api::CheckAccountPathRequest>,
+    ) -> Result<Response<api::CheckAccountPathResponse>, Status> {
+        let api::CheckAccountPathRequest { name, path } = request.into_inner();
+        let checked = existing_name(&name).and_then(|account| {
+            search_path(&path)?;
+            self.accounts.check_path(&account)
+        });
+        let what = format!("set the path of the account {name:?}");
+        let known = checked.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::CheckAccountPathResponse {
             account: Some(to_api(&known)),
         }))
     }
@@ -895,6 +918,35 @@ mod tests {
         assert_eq!(machine.state("web"), State::Idle);
         let known = machine.operations.hub().accounts();
         assert_eq!(known[0].status, UserStatus::Unknown);
+    }
+
+    /// Looking whether a `PATH` could be set finds what setting it would find, and changes nothing.
+    #[tokio::test]
+    async fn cli_22_a_path_is_checked_as_it_is_set() {
+        let machine = machine().await;
+        let accounts = &machine.accounts;
+        let ci = AccountName::parse("ci").unwrap();
+        let path = || SearchPath::parse("/opt/tools").ok();
+        assert!(matches!(
+            accounts.check_path(&ci),
+            Err(Problem::NoSuchAccount)
+        ));
+        let absent = accounts.set_path(&ci, path()).await;
+        assert!(matches!(absent, Err(Problem::NoSuchAccount)));
+
+        machine.adopt("ci", "ci").await.unwrap();
+        let claim = machine.operations.claims().take(&subject(&ci), Some(7));
+        assert!(matches!(
+            accounts.check_path(&ci),
+            Err(Problem::Busy(Some(7)))
+        ));
+        let busy = accounts.set_path(&ci, path()).await;
+        assert!(matches!(busy, Err(Problem::Busy(Some(7)))));
+        drop(claim);
+
+        assert_eq!(accounts.check_path(&ci).unwrap().account.path, None);
+        let set = accounts.set_path(&ci, path()).await.unwrap();
+        assert_eq!(set.account.path, path());
     }
 
     #[tokio::test]

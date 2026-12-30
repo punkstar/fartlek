@@ -841,6 +841,7 @@ On the Mac mini, with an existing account and the default storage root:
   when. The same holds when its output cannot be read. A start line, an end line and the
   listening line after the gap each settle it, with a test for each. The history gains no
   job that nobody heard start.
+- **PR:** #112, #116
 
 ### P-14 What the tracks found
 - Planning only. F-028 checked every sentence P-12 added and found five that the code
@@ -868,6 +869,7 @@ On the Mac mini, with an existing account and the default storage root:
   came back is left alone; the test
   `sto_24_a_process_goes_on_if_the_storage_is_back_before_its_runner_is_looked_at`, which
   records what the code did, is replaced by one that shows the rule.
+- **PR:** #118
 
 ### F-068 Two changes at once, and dry runs that ask
 - **Goal:** No change to a runner's variables is undone by another made at the same
@@ -881,6 +883,7 @@ On the Mac mini, with an existing account and the default storage root:
   is changing and for a name that does not exist; a daemon too old to answer that is
   told apart, as `add --dry-run` does it; the pull request lists every other command
   that takes `--dry-run`, says whether it asks the daemon, and changes none of them.
+- **PR:** #121
 
 ### F-069 Stopping what has nothing to stop, and what cannot wait
 - **Goal:** `stop --all` succeeds when everything that ran was stopped, and `--now` is
@@ -892,6 +895,7 @@ On the Mac mini, with an existing account and the default storage root:
   `stop` of the failed runner by its own name is refused as before; `start --all` with a
   failed runner still ends with 5; while 4 runners are being installed, `stop --now` of
   a fifth begins at once, and a plain `stop` waits for its place as before.
+- **PR:** #124
 
 ### F-070 Uninstalling leaves nothing
 - **Goal:** After the steps of CLI-55 nothing of Fartlek is on the machine.
@@ -906,6 +910,7 @@ On the Mac mini, with an existing account and the default storage root:
   command for each; a storage root somewhere else loses what Fartlek wrote there and
   keeps its directory; a test plants a link inside a directory that a runner's account
   could write to and shows that nothing is deleted through it.
+- **PR:** #125, #126
 
 ### F-071 Free space in the header
 - **Goal:** The dashboard shows how much room the storage root has, as the spec's
@@ -972,6 +977,7 @@ On the Mac mini, with an existing account and the default storage root:
   arrives with it); every test that drives a terminal fails within a minute, saying what
   it was waiting for, in place of waiting for ever; the Linux and macOS checks have a
   time limit of 20 minutes in the workflow.
+- **PR:** #128, #132
 
 ### F-074 The TUI and a runner that may be busy
 - **Goal:** The TUI says what `status` says about a runner whose output was partly
@@ -1094,7 +1100,7 @@ Built against simulation mode. Can start once F-013 has merged.
 
 ### F-065 Adding a runner
 - **Rules:** TUI-40 to TUI-43. **Depends on:** F-061, F-050.
-- **PR:** #122
+- **PR:** #122, #123
 
 ### F-066 Doctor and the palette
 - **Rules:** TUI-60, TUI-71, TUI-24. **Depends on:** F-061, F-055, F-073, P-15.

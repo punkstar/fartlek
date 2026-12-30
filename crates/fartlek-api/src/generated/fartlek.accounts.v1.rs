@@ -214,6 +214,22 @@ pub struct SetAccountPathResponse {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CheckAccountPathRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// As in SetAccountPathRequest.
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CheckAccountPathResponse {
+    /// The account as it is recorded now.
+    #[prost(message, optional, tag = "1")]
+    pub account: ::core::option::Option<Account>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CreateAccountRequest {
     /// What the account will be called. Its user is called "_fartlek-" and this.
     #[prost(string, tag = "1")]
@@ -494,6 +510,40 @@ pub mod accounts_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Says whether SetAccountPath would work now, and changes nothing. It is a call of its own because
+        /// a daemon that does not know it must not take it for the other one.
+        ///
+        /// Fails as SetAccountPath would, also with REASON_OPERATION_IN_PROGRESS while something else is
+        /// changing the account.
+        pub async fn check_account_path(
+            &mut self,
+            request: impl tonic::IntoRequest<super::CheckAccountPathRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckAccountPathResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.accounts.v1.AccountsService/CheckAccountPath",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.accounts.v1.AccountsService",
+                        "CheckAccountPath",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Starts to create a managed account: a user that Fartlek makes, and its home. If there is one with
         /// this name already, whatever is missing of it is made, and nothing else happens. If that one was
         /// half deleted, the rest of it is deleted first.
@@ -652,6 +702,18 @@ pub mod accounts_service_server {
             request: tonic::Request<super::SetAccountPathRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetAccountPathResponse>,
+            tonic::Status,
+        >;
+        /// Says whether SetAccountPath would work now, and changes nothing. It is a call of its own because
+        /// a daemon that does not know it must not take it for the other one.
+        ///
+        /// Fails as SetAccountPath would, also with REASON_OPERATION_IN_PROGRESS while something else is
+        /// changing the account.
+        async fn check_account_path(
+            &self,
+            request: tonic::Request<super::CheckAccountPathRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckAccountPathResponse>,
             tonic::Status,
         >;
         /// Starts to create a managed account: a user that Fartlek makes, and its home. If there is one with
@@ -939,6 +1001,52 @@ pub mod accounts_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetAccountPathSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.accounts.v1.AccountsService/CheckAccountPath" => {
+                    #[allow(non_camel_case_types)]
+                    struct CheckAccountPathSvc<T: AccountsService>(pub Arc<T>);
+                    impl<
+                        T: AccountsService,
+                    > tonic::server::UnaryService<super::CheckAccountPathRequest>
+                    for CheckAccountPathSvc<T> {
+                        type Response = super::CheckAccountPathResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::CheckAccountPathRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as AccountsService>::check_account_path(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CheckAccountPathSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

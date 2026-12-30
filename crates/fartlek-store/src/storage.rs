@@ -29,6 +29,24 @@ impl Store {
         .await
     }
 
+    /// How often the storage root has gone (STO-24).
+    pub async fn storage_losses(&self) -> Result<u32> {
+        self.read("read the storage root in Fartlek's database", |t| {
+            let losses = t.query_row("SELECT losses FROM storage", [], |row| row.get(0));
+            Ok(losses.optional()?.unwrap_or(0))
+        })
+        .await
+    }
+
+    /// Keeps how often it has gone, also when another takes its place.
+    pub async fn save_storage_losses(&self, losses: u32) -> Result<()> {
+        self.write("record the storage root in Fartlek's database", move |t| {
+            t.execute("UPDATE storage SET losses = ?1", [losses])?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Keeps another storage root in place of the one there is. `None` only asks whether that could be
     /// done. That needs that no runner and no managed account is recorded, also half made ones,
     /// and none can be meanwhile (STO-14).
@@ -53,6 +71,24 @@ impl Store {
         })
         .await
     }
+}
+
+/// Whose files there are, and where.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Recorded {
+    /// The names of all runners.
+    pub runners: Vec<String>,
+    /// The names of all accounts, also of half made ones.
+    pub accounts: Vec<String>,
+    pub storage: Option<StorageRecord>,
+}
+
+pub fn recorded(t: &Transaction<'_>) -> rusqlite::Result<Recorded> {
+    Ok(Recorded {
+        runners: names(t, "SELECT name FROM runners ORDER BY name")?,
+        accounts: names(t, "SELECT name FROM accounts ORDER BY name")?,
+        storage: find(t)?,
+    })
 }
 
 /// What became of a storage root that was to take the place of another.
@@ -84,7 +120,8 @@ fn find(t: &Transaction<'_>) -> rusqlite::Result<Option<StorageRecord>> {
 
 fn save(t: &Transaction<'_>, storage: &StorageRecord) -> rusqlite::Result<()> {
     t.execute(
-        "INSERT OR REPLACE INTO storage (one, id, path, volume) VALUES (1, ?1, ?2, ?3)",
+        "INSERT INTO storage (one, id, path, volume) VALUES (1, ?1, ?2, ?3)
+         ON CONFLICT (one) DO UPDATE SET id = ?1, path = ?2, volume = ?3",
         params![
             storage.id.as_str(),
             storage.root.path().to_string_lossy(),
@@ -120,5 +157,60 @@ mod tests {
         drop(store);
         let store = Store::open(dir.path()).await.unwrap();
         assert_eq!(store.storage().await, Ok(Some(first)));
+    }
+
+    #[tokio::test]
+    async fn dmn_15_what_is_recorded_can_be_read_without_changing_anything() {
+        let dir = TempDir::new().unwrap();
+        assert_eq!(crate::recorded(dir.path()).await, Ok(Recorded::default()));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let store = Store::open(dir.path()).await.unwrap();
+        let storage = record(1, "/data");
+        store.add_storage(&storage).await.unwrap();
+        let ci = fartlek_core::account::Account {
+            name: AccountName::parse("ci").unwrap(),
+            kind: fartlek_core::account::AccountKind::Existing,
+            user: fartlek_core::account::UserName::parse("ci").unwrap(),
+            path: None,
+        };
+        store.add_account(&ci, false).await.unwrap();
+        let expected = Recorded {
+            runners: vec![],
+            accounts: vec!["ci".to_owned()],
+            storage: Some(storage),
+        };
+        // While a daemon has it open, and after that.
+        assert_eq!(crate::recorded(dir.path()).await, Ok(expected.clone()));
+        drop(store);
+        assert_eq!(crate::recorded(dir.path()).await, Ok(expected));
+        for entry in std::fs::read_dir(dir.path()).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(crate::is_own_file(&name), "{name}");
+        }
+        for (name, own) in [
+            ("store.db.copying-journal", true),
+            ("store.db.copy-3-v12", true),
+            ("store.db.old", false),
+            ("notes", false),
+        ] {
+            assert_eq!(crate::is_own_file(name), own, "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn sto_24_how_often_the_storage_went_survives_the_daemon_and_another_storage_root() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        assert_eq!(store.storage_losses().await, Ok(0));
+        store.add_storage(&record(1, "/first")).await.unwrap();
+        store.save_storage_losses(3).await.unwrap();
+        let other = record(2, "/second");
+        let changed = store.change_storage(Some(&other)).await;
+        assert_eq!(changed, Ok(StorageChanged::Changed));
+        drop(store);
+        let store = Store::open(dir.path()).await.unwrap();
+        assert_eq!(store.storage().await, Ok(Some(other)));
+        assert_eq!(store.storage_losses().await, Ok(3));
     }
 }

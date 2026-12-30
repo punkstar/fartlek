@@ -3,6 +3,7 @@
 //! What makes a runner of a record is in `adding.rs`. A record alone is something that only the
 //! simulation's service and a new pretend machine make.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -13,8 +14,8 @@ use fartlek_core::account::AccountName;
 use fartlek_core::operation::{Failure, Operation, Reason, RequestedBy};
 use fartlek_core::runner::log::LATEST;
 use fartlek_core::runner::{
-    Blocked, Failed, GroupName, Identity, Job, Mark, Mode, Output, PoolName, Run, Runner,
-    RunnerName, Settings, State, drain_limit,
+    Blocked, EnvChange, Failed, GroupName, Identity, Job, Mark, Mode, Output, PoolName, Run,
+    Runner, RunnerName, Settings, State, drain_limit,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
 use fartlek_store::{Heard, RunnerAdded, Store};
@@ -28,7 +29,7 @@ use crate::follow::Messages;
 use crate::history;
 use crate::hub::Hub;
 use crate::logs::{Wanted, milliseconds, read_log};
-use crate::operations::{Operations, Taken};
+use crate::operations::{Claims, Operations, Taken};
 use crate::problem::Problem;
 use crate::removing::{Removal, Remover};
 use crate::running::{Change, Services, Wait, When, subject};
@@ -38,11 +39,18 @@ use crate::running::{Change, Services, Wait, When, subject};
 pub struct Runners {
     store: Store,
     hub: Hub,
+    /// Held by whoever changes variables, so that one of two who do at the same moment waits for the
+    /// other, and is not refused because of it (RUN-3).
+    changing_env: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Runners {
     pub fn new(store: Store, hub: Hub) -> Self {
-        Self { store, hub }
+        Self {
+            store,
+            hub,
+            changing_env: Arc::default(),
+        }
     }
 
     pub fn store(&self) -> &Store {
@@ -163,6 +171,51 @@ impl Runners {
             self.hub.put_runner(runner);
         }
         Ok(())
+    }
+
+    /// Changes the variables of a runner, which it has from its next start on (RUN-3). Returns the
+    /// runner as it is then.
+    pub async fn change_env(
+        &self,
+        claims: &Claims,
+        name: &str,
+        change: EnvChange,
+        requested_by: RequestedBy,
+    ) -> Result<Arc<Runner>, Problem> {
+        let turn = self.changing_env.clone().lock_owned().await;
+        let runner = self.hub.runner(name).ok_or(Problem::NoSuchRunner)?;
+        let name = runner.name().clone();
+        let claim = claims.take(&subject(&name), None);
+        let claim = claim.map_err(|Taken(holder)| Problem::Busy(holder))?;
+        let this = self.clone();
+        to_the_end(async move {
+            // The claim is given up first, or whoever is next would be refused.
+            let _turn = turn;
+            let _claim = claim;
+            let change = |runner: &mut Runner| change.apply_to(&mut runner.settings.env);
+            this.change(&name, change).await?;
+            // It may have gone before the claim was taken.
+            let runner = this.hub.runner(name.as_str());
+            let runner = runner.ok_or(Problem::NoSuchRunner)?;
+            // Not what they are, because nobody knows what somebody put there.
+            tracing::info!(
+                runner = %name,
+                uid = requested_by.uid,
+                user = requested_by.name,
+                "A runner's variables were set."
+            );
+            Ok(runner)
+        })
+        .await
+    }
+
+    /// Whether [`change_env`](Self::change_env) would work now. Returns the runner as it is.
+    pub async fn check_env(&self, claims: &Claims, name: &str) -> Result<Arc<Runner>, Problem> {
+        let _turn = self.changing_env.lock().await;
+        let runner = self.hub.runner(name).ok_or(Problem::NoSuchRunner)?;
+        let free = claims.check_free(&subject(runner.name()));
+        free.map_err(|Taken(holder)| Problem::Busy(holder))?;
+        Ok(runner)
     }
 
     /// The same for what came of listening to a runner: `ended` are the jobs that did, and `heard`
@@ -300,34 +353,39 @@ impl Service {
 }
 
 impl Service {
-    /// Sets the variables of a runner, which it has from its next start on (RUN-3).
-    async fn set_env(&self, request: Request<api::SetRunnerEnvRequest>) -> Result<Runner, Problem> {
+    /// Sets all variables of a runner, for a client that is older than `change_env`.
+    async fn set_env(
+        &self,
+        request: Request<api::SetRunnerEnvRequest>,
+    ) -> Result<Arc<Runner>, Problem> {
         let requested_by = requested_by(&request)?;
         let api::SetRunnerEnvRequest { name, env } = request.into_inner();
-        let env = env.iter().map(|(name, value)| (&**name, &**value));
-        let Settings { env, .. } = Settings::new([], env, Run::Stopped)?;
-        let runner = self.runners.hub.runner(&name);
-        let name = runner.ok_or(Problem::NoSuchRunner)?.name().clone();
-        let claim = self.operations.claims().take(&subject(&name), None);
-        let claim = claim.map_err(|Taken(holder)| Problem::Busy(holder))?;
-        let runners = self.runners.clone();
-        to_the_end(async move {
-            let _claim = claim;
-            let change = |runner: &mut Runner| runner.settings.env = env;
-            runners.change(&name, change).await?;
-            // It may have gone before the claim was taken.
-            let runner = runners.hub.runner(name.as_str());
-            let runner = runner.ok_or(Problem::NoSuchRunner)?;
-            // Not what they are, because nobody knows what somebody put there.
-            tracing::info!(
-                runner = %name,
-                uid = requested_by.uid,
-                user = requested_by.name,
-                "A runner's variables were set."
-            );
-            Ok(Runner::clone(&runner))
-        })
-        .await
+        let change = EnvChange::new(pairs(&env), [], true)?;
+        let claims = self.operations.claims();
+        let set = self.runners.change_env(claims, &name, change, requested_by);
+        set.await
+    }
+
+    async fn change_env(
+        &self,
+        request: Request<api::ChangeRunnerEnvRequest>,
+    ) -> Result<Arc<Runner>, Problem> {
+        let requested_by = requested_by(&request)?;
+        let api::ChangeRunnerEnvRequest {
+            name,
+            set,
+            unset,
+            clear,
+            dry_run,
+        } = request.into_inner();
+        let unset = unset.iter().map(String::as_str);
+        let change = EnvChange::new(pairs(&set), unset, clear)?;
+        let claims = self.operations.claims();
+        if dry_run {
+            return self.runners.check_env(claims, &name).await;
+        }
+        let changed = self.runners.change_env(claims, &name, change, requested_by);
+        changed.await
     }
 
     /// Records the labels of a runner, which the caller has given to its registration on GitHub
@@ -447,6 +505,11 @@ impl Service {
             .start(&self.operations, &request.name, removal, requested_by)
             .await
     }
+}
+
+/// Variables as they came, for whoever checks them.
+fn pairs(env: &HashMap<String, String>) -> impl Iterator<Item = (&str, &str)> {
+    env.iter().map(|(name, value)| (&**name, &**value))
 }
 
 /// Chooses the mark of a new runner (RUN-26). The system fails to give a random number only if
@@ -595,6 +658,19 @@ impl RunnersService for Service {
         let set = self.set_env(request).await;
         let runner = set.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::SetRunnerEnvResponse {
+            runner: Some(to_api(&runner)),
+        }))
+    }
+
+    async fn change_runner_env(
+        &self,
+        request: Request<api::ChangeRunnerEnvRequest>,
+    ) -> Result<Response<api::ChangeRunnerEnvResponse>, Status> {
+        let name = &request.get_ref().name;
+        let what = format!("set the variables of the runner {name:?}");
+        let changed = self.change_env(request).await;
+        let runner = changed.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::ChangeRunnerEnvResponse {
             runner: Some(to_api(&runner)),
         }))
     }
@@ -801,6 +877,7 @@ fn status(runner: &Runner) -> api::RunnerStatus {
         state: in_api.into(),
         since: Some(runner.since().into()),
         job: state.job().unwrap_or_default().to_owned(),
+        unsure_since: runner.unsure_since().map(Into::into),
         blocked_reason: blocked_reason.into(),
         failed_reason: failed_reason.into(),
         why: state.why().unwrap_or_default().to_owned(),
@@ -826,7 +903,75 @@ pub fn word(name: &str, prefix: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::task::Poll;
+
+    use fartlek_core::account::{Account, AccountKind, UserName};
+    use fartlek_core::operation::Subject;
+
     use super::*;
+
+    /// The second of two begins while the first one is held in the middle of its change.
+    #[tokio::test]
+    async fn run_3_a_change_of_variables_waits_for_another_and_undoes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let ci = Account {
+            name: AccountName::parse("ci").unwrap(),
+            kind: AccountKind::Existing,
+            user: UserName::parse("ci").unwrap(),
+            path: None,
+        };
+        store.add_account(&ci, false).await.unwrap();
+        let runners = Runners::new(store, Hub::new(vec![ci], vec![]));
+        let nick = || RequestedBy {
+            uid: 501,
+            name: "nick".to_owned(),
+        };
+        let web = Identity::new(
+            RunnerName::parse("web").unwrap(),
+            Target::parse("acme/web").unwrap(),
+            AccountName::parse("ci").unwrap(),
+            None,
+            None,
+        );
+        let settings = Settings::new([], [("KEEP", "0"), ("OLD", "0")], Run::Stopped).unwrap();
+        let now = SystemTime::now();
+        let web = Runner::new(web.unwrap(), Mark::new(1), settings, State::Stopped, now, 0);
+        runners.add(web, nick()).await.unwrap();
+
+        let claims = Claims::default();
+        let web: Subject = subject(&RunnerName::parse("web").unwrap());
+        let held = runners.hub.changing_runner().await;
+        let one = EnvChange::new([("A", "1")], [], false).unwrap();
+        let one = tokio::spawn({
+            let (runners, claims) = (runners.clone(), claims.clone());
+            async move { runners.change_env(&claims, "web", one, nick()).await }
+        });
+        while claims.is_free(&web) {
+            tokio::task::yield_now().await;
+        }
+        let other = EnvChange::new([("B", "2")], ["OLD"], false).unwrap();
+        let mut other = Box::pin(runners.change_env(&claims, "web", other, nick()));
+        let mut look = Box::pin(runners.check_env(&claims, "web"));
+        std::future::poll_fn(|context| {
+            assert!(other.as_mut().poll(context).is_pending());
+            assert!(look.as_mut().poll(context).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        drop(held);
+        one.await.unwrap().unwrap();
+        let after = other.await.unwrap();
+        let all = [("A", "1"), ("B", "2"), ("KEEP", "0")];
+        let all = Settings::new([], all, Run::Stopped).unwrap().env;
+        assert_eq!(after.settings.env, all);
+        assert_eq!(look.await.unwrap().settings.env, all);
+
+        // Whatever else is changing it is not waited for.
+        let _operation = claims.take(&web, Some(7)).unwrap();
+        let busy = runners.check_env(&claims, "web").await;
+        assert!(matches!(busy, Err(Problem::Busy(Some(7)))));
+    }
 
     /// A value for every state and reason, which `status` maps by hand.
     #[test]

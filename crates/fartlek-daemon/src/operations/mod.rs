@@ -41,7 +41,7 @@ struct Inner {
     store: Store,
     hub: Hub,
     claims: Claims,
-    /// Whoever does something to a runner holds one of these (RUN-92).
+    /// Whoever does something to a runner holds one of these, unless it cannot wait (RUN-92).
     slots: Arc<Semaphore>,
     last_id: AtomicU64,
     stopping: watch::Sender<bool>,
@@ -306,6 +306,7 @@ impl Operations {
         loop {
             if let Next::Run(index) | Next::Undo(index) = operation.next()
                 && operation.subject.kind == SubjectKind::Runner
+                && !work.needs_no_place()
             {
                 if work.only_waits(&operation.steps[index].name) {
                     slot = None;

@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use tonic::Status;
 use tonic::transport::Channel;
 
-use super::{Capture, Fartlek, Running, Shown, fartlek, read_log};
+use super::{Capture, Fartlek, LONGEST, Running, Shown, fartlek, read_log};
 
 /// `fartlek daemon run --simulate`, in a process of its own. It is killed when this is
 /// dropped.
@@ -32,6 +32,12 @@ pub struct Ended {
     pub status: ExitStatus,
     pub stdout: String,
     pub log: String,
+}
+
+/// Waits for an answer, but not for ever.
+async fn soon<T>(what: &str, answer: impl Future<Output = T>) -> T {
+    let answer = tokio::time::timeout(LONGEST, answer).await;
+    answer.unwrap_or_else(|_| panic!("waited for {what}"))
 }
 
 impl SimulatedDaemon {
@@ -152,7 +158,8 @@ impl SimulatedDaemon {
 
     /// Connects to it without the CLI. Give the channel to a generated client's `new`.
     pub async fn connect(&self) -> Channel {
-        let channel = fartlek_api::connect(&self.socket()).await;
+        let socket = self.socket();
+        let channel = soon("the daemon to answer", fartlek_api::connect(&socket)).await;
         channel.expect("a connection")
     }
 
@@ -165,7 +172,8 @@ impl SimulatedDaemon {
             always: true,
         };
         let mut client = SimulationServiceClient::new(self.connect().await);
-        client.set_github_fault(request).await.expect("a fault set");
+        let set = soon("a fault to be set", client.set_github_fault(request));
+        set.await.expect("a fault set");
     }
 
     /// Makes a call to its fake GitHub take this long every time.
@@ -177,7 +185,8 @@ impl SimulatedDaemon {
             always: true,
         };
         let mut client = SimulationServiceClient::new(self.connect().await);
-        client.set_github_fault(request).await.expect("a fault set");
+        let set = soon("a fault to be set", client.set_github_fault(request));
+        set.await.expect("a fault set");
     }
 
     /// Gives its fake GitHub a runner that is on no machine here.
@@ -261,7 +270,8 @@ impl SimulatedDaemon {
             order: Some(order),
         };
         let mut client = SimulationServiceClient::new(self.connect().await);
-        client.tell_pretend_runner(request).await.expect("obeyed");
+        let told = client.tell_pretend_runner(request);
+        soon("a runner to obey", told).await.expect("obeyed");
     }
 
     /// Everything that a runner has printed.
