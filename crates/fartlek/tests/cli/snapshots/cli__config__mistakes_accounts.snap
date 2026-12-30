@@ -1,0 +1,161 @@
+---
+source: crates/fartlek/tests/cli/config.rs
+expression: story
+---
+version = 1
+accounts = []
+---
+  × `[accounts]` is a list, and not a table
+   ╭─[./fartlek.toml:2:1]
+ 2 │ accounts
+   · ────────
+   ╰────
+  help: Give it a header in brackets, and its keys on the lines after that.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci = 1
+---
+  × an account is a number, and not a table
+   ╭─[./fartlek.toml:2:10]
+ 2 │ ci
+   · ──
+   ╰────
+  help: Give it a header in brackets, and its keys on the lines after that.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.CI.kind = "managed"
+---
+  × "CI" cannot be an account's name
+   ╭─[./fartlek.toml:2:10]
+ 2 │ CI
+   · ──
+   ╰────
+  help: Use 1 to 63 lower-case letters, digits, `.`, `_` and `-`, starting with a letter or a
+        digit.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+[accounts.ci]
+path = "bin"
+home = "/b"
+---
+  × this account does not say of which kind it is
+   ╭─[./fartlek.toml:2:11]
+ 2 │ ci
+   · ──
+   ╰────
+  help: Write `kind = "managed"` for a user that Fartlek makes, or `kind = "existing"` and `user`
+        for one that is there already.
+
+  × "bin" does not start with `/`
+   ╭─[./fartlek.toml:3:8]
+ 3 │ "bin"
+   · ─────
+   ╰────
+  help: Give whole paths with `:` between them, such as `/opt/homebrew/bin:/usr/bin:/bin`.
+
+  × Fartlek does not know `home` in an account
+   ╭─[./fartlek.toml:4:1]
+ 4 │ home
+   · ────
+   ╰────
+  help: What can be here is `kind`, `user`, `path`.
+
+error: Could not plan what to change, because there are 3 mistakes in ./fartlek.toml, which are shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+[accounts.ci]
+kind = "own"
+---
+  × "own" is no kind of account
+   ╭─[./fartlek.toml:3:8]
+ 3 │ "own"
+   · ─────
+   ╰────
+  help: Write `kind = "managed"` for a user that Fartlek makes, or `kind = "existing"` and `user`
+        for one that is there already.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+[accounts.ci]
+kind = "managed"
+user = "me"
+---
+  × a managed account has a user that Fartlek names
+   ╭─[./fartlek.toml:4:8]
+ 4 │ "me"
+   · ────
+   ╰────
+  help: Leave `user` out, or write `kind = "existing"`.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+[accounts.ci]
+kind = "existing"
+---
+  × this account does not say which user it is for
+   ╭─[./fartlek.toml:2:11]
+ 2 │ ci
+   · ──
+   ╰────
+  help: Write `user = "<name>"`, with the user's short name as `id -un` prints it for them.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+[accounts.ci]
+kind = "existing"
+user = "a b"
+---
+  × "a b" cannot be the name of a user
+   ╭─[./fartlek.toml:4:8]
+ 4 │ "a b"
+   · ─────
+   ╰────
+  help: Give the user's short name, as `id -un` prints it for them.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+[accounts.ci]
+kind = "existing"
+user = "me"
+[accounts.other]
+kind = "existing"
+user = "me"
+---
+  × the account `ci` already stands for the user `me`
+   ╭─[./fartlek.toml:7:8]
+ 7 │ "me"
+   · ────
+   ╰────
+  help: Use the account `ci`. Any number of runners can share it. To keep runners apart, give them
+        accounts with different users.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========

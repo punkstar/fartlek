@@ -1,0 +1,38 @@
+---
+source: crates/fartlek-tui/src/tests/adding.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  What should it run jobs for?                                                  │
+│                                                                                │
+│  Target                                                                        │
+│                                                                                │
+│  Your organisations are not in the list, because the token lacks the scope     │
+│  read:org. You can type one's name.                                            │
+│                                                                                │
+│   acme/web                                                                     │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ 1 of 1                                                                         │
+│ Enter choose · ↓ down · ↑ up · Esc back                                        │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹What should it run jobs for?›
+ 6  dim ‹Target  ›  reversed ‹ ›
+11  reversed ‹ acme/web                                                                   ›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹↓›  dim ‹ · ›  bold ‹↑›  dim ‹ · ›  bold ‹Esc›

@@ -3,15 +3,18 @@
 
 pub mod account;
 pub mod add;
+pub mod apply;
 pub mod auth;
 pub mod completions;
 pub mod doctor;
 pub mod env;
+pub mod export;
 pub mod follow;
 pub mod jobs;
 pub mod label;
 pub mod logs;
 pub mod ls;
+pub mod plan;
 pub mod pretend;
 pub mod pretend_volume;
 pub mod repair;

@@ -15,6 +15,7 @@ mod ask;
 mod checklist;
 mod commands;
 mod completion;
+mod config;
 mod daemon;
 mod failure;
 mod findings;
@@ -27,19 +28,23 @@ mod running;
 mod storage;
 mod table;
 mod terminal;
+mod tui;
 mod watch;
 
 use commands::account::{self, AccountCommand};
 use commands::add::{self, AddArgs};
+use commands::apply::{self, ApplyArgs};
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
 use commands::doctor::{self, DoctorArgs};
 use commands::env::{self, EnvArgs};
+use commands::export::{self, ExportArgs};
 use commands::follow::{self, FollowArgs};
 use commands::jobs::{self, JobsArgs};
 use commands::label::{self, LabelArgs};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
+use commands::plan::{self, PlanArgs};
 use commands::pretend::{self, PretendArgs};
 use commands::pretend_volume::{self, PretendVolumeArgs};
 use commands::repair::{self, RepairArgs};
@@ -93,6 +98,12 @@ enum Command {
     Logs(LogsArgs),
     /// Show the jobs that runners have run.
     Jobs(JobsArgs),
+    /// Show what would make this machine as `fartlek.toml` says.
+    Plan(PlanArgs),
+    /// Make this machine as `fartlek.toml` says.
+    Apply(ApplyArgs),
+    /// Print a `fartlek.toml` that describes this machine as it is.
+    Export(ExportArgs),
     /// Follow an operation until it has ended, and show its result.
     Follow(FollowArgs),
     /// Try following an operation that does nothing.
@@ -317,6 +328,15 @@ fn main() -> ExitCode {
         Some(Command::Jobs(args)) => {
             wait_for(jobs::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Plan(args)) => {
+            wait_for(plan::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Apply(args)) => {
+            wait_for(apply::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Export(args)) => {
+            wait_for(export::run(&output, cli.global.socket.as_deref(), args))
+        }
         Some(Command::Follow(args)) => {
             wait_for(follow::run(&output, cli.global.socket.as_deref(), args))
         }
@@ -343,8 +363,10 @@ fn main() -> ExitCode {
             wait_for(doctor::run(&output, cli.global.socket.as_deref(), args))
         }
         Some(Command::Completions(args)) => completions::run(&output, args),
-        // The TUI opens here, on a terminal, once it exists.
-        None => output.help(&mut Cli::command()),
+        None => match tui::screen(&output) {
+            Some(color) => wait_for(tui::run(color, cli.global.socket.as_deref())),
+            None => output.help(&mut Cli::command()),
+        },
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -449,11 +471,13 @@ mod tests {
     /// added here, and any other has to accept `--dry-run`.
     #[test]
     fn cli_22_every_command_that_changes_something_can_say_what_it_would_do() {
-        const CHANGE_NOTHING: [&str; 13] = [
+        const CHANGE_NOTHING: [&str; 15] = [
             "ls",
             "status",
             "logs",
             "jobs",
+            "plan",
+            "export",
             "follow",
             "version",
             "completions",

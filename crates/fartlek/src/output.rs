@@ -28,7 +28,7 @@ pub enum Volume {
 
 /// The options of every command that prints a result. [`Output::result`] asks for them, so
 /// such a command cannot forget to accept `--json` (CLI-2).
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct ResultArgs {
     /// Print the result as one JSON document.
     #[arg(long)]
@@ -184,6 +184,12 @@ impl Output {
         self.stdout.width.is_some()
     }
 
+    /// Whether to use colour in the terminal interface. `None` if standard output is not a terminal that
+    /// it can be shown on.
+    pub fn screen(&self) -> Option<bool> {
+        self.stdout.live.then_some(self.stdout.color)
+    }
+
     /// One line about something that did not stop the command.
     pub fn warn(&self, message: &str) {
         if self.volume > Volume::Quiet {
@@ -219,8 +225,8 @@ impl Output {
         let _ = io::stderr().write_all(lines.join("\n").as_bytes());
     }
 
-    /// Prints why the command failed. Only `main` calls this, and `operation.rs` for each of
-    /// several things that failed.
+    /// Prints why the command failed. Only `main` calls this, and `operation.rs` and
+    /// `apply.rs` for each of several things that failed.
     pub fn fail(&self, failure: &Failure) -> Exit {
         let Failure {
             exit,
@@ -232,6 +238,12 @@ impl Output {
         let next = printable(next);
         self.note(ERROR, "error:", &format!("{message}\n  {next}"));
         *exit
+    }
+
+    /// Prints what is wrong with a file, even with `--quiet`, before [`fail`](Self::fail) says what comes
+    /// of it. Only `config.rs` calls this, and has made the text safe to print.
+    pub fn mistakes(&self, text: &str) {
+        let _ = io::stderr().write_all(text.as_bytes());
     }
 
     /// Prints what the argument parser has to say. That is help or the version if it was
