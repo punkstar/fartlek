@@ -667,6 +667,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Result:** RUN-49 is new, for F-027. Sentences added to ACC-21, ACC-24, ACC-25,
   ACC-30, ACC-31, RUN-3 and DMN-14. `fartlek env` and `fartlek account path` are in the
   CLI's table, for F-052.
+- **PR:** #62
 
 ### F-027 What M2 found, fixed
 - **Goal:** The fix a finding names works, and an uninstall cannot be overtaken.
