@@ -27,7 +27,7 @@ expression: screen.frame()
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ ? help · q quit                                                                │
+│ a add · j down · k up · ? help · q quit                                        │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹fartlek›  dim ‹ · mini.local›  yellow ‹▲›
  2  dim ‹─…›
@@ -35,4 +35,4 @@ expression: screen.frame()
  6  bold ‹sudo fartlek daemon restart`›
  9  dim ‹This screen connects by itself as soon as the daemon answers.›
 22  dim ‹─…›
-24  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹a›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

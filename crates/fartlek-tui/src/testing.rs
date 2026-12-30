@@ -23,7 +23,8 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, Mous
 use crossterm::event::{KeyEventKind, MouseEventKind};
 use fartlek_api::daemon::v1::watch_response::Event as Said;
 use fartlek_api::daemon::v1::{GetInfoResponse, SnapshotComplete, WatchResponse};
-use fartlek_api::runners::v1::{Runner, RunnerIdentity};
+use fartlek_api::runners::v1::target::Kind;
+use fartlek_api::runners::v1::{Runner, RunnerIdentity, RunnerState, RunnerStatus, Target};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Modifier};
@@ -78,7 +79,7 @@ impl Screen {
     }
 
     /// Presses keys, one after the other: `"j j ctrl-c"`. Those without a letter are `up`, `down`,
-    /// `enter`, `esc`, `space` and `backspace`.
+    /// `home`, `end`, `enter`, `esc`, `space` and `backspace`.
     pub fn press(&mut self, keys: &str) {
         for name in keys.split_whitespace() {
             self.report(Event::Key(key(name)));
@@ -168,15 +169,42 @@ pub fn simulated() -> GetInfoResponse {
     }
 }
 
-/// A runner of which only the name is known.
+/// A runner of `acme/<name>` that has been idle for an hour. Change what a test is about.
 pub fn named(name: &str) -> Runner {
+    in_state(name, RunnerState::Idle, Duration::from_secs(3600))
+}
+
+/// The same in another state, for so long.
+pub fn in_state(name: &str, state: RunnerState, time: Duration) -> Runner {
     Runner {
         identity: Some(RunnerIdentity {
             name: name.to_owned(),
+            target: Some(Target {
+                kind: Some(Kind::Repository(format!("acme/{name}"))),
+                ..Default::default()
+            }),
+            account: "ci".to_owned(),
+            ..Default::default()
+        }),
+        status: Some(RunnerStatus {
+            state: state.into(),
+            since: Some((start() - time).into()),
             ..Default::default()
         }),
         ..Default::default()
     }
+}
+
+/// Changes what a runner is doing.
+pub fn doing(mut runner: Runner, change: impl FnOnce(&mut RunnerStatus)) -> Runner {
+    change(runner.status.get_or_insert_default());
+    runner
+}
+
+/// Changes what a runner is.
+pub fn being(mut runner: Runner, change: impl FnOnce(&mut RunnerIdentity)) -> Runner {
+    change(runner.identity.get_or_insert_default());
+    runner
 }
 
 fn key(name: &str) -> KeyEvent {
@@ -187,6 +215,8 @@ fn key(name: &str) -> KeyEvent {
     let code = match name {
         "up" => KeyCode::Up,
         "down" => KeyCode::Down,
+        "home" => KeyCode::Home,
+        "end" => KeyCode::End,
         "enter" => KeyCode::Enter,
         "esc" => KeyCode::Esc,
         "space" => KeyCode::Char(' '),

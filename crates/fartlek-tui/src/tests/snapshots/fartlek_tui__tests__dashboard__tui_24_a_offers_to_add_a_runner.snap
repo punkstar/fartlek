@@ -1,0 +1,37 @@
+---
+source: crates/fartlek-tui/src/tests/dashboard.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                          daemon ● running │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Add a runner                                                                  │
+│                                                                                │
+│  Run `fartlek add <owner>/<repository>` in another terminal.                   │
+│                                                                                │
+│  The dashboard shows the runner while it is added. Esc goes back there.        │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ ? help · q quit                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Add a runner›
+ 6  bold ‹fartlek add <owner>/<repository>`›
+22  dim ‹─…›
+24  bold ‹?›  dim ‹ · ›  bold ‹q›

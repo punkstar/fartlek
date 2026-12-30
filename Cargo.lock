@@ -723,6 +723,7 @@ version = "0.1.0"
 dependencies = [
  "crossterm",
  "fartlek-api",
+ "fartlek-core",
  "insta",
  "ratatui",
  "rustix",

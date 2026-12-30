@@ -6,17 +6,17 @@ expression: "both(|screen| screen.press(\"?\"))"
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local                                       daemon ⠋ connecting │
 │────────────────────────────────────────────────────────────────────────────────│
+│ Dashboard                                                                      │
+│   a           add a runner                                                     │
+│   j ↓         go to the next runner                                            │
+│   k ↑         go to the runner before                                          │
+│   g Home      go to the first runner                                           │
+│   G End       go to the last runner                                            │
+│                                                                                │
 │ Everywhere                                                                     │
 │   ?           show every key, or hide them again                               │
 │   Esc         go back one step                                                 │
 │   q Ctrl-C    leave. The daemon and the runners go on                          │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
 │                                                                                │
 │                                                                                │
 │                                                                                │
@@ -31,10 +31,16 @@ expression: "both(|screen| screen.press(\"?\"))"
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹fartlek›  dim ‹ · mini.local›  blue ‹⠋›
  2  dim ‹─…›
- 3  bold ‹Everywhere›
- 4  bold ‹  ?           ›
- 5  bold ‹  Esc         ›
- 6  bold ‹  q Ctrl-C    ›
+ 3  bold ‹Dashboard›
+ 4  bold ‹  a           ›
+ 5  bold ‹  j ↓         ›
+ 6  bold ‹  k ↑         ›
+ 7  bold ‹  g Home      ›
+ 8  bold ‹  G End       ›
+10  bold ‹Everywhere›
+11  bold ‹  ?           ›
+12  bold ‹  Esc         ›
+13  bold ‹  q Ctrl-C    ›
 22  dim ‹─…›
 24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
@@ -42,17 +48,17 @@ expression: "both(|screen| screen.press(\"?\"))"
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local                                                                               daemon ⠋ connecting │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ Dashboard                                                                                                              │
+│   a           add a runner                                                                                             │
+│   j ↓         go to the next runner                                                                                    │
+│   k ↑         go to the runner before                                                                                  │
+│   g Home      go to the first runner                                                                                   │
+│   G End       go to the last runner                                                                                    │
+│                                                                                                                        │
 │ Everywhere                                                                                                             │
 │   ?           show every key, or hide them again                                                                       │
 │   Esc         go back one step                                                                                         │
 │   q Ctrl-C    leave. The daemon and the runners go on                                                                  │
-│                                                                                                                        │
-│                                                                                                                        │
-│                                                                                                                        │
-│                                                                                                                        │
-│                                                                                                                        │
-│                                                                                                                        │
-│                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
@@ -83,9 +89,15 @@ expression: "both(|screen| screen.press(\"?\"))"
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹fartlek›  dim ‹ · mini.local›  blue ‹⠋›
  2  dim ‹─…›
- 3  bold ‹Everywhere›
- 4  bold ‹  ?           ›
- 5  bold ‹  Esc         ›
- 6  bold ‹  q Ctrl-C    ›
+ 3  bold ‹Dashboard›
+ 4  bold ‹  a           ›
+ 5  bold ‹  j ↓         ›
+ 6  bold ‹  k ↑         ›
+ 7  bold ‹  g Home      ›
+ 8  bold ‹  G End       ›
+10  bold ‹Everywhere›
+11  bold ‹  ?           ›
+12  bold ‹  Esc         ›
+13  bold ‹  q Ctrl-C    ›
 39  dim ‹─…›
 40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

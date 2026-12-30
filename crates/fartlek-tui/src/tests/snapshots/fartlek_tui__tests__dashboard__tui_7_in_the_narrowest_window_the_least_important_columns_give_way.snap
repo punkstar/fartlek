@@ -1,0 +1,33 @@
+---
+source: crates/fartlek-tui/src/tests/dashboard.rs
+expression: screen.frame()
+---
+60×15
+┌────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                      daemon ● running │
+│────────────────────────────────────────────────────────────│
+│    STATE        NAME       TARGET    JOB            FOR    │
+│  ▲ blocked      mac-app    acme/ma…  needs a desk…  6m     │
+│  ◆ busy         ios-app-1  acme/io…  build-and-te…  3m 12s │
+│  ● idle         ios-app-2  acme/io…  —              41m    │
+│  ○ stopped      shared     example…  —              1d     │
+│  ● idle         web        acme/web  —              2h     │
+│                                                            │
+│                                                            │
+│                                                            │
+│                                                            │
+│────────────────────────────────────────────────────────────│
+│ 5 runners · 1 busy · 1 needs you                           │
+│ a add · j down · k up · ? help · q quit                    │
+└────────────────────────────────────────────────────────────┘
+ 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹STATE›  bold ‹NAME›  bold ‹TARGET›  bold ‹JOB›  bold ‹FOR›
+ 4  reversed ‹  ›  yellow+reversed ‹▲›  reversed ‹ ›  yellow+reversed ‹blocked›  reversed ‹      ›  bold+reversed ‹mac-app›  reversed ‹    acme/ma…  needs a desk…  6m     ›
+ 5  blue ‹◆›  blue ‹busy›  bold ‹ios-app-1›
+ 6  green ‹●›  green ‹idle›  bold ‹ios-app-2›  dim ‹—›
+ 7  dim ‹○›  dim ‹stopped›  bold ‹shared›  dim ‹—›
+ 8  green ‹●›  green ‹idle›  bold ‹web›  dim ‹—›
+13  dim ‹─…›
+14  yellow ‹1 needs you›
+15  bold ‹a›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

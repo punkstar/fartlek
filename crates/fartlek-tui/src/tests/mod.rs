@@ -1,4 +1,6 @@
-//! What every screen does.
+//! What every screen does. What one screen does is in a module of its own.
+
+mod dashboard;
 
 use std::time::Duration;
 
@@ -37,11 +39,11 @@ fn tui_2_a_list_that_is_not_complete_is_not_shown() {
 fn tui_1_what_the_daemon_says_is_on_the_next_frame() {
     let mut screen = Screen::new(80, 24);
     screen.connect(vec![named("web")]);
-    assert!(screen.text().contains("1 runner."));
+    assert!(screen.text().contains("1 runner"));
     screen.hear(Said::Runner(named("api")));
-    assert!(screen.text().contains("2 runners."));
+    assert!(screen.text().contains("2 runners"));
     screen.hear(Said::DeletedRunner("web".to_owned()));
-    assert!(screen.text().contains("1 runner."));
+    assert!(screen.text().contains("1 runner"));
 }
 
 #[test]
@@ -57,7 +59,7 @@ fn tui_25_it_connects_by_itself_once_the_daemon_is_there() {
     screen.tell(Message::Unreachable(not_installed()));
     screen.connect(vec![named("web")]);
     assert!(screen.text().contains("daemon ● running"));
-    assert!(screen.text().contains("1 runner."));
+    assert!(screen.text().contains("1 runner"));
 }
 
 #[test]
@@ -82,10 +84,10 @@ fn tui_1_a_screen_that_fell_behind_says_so_and_catches_up() {
     // What was known stays there until all of it is known anew.
     screen.hear(Said::Runner(named("web")));
     assert!(screen.text().contains("catching up"));
-    assert!(screen.text().contains("2 runners."));
+    assert!(screen.text().contains("2 runners"));
     screen.list(vec![]);
     assert!(screen.text().contains("daemon ● running"));
-    assert!(screen.text().contains("1 runner."));
+    assert!(screen.text().contains("1 runner"));
 }
 
 #[test]
@@ -211,7 +213,7 @@ fn tui_12_only_work_in_progress_moves() {
     assert_eq!(moves(&mut screen), (true, true));
     screen.tell(Message::Unreachable(not_installed()));
     assert_eq!(moves(&mut screen), (false, false));
-    screen.connect(vec![named("web")]);
+    screen.connect(vec![]);
     assert_eq!(moves(&mut screen), (false, false));
 }
 

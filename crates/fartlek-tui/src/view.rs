@@ -1,4 +1,7 @@
-//! What a screen is. Each implements [`View`] in a module of its own.
+//! What a screen is.
+//!
+//! To add one, implement [`View`] in a module of its own, and have another view return
+//! [`Next::Open`] with it for some key.
 
 use std::time::{Duration, SystemTime};
 
@@ -25,6 +28,8 @@ pub enum Next {
     Stay,
     /// The view has no use for the key. If it works everywhere, it does what it does there.
     NotMine,
+    /// Shows another view on top of this one, until that goes back.
+    Open(Box<dyn View>),
     /// Leaves this view. The first one stays.
     Back,
 }
@@ -67,4 +72,14 @@ pub trait View {
     }
 
     fn draw(&self, cx: Context, frame: &mut Buffer);
+}
+
+/// Leaves room around text that fills the body.
+pub fn page_in(body: Rect) -> Rect {
+    Rect {
+        x: body.x + 2,
+        y: body.y + 1,
+        width: body.width.saturating_sub(4),
+        height: body.height.saturating_sub(1),
+    }
 }

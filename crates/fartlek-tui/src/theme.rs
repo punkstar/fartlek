@@ -15,6 +15,9 @@ pub const WORKING: Style = Style::new().fg(Color::Blue);
 /// A person is needed. Nothing else is amber (TUI-11).
 pub const NEEDS_SOMEONE: Style = Style::new().fg(Color::Yellow);
 
+/// It failed, and does not come back by itself.
+pub const BROKEN: Style = Style::new().fg(Color::Red);
+
 /// It matters less than what is around it.
 pub const QUIET: Style = Style::new().add_modifier(Modifier::DIM);
 

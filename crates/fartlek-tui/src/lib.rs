@@ -10,16 +10,20 @@
 //!
 //! `testing.rs` drives an [`App`] with keys and messages and shows the frame as text.
 
+mod adding;
 mod app;
 mod dashboard;
 mod footer;
 mod header;
 mod help;
 mod keys;
+mod list;
 mod machine;
 mod outside;
 mod prose;
 mod run;
+mod runner;
+mod table;
 mod terminal;
 #[cfg(test)]
 mod testing;
