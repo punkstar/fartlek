@@ -8,7 +8,8 @@ try() {
   local what="$1" from; shift
   from=$(date +%s)
   echo "=== $what: $*"
-  "$@" 2>&1 | tail -25
+  # macOS has no timeout(1). One that never ends must not hold up the rest.
+  /usr/bin/perl -e 'alarm shift; exec @ARGV or die "cannot run it: $!\n"' 300 "$@" 2>&1 | tail -25
   echo "--- exit ${PIPESTATUS[0]}, $(($(date +%s) - from)) seconds"
 }
 {
@@ -18,19 +19,18 @@ try() {
 
   mkdir -p pkg/Sources/Spike pkg/Tests/SpikeTests
   printf '%s\n' '// swift-tools-version:5.5' 'import PackageDescription' \
-    'let package = Package(name: "Spike", targets: [.target(name: "Spike"), .testTarget(name: "SpikeTests", dependencies: ["Spike"])])' >pkg/Package.swift
+    'let package = Package(name: "Spike", products: [.library(name: "Spike", targets: ["Spike"])], targets: [.target(name: "Spike"), .testTarget(name: "SpikeTests", dependencies: ["Spike"])])' >pkg/Package.swift
   echo 'public func two() -> Int { 2 }' >pkg/Sources/Spike/Spike.swift
   printf '%s\n' 'import XCTest' '@testable import Spike' \
     'final class SpikeTests: XCTestCase { func testTwo() { XCTAssertEqual(two(), 2) } }' >pkg/Tests/SpikeTests/SpikeTests.swift
   cd pkg || exit 1
+  try "its schemes" xcodebuild -list
   try "build and test for the Mac" xcodebuild -scheme Spike -destination platform=macOS -derivedDataPath "$work/derived" test
   cd ..
 
   try "simulators" xcrun simctl list runtimes
-  runtime=$(xcrun simctl list runtimes 2>/dev/null | awk '/^iOS/ {print $NF}' | tail -1)
-  kind=$(xcrun simctl list devicetypes 2>/dev/null | sed -n 's/.*(\(com.apple.CoreSimulator.SimDeviceType.iPhone[^)]*\)).*/\1/p' | tail -1)
-  if [ -n "$runtime" ] && [ -n "$kind" ]; then
-    device=$(xcrun simctl create fartlek-spike "$kind" "$runtime" 2>&1)
+  kind=$(xcrun simctl list devicetypes 2>/dev/null | sed -n 's/.*(\(com.apple.CoreSimulator.SimDeviceType.iPhone[^)]*\)).*/\1/p' | head -1)
+  if [ -n "$kind" ] && device=$(xcrun simctl create fartlek-spike "$kind" 2>&1); then
     try "boot a simulator" xcrun simctl boot "$device"
     try "wait for it" xcrun simctl bootstatus "$device"
     cd pkg || exit 1
@@ -38,7 +38,7 @@ try() {
     cd ..
     try "delete it" sh -c "xcrun simctl shutdown '$device'; xcrun simctl delete '$device'"
   else
-    echo "=== no iOS simulator to try: runtime '$runtime', device type '$kind'"
+    echo "=== no iOS simulator to try: device type '$kind', ${device:-not tried}"
   fi
 
   keychain="$work/fartlek-spike.keychain-db"
@@ -61,7 +61,9 @@ try() {
   if [ -n "$brew" ]; then
     try "Homebrew's version" "$brew" --version
     try "what it has" "$brew" list --formula
-    try "run an installed tool" sh -c 'for t in "$(dirname "$0")"/*; do [ "$t" = "$0" ] || { echo "$t"; "$t" --version </dev/null; exit; }; done' "$brew"
+    for tool in tree zstd sqlite3 openssl; do
+      [ -x "$(dirname "$brew")/$tool" ] && try "run an installed tool" "$(dirname "$brew")/$tool" --version
+    done
   else
     echo "=== no Homebrew here"
   fi

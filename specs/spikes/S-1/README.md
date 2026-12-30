@@ -3,9 +3,10 @@
 They answer the questions in [S-1](../S-1-services-and-accounts.md) on the Mac mini. They
 are thrown away afterwards and are no part of the product.
 
-**They have never run on a Mac.** They were rehearsed on Linux, from start to clean-up, with
-stand-ins for macOS's own commands. Each step writes down what every command printed and how it ended, so a
-command that macOS refuses is a finding.
+**They ran once on the Mac mini, on 30 December 2026.** [findings.md](findings.md) says what that
+showed. The Mac was not restarted, and three mistakes in the scripts left questions open. Those are
+corrected here, and the corrections have not run on a Mac. Each step writes down what every command
+printed and how it ended, so a command that macOS refuses is a finding.
 
 Everything they make is called `fartlek-spike` or `_fartlek-spike`. They touch no runner
 that is on the machine already. Every step that changes something says what, and waits for

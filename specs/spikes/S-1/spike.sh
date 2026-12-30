@@ -100,7 +100,7 @@ services whose names start with $label. 'sudo $0 cleanup' removes all of it."
   record setup.txt dscl . -create /Users/$user_a IsHidden 1
 
   say "User B, with sysadminctl, as a role account:"
-  id_b=$(free_id 300 399) || exit 1
+  id_b=$(free_id 450 499) || exit 1
   record setup.txt sysadminctl -addUser $user_b -fullName "Fartlek spike B" -UID "$id_b" -GID "$id" \
     -shell /bin/zsh -home $root/home-b -roleAccount
 
@@ -206,6 +206,11 @@ It can take 20 minutes."
 after_restart() {
   need_root
   exists Users $user_a || stop "run 'sudo $0 setup' first."
+  local booted made
+  booted=$(sysctl -n kern.boottime | sed 's/^{ sec = \([0-9]*\).*/\1/')
+  made=$(stat -f %m $root/bin)
+  [ "$booted" -gt "$made" ] || stop "this Mac has not been restarted since 'setup'. Restart it, wait 3 minutes at the
+login window, sign in, and run this again."
   record after-restart.txt sysctl kern.boottime
   record after-restart.txt sh -c 'last | head -8'
   record after-restart.txt dscl . -read /Users/$user_a
