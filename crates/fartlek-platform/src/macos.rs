@@ -19,6 +19,7 @@ use crate::{
 };
 
 mod accounts;
+mod daemon;
 mod directories;
 mod exec;
 mod launchctl;
@@ -237,27 +238,33 @@ impl DaemonService for MacOs {
         ProcessIds::current().is_root()
     }
 
-    async fn changeable_by_others(&self, _program: &Path) -> Result<Option<PathBuf>> {
-        not_implemented("tell who can change a program")
+    async fn changeable_by_others(&self, program: &Path) -> Result<Option<PathBuf>> {
+        require_absolute(program)?;
+        let found = daemon::changeable_by_others(program).await;
+        found.map_err(|error| Error::Failed {
+            what: format!("find out who can change {program:?}"),
+            why: error.to_string(),
+        })
     }
 
-    async fn install(&self, _program: &Path, _version: &str) -> Result<()> {
-        not_implemented("install the daemon")
+    async fn install(&self, program: &Path, version: &str) -> Result<()> {
+        require_absolute(program)?;
+        daemon::install(&self.paths()?, program, version).await
     }
 
     async fn restart(&self) -> Result<()> {
-        not_implemented("restart the daemon")
+        daemon::restart().await
     }
 
     async fn stop(&self) -> Result<()> {
-        not_implemented("stop the daemon")
+        daemon::stop().await
     }
 
     async fn remove(&self) -> Result<()> {
-        not_implemented("remove the daemon's service")
+        daemon::remove(&self.paths()?).await
     }
 
     async fn inspect(&self) -> Result<Option<DaemonServiceStatus>> {
-        not_implemented("look at the daemon's service")
+        daemon::inspect().await
     }
 }

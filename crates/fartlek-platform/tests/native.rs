@@ -90,14 +90,16 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.volumes.access(root, None).await);
     assert_not_implemented(platform.volumes.access(root, Some("ci")).await);
     assert_not_implemented(platform.volumes.changes().map(|_| ()));
-    let daemon = platform.daemon_service;
-    let program = Path::new("/usr/bin/true");
-    assert_not_implemented(daemon.changeable_by_others(program).await);
-    assert_not_implemented(daemon.install(program, "0.1.0").await);
-    assert_not_implemented(daemon.restart().await);
-    assert_not_implemented(daemon.stop().await);
-    assert_not_implemented(daemon.remove().await);
-    assert_not_implemented(daemon.inspect().await);
+    if cfg!(target_os = "linux") {
+        let daemon = platform.daemon_service;
+        let program = Path::new("/usr/bin/true");
+        assert_not_implemented(daemon.changeable_by_others(program).await);
+        assert_not_implemented(daemon.install(program, "0.1.0").await);
+        assert_not_implemented(daemon.restart().await);
+        assert_not_implemented(daemon.stop().await);
+        assert_not_implemented(daemon.remove().await);
+        assert_not_implemented(daemon.inspect().await);
+    }
 }
 
 /// The proof of the checks on accounts on a real Mac: they are only as good as what the
