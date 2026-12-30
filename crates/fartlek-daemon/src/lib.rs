@@ -255,8 +255,8 @@ impl Daemon {
         let accounts = Accounts::new(users, store, &operations);
         accounts.look().await;
         accounts.keep_looking(&operations);
-        storage.storage.keep_looking(&operations, || async {});
         services.keep_looking(&operations);
+        services.keep_looking_at_storage(&operations);
         services.listener().keep_listening(&operations);
         history::keep_deleting(runners.store(), &operations).await;
         Ok(Self {

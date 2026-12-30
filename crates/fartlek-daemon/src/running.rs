@@ -34,6 +34,7 @@ use crate::runners::Runners;
 use crate::storage::Storage;
 
 mod reconciling;
+mod unplugged;
 
 const DRAIN: &str = "drain";
 const START: &str = "start";
@@ -81,6 +82,8 @@ enum Need {
     Start,
     /// It is blocked, and has a service.
     Stop,
+    /// Its storage is not there, and its record does not say so.
+    Block,
     /// It died too often (RUN-35).
     GiveUp,
     /// It ended because its registration is no use any more (RUN-42).
@@ -193,15 +196,27 @@ impl Services {
     }
 
     /// Makes sure that a runner's service is there and started, and that its record says so. If
-    /// the account's user is gone, it is blocked instead (RUN-36).
+    /// its storage is not there, or the account's user is gone, it is blocked instead (RUN-36).
     pub async fn start(&self, name: &RunnerName) -> Result<(), Failure> {
+        // First, because without its storage nothing else about it can be believed (STO-22).
+        if self.0.storage.check().await.is_err() {
+            return self.block(name).await;
+        }
+        let started = self.start_on_storage(name).await;
+        // It may have gone meanwhile, and then that is why.
+        if started.is_err() && self.0.storage.check().await.is_err() {
+            return self.block(name).await;
+        }
+        started
+    }
+
+    async fn start_on_storage(&self, name: &RunnerName) -> Result<(), Failure> {
         let runner = self.runner(name)?;
-        let blocked_by_more = match runner.state() {
-            State::Blocked(blocked) => *blocked != Blocked::AccountMissing,
-            _ => false,
-        };
-        if blocked_by_more {
-            return Ok(());
+        match runner.state() {
+            State::Blocked(Blocked::SessionRequired) => return Ok(()),
+            // If it still has a process, that is from before, and what it has open is gone.
+            State::Blocked(Blocked::StorageUnavailable) => self.remove(name).await?,
+            _ => {}
         }
         let accounts = &*self.0.platform.accounts;
         let account = runner.identity().account();
@@ -226,6 +241,9 @@ impl Services {
             // Only whether it is there. Root does not look inside.
             let dir = fs::symlink_metadata(self.directory(name));
             if !dir.is_ok_and(|found| found.is_dir()) {
+                if self.0.storage.check().await.is_err() {
+                    return self.block(name).await;
+                }
                 // Its registration was among them, so starting it can never work (RUN-42).
                 let why = "its files are not on this machine".to_owned();
                 self.fail(name, Failed::RegistrationLost, why.clone())
@@ -295,6 +313,11 @@ impl Services {
         // From now on a job that starts makes it draining.
         let mut drain = listener.drains().begin(name);
         loop {
+            if !self.0.storage.is_available() {
+                // Its job is lost, so there is nothing to wait for any more (STO-24).
+                self.say_lost_job(name)?;
+                return Ok(());
+            }
             let heard_all = listener.listen(name).await;
             let runner = self.runner(name)?;
             if heard_all && runner.state().job().is_none() {
@@ -411,9 +434,15 @@ impl Services {
     /// has lost its registration (RUN-42), stops one that is blocked, and starts one that should be
     /// running and is not, also because it is not blocked any more (RUN-6, RUN-36).
     ///
+    /// Whether the storage root is there is found out first. If it is not, runners are blocked, and
+    /// nothing is taken for lost (STO-22).
+    ///
     /// A runner that something else is changing is left for the next time (RUN-45). Nothing here
     /// asks GitHub anything (RUN-41). When nothing is wrong, nothing is stored.
     pub async fn look(&self, operations: &Operations) {
+        if self.0.storage.check().await.is_err() {
+            self.block_all(operations).await;
+        }
         self.remove_strays(operations).await;
         for runner in self.0.runners.hub().runners() {
             let name = runner.name();
@@ -445,16 +474,25 @@ impl Services {
             return Ok(());
         };
         // It may have changed before the claim was taken.
-        match self.need(name).await? {
-            Need::Nothing => Ok(()),
+        let mut need = self.need(name).await?;
+        if need == Need::Stop {
+            self.remove(name).await?;
+            tracing::info!(runner = %name, "A blocked runner was stopped.");
+            // What blocked it may be over already.
+            need = self.need(name).await?;
+        }
+        // What looks lost may only be on a volume that has gone (STO-22).
+        if matches!(need, Need::GiveUp | Need::Repair(_)) && self.0.storage.check().await.is_err() {
+            need = Need::Block;
+        }
+        match need {
+            Need::Nothing | Need::Stop => Ok(()),
+            Need::Block => self.block(name).await,
             Need::Start => {
                 self.start(name).await?;
-                tracing::info!(runner = %name, "A runner was started.");
-                Ok(())
-            }
-            Need::Stop => {
-                self.remove(name).await?;
-                tracing::info!(runner = %name, "A blocked runner was stopped.");
+                if !matches!(self.runner(name)?.state(), State::Blocked(_)) {
+                    tracing::info!(runner = %name, "A runner was started.");
+                }
                 Ok(())
             }
             Need::GiveUp => self.fail(name, Failed::KeepsDying, Deaths::why()).await,
@@ -492,6 +530,10 @@ impl Services {
         let Some(runs) = dead().await? else {
             return Ok(());
         };
+        if self.0.storage.check().await.is_err() {
+            // That is why it died, and the look goes on from there.
+            return Ok(());
+        }
         let still = async || matches!(dead().await, Ok(Some(now)) if now == runs);
         self.0.listener.has_died(name, still).await;
         Ok(())
@@ -502,6 +544,13 @@ impl Services {
         let state = runner.state();
         if state.rec() != Rec::Running {
             return Ok(Need::Nothing);
+        }
+        let waits = *state == State::Blocked(Blocked::StorageUnavailable);
+        // One that never had a directory is only a record, as a pretend machine has them.
+        let has_files = runner.uid.is_some();
+        let has_storage = self.0.storage.is_available();
+        if has_files && !has_storage && !waits {
+            return Ok(Need::Block);
         }
         let service = service_name(name)?;
         let status = self.0.platform.supervisor.inspect(&service).await;
@@ -516,10 +565,10 @@ impl Services {
         let runs = status.is_some_and(|status| status.state != ServiceState::Stopped);
         Ok(match (status, state) {
             (Some(_), State::Blocked(_)) => Need::Stop,
+            (None, State::Blocked(_)) if waits && has_files && has_storage => Need::Start,
             (None, State::Blocked(_)) => Need::Nothing,
             (Some(status), _) if self.keeps_dying(name, status) => Need::GiveUp,
-            // One that never had a directory is only a record, as a pretend machine has them.
-            _ if !runs && runner.uid.is_some() => Need::Start,
+            _ if !runs && has_files => Need::Start,
             _ => Need::Nothing,
         })
     }

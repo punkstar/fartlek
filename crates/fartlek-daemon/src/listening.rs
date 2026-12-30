@@ -68,9 +68,22 @@ struct Place {
     hearing: Hearing,
 }
 
+impl Place {
+    /// Between two lines, while the runner runs this job.
+    fn new(at: Position, job: Option<Job>) -> Self {
+        Self {
+            read: at,
+            line: at,
+            hearing: Hearing::new(job),
+        }
+    }
+}
+
 /// Why a runner could not be listened to.
 #[derive(Debug)]
 enum Deaf {
+    /// The storage root is not there, and the log is on it.
+    NoStorage,
     Log(io::Error),
     Store(fartlek_store::Error),
 }
@@ -141,6 +154,10 @@ impl Listener {
         let ear = self.ear(name);
         let mut heeding = ear.lock().await;
         self.catch_up(name, &mut heeding, TURNS_TO_THE_END).await;
+        if heeding.place.is_none() {
+            // The log cannot be read. Which job it ran is known all the same.
+            heeding.place = self.stored_place(name).await.unwrap_or_default();
+        }
         self.end_job(name, &mut heeding, |_| {}).await;
         if let Some(place) = &mut heeding.place {
             place.hearing.is_stopped();
@@ -193,9 +210,20 @@ impl Listener {
             Some(place) => place.clone(),
             None => self.last_place(name).await?,
         };
+        if !self.0.storage.is_available() {
+            return Err(Deaf::NoStorage);
+        }
         let reader = self.log(name);
         let read = tokio::task::spawn_blocking(move || read(&reader, place)).await;
-        let (place, news, more) = read.map_err(io::Error::other)??;
+        let read = read.map_err(io::Error::other).flatten();
+        // A log that is not what it was may only be on a volume that has gone. Then nothing of what was
+        // found is so, and once the volume is back this goes on from where it was.
+        if read.as_ref().map_or(true, |read| read.jumped) && self.0.storage.check().await.is_err() {
+            return Err(Deaf::NoStorage);
+        }
+        let Read {
+            place, news, more, ..
+        } = read?;
         let runner = self.0.runners.hub().runner(name.as_str());
         let is_first = runner.is_some_and(|runner| runner.output == Output::Nothing);
         // Most of what it prints says nothing, and then nothing is stored. A daemon that reads it
@@ -248,20 +276,18 @@ impl Listener {
 
     /// Where the last daemon stopped, or the beginning.
     async fn last_place(&self, name: &RunnerName) -> Result<Place, Deaf> {
+        if let Some(place) = self.stored_place(name).await? {
+            return Ok(place);
+        }
+        let reader = self.log(name);
+        let oldest = tokio::task::spawn_blocking(move || reader.oldest()).await;
+        Ok(Place::new(oldest.map_err(io::Error::other)??, None))
+    }
+
+    /// Where the last daemon stopped, if it had heard anything.
+    async fn stored_place(&self, name: &RunnerName) -> Result<Option<Place>, fartlek_store::Error> {
         let heard = self.0.runners.store().heard(name).await?;
-        let (at, job) = match heard {
-            Some(Heard { position, job }) => (position, job),
-            None => {
-                let reader = self.log(name);
-                let oldest = tokio::task::spawn_blocking(move || reader.oldest()).await;
-                (oldest.map_err(io::Error::other)??, None)
-            }
-        };
-        Ok(Place {
-            read: at,
-            line: at,
-            hearing: Hearing::new(job),
-        })
+        Ok(heard.map(|Heard { position, job }| Place::new(position, job)))
     }
 
     fn ear(&self, name: &RunnerName) -> Arc<Ear> {
@@ -273,10 +299,20 @@ impl Listener {
     }
 }
 
-/// Reads on from a place, but not more than [`PARTS`]. Also returns whether there is more.
-fn read(reader: &Reader, mut place: Place) -> io::Result<(Place, News, bool)> {
+/// What came of reading on.
+struct Read {
+    place: Place,
+    news: News,
+    more: bool,
+    /// Whether the log did not simply go on: something is missing, or it is shorter than it was.
+    jumped: bool,
+}
+
+/// Reads on from a place, but not more than [`PARTS`].
+fn read(reader: &Reader, mut place: Place) -> io::Result<Read> {
     let now = SystemTime::now();
     let mut news = News::default();
+    let mut jumped = false;
     for _ in 0..PARTS {
         match reader.next(&mut place.read)? {
             Next::Lines(lines) => {
@@ -294,6 +330,7 @@ fn read(reader: &Reader, mut place: Place) -> io::Result<(Place, News, bool)> {
                 }
             }
             Next::Missed => {
+                jumped = true;
                 place.hearing.missed();
                 place.line = place.read;
             }
@@ -302,26 +339,40 @@ fn read(reader: &Reader, mut place: Place) -> io::Result<(Place, News, bool)> {
                 // heard until it is as long as it was.
                 let end = reader.end()?;
                 if end < place.read {
+                    jumped = true;
                     place.hearing.missed();
                     place.read = end;
                     place.line = end;
                 }
-                return Ok((place, news, false));
+                let more = false;
+                return Ok(Read {
+                    place,
+                    news,
+                    more,
+                    jumped,
+                });
             }
         }
     }
-    Ok((place, news, true))
+    let more = true;
+    Ok(Read {
+        place,
+        news,
+        more,
+        jumped,
+    })
 }
 
 /// Says that a runner cannot be listened to, once and not at every look. Nothing else is wrong with
 /// the runner, so whatever is being done to it goes on.
 fn complain(name: &RunnerName, heeding: &mut Heeding, deaf: &Deaf) {
-    if heeding.complained {
+    if heeding.complained || matches!(deaf, Deaf::NoStorage) {
         return;
     }
     heeding.complained = true;
     const WHAT: &str = "Could not find out what a runner does.";
     match deaf {
+        Deaf::NoStorage => {}
         Deaf::Log(error) => tracing::error!(runner = %name, "{WHAT} Its log: {error}"),
         Deaf::Store(error) => tracing::error!(runner = %name, "{WHAT} {error}"),
     }

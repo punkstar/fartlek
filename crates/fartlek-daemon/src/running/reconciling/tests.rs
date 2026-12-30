@@ -97,14 +97,15 @@ async fn run_40_the_cases_are_the_model_s() {
             }
             put_in(&daemon, state.clone()).await;
             daemon.look().await;
-            let starts = matches!(state.rec(), Rec::Running)
-                && !matches!(state, State::Blocked(_))
-                && !has_service;
+            // Its storage is there, so that does not block it any more (STO-23).
+            let clears = state == State::Blocked(Blocked::StorageUnavailable);
+            let blocked = matches!(state, State::Blocked(_)) && !clears;
+            let starts = clears || state.rec() == Rec::Running && !blocked && !has_service;
             let expected = match state.rec() {
                 // An operation is doing that, or the next one will.
                 Rec::Adding | Rec::Removing => has_service,
                 // The model knows nothing that blocks a runner. One that is blocked has no service.
-                Rec::Running => !matches!(state, State::Blocked(_)),
+                Rec::Running => !blocked,
                 Rec::Stopped | Rec::Failed => false,
             };
             assert_eq!(machine.runs().await, expected, "{how}");

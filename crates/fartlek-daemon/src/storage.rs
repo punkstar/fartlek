@@ -11,6 +11,8 @@ mod looking;
 mod service;
 
 pub use looking::Found;
+#[cfg(test)]
+pub use looking::LOOK_EVERY;
 pub use service::{Service, to_api};
 
 use std::fs::{self, OpenOptions, Permissions};

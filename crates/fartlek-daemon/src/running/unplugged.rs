@@ -1,0 +1,76 @@
+//! What becomes of runners while the storage root is not there (STO-22 to STO-24, RUN-36).
+//!
+//! They are blocked, and nothing else about them changes. Whatever would say that such a runner is
+//! broken, because its files are not there or because it keeps dying, looks first whether the storage
+//! root is there. Once it is again, the reconciler starts them.
+
+use fartlek_core::operation::Failure;
+use fartlek_core::runner::{Blocked, RunnerName};
+
+use super::{Need, Services, subject};
+use crate::operations::Operations;
+
+impl Services {
+    /// Goes on looking whether the storage root is there. When it has gone or come back, every runner is
+    /// looked at (STO-23, STO-24).
+    pub fn keep_looking_at_storage(&self, operations: &Operations) {
+        let (this, looking) = (self.clone(), operations.clone());
+        self.0.storage.keep_looking(operations, move || {
+            let (this, operations) = (this.clone(), looking.clone());
+            async move { this.look(&operations).await }
+        });
+    }
+
+    /// Has every runner say at once that it is blocked. Stopping what is left of each can take a
+    /// while, and comes after that.
+    pub(super) async fn block_all(&self, operations: &Operations) {
+        for runner in self.0.runners.hub().runners() {
+            let name = runner.name();
+            if !matches!(self.need(name).await, Ok(Need::Block)) {
+                continue;
+            }
+            // As in `look_at` (RUN-45).
+            let Ok(_claim) = operations.claims().take(&subject(name), None) else {
+                continue;
+            };
+            if matches!(self.need(name).await, Ok(Need::Block))
+                && let Err(failure) = self.say_blocked(name).await
+            {
+                self.complain(name, "A runner needs help.", &failure);
+            }
+        }
+    }
+
+    /// Makes sure that a runner waits for its storage, and has no service.
+    pub(super) async fn block(&self, name: &RunnerName) -> Result<(), Failure> {
+        self.say_blocked(name).await?;
+        self.remove(name).await
+    }
+
+    /// Records that a runner waits for its storage. The job that it ran is over (RUN-80).
+    async fn say_blocked(&self, name: &RunnerName) -> Result<(), Failure> {
+        self.say_lost_job(name)?;
+        self.0.listener.has_no_process(name).await;
+        self.save(name, |runner, now| {
+            runner.blocked(Blocked::StorageUnavailable, now);
+        })
+        .await?;
+        tracing::info!(runner = %name, "A runner waits for the storage root.");
+        Ok(())
+    }
+
+    /// Says in the log which job is lost with the storage (STO-24).
+    pub(super) fn say_lost_job(&self, name: &RunnerName) -> Result<(), Failure> {
+        if let Some(job) = self.runner(name)?.state().job() {
+            tracing::warn!(
+                runner = %name,
+                job,
+                "A job is lost, because the storage root is not available any more."
+            );
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

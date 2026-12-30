@@ -375,8 +375,12 @@ impl Runner {
     ///
     /// Without the user, a runner that is meant to be running is blocked. Once the user is
     /// back it starts by itself (RUN-6). One that an operation is working on, that has failed
-    /// or that is meant to be stopped is left alone.
+    /// or that is meant to be stopped is left alone. So is one without its storage: its user is
+    /// looked for when it is started, once that is back.
     pub fn notice_user(&mut self, exists: bool, now: SystemTime) -> bool {
+        if self.state == State::Blocked(Blocked::StorageUnavailable) {
+            return false;
+        }
         let missing = State::Blocked(Blocked::AccountMissing);
         let runs = matches!(
             self.state,
