@@ -1,0 +1,16 @@
+---
+source: crates/fartlek/tests/cli/delights.rs
+expression: without_days(&shown.stdout)
+---
+This machine has no runners yet. Add one with `fartlek add <owner>/<repository>`.
+
+1 runner: 1 idle.
+
+STATE  NAME  TARGET    ACCOUNT  JOB  FOR
+idle   web   acme/web  ci       —    [DAYS]
+
+2 runners: 2 idle.
+
+STATE  NAME  TARGET    ACCOUNT  JOB  FOR
+idle   api   acme/web  ci       —    [DAYS]
+idle   web   acme/web  ci       —    [DAYS]

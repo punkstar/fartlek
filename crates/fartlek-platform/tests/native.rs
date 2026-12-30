@@ -47,6 +47,7 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     };
     assert_not_implemented(platform.managed_users.ensure(&ci).await);
     assert_not_implemented(platform.managed_users.find(&ci.name, &ci.mark).await);
+    assert_not_implemented(platform.managed_users.list().await);
     assert_not_implemented(platform.managed_users.delete(&ci.name, &ci.mark).await);
     for user in [RunAs::User("ci".to_owned()), RunAs::Id(501)] {
         let command = Command {

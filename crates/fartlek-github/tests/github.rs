@@ -6,8 +6,8 @@ use fartlek_core::package::{MachineKind, RunnerVersion};
 use fartlek_core::runner::{Mark, RunnerName};
 use fartlek_core::{Repository, Target};
 use fartlek_github::fake::{
-    Call, FakeGitHub, Fault, NotRegistered, PRETEND_LOGIN, PRETEND_REPOSITORIES, PRETEND_TOKEN,
-    PRETEND_VERSION, Registering,
+    Call, FakeGitHub, Fault, NotRegistered, PRETEND_LOGIN, PRETEND_ORGANISATIONS,
+    PRETEND_REPOSITORIES, PRETEND_TOKEN, PRETEND_VERSION, Registering,
 };
 use fartlek_github::{Error, GitHub, Limits, Listed, Releases, Result};
 use insta::assert_snapshot;
@@ -215,6 +215,13 @@ mod fake {
         );
     }
 
+    #[tokio::test]
+    async fn gh_40_its_organisations_are_there_from_the_start() {
+        let found = served().github.organisations().await.unwrap();
+        let found: Vec<_> = found.iter().map(ToString::to_string).collect();
+        assert_eq!(found, PRETEND_ORGANISATIONS.map(|(name, _)| name));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_fake_that_is_not_there_is_not_looked_for_elsewhere() {
         let dir = tempfile::tempdir().unwrap();
@@ -286,6 +293,7 @@ mod calls {
         let github = &served.github;
         github.who_am_i().await.unwrap();
         github.repositories().await.unwrap();
+        github.organisations().await.unwrap();
         for target in [app(), org()] {
             let runner = served.fake.add_runner(&target, "mini", &[]).unwrap();
             github.check(&target).await.unwrap();

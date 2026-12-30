@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/doctor.rs
+expression: "daemon.run(&[\"doctor\"])"
+---
+$ fartlek doctor
+exit code 5
+--- standard output
+GH-4: As pretend-person, you cannot manage the runners of pretend-person/app, because GitHub shows this token no repository pretend-person/app. You can neither add runners there, nor repair or remove the ones there are. Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
+--- standard error
+error: Could not say that all is well, because 1 thing needs attention.
+  `fartlek doctor` lists each of them, with what to do.

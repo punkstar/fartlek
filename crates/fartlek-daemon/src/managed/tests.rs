@@ -99,7 +99,7 @@ impl Daemon {
     async fn start(&self, how: How) -> Result<u64, Problem> {
         let (managed, operations) = (&self.managed, &self.operations);
         match how {
-            How::Create => managed.create(operations, builds(), nick()).await,
+            How::Create => managed.create(operations, builds(), None, nick()).await,
             How::Delete | How::Leave => {
                 let leave_data = how == How::Leave;
                 managed
@@ -290,7 +290,7 @@ async fn acc_25_dmn_42_wherever_the_daemon_dies_the_next_one_finishes_the_job() 
 async fn run_44_a_step_that_took_effect_does_nothing_the_second_time() {
     let (machine, daemon) = machine_with_account().await;
     let twice = async |how, steps: &[&str]| {
-        let work = daemon.managed.work(builds(), how);
+        let work = daemon.managed.work(builds(), how, None);
         for step in steps {
             work.run(step, None).await.unwrap();
             let before = (machine.fake.users(), daemon.account());
@@ -308,7 +308,7 @@ async fn run_44_a_step_that_took_effect_does_nothing_the_second_time() {
     assert!(machine.home().join("kept").exists());
 
     twice(How::Delete, &[DELETE_HOME, DELETE_USER]).await;
-    let work = daemon.managed.work(builds(), How::Delete);
+    let work = daemon.managed.work(builds(), How::Delete, None);
     work.run(DELETE_RECORD, None).await.unwrap();
     work.run(DELETE_RECORD, None).await.unwrap();
     machine.assert_account_gone(&daemon, "deleted twice");
@@ -795,7 +795,7 @@ async fn acc_2_acc_27_an_account_that_was_adopted_is_none_of_this() {
     let ci = AccountName::parse("ci").unwrap();
     let before = machine.fake.users();
     let (managed, operations) = (&daemon.managed, &daemon.operations);
-    let created = managed.create(operations, ci.clone(), nick()).await;
+    let created = managed.create(operations, ci.clone(), None, nick()).await;
     assert!(matches!(created, Err(Problem::Invalid(_))), "{created:?}");
     let deleted = managed.delete(operations, ci, false, nick()).await;
     assert!(matches!(deleted, Err(Problem::OtherAccountKind { .. })));

@@ -454,14 +454,20 @@ pub struct CreateRunnerRequest {
     /// target. Without this, that is a failure.
     #[prost(bool, tag = "3")]
     pub replace: bool,
-    /// From GitHub, for this target, and requested just now. It is used for this operation alone.
+    /// From GitHub, for this target, and requested just now. It is used for this operation alone. Not
+    /// needed with `dry_run`.
     #[prost(message, optional, tag = "4")]
     pub registration_token: ::core::option::Option<Secret>,
+    /// Only check whether that would work now, as far as this machine is concerned: whether the name is
+    /// free, whether something is where the runner's directory would be, and whether its account can be
+    /// used. Only GitHub knows whether it has a runner by that name.
+    #[prost(bool, tag = "5")]
+    pub dry_run: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CreateRunnerResponse {
-    /// To be followed with WatchOperation in fartlek.daemon.v1.
+    /// To be followed with WatchOperation in fartlek.daemon.v1. Zero with `dry_run`.
     #[prost(uint64, tag = "1")]
     pub operation_id: u64,
 }
@@ -541,6 +547,28 @@ pub struct SetRunnerEnvRequest {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SetRunnerEnvResponse {
+    /// The runner as it is recorded now.
+    #[prost(message, optional, tag = "1")]
+    pub runner: ::core::option::Option<Runner>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetRunnerLabelsRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// As in RunnerSettings.
+    #[prost(string, repeated, tag = "2")]
+    pub labels: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The runner's `registrations`, as they were when it was looked for on GitHub.
+    #[prost(uint32, tag = "3")]
+    pub registrations: u32,
+    /// Only check whether that would work now.
+    #[prost(bool, tag = "4")]
+    pub dry_run: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetRunnerLabelsResponse {
     /// The runner as it is recorded now.
     #[prost(message, optional, tag = "1")]
     pub runner: ::core::option::Option<Runner>,
@@ -1017,6 +1045,45 @@ pub mod runners_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Records the labels of a runner, all of them, in place of the ones it has. A runner that is
+        /// registered again later gets them from there.
+        ///
+        /// The daemon cannot ask GitHub anything, so whoever wants to change a runner's labels first asks this
+        /// with `dry_run`, then replaces the labels on GitHub, and then calls this. GitHub replaces all that
+        /// people chose, so the runner's `mark` has to be sent along, which is not one of the labels here.
+        ///
+        /// Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
+        /// read: look again. Fails with REASON_NO_SUCH_RUNNER if there is none, with REASON_RUNNER_NOT_READY
+        /// if it is being removed, and with REASON_OPERATION_IN_PROGRESS while something else is changing it.
+        pub async fn set_runner_labels(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetRunnerLabelsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetRunnerLabelsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/SetRunnerLabels",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.runners.v1.RunnersService",
+                        "SetRunnerLabels",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Starts the operation that registers a runner again: it stops it, deletes all that is in the
         /// runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
         /// say that it should run.
@@ -1306,6 +1373,23 @@ pub mod runners_service_server {
             request: tonic::Request<super::SetRunnerEnvRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetRunnerEnvResponse>,
+            tonic::Status,
+        >;
+        /// Records the labels of a runner, all of them, in place of the ones it has. A runner that is
+        /// registered again later gets them from there.
+        ///
+        /// The daemon cannot ask GitHub anything, so whoever wants to change a runner's labels first asks this
+        /// with `dry_run`, then replaces the labels on GitHub, and then calls this. GitHub replaces all that
+        /// people chose, so the runner's `mark` has to be sent along, which is not one of the labels here.
+        ///
+        /// Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
+        /// read: look again. Fails with REASON_NO_SUCH_RUNNER if there is none, with REASON_RUNNER_NOT_READY
+        /// if it is being removed, and with REASON_OPERATION_IN_PROGRESS while something else is changing it.
+        async fn set_runner_labels(
+            &self,
+            request: tonic::Request<super::SetRunnerLabelsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetRunnerLabelsResponse>,
             tonic::Status,
         >;
         /// Starts the operation that registers a runner again: it stops it, deletes all that is in the
@@ -1788,6 +1872,52 @@ pub mod runners_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetRunnerEnvSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/SetRunnerLabels" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetRunnerLabelsSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::UnaryService<super::SetRunnerLabelsRequest>
+                    for SetRunnerLabelsSvc<T> {
+                        type Response = super::SetRunnerLabelsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetRunnerLabelsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::set_runner_labels(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetRunnerLabelsSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

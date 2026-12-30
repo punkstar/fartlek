@@ -144,6 +144,10 @@ pub struct ListAccountsRequest {}
 pub struct ListAccountsResponse {
     #[prost(message, repeated, tag = "1")]
     pub accounts: ::prost::alloc::vec::Vec<Account>,
+    /// The PATH that runners start with whose account has none of its own. It depends on the daemon's
+    /// system. An older daemon does not say.
+    #[prost(string, tag = "2")]
+    pub default_path: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -161,6 +165,9 @@ pub struct AdoptAccountRequest {
     /// Check everything, and change nothing.
     #[prost(bool, tag = "4")]
     pub dry_run: bool,
+    /// The PATH that its runners start with, written as in Account. Empty for the default one.
+    #[prost(string, tag = "5")]
+    pub path: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -214,6 +221,10 @@ pub struct CreateAccountRequest {
     /// Check everything, and change nothing.
     #[prost(bool, tag = "2")]
     pub dry_run: bool,
+    /// The PATH that its runners start with, written as in Account. Empty for the default one or, if the
+    /// account is there already, for the one it has.
+    #[prost(string, tag = "3")]
+    pub path: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

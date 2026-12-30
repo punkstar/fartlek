@@ -290,6 +290,7 @@ pub enum Call {
     ControlGroup,
     EnsureUser,
     FindMadeUser,
+    ListUsers,
     DeleteUser,
     GiveDirectory,
     GiveFile,
@@ -973,6 +974,13 @@ impl ManagedUsers for FakePlatform {
             let made = machine.made.get(name);
             let is_ours = made.is_some_and(|made| made.carries(mark));
             Ok(machine.users.get(name).filter(|_| is_ours).cloned())
+        })
+        .await
+    }
+
+    async fn list(&self) -> Result<Vec<String>> {
+        self.make_on(Call::ListUsers, |machine| {
+            Ok(machine.made.keys().cloned().collect())
         })
         .await
     }

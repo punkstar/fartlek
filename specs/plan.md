@@ -804,6 +804,7 @@ On the Mac mini, with an existing account and the default storage root:
   variables, refuses the names RUN-4 refuses, and says when a change applies;
   `fartlek account path` shows, sets and resets an account's `PATH`. F-031 built both
   in the API; this adds the commands.
+- **PR:** #85, #89
 
 ### F-053 The file: reading and planning
 - **Rules:** CFG-1 to CFG-7, CFG-10, CFG-20 to CFG-25.
@@ -824,12 +825,14 @@ On the Mac mini, with an existing account and the default storage root:
   its rule and its fix; a client and an installed daemon of different versions are a
   finding that names `sudo fartlek daemon install` (D-014); after the removal steps in CLI-55, `doctor` reports that nothing
   of Fartlek's is left.
+- **PR:** #86, #91
 
 ### F-056 Setup
 - **Rules:** CLI-54.
 - **Depends on:** F-021, F-030, F-040, F-011. **Verify:** anywhere; once on macOS.
 - **Done when:** on a machine with nothing, `fartlek setup` leads to a running runner;
   run again, it changes nothing.
+- **PR:** #96, #98
 
 ### F-057 CLI delights
 - **Rules:** the MVP list under "Delights" in [cli/spec.md](cli/spec.md); CLI-31, CLI-42.
@@ -838,6 +841,7 @@ On the Mac mini, with an existing account and the default storage root:
   half a second; `fartlek add --dry-run` asks the daemon whether it would accept the
   runner, so that it reports a name that is taken or a directory that is in the way
   (RUN-48).
+- **PR:** #92, #94, #97
 
 ---
 

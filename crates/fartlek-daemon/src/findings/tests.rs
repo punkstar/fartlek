@@ -2,7 +2,8 @@ use std::fs::{self, Permissions};
 use std::os::unix::fs::symlink;
 
 use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
-use fartlek_core::runner::Run;
+use fartlek_core::finding::runners::SETTLES_WITHIN;
+use fartlek_core::runner::{Blocked, Run, State};
 use fartlek_platform::User;
 use fartlek_platform::fake::Call;
 
@@ -131,4 +132,57 @@ async fn acc_43_acc_45_acc_46_a_system_that_does_not_answer_is_no_clean_bill() {
         assert_eq!(report.unchecked[0].rules, rules);
     }
     assert_eq!(machine.look(&daemon).await, Report::default());
+}
+
+#[tokio::test]
+async fn run_46_every_directory_that_belongs_to_no_runner_is_found() {
+    let (machine, daemon) = machine_with_runner(Run::Stopped).await;
+    assert_eq!(machine.rules(&daemon).await, [""; 0]);
+    let runners = machine.runner_dir().parent().unwrap().to_owned();
+    for name in ["ghost", "Not a runner"] {
+        fs::create_dir(runners.join(name)).unwrap();
+    }
+    // Neither of these is a directory.
+    symlink(runners.join("ghost"), runners.join("link")).unwrap();
+    fs::write(runners.join("file"), "").unwrap();
+    let found = machine.look(&daemon).await.findings;
+    let about: Vec<_> = found.iter().map(|found| found.about[0].clone()).collect();
+    let expected = ["Not a runner", "ghost"].map(|name| About::Directory(runners.join(name)));
+    assert_eq!(about, expected);
+    assert!(found.iter().all(|found| found.rule == "RUN-46"));
+    assert!(runners.join("ghost").exists());
+
+    for name in ["ghost", "Not a runner"] {
+        fs::remove_dir(runners.join(name)).unwrap();
+    }
+    assert_eq!(machine.rules(&daemon).await, [""; 0]);
+    // What cannot be listed is not known to be empty.
+    fs::rename(&runners, runners.with_file_name("elsewhere")).unwrap();
+    let not_checked = async || {
+        let unchecked = machine.look(&daemon).await.unchecked;
+        let mut rules = unchecked.iter().flat_map(|unchecked| &unchecked.rules);
+        rules.any(|rule| *rule == "RUN-46")
+    };
+    assert!(!not_checked().await, "a new machine has none yet");
+    fs::write(&runners, "").unwrap();
+    assert!(not_checked().await);
+}
+
+#[tokio::test]
+async fn run_5_run_82_what_is_wrong_with_a_runner_is_found() {
+    let (machine, daemon) = machine_with_runner(Run::Stopped).await;
+    let mut runner = daemon.runner();
+    let long_ago = SystemTime::now() - 2 * SETTLES_WITHIN;
+    runner.enter(State::Starting, long_ago);
+    daemon.put(runner.clone()).await;
+    assert_eq!(machine.rules(&daemon).await, [""; 0]);
+    runner.has_printed();
+    daemon.put(runner.clone()).await;
+    assert_eq!(machine.rules(&daemon).await, ["RUN-82"]);
+    runner.does(None, long_ago, false);
+    daemon.put(runner.clone()).await;
+    assert_eq!(machine.rules(&daemon).await, [""; 0]);
+    runner.enter(State::Blocked(Blocked::AccountMissing), long_ago);
+    daemon.put(runner).await;
+    assert_eq!(machine.rules(&daemon).await, ["RUN-5"]);
 }
