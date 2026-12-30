@@ -273,7 +273,11 @@ async fn run_84_whatever_is_in_a_log_the_runner_is_heard_again_after_it() {
 #[tokio::test]
 async fn run_84_a_flood_of_made_up_jobs_is_taken_in_parts() {
     let mut web = heard().await;
-    web.hear(line("Listening for Jobs")).await;
+    // Long before the flood. In the same millisecond, being idle after it would be no change.
+    let listening = line("Listening for Jobs");
+    web.writer
+        .take(listening.as_bytes(), SystemTime::UNIX_EPOCH);
+    assert_eq!(web.listen().await, State::Idle);
     let mut changes = web.daemon.operations.hub().subscribe().changes;
     let count = 30_000;
     web.print((started("a") + &ended("a")).repeat(count));
