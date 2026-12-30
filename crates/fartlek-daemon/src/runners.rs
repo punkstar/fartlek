@@ -230,25 +230,47 @@ impl Service {
 impl Service {
     async fn start(&self, request: Request<api::StartRunnerRequest>) -> Result<u64, Problem> {
         let requested_by = requested_by(&request)?;
-        let name = &request.get_ref().name;
-        self.services
-            .change(&self.operations, name, Change::Start, requested_by)
+        let api::StartRunnerRequest { name, dry_run } = request.get_ref();
+        self.change(name, Change::Start, *dry_run, requested_by)
             .await
     }
 
     async fn stop(&self, request: Request<api::StopRunnerRequest>) -> Result<u64, Problem> {
         let requested_by = requested_by(&request)?;
-        let api::StopRunnerRequest { name, now, timeout } = request.get_ref();
+        let api::StopRunnerRequest {
+            name,
+            now,
+            timeout,
+            dry_run,
+        } = request.get_ref();
         let change = Change::Stop(when(*now, *timeout)?);
-        self.services
-            .change(&self.operations, name, change, requested_by)
-            .await
+        self.change(name, change, *dry_run, requested_by).await
     }
 
     async fn restart(&self, request: Request<api::RestartRunnerRequest>) -> Result<u64, Problem> {
         let requested_by = requested_by(&request)?;
-        let api::RestartRunnerRequest { name, now, timeout } = request.get_ref();
+        let api::RestartRunnerRequest {
+            name,
+            now,
+            timeout,
+            dry_run,
+        } = request.get_ref();
         let change = Change::Restart(when(*now, *timeout)?);
+        self.change(name, change, *dry_run, requested_by).await
+    }
+
+    /// Zero is no operation, because nothing was to be started.
+    async fn change(
+        &self,
+        name: &str,
+        change: Change,
+        dry_run: bool,
+        requested_by: RequestedBy,
+    ) -> Result<u64, Problem> {
+        if dry_run {
+            self.services.check(&self.operations, name, change)?;
+            return Ok(0);
+        }
         self.services
             .change(&self.operations, name, change, requested_by)
             .await

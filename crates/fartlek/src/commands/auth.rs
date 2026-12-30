@@ -12,6 +12,7 @@ use fartlek_github::{GitHub, Source, variable_in_use};
 use fartlek_platform::{Error, Keychain, Place, keychain};
 use serde::Serialize;
 
+use crate::ask::{Change, DryRunArgs, show_changes};
 use crate::failure::{Exit, Failure};
 use crate::output::{Output, ResultArgs};
 use crate::table::{Cell, Column, Table, printable};
@@ -44,11 +45,17 @@ pub struct LoginArgs {
     with_token: bool,
 
     #[command(flatten)]
+    dry_run: DryRunArgs,
+
+    #[command(flatten)]
     result: ResultArgs,
 }
 
 #[derive(Args)]
 pub struct LogoutArgs {
+    #[command(flatten)]
+    dry_run: DryRunArgs,
+
     #[command(flatten)]
     result: ResultArgs,
 }
@@ -277,6 +284,14 @@ async fn login(output: &Output, args: &LoginArgs) -> Result<(), Failure> {
     let me = github.who_am_i().await;
     let login = me.map_err(|error| github::failure(WHAT, &error))?.login;
 
+    if args.dry_run.dry_run {
+        let save = Change {
+            what: format!("save the token of {login} in {place}"),
+            steps: vec![],
+        };
+        return show_changes(output, &args.result, &[save]);
+    }
+
     let saved = keychain.save(&token);
     saved.map_err(|error| keychain_failure(&error))?;
     let note = match &place {
@@ -338,7 +353,13 @@ struct SignedOut {
 }
 
 fn logout(output: &Output, args: &LogoutArgs) -> Result<(), Failure> {
-    let deleted = match keychain().delete() {
+    let keychain = keychain();
+    let dry_run = args.dry_run.dry_run;
+    let deleted = match dry_run {
+        true => keychain.load().map(|token| token.is_some()),
+        false => keychain.delete(),
+    };
+    let deleted = match deleted {
         // Where nothing can be saved, nothing was.
         Err(Error::NotImplemented { .. }) => false,
         deleted => deleted.map_err(|error| Failure {
@@ -346,6 +367,13 @@ fn logout(output: &Output, args: &LogoutArgs) -> Result<(), Failure> {
             ..github::cannot_use_keychain("sign out", &error)
         })?,
     };
+    if dry_run {
+        let delete = deleted.then(|| Change {
+            what: "delete the saved token".to_owned(),
+            steps: vec![],
+        });
+        return show_changes(output, &args.result, delete.as_slice());
+    }
     let text = if deleted {
         "Deleted the saved token."
     } else {

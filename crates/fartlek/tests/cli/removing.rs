@@ -112,7 +112,7 @@ async fn run_63_without_github_rm_stops_before_anything_and_local_says_what_stay
 
     daemon.break_github(LIST, GithubFault::Unspecified).await;
     assert_eq!(on_github(&daemon).await, ["web"]);
-    let added = daemon.run(&["add", APP, "--stopped", "--name=web", "--replace"]);
+    let added = daemon.run(&["add", APP, "--stopped", "--name=web", "--replace", "--yes"]);
     assert_eq!(added.code, 0, "{added}");
     let shown = daemon.run(&["rm", "web", "--local", "--yes", "--json"]);
     let shown: Value = serde_json::from_str(&shown.stdout).unwrap();

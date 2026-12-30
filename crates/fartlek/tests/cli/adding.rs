@@ -309,7 +309,7 @@ mod command {
         assert_eq!(daemon.run(&["add", APP]).code, 0);
         assert_eq!(listed(&daemon), all("running", &["app-2"]));
         // Whoever wants to take it over gets that name.
-        assert_eq!(daemon.run(&["add", APP, "--replace"]).code, 0);
+        assert_eq!(daemon.run(&["add", APP, "--replace", "--yes"]).code, 0);
         assert_eq!(listed(&daemon), all("running", &["app", "app-2"]));
     }
 
@@ -362,13 +362,41 @@ mod command {
             daemon.add_github_runner(APP, name).await;
         }
         assert_snapshot!("name_taken", daemon.run(&["add", APP, "--name", "mini"]));
-        let shown = daemon.run(&["add", APP, "--name", "maxi", "--replace"]);
+        let shown = daemon.run(&["add", APP, "--name", "maxi", "--replace", "--yes"]);
         assert_eq!(shown.code, 0, "{shown}");
         assert_eq!(daemon.github().runners(&app()).await.unwrap().len(), 2);
         // What this machine has is never replaced (CLI-51).
-        let taken = daemon.run(&["add", APP, "--name", "maxi", "--replace"]);
+        let taken = daemon.run(&["add", APP, "--name", "maxi", "--replace", "--yes"]);
         assert_eq!(taken.code, 2, "{taken}");
         assert!(taken.stderr.contains("already has a runner called `maxi`"));
+    }
+
+    #[tokio::test]
+    async fn cli_20_cli_21_a_name_is_taken_over_only_after_a_yes() {
+        let daemon = SimulatedDaemon::start_with_account();
+        daemon.add_github_runner(APP, "mini").await;
+        let add = ["add", APP, "--name", "mini", "--replace"];
+        assert_eq!(daemon.run(&add).code, 7);
+        assert_snapshot!("cli_20_no", daemon.command(&add).typed("n\n").run());
+        assert_eq!(listed(&daemon), []);
+        assert_eq!(daemon.command(&add).typed("y\n").run().code, 0);
+        assert_eq!(listed(&daemon), all("running", &["mini"]));
+        // Without anything to replace, nobody is asked.
+        let other = daemon.run(&["add", APP, "--name", "maxi", "--replace"]);
+        assert_eq!(other.code, 0, "{other}");
+    }
+
+    #[tokio::test]
+    async fn cli_22_add_says_what_it_would_do() {
+        let daemon = SimulatedDaemon::start_with_account();
+        assert_snapshot!("cli_22_add", daemon.run(&["add", APP, "--dry-run"]));
+        daemon.add_github_runner(APP, "mini").await;
+        let add = ["add", APP, "--name", "mini", "--stopped", "--dry-run"];
+        assert_snapshot!("cli_22_name_taken", daemon.run(&add));
+        let replace = daemon.run(&[&add[..], &["--replace"]].concat());
+        assert_snapshot!("cli_22_replace", replace);
+        assert_eq!(listed(&daemon), []);
+        assert_eq!(daemon.run(&["follow", "1"]).code, 6);
     }
 
     #[test]

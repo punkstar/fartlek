@@ -12,6 +12,7 @@ use fartlek_core::runner::{self, RunnerName, Settings, default_name};
 use fartlek_core::{Repository, Target, looks_like_token};
 
 use crate::accounts;
+use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
 use crate::github::{self, Connection};
@@ -41,13 +42,19 @@ pub struct AddArgs {
     #[arg(long, value_name = "NAME=VALUE")]
     env: Vec<String>,
 
-    /// Take the name over if GitHub already has a runner that is called this.
+    /// Take the name over if GitHub already has a runner that is called this. It asks first.
     #[arg(long)]
     replace: bool,
 
     /// Do not start it.
     #[arg(long)]
     stopped: bool,
+
+    #[command(flatten)]
+    dry_run: DryRunArgs,
+
+    #[command(flatten)]
+    ask: AskArgs,
 
     #[command(flatten)]
     wait: WaitArgs,
@@ -114,6 +121,27 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             default_name(&target, taken.iter().map(String::as_str))
         }
     };
+    // Somebody loses the runner whose name is taken over, so that is asked about (CLI-20).
+    if args.replace || args.dry_run.dry_run {
+        let on_github = names_on_github(&connection, &what, &repository).await?;
+        let mut on_github = on_github.iter();
+        let taken = on_github.any(|taken| taken.eq_ignore_ascii_case(name.as_str()));
+        if taken && !args.replace {
+            return Err(Failure {
+                exit: Exit::CommandFailed,
+                what,
+                why: format!("GitHub already has a runner called `{name}` for {repository}"),
+                next: "Choose another name, or take this one over with `--replace`.".to_owned(),
+            });
+        }
+        let changes = [change(name.as_str(), &repository, taken, !args.stopped)];
+        if args.dry_run.dry_run {
+            return show_changes(output, &args.result, &changes);
+        }
+        if taken {
+            confirm_changes(output, &args.ask, &what, &changes)?;
+        }
+    }
     let token = connection.github.registration_token(&repository).await;
     let token = token.map_err(failed)?;
     let request = CreateRunnerRequest {
@@ -139,6 +167,25 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     };
     operation::run(output, &client, &args.wait, &args.result, &what, start).await?;
     runners::warn_of_blocked(output, &client, &[name.to_string()]).await
+}
+
+/// What there is to agree to.
+fn change(name: &str, repository: &Repository, taken: bool, start: bool) -> Change {
+    let mut steps = vec!["install GitHub's runner on this machine".to_owned()];
+    steps.push(match taken {
+        true => format!(
+            "register it with {repository}, in place of the runner that GitHub has by this name, \
+             which stops working"
+        ),
+        false => format!("register it with {repository}"),
+    });
+    if start {
+        steps.push("start it".to_owned());
+    }
+    Change {
+        what: format!("add the runner `{name}`"),
+        steps,
+    }
 }
 
 /// Checks the labels and variables as the daemon will.

@@ -352,6 +352,43 @@ mod tests {
         Cli::command().debug_assert();
     }
 
+    /// Every command that is not listed here changes something. A new one that does not has to be
+    /// added here, and any other has to accept `--dry-run`.
+    #[test]
+    fn cli_22_every_command_that_changes_something_can_say_what_it_would_do() {
+        const CHANGE_NOTHING: [&str; 10] = [
+            "ls",
+            "status",
+            "logs",
+            "jobs",
+            "follow",
+            "version",
+            "completions",
+            "account ls",
+            "auth status",
+            // It is the daemon.
+            "daemon run",
+        ];
+        fn check(command: &clap::Command, path: &str, seen: &mut Vec<String>) {
+            for command in command.get_subcommands().filter(|c| !c.is_hide_set()) {
+                let path = format!("{path} {}", command.get_name());
+                let path = path.trim_start();
+                if command.has_subcommands() {
+                    check(command, path, seen);
+                    continue;
+                }
+                let can = command.get_arguments().any(|arg| arg.get_id() == "dry_run");
+                assert_ne!(can, CHANGE_NOTHING.contains(&path), "{path}");
+                seen.push(path.to_owned());
+            }
+        }
+        let mut seen = vec![];
+        check(&Cli::command(), "", &mut seen);
+        for name in CHANGE_NOTHING {
+            assert!(seen.iter().any(|seen| seen == name), "{name}");
+        }
+    }
+
     #[test]
     fn cli_3_a_wrong_command_line_still_says_whether_to_use_colour() {
         let asked = |line: &str| {

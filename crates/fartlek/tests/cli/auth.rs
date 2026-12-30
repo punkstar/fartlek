@@ -128,6 +128,11 @@ mod dot_com {
     fn gh_3_gh_4_gh_5_signing_in_and_out() {
         let dot_com = DotCom::start();
         let given = format!("{PRETEND_TOKEN}\n");
+        let dry_run = |args: &[&str]| dot_com.command(&[args, &["--dry-run"]].concat());
+        let shown = dry_run(&LOGIN).stdin(&given).run();
+        assert_snapshot!("cli_22_login", shown);
+        assert_snapshot!("cli_22_logout_nothing", dry_run(&["auth", "logout"]).run());
+        assert_eq!(status(&dot_com).run().code, 4, "it was not saved");
         assert_snapshot!("login", dot_com.command(&LOGIN).stdin(&given).run());
         let file = dot_com.home().join(FILE);
         let mode = fs::metadata(&file).unwrap().permissions().mode();
@@ -136,6 +141,8 @@ mod dot_com {
 
         let beside = file.with_file_name("other");
         fs::write(&beside, "").unwrap();
+        assert_snapshot!("cli_22_logout", dry_run(&["auth", "logout"]).run());
+        assert!(file.exists());
         assert_snapshot!("logout", dot_com.command(&["auth", "logout"]).run());
         assert!(!file.exists());
         assert!(beside.exists());

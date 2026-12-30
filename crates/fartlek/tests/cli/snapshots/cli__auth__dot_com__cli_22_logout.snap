@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: "dry_run(&[\"auth\", \"logout\"]).run()"
+---
+$ fartlek auth logout --dry-run
+exit code 0
+--- standard output
+This would delete the saved token.
+Nothing was changed.
+--- standard error: nothing

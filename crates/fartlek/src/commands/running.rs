@@ -10,17 +10,21 @@ use fartlek_core::parse_duration;
 use tonic::Status;
 use tonic::transport::Channel;
 
+use crate::ask::{Change, DryRunArgs, show_changes};
 use crate::daemon;
 use crate::failure::Failure;
 use crate::operation::{self, WaitArgs};
 use crate::output::{Output, ResultArgs};
-use crate::runners;
+use crate::runners::{self, Entry};
 
 #[derive(Args)]
 pub struct StartArgs {
     /// The runners to start.
     #[arg(required = true, value_name = "NAME")]
     names: Vec<String>,
+
+    #[command(flatten)]
+    dry_run: DryRunArgs,
 
     #[command(flatten)]
     wait: WaitArgs,
@@ -39,6 +43,9 @@ pub struct StopArgs {
     when: WhenArgs,
 
     #[command(flatten)]
+    dry_run: DryRunArgs,
+
+    #[command(flatten)]
     wait: WaitArgs,
 
     #[command(flatten)]
@@ -53,6 +60,9 @@ pub struct RestartArgs {
 
     #[command(flatten)]
     when: WhenArgs,
+
+    #[command(flatten)]
+    dry_run: DryRunArgs,
 
     #[command(flatten)]
     wait: WaitArgs,
@@ -85,6 +95,17 @@ impl WhenArgs {
     }
 }
 
+impl WhenArgs {
+    /// What stopping a runner means for the job that it runs now.
+    fn steps(&self, runner: &Entry) -> Vec<String> {
+        let step = |job: &String| match self.now {
+            true => format!("cancel the job `{job}`, which it is running"),
+            false => format!("wait for its job `{job}` to end first"),
+        };
+        runner.job.iter().map(step).collect()
+    }
+}
+
 fn duration(text: &str) -> Result<Duration, String> {
     let duration = parse_duration(text);
     duration.ok_or_else(|| "write a duration such as `90s` or `1h30m`".to_owned())
@@ -96,9 +117,19 @@ pub async fn start(
     args: &StartArgs,
 ) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
-    let names = runners::all_named(&runners::list(&client).await?, &args.names)?;
+    let all = runners::list(&client).await?;
+    let names = runners::all_named(&all, &args.names)?;
+    let request = |name: &String, dry_run| StartRunnerRequest {
+        name: name.clone(),
+        dry_run,
+    };
+    if args.dry_run.dry_run {
+        let steps = |_: &Entry| vec![];
+        let check = |name: &String| start_one(client.channel.clone(), request(name, true));
+        return would(output, &args.result, &all, &names, "start", steps, check).await;
+    }
     let starts = names.iter().map(|name| {
-        let start = start_one(client.channel.clone(), name.clone());
+        let start = start_one(client.channel.clone(), request(name, false));
         operation::started(format!("start the runner `{name}`"), start)
     });
     let ended =
@@ -109,14 +140,21 @@ pub async fn start(
 
 pub async fn stop(output: &Output, socket: Option<&Path>, args: &StopArgs) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
-    let names = runners::all_named(&runners::list(&client).await?, &args.names)?;
+    let all = runners::list(&client).await?;
+    let names = runners::all_named(&all, &args.names)?;
+    let request = |name: &String, dry_run| StopRunnerRequest {
+        name: name.clone(),
+        now: args.when.now,
+        timeout: args.when.timeout(),
+        dry_run,
+    };
+    if args.dry_run.dry_run {
+        let steps = |runner: &Entry| args.when.steps(runner);
+        let check = |name: &String| stop_one(client.channel.clone(), request(name, true));
+        return would(output, &args.result, &all, &names, "stop", steps, check).await;
+    }
     let stops = names.iter().map(|name| {
-        let request = StopRunnerRequest {
-            name: name.clone(),
-            now: args.when.now,
-            timeout: args.when.timeout(),
-        };
-        let stop = stop_one(client.channel.clone(), request);
+        let stop = stop_one(client.channel.clone(), request(name, false));
         operation::started(format!("stop the runner `{name}`"), stop)
     });
     operation::run_each(output, &client, &args.wait, &args.result, "stop", stops).await
@@ -128,14 +166,21 @@ pub async fn restart(
     args: &RestartArgs,
 ) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
-    let names = runners::all_named(&runners::list(&client).await?, &args.names)?;
+    let all = runners::list(&client).await?;
+    let names = runners::all_named(&all, &args.names)?;
+    let request = |name: &String, dry_run| RestartRunnerRequest {
+        name: name.clone(),
+        now: args.when.now,
+        timeout: args.when.timeout(),
+        dry_run,
+    };
+    if args.dry_run.dry_run {
+        let steps = |runner: &Entry| args.when.steps(runner);
+        let check = |name: &String| restart_one(client.channel.clone(), request(name, true));
+        return would(output, &args.result, &all, &names, "restart", steps, check).await;
+    }
     let restarts = names.iter().map(|name| {
-        let request = RestartRunnerRequest {
-            name: name.clone(),
-            now: args.when.now,
-            timeout: args.when.timeout(),
-        };
-        let restart = restart_one(client.channel.clone(), request);
+        let restart = restart_one(client.channel.clone(), request(name, false));
         operation::started(format!("restart the runner `{name}`"), restart)
     });
     let (wait, result) = (&args.wait, &args.result);
@@ -144,8 +189,7 @@ pub async fn restart(
     ended.and(warned)
 }
 
-async fn start_one(channel: Channel, name: String) -> Result<u64, Status> {
-    let request = StartRunnerRequest { name };
+async fn start_one(channel: Channel, request: StartRunnerRequest) -> Result<u64, Status> {
     let mut daemon = RunnersServiceClient::new(channel);
     let answer = daemon.start_runner(request).await?;
     Ok(answer.into_inner().operation_id)
@@ -161,4 +205,27 @@ async fn restart_one(channel: Channel, request: RestartRunnerRequest) -> Result<
     let mut daemon = RunnersServiceClient::new(channel);
     let answer = daemon.restart_runner(request).await?;
     Ok(answer.into_inner().operation_id)
+}
+
+/// Shows what a command would do to each of these runners, if the daemon says that it could (CLI-22).
+async fn would<C>(
+    output: &Output,
+    result: &ResultArgs,
+    all: &[Entry],
+    names: &[String],
+    verb: &str,
+    steps: impl Fn(&Entry) -> Vec<String>,
+    check: impl Fn(&String) -> C,
+) -> Result<(), Failure>
+where
+    C: Future<Output = Result<u64, Status>>,
+{
+    let mut changes = vec![];
+    for name in names {
+        let what = format!("{verb} the runner `{name}`");
+        operation::started(what.clone(), check(name)).await?;
+        let steps = steps(runners::named(all, name)?);
+        changes.push(Change { what, steps });
+    }
+    show_changes(output, result, &changes)
 }

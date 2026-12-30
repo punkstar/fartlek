@@ -465,6 +465,9 @@ pub struct CreateRunnerResponse {
 pub struct StartRunnerRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
+    /// Only check whether that would work now. `operation_id` is zero then.
+    #[prost(bool, tag = "2")]
+    pub dry_run: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -485,6 +488,9 @@ pub struct StopRunnerRequest {
     /// `now`.
     #[prost(message, optional, tag = "3")]
     pub timeout: ::core::option::Option<::prost_types::Duration>,
+    /// Only check whether that would work now. `operation_id` is zero then.
+    #[prost(bool, tag = "4")]
+    pub dry_run: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -504,6 +510,9 @@ pub struct RestartRunnerRequest {
     /// As in StopRunnerRequest.
     #[prost(message, optional, tag = "3")]
     pub timeout: ::core::option::Option<::prost_types::Duration>,
+    /// Only check whether that would work now. `operation_id` is zero then.
+    #[prost(bool, tag = "4")]
+    pub dry_run: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

@@ -67,7 +67,10 @@ pub fn show_changes(
         changes,
     };
     output.page(result, &json, |_| {
-        let text = listed("This would", changes) + "\nNothing was changed.";
+        let text = match changes {
+            [] => "There is nothing to do.".to_owned(),
+            _ => listed("This would", changes) + "\nNothing was changed.",
+        };
         text.lines().map(|line| printable(line) + "\n").collect()
     })
 }

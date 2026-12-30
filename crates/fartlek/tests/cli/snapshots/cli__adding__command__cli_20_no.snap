@@ -1,0 +1,14 @@
+---
+source: crates/fartlek/tests/cli/adding.rs
+expression: "daemon.command(&add).typed(\"n\\n\").run()"
+---
+$ fartlek add pretend-person/app --name mini --replace
+exit code 7
+--- standard output: nothing
+--- standard error
+This will add the runner `mini`:
+  - install GitHub's runner on this machine
+  - register it with pretend-person/app, in place of the runner that GitHub has by this name, which stops working
+  - start it
+Go ahead? [y/N] error: Could not add a runner for pretend-person/app, because the answer was not yes.
+  Nothing was changed. Run the command again if you change your mind.
