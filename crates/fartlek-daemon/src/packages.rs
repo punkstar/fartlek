@@ -43,7 +43,7 @@ const LONGEST_DOWNLOAD: Duration = Duration::from_secs(30 * 60);
 
 const PACKAGE_MODE: u32 = 0o644;
 
-const UNFINISHED: &str = ".download-";
+pub(crate) const UNFINISHED: &str = ".download-";
 
 /// The packages on this machine, and where more come from. Clones are the same ones.
 #[derive(Clone)]

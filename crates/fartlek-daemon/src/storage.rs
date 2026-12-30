@@ -28,7 +28,7 @@ use fartlek_core::operation::{Failure, Reason};
 use fartlek_core::storage::{Marker, StorageId, StorageRecord, StorageRoot};
 use fartlek_platform::Volumes;
 use fartlek_store::Store;
-use rustix::fs::OFlags;
+use rustix::fs::{Mode, OFlags};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 
 use crate::Error;
@@ -43,6 +43,9 @@ pub const DIR_MODE: u32 = 0o755;
 const PASSAGE_MODE: u32 = 0o711;
 
 const MARKER_MODE: u32 = 0o644;
+
+/// What the name of a marker begins with until it is whole.
+pub const UNFINISHED_MARKER: &str = ".fartlek-";
 
 /// More than any marker has.
 const LONGEST_MARKER: u64 = 4096;
@@ -203,7 +206,7 @@ fn inside(root: &StorageRoot) -> [(PathBuf, u32); 5] {
 /// In one piece, so that a marker is never half there.
 fn write_marker(root: &StorageRoot, id: &StorageId) -> io::Result<()> {
     let mut file = tempfile::Builder::new()
-        .prefix(".fartlek-")
+        .prefix(UNFINISHED_MARKER)
         .tempfile_in(root.path())?;
     file.write_all(id.marker().as_bytes())?;
     let mode = Permissions::from_mode(MARKER_MODE);
@@ -214,15 +217,34 @@ fn write_marker(root: &StorageRoot, id: &StorageId) -> io::Result<()> {
     fs::File::open(root.path())?.sync_all()
 }
 
-/// Follows no link in the marker's place.
+/// Without waiting for the other side of a pipe, if that is what is in the marker's place, and without
+/// following a link there.
+const MARKER_FLAGS: OFlags = OFlags::NOFOLLOW.union(OFlags::NONBLOCK);
+
 pub fn read_marker(root: &StorageRoot) -> Marker {
     let path = root.marker();
-    // Without waiting for the other side of a pipe, if that is what it is.
-    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
-    let read = || {
+    read_marker_from(&path, || {
         let mut options = OpenOptions::new();
-        let options = options.read(true).custom_flags(flags.bits().cast_signed());
-        let file = options.open(&path)?;
+        let options = options.read(true);
+        let options = options.custom_flags(MARKER_FLAGS.bits().cast_signed());
+        options.open(&path)
+    })
+}
+
+/// The same of a directory that was opened, whatever is at its path by now.
+pub fn read_marker_in(dir: &fs::File, root: &StorageRoot) -> Marker {
+    let path = root.marker();
+    read_marker_from(&path, || {
+        let name = path.file_name().unwrap_or_default();
+        let flags = MARKER_FLAGS | OFlags::RDONLY | OFlags::CLOEXEC;
+        let file = rustix::fs::openat(dir, name, flags, Mode::empty())?;
+        Ok(file.into())
+    })
+}
+
+fn read_marker_from(path: &Path, open: impl FnOnce() -> io::Result<fs::File>) -> Marker {
+    let read = || {
+        let file = open()?;
         if !file.metadata()?.is_file() {
             return Err(io::Error::other("it is not a file"));
         }

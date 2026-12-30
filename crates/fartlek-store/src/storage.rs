@@ -73,6 +73,24 @@ impl Store {
     }
 }
 
+/// Whose files there are, and where.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Recorded {
+    /// The names of all runners.
+    pub runners: Vec<String>,
+    /// The names of all accounts, also of half made ones.
+    pub accounts: Vec<String>,
+    pub storage: Option<StorageRecord>,
+}
+
+pub fn recorded(t: &Transaction<'_>) -> rusqlite::Result<Recorded> {
+    Ok(Recorded {
+        runners: names(t, "SELECT name FROM runners ORDER BY name")?,
+        accounts: names(t, "SELECT name FROM accounts ORDER BY name")?,
+        storage: find(t)?,
+    })
+}
+
 /// What became of a storage root that was to take the place of another.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StorageChanged {
@@ -139,6 +157,45 @@ mod tests {
         drop(store);
         let store = Store::open(dir.path()).await.unwrap();
         assert_eq!(store.storage().await, Ok(Some(first)));
+    }
+
+    #[tokio::test]
+    async fn dmn_15_what_is_recorded_can_be_read_without_changing_anything() {
+        let dir = TempDir::new().unwrap();
+        assert_eq!(crate::recorded(dir.path()).await, Ok(Recorded::default()));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let store = Store::open(dir.path()).await.unwrap();
+        let storage = record(1, "/data");
+        store.add_storage(&storage).await.unwrap();
+        let ci = fartlek_core::account::Account {
+            name: AccountName::parse("ci").unwrap(),
+            kind: fartlek_core::account::AccountKind::Existing,
+            user: fartlek_core::account::UserName::parse("ci").unwrap(),
+            path: None,
+        };
+        store.add_account(&ci, false).await.unwrap();
+        let expected = Recorded {
+            runners: vec![],
+            accounts: vec!["ci".to_owned()],
+            storage: Some(storage),
+        };
+        // While a daemon has it open, and after that.
+        assert_eq!(crate::recorded(dir.path()).await, Ok(expected.clone()));
+        drop(store);
+        assert_eq!(crate::recorded(dir.path()).await, Ok(expected));
+        for entry in std::fs::read_dir(dir.path()).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(crate::is_own_file(&name), "{name}");
+        }
+        for (name, own) in [
+            ("store.db.copying-journal", true),
+            ("store.db.copy-3-v12", true),
+            ("store.db.old", false),
+            ("notes", false),
+        ] {
+            assert_eq!(crate::is_own_file(name), own, "{name}");
+        }
     }
 
     #[tokio::test]
