@@ -17,6 +17,7 @@ use tokio::time::{sleep, timeout};
 
 use super::services::{Files, LOOK_EVERY};
 use crate::DaemonServiceStatus;
+use crate::installed_copy::InstalledCopy;
 
 pub struct DaemonProcess {
     machine: PathBuf,
@@ -26,6 +27,8 @@ pub struct DaemonProcess {
 #[derive(Serialize, Deserialize)]
 struct Record {
     program: PathBuf,
+    /// Only once the program is that version for certain.
+    version: Option<String>,
     process: Option<i32>,
 }
 
@@ -51,20 +54,34 @@ impl DaemonProcess {
     }
 
     pub fn inspect(&self) -> io::Result<Option<DaemonServiceStatus>> {
-        let Some(Record { program, .. }) = self.read()? else {
+        let Some(record) = self.read()? else {
             return Ok(None);
         };
-        let running = self.files.is_held()?;
-        Ok(Some(DaemonServiceStatus { program, running }))
+        Ok(Some(DaemonServiceStatus {
+            running: self.files.is_held()?,
+            program: record.program,
+            version: record.version,
+        }))
     }
 
-    pub async fn install(&self, program: &Path, grace: Duration) -> io::Result<()> {
-        match self.inspect()? {
-            Some(found) if found.program == program && found.running => return Ok(()),
-            Some(_) => self.stop(grace).await?,
-            None => {}
-        }
-        self.start(program)
+    pub async fn install(
+        &self,
+        program: &Path,
+        version: &str,
+        copy: &InstalledCopy,
+        grace: Duration,
+    ) -> io::Result<()> {
+        // It takes a while and can fail, so the old daemon goes on meanwhile.
+        let prepared = copy.prepare(program)?;
+        self.stop(grace).await?;
+        // Until the new one is in place, nobody can say which version is there.
+        self.save(&Record {
+            program: copy.path().to_owned(),
+            version: None,
+            process: None,
+        })?;
+        prepared.put_in_place()?;
+        self.start(copy.path(), Some(version.to_owned())).await
     }
 
     /// Returns whether there was a service.
@@ -73,7 +90,7 @@ impl DaemonProcess {
             return Ok(false);
         };
         self.stop(grace).await?;
-        self.start(&record.program)?;
+        self.start(&record.program, record.version).await?;
         Ok(true)
     }
 
@@ -89,9 +106,10 @@ impl DaemonProcess {
     }
 
     /// The record is there before the process, so that no process is ever without one.
-    fn start(&self, program: &Path) -> io::Result<()> {
+    async fn start(&self, program: &Path, version: Option<String>) -> io::Result<()> {
         let mut record = Record {
             program: program.to_owned(),
+            version,
             process: None,
         };
         self.save(&record)?;
@@ -100,7 +118,8 @@ impl DaemonProcess {
         let mut options = OpenOptions::new();
         options.append(true).create(true).mode(0o600);
         let log = options.open(self.machine.join("daemon.log"))?;
-        let child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(arguments(&self.machine))
             .env_clear()
             .current_dir(&self.machine)
@@ -108,8 +127,19 @@ impl DaemonProcess {
             .stdout(log.try_clone()?)
             .stderr(log)
             // So that a Ctrl-C at the terminal of whoever installs it is not for it.
-            .process_group(0)
-            .spawn()?;
+            .process_group(0);
+        let mut tries = 0;
+        let child = loop {
+            match command.spawn() {
+                // This process has closed the program that it wrote. But if another of its threads was
+                // just starting something else, that has it open until it runs a program of its own.
+                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy && tries < 100 => {
+                    tries += 1;
+                    sleep(LOOK_EVERY).await;
+                }
+                spawned => break spawned?,
+            }
+        };
         record.process = child.id().and_then(|id| i32::try_from(id).ok());
         self.save(&record)
     }

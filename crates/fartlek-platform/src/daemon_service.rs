@@ -21,16 +21,23 @@ pub trait DaemonService: Send + Sync {
 
     /// Looks for a way in which somebody other than root could put another program in this one's
     /// place: by changing the file, or any directory on the way to it. Returns the first such path.
+    /// What is not there yet, nobody can change.
     ///
     /// The path has to be absolute, with no links in it.
     async fn changeable_by_others(&self, program: &Path) -> Result<Option<PathBuf>>;
 
-    /// Makes sure that the service is there, that it runs `<program> daemon run` as root, now and
-    /// at every boot, and that it has been started.
+    /// Copies this program to [`daemon_program`](crate::Paths::daemon_program), and makes sure that
+    /// the service is there, that it runs `<copy> daemon run` as root, now and at every boot, and
+    /// that it has been started from this copy (DMN-13). `version` is the program's, for
+    /// [`inspect`](Self::inspect).
     ///
-    /// One that runs this program already is not disturbed. One that runs another is stopped and
-    /// replaced. Whatever interrupted an earlier call, this finishes it.
-    async fn install(&self, program: &Path) -> Result<()>;
+    /// Where the program is and who can change it does not matter. But if others than root can change
+    /// the place for the copy, this fails before it changes anything.
+    ///
+    /// At no moment can others change the copy, and at no moment is there half of one under its
+    /// name. It is whole before a daemon that runs is stopped, whichever program that runs, so a
+    /// copy that fails disturbs nothing. Whatever interrupted an earlier call, this finishes it.
+    async fn install(&self, program: &Path, version: &str) -> Result<()>;
 
     /// Stops the daemon, waits until it has gone, and starts it again. One that is not running is
     /// only started. Without a service this is [`Error::DaemonNotInstalled`].
@@ -41,8 +48,11 @@ pub trait DaemonService: Send + Sync {
     /// [`Error::DaemonNotInstalled`]: crate::Error::DaemonNotInstalled
     async fn restart(&self) -> Result<()>;
 
-    /// Stops the daemon as [`restart`](Self::restart) does, and removes the service. Without a
-    /// service this changes nothing, apart from what an earlier call left unfinished.
+    /// Stops the daemon as [`restart`](Self::restart) does, removes the service, and then deletes the
+    /// copy. Without a service this changes nothing, apart from what an earlier call left unfinished.
+    ///
+    /// If others than root can change the place of the copy, nothing is deleted there, because root
+    /// could be led elsewhere. Then this fails once the service is gone.
     async fn remove(&self) -> Result<()>;
 
     /// Looks at the service, which anybody may do. `None` means that there is none.
@@ -53,6 +63,8 @@ pub trait DaemonService: Send + Sync {
 pub struct DaemonServiceStatus {
     /// The program it runs.
     pub program: PathBuf,
+    /// The version of that program. `None` if it is not known, as when an installation was cut short.
+    pub version: Option<String>,
     /// Whether its process lives. That does not mean that the daemon answers yet.
     pub running: bool,
 }

@@ -154,6 +154,7 @@ mod tests {
             state_dir: dir.join("state"),
             socket: dir.join("run/daemon.sock"),
             daemon_log: None,
+            daemon_program: dir.join("program/fartlek"),
         }
     }
 

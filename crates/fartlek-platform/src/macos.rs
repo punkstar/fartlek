@@ -130,7 +130,7 @@ impl DaemonService for MacOs {
         not_implemented("tell who can change a program")
     }
 
-    async fn install(&self, _program: &Path) -> Result<()> {
+    async fn install(&self, _program: &Path, _version: &str) -> Result<()> {
         not_implemented("install the daemon")
     }
 

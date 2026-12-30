@@ -16,6 +16,10 @@ pub struct Paths {
     pub socket: PathBuf,
     /// `None` where the system keeps the daemon's log itself, as the journal does on Linux.
     pub daemon_log: Option<PathBuf>,
+    /// The copy of this program that the daemon's service runs, wherever the program itself is
+    /// (DMN-13). Its directory is for nothing else: [`DaemonService`](crate::DaemonService) makes and
+    /// removes both.
+    pub daemon_program: PathBuf,
 }
 
 impl Paths {

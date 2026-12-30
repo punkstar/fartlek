@@ -103,9 +103,13 @@ struct Target {
 /// What `install` and `restart` print.
 #[derive(Serialize)]
 struct Started {
-    /// Whether the service had to be made, replaced, started or restarted.
+    /// Always, because both start the daemon anew.
     changed: bool,
+    /// What the service runs.
     program: String,
+    /// What `install` made that from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    copied_from: Option<String>,
     version: String,
     socket: String,
 }
@@ -156,6 +160,8 @@ struct Service {
     installed: Option<bool>,
     running: Option<bool>,
     program: Option<String>,
+    /// The version of that program. The daemon that answers may still be another.
+    version: Option<String>,
 }
 
 /// `typed` is the command line as the person gave it.
@@ -177,31 +183,34 @@ pub async fn install(
         why: format!("this program does not find itself: {error}"),
         next: "Run it again by its whole path.".to_owned(),
     })?;
-    let found = target.may_install(&program).await?;
-    let changes = target.changes_to_install(found.as_ref(), &program);
+    let copy = target.paths(INSTALL)?.daemon_program;
+    let found = target.may_install(&copy).await?;
+    let changes = [change_to_install(found.as_ref(), &program, &copy)];
     if args.dry_run.dry_run {
         return show_changes(output, &args.result, &changes);
     }
-    // It replaces something only if that is another program's service (CLI-20).
-    if found.is_some_and(|found| found.program != program) {
+    // Putting a newer copy in place of an older one is what installing again is for. A service that
+    // runs anything else is another program's (CLI-20).
+    if found.as_ref().is_some_and(|found| found.program != copy) {
         confirm_changes(output, &args.ask, INSTALL, &changes)?;
     }
     target.install(&program).await?;
     let info = target.answers(START).await?;
-    let changed = !changes.is_empty();
-    let start = match changed {
-        true => "The daemon is installed and running.",
-        false => "The daemon was installed and running already.",
+    let start = match found {
+        None => "The daemon is installed and running.",
+        Some(_) => "The daemon was installed again and is running.",
     };
-    let program = program.to_string_lossy().into_owned();
     let text = format!(
-        "{start} It is {program}, version {}, and starts whenever this machine does.{}",
+        "{start} It is {}, version {}, a copy of {}, and starts whenever this machine does.{}",
+        copy.display(),
         info.version,
+        program.display(),
         target.how_to_reach()?
     );
     let done = Started {
-        changed,
-        program,
+        changed: true,
+        program: copy.to_string_lossy().into_owned(),
+        copied_from: Some(program.to_string_lossy().into_owned()),
         version: info.version,
         socket: target.socket()?.to_string_lossy().into_owned(),
     };
@@ -220,7 +229,8 @@ pub async fn uninstall(
     }
     let changed = target.look(UNINSTALL).await?.is_some();
     let left = target.left().await?;
-    let changes: Vec<_> = changed.then(|| left.change()).into_iter().collect();
+    let copy = target.paths(UNINSTALL)?.daemon_program;
+    let changes: Vec<_> = changed.then(|| left.change(&copy)).into_iter().collect();
     if args.dry_run.dry_run {
         return show_changes(output, &args.result, &changes);
     }
@@ -273,6 +283,7 @@ pub async fn restart(
     let done = Started {
         changed: true,
         program: found.program.to_string_lossy().into_owned(),
+        copied_from: None,
         version: info.version,
         socket: target.socket()?.to_string_lossy().into_owned(),
     };
@@ -311,6 +322,7 @@ pub async fn status(
             installed: known.map(Option::is_some),
             running: known.map(|found| found.as_ref().is_some_and(|found| found.running)),
             program: found.map(|found| found.program.to_string_lossy().into_owned()),
+            version: found.and_then(|found| found.version.clone()),
         },
         socket: socket.to_string_lossy().into_owned(),
     };
@@ -427,13 +439,13 @@ impl Target {
         })
     }
 
-    fn paths(&self) -> Result<Paths, Failure> {
+    fn paths(&self, what: &str) -> Result<Paths, Failure> {
         let paths = self.platform.layout.paths();
-        paths.map_err(|error| self.failure(STATUS, &error))
+        paths.map_err(|error| self.failure(what, &error))
     }
 
     fn socket(&self) -> Result<PathBuf, Failure> {
-        Ok(self.paths()?.socket)
+        Ok(self.paths(STATUS)?.socket)
     }
 
     async fn look(&self, what: &str) -> Result<Option<DaemonServiceStatus>, Failure> {
@@ -441,9 +453,13 @@ impl Target {
         found.map_err(|error| self.failure(what, &error))
     }
 
-    /// Makes sure that this program can become the daemon. Returns the service that is there.
-    async fn may_install(&self, program: &Path) -> Result<Option<DaemonServiceStatus>, Failure> {
-        self.require_safe(INSTALL, program).await?;
+    /// Makes sure that the daemon can be installed as this copy. Which program that is made from, and
+    /// who can change that one, does not matter: copying it is what makes it safe (D-014). Returns the
+    /// service that is there.
+    async fn may_install(&self, copy: &Path) -> Result<Option<DaemonServiceStatus>, Failure> {
+        if let Some(path) = self.changeable(INSTALL, copy).await? {
+            return Err(changeable_place(INSTALL, copy, &path));
+        }
         let found = self.look(INSTALL).await?;
         let running = found.as_ref().is_some_and(|found| found.running);
         self.require_no_other(INSTALL, running).await?;
@@ -453,32 +469,26 @@ impl Target {
     async fn may_restart(&self) -> Result<DaemonServiceStatus, Failure> {
         let found = self.look(RESTART).await?;
         let found = found.ok_or_else(|| self.failure(RESTART, &Error::DaemonNotInstalled))?;
-        self.require_safe(RESTART, &found.program).await?;
+        if let Some(path) = self.changeable(RESTART, &found.program).await? {
+            let mut failure = changeable_place(RESTART, &found.program, &path);
+            // Then the service was made by something else.
+            if found.program != self.paths(RESTART)?.daemon_program {
+                failure.next = format!(
+                    "Run `{}`, which has the daemon run a copy that only root can change.",
+                    self.machine.command("install")
+                );
+            }
+            return Err(failure);
+        }
         self.require_no_other(RESTART, found.running).await?;
         Ok(found)
     }
 
-    /// Refuses to run as root what somebody else could have written.
-    async fn require_safe(&self, what: &str, program: &Path) -> Result<(), Failure> {
+    /// What of this path somebody else than root could change, if anything.
+    async fn changeable(&self, what: &str, program: &Path) -> Result<Option<PathBuf>, Failure> {
         let changeable = self.platform.daemon_service.changeable_by_others(program);
-        let changeable = changeable
-            .await
-            .map_err(|error| self.failure(what, &error))?;
-        let Some(path) = changeable else {
-            return Ok(());
-        };
-        Err(Failure {
-            exit: Exit::CommandFailed,
-            what: what.to_owned(),
-            why: format!(
-                "the daemon is {} and runs as root, and users other than root can change {}",
-                program.display(),
-                path.display()
-            ),
-            next: "Put `fartlek` where only root can change it and every directory above it, then \
-                   run `daemon install` from there."
-                .to_owned(),
-        })
+        let changeable = changeable.await;
+        changeable.map_err(|error| self.failure(what, &error))
     }
 
     /// Refuses if a daemon answers that is not the service's. Only one can run (DMN-5), so the
@@ -497,36 +507,13 @@ impl Target {
         })
     }
 
-    fn changes_to_install(
-        &self,
-        found: Option<&DaemonServiceStatus>,
-        program: &Path,
-    ) -> Vec<Change> {
-        let start = "start it, now and whenever this machine starts".to_owned();
-        let shown = program.display();
-        let (what, steps) = match found {
-            None => (format!("install {shown} as the daemon"), vec![start]),
-            Some(found) if found.program != program => (
-                format!("install {shown} as the daemon"),
-                vec![
-                    format!("replace the daemon that is {}", found.program.display()),
-                    "leave the runners running".to_owned(),
-                    start,
-                ],
-            ),
-            Some(found) if !found.running => ("start the daemon".to_owned(), vec![]),
-            Some(_) => return vec![],
-        };
-        vec![Change { what, steps }]
-    }
-
-    /// Done even if nothing seems to be missing, so that it finishes what was interrupted.
     async fn install(&self, program: &Path) -> Result<(), Failure> {
-        let installed = self.platform.daemon_service.install(program).await;
+        let service = &self.platform.daemon_service;
+        let installed = service.install(program, daemon::CLIENT_VERSION).await;
         installed.map_err(|error| self.failure(INSTALL, &error))
     }
 
-    /// The same for removing.
+    /// Done even if nothing seems to be there, so that it finishes what was interrupted.
     async fn uninstall(&self) -> Result<(), Failure> {
         let removed = self.platform.daemon_service.remove().await;
         removed.map_err(|error| self.failure(UNINSTALL, &error))
@@ -534,7 +521,7 @@ impl Target {
 
     /// Waits until the daemon answers.
     async fn answers(&self, patience: Duration) -> Result<GetInfoResponse, Failure> {
-        let paths = self.paths()?;
+        let paths = self.paths(STATUS)?;
         let given_up = Instant::now() + patience;
         loop {
             if let Ok(client) = daemon::ask(&paths.socket).await {
@@ -567,7 +554,7 @@ impl Target {
     async fn left(&self) -> Result<Left, Failure> {
         let runners = self.platform.supervisor.list().await;
         let runners = runners.map_err(|error| self.failure(UNINSTALL, &error))?;
-        let paths = self.paths()?;
+        let paths = self.paths(UNINSTALL)?;
         let there = |path: PathBuf| {
             // What cannot be looked at is there.
             let there = path.try_exists().unwrap_or(true);
@@ -620,6 +607,57 @@ impl Target {
     }
 }
 
+/// The daemon is root, and would run what somebody else could have written.
+fn changeable_place(what: &str, program: &Path, path: &Path) -> Failure {
+    Failure {
+        exit: Exit::CommandFailed,
+        what: what.to_owned(),
+        why: format!(
+            "it runs {} as root, and users other than root can change {}",
+            program.display(),
+            path.display()
+        ),
+        next: format!(
+            "Make {} root's own, writable by nobody else, then run the command again.",
+            path.display()
+        ),
+    }
+}
+
+/// What there is to agree to. `found` is the service that is there.
+fn change_to_install(found: Option<&DaemonServiceStatus>, program: &Path, copy: &Path) -> Change {
+    let version = daemon::CLIENT_VERSION;
+    let shown = copy.display();
+    let mut steps = vec![match found {
+        Some(found) if found.program == copy => {
+            let old = found.version.as_deref();
+            let old = old.map(|version| format!(", which is version {version}"));
+            format!("replace the copy at {shown}{}", old.unwrap_or_default())
+        }
+        _ => format!("copy it to {shown}"),
+    }];
+    if let Some(found) = found {
+        if found.program != copy {
+            let old = found.program.display();
+            steps.push(format!("replace the daemon that is {old}"));
+        }
+        steps.push("leave the runners running".to_owned());
+    }
+    steps.push(match found {
+        Some(found) if found.running => {
+            "restart it, and start it whenever this machine starts".to_owned()
+        }
+        _ => "start it, now and whenever this machine starts".to_owned(),
+    });
+    Change {
+        what: format!(
+            "install {}, version {version}, as the daemon",
+            program.display()
+        ),
+        steps,
+    }
+}
+
 impl Left {
     fn files(&self) -> Vec<String> {
         let state = self.state_directory.iter();
@@ -629,11 +667,19 @@ impl Left {
         state.chain(storage).collect()
     }
 
-    fn change(&self) -> Change {
-        let mut steps = vec!["stop the daemon".to_owned()];
+    fn change(&self, copy: &Path) -> Change {
+        let mut steps = vec![
+            "stop the daemon".to_owned(),
+            format!(
+                "delete the installed copy of the program, {}",
+                copy.display()
+            ),
+        ];
         if !self.runners.is_empty() {
             let runners = self.runners.join(", ");
-            steps.push(format!("leave these runners running: {runners}"));
+            steps.push(format!(
+                "leave these runners running, which nothing starts again once they end: {runners}"
+            ));
         }
         steps.extend(self.files().iter().map(|file| format!("leave {file}")));
         Change {
@@ -650,7 +696,8 @@ impl Left {
         }
         if !self.runners.is_empty() {
             text += &format!(
-                " These runners go on running: {}. To remove them, install the daemon again with \
+                " These runners go on running: {}. Nothing starts them again once they end, because \
+                 the program that does is deleted. To remove them, install the daemon again with \
                  `{}` and use `fartlek rm`.",
                 self.runners.join(", "),
                 machine.command("install")
@@ -676,6 +723,10 @@ impl Report<2> for Status {
         let mut rows = vec![["Service", service].map(Cell::new)];
         if let Some(program) = &self.service.program {
             rows.push(["Program", program].map(Cell::new));
+        }
+        if self.service.installed == Some(true) {
+            let version = self.service.version.as_deref().unwrap_or("not known");
+            rows.push(["Installed", version].map(Cell::new));
         }
         rows.extend([
             ["Daemon", &daemon].map(Cell::new),

@@ -17,7 +17,8 @@ error: Could not reach the daemon, because it is not installed.
 $ fartlek daemon install --dry-run --simulate --dir [DIR]
 exit code 0
 --- standard output
-This would install [PROGRAM] as the daemon:
+This would install [PROGRAM], version [VERSION], as the daemon:
+  - copy it to [DIR]/program/fartlek
   - start it, now and whenever this machine starts
 Nothing was changed.
 --- standard error: nothing
@@ -25,24 +26,25 @@ Nothing was changed.
 $ fartlek daemon install --simulate --dir [DIR]
 exit code 0
 --- standard output
-The daemon is installed and running. It is [PROGRAM], version [VERSION], and starts whenever this machine does. This is a pretend machine. To use it, put FARTLEK_SOCKET=[DIR]/daemon.sock in front of a command. Before you delete its directory, run `fartlek daemon uninstall --simulate --dir [DIR]`.
+The daemon is installed and running. It is [DIR]/program/fartlek, version [VERSION], a copy of [PROGRAM], and starts whenever this machine does. This is a pretend machine. To use it, put FARTLEK_SOCKET=[DIR]/daemon.sock in front of a command. Before you delete its directory, run `fartlek daemon uninstall --simulate --dir [DIR]`.
 --- standard error: nothing
 
 $ fartlek daemon status --simulate --dir [DIR]
 exit code 0
 --- standard output
-PART     STATUS
-Service  installed, running
-Program  [PROGRAM]
-Daemon   answers, [VERSION] (simulated)
-Client   [VERSION]
-Socket   [DIR]/daemon.sock
+PART       STATUS
+Service    installed, running
+Program    [DIR]/program/fartlek
+Installed  [VERSION]
+Daemon     answers, [VERSION] (simulated)
+Client     [VERSION]
+Socket     [DIR]/daemon.sock
 --- standard error: nothing
 
 $ fartlek daemon install --simulate --dir [DIR]
 exit code 0
 --- standard output
-The daemon was installed and running already. It is [PROGRAM], version [VERSION], and starts whenever this machine does. This is a pretend machine. To use it, put FARTLEK_SOCKET=[DIR]/daemon.sock in front of a command. Before you delete its directory, run `fartlek daemon uninstall --simulate --dir [DIR]`.
+The daemon was installed again and is running. It is [DIR]/program/fartlek, version [VERSION], a copy of [PROGRAM], and starts whenever this machine does. This is a pretend machine. To use it, put FARTLEK_SOCKET=[DIR]/daemon.sock in front of a command. Before you delete its directory, run `fartlek daemon uninstall --simulate --dir [DIR]`.
 --- standard error: nothing
 
 $ fartlek daemon restart --dry-run --simulate --dir [DIR]
@@ -64,6 +66,7 @@ exit code 0
 --- standard output
 This would remove the daemon's service:
   - stop the daemon
+  - delete the installed copy of the program, [DIR]/program/fartlek
   - leave the state directory [DIR]/state
 Nothing was changed.
 --- standard error: nothing

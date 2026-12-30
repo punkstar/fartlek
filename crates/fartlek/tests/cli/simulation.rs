@@ -197,9 +197,10 @@ mod escape {
         while let (Some(before), Some(path)) = (parts.next(), parts.next()) {
             if name == "execve" {
                 // A service runs this program too, and starts the pretend runner, which is this
-                // program again.
+                // program again. The daemon's own service runs the copy that was installed.
                 let runner = Path::new(path);
                 let ours = path == program
+                    || runner == dir.join("program/fartlek")
                     || runner.starts_with(dir.join("state/data/runners")) && runner.ends_with(RUN);
                 return (!ours).then_some("it runs a program");
             }
@@ -212,6 +213,12 @@ mod escape {
             // Its own place, which it asks the system for and gives to the shim's service, and
             // to the daemon's own after it has made sure that no link is on the way.
             if name == "readlink" && Path::new(program).starts_with(&path) {
+                continue;
+            }
+            // Installing copies it.
+            let writes = WRITES.iter().any(|flag| arguments.contains(flag));
+            let reads = name == "openat" && !writes || LOOKS.contains(&name);
+            if reads && path == Path::new(program) {
                 continue;
             }
             let climbs = path.components().any(|part| part == Component::ParentDir);
@@ -228,7 +235,6 @@ mod escape {
             if !system && !Path::new(&*path).starts_with(own) {
                 return Some("it names something outside its directory");
             }
-            let writes = WRITES.iter().any(|flag| arguments.contains(flag));
             if writes || !(READS.contains(&name) || LOOKS.contains(&name)) {
                 return Some("it changes something outside its directory");
             }
