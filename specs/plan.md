@@ -823,6 +823,7 @@ On the Mac mini, with an existing account and the default storage root:
   failed on 2026-12-30, of DMN-4 and of a runner that goes on without the daemon, each
   pass 300 times in a row with 8 at once on a loaded machine, and the pull request gives
   the counts before and after.
+- **PR:** #105
 
 ### F-058 A runner that may be busy
 - **Goal:** A job is never cancelled because the daemon missed its start.

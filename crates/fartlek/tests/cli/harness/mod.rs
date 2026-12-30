@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, spawn};
 use std::time::{Duration, Instant};
 
+use fartlek_core::pretend::Order;
 use fartlek_core::runner::Mark;
 use fartlek_core::runner::log::{HEADER, Piece, file_names, read_header};
 use rustix::fs::{Mode, OFlags};
@@ -369,6 +370,32 @@ fn terminal(width: u16) -> (OwnedFd, OwnedFd) {
     };
     tcsetwinsize(&theirs, size).expect("a width");
     (ours, theirs)
+}
+
+/// Tells the pretend runner in this directory to do something, without a daemon. It is told in one
+/// piece, as the daemon does it: the runner may look at any moment, and an order that is only half
+/// there is lost. The runner deletes `.pretend-order` once it has done what it says.
+pub fn give_order(dir: &Path, order: &Order) {
+    let new = dir.join(".pretend-order.new");
+    std::fs::write(&new, order.line()).expect("an order written");
+    std::fs::rename(new, dir.join(".pretend-order")).expect("an order given");
+}
+
+/// The order takes the place of the file that was there, and is not written into it. If it were, a
+/// runner could read it while it is still empty.
+#[test]
+fn an_order_is_given_in_one_piece() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let path = dir.path().join(".pretend-order");
+    std::fs::write(&path, "before").expect("a file");
+    let mut before = File::open(&path).expect("the file");
+    let order = Order::StartJob("build".to_owned());
+    give_order(dir.path(), &order);
+    let mut seen = String::new();
+    before.read_to_string(&mut seen).expect("text");
+    assert_eq!(seen, "before");
+    let given = std::fs::read_to_string(&path).expect("an order");
+    assert_eq!(Order::parse(&given), Some(order));
 }
 
 /// Everything that is in a runner's log, as the runner printed it.
