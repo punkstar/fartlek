@@ -1,0 +1,73 @@
+//! The macOS platform. Nothing here is implemented yet: it waits for the
+//! spikes in `specs/spikes/`.
+
+use async_trait::async_trait;
+
+use crate::{
+    Accounts, Command, Error, Exec, Group, Layout, Output, Paths, Result, ServiceName, ServiceSpec,
+    ServiceStatus, Supervisor, User,
+};
+
+pub struct MacOs;
+
+fn not_implemented<T>(what: &'static str) -> Result<T> {
+    Err(Error::NotImplemented {
+        platform: "macOS",
+        what,
+    })
+}
+
+impl Layout for MacOs {
+    fn paths(&self) -> Result<Paths> {
+        not_implemented("say where its files go")
+    }
+}
+
+#[async_trait]
+impl Accounts for MacOs {
+    async fn user(&self, _name: &str) -> Result<Option<User>> {
+        not_implemented("look up users")
+    }
+
+    async fn user_by_id(&self, _uid: u32) -> Result<Option<User>> {
+        not_implemented("look up users")
+    }
+
+    async fn control_group(&self) -> Result<Group> {
+        not_implemented("look up groups")
+    }
+}
+
+#[async_trait]
+impl Exec for MacOs {
+    async fn run(&self, _command: Command) -> Result<Output> {
+        not_implemented("run programs as another user")
+    }
+}
+
+#[async_trait]
+impl Supervisor for MacOs {
+    async fn create(&self, _service: ServiceSpec) -> Result<()> {
+        not_implemented("create services")
+    }
+
+    async fn start(&self, _name: &ServiceName) -> Result<()> {
+        not_implemented("start services")
+    }
+
+    async fn stop(&self, _name: &ServiceName) -> Result<()> {
+        not_implemented("stop services")
+    }
+
+    async fn remove(&self, _name: &ServiceName) -> Result<()> {
+        not_implemented("remove services")
+    }
+
+    async fn inspect(&self, _name: &ServiceName) -> Result<Option<ServiceStatus>> {
+        not_implemented("inspect services")
+    }
+
+    async fn list(&self) -> Result<Vec<ServiceName>> {
+        not_implemented("list services")
+    }
+}
