@@ -3,11 +3,13 @@
 //! On a terminal it is one list that is drawn again in place. Anywhere else it is one line
 //! each time something happens, so that a log reads from top to bottom.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anstyle::{AnsiColor, Style};
 use fartlek_api::daemon::v1::{Operation, Step, StepState};
+use fartlek_core::short_duration;
 use tokio::time::Interval;
+use unicode_width::UnicodeWidthStr;
 
 use crate::output::Output;
 use crate::table::{printable, shorten};
@@ -136,15 +138,37 @@ fn line(operation: &Operation, step: &Step, spinner: &str, stream: Stream) -> St
         StepState::Undone if failed => ("✗", BAD, " (failed, undone)"),
         StepState::Undone => ("↺", QUIET, " (undone)"),
     };
-    let text = fit(
-        &format!("  {symbol} {}{word}", printable(&step.title)),
-        stream,
-    );
-    if stream.color {
-        text.replacen(symbol, &format!("{style}{symbol}{style:#}"), 1)
-    } else {
-        text
+    let time = took(step).map_or_else(String::new, |took| format!("  {}", short_duration(took)));
+    // The time stays whole for as long as there is room for a few letters of the title.
+    let time = match stream.width {
+        Some(width) if width < time.width() + 10 => String::new(),
+        _ => time,
+    };
+    let room = Stream {
+        width: stream.width.map(|width| width - time.width()),
+        ..stream
+    };
+    let text = format!("  {symbol} {}{word}", printable(&step.title));
+    let text = fit(&text, room);
+    if !stream.color {
+        return text + &time;
     }
+    let text = text.replacen(symbol, &format!("{style}{symbol}{style:#}"), 1);
+    match &*time {
+        "" => text,
+        time => format!("{text}{QUIET}{time}{QUIET:#}"),
+    }
+}
+
+/// How long a step took that was done or failed.
+fn took(step: &Step) -> Option<Duration> {
+    if !matches!(step.state(), StepState::Done | StepState::Failed) {
+        return None;
+    }
+    let time = |time: Option<_>| SystemTime::try_from(time?).ok();
+    // A clock that was put back is no reason to fail.
+    let took = time(step.ended_at)?.duration_since(time(step.started_at)?);
+    Some(took.unwrap_or_default())
 }
 
 /// A line that wraps would make drawing in place go wrong.
@@ -157,7 +181,6 @@ fn fit(text: &str, stream: Stream) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use unicode_width::UnicodeWidthStr;
 
     const TERMINAL: Stream = Stream {
         color: false,
@@ -169,11 +192,13 @@ mod tests {
     fn operation(states: [StepState; 4], failed_step: &str) -> Operation {
         let titles = ["Unpack", "Register", "Configure", "Start the service"];
         let steps = titles.into_iter().zip(states);
-        let steps = steps.map(|(title, state)| Step {
+        let steps = steps.zip([0, 7, 192, 4000]);
+        let steps = steps.map(|((title, state), seconds)| Step {
             name: title.to_lowercase(),
             title: title.to_owned(),
             state: state.into(),
-            ..Default::default()
+            started_at: Some(SystemTime::UNIX_EPOCH.into()),
+            ended_at: Some((SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)).into()),
         });
         Operation {
             id: 7,

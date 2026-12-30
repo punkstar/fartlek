@@ -228,3 +228,193 @@ async fn dmn_7_what_is_done_now_and_every_so_often_begins_at_once() {
         assert!(after.abs_diff(expected) < Duration::from_millis(50));
     }
 }
+
+/// How many are at work, and how many ever were at the same time.
+#[derive(Default)]
+struct Count {
+    now: std::sync::atomic::AtomicUsize,
+    most: std::sync::atomic::AtomicUsize,
+}
+
+impl Count {
+    fn now(&self) -> usize {
+        self.now.load(Ordering::SeqCst)
+    }
+
+    fn most(&self) -> usize {
+        self.most.load(Ordering::SeqCst)
+    }
+}
+
+/// An operation on a runner. It first waits, if it is to, and then works. Each lasts until the test lets
+/// one go on.
+struct OnRunner {
+    name: String,
+    waits: bool,
+    waiting: Arc<Count>,
+    working: Arc<Count>,
+    may_end_waiting: Arc<Semaphore>,
+    may_end_working: Arc<Semaphore>,
+}
+
+#[tonic::async_trait]
+impl Work for OnRunner {
+    fn plan(&self) -> Plan {
+        let step = |name| StepPlan {
+            name,
+            title: name.to_owned(),
+            needs_secret: false,
+            can_undo: false,
+            settles: false,
+        };
+        let mut steps = vec![step("work"), step("more")];
+        if self.waits {
+            steps.insert(0, step("wait"));
+        }
+        Plan {
+            kind: "on-runner",
+            request: self.name.clone(),
+            what: "test".to_owned(),
+            subject: Subject {
+                kind: SubjectKind::Runner,
+                name: self.name.clone(),
+            },
+            steps,
+        }
+    }
+
+    fn only_waits(&self, step: &str) -> bool {
+        step == "wait"
+    }
+
+    async fn run(&self, step: &str, _secret: Option<&Secret>) -> Result<(), Failure> {
+        let (count, may_end) = match step {
+            "wait" => (&self.waiting, &self.may_end_waiting),
+            _ => (&self.working, &self.may_end_working),
+        };
+        let now = count.now.fetch_add(1, Ordering::SeqCst) + 1;
+        count.most.fetch_max(now, Ordering::SeqCst);
+        if step != "more" {
+            may_end.acquire().await.unwrap().forget();
+        }
+        count.now.fetch_sub(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    async fn undo(&self, _step: &str, _because: &Failure) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// What operations on runners share.
+struct Shared {
+    waiting: Arc<Count>,
+    working: Arc<Count>,
+    may_end_waiting: Arc<Semaphore>,
+    may_end_working: Arc<Semaphore>,
+}
+
+impl Shared {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            waiting: Arc::default(),
+            working: Arc::default(),
+            may_end_waiting: Arc::new(Semaphore::new(0)),
+            may_end_working: Arc::new(Semaphore::new(0)),
+        })
+    }
+
+    fn work(&self, name: &str, waits: bool) -> Arc<dyn Work> {
+        Arc::new(OnRunner {
+            name: name.to_owned(),
+            waits,
+            waiting: self.waiting.clone(),
+            working: self.working.clone(),
+            may_end_waiting: self.may_end_waiting.clone(),
+            may_end_working: self.may_end_working.clone(),
+        })
+    }
+
+    fn kinds(self: &Arc<Self>) -> Kinds {
+        let this = self.clone();
+        let restore = move |request: &str| Some(this.work(request, false));
+        Kinds::from([("on-runner", Box::new(restore) as _)])
+    }
+}
+
+/// Lets everything run that can. A task that nobody has woken does nothing however long this goes on, so
+/// what is seen afterwards does not depend on how fast the machine is.
+async fn settle(count: &Count, expected: usize) {
+    while count.now() < expected {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    for _ in 0..1000 {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Counted, and not timed: none of them ends until the test says so.
+#[tokio::test]
+async fn run_92_at_most_4_operations_on_runners_are_at_work_at_once() {
+    let dir = TempDir::new().unwrap();
+    let shared = Shared::new();
+    let operations = open(&dir, &shared.kinds()).await;
+    let mut ids = vec![];
+    for number in 0..10 {
+        let work = shared.work(&format!("web-{number}"), false);
+        ids.push(operations.start(work, None, nick()).await.unwrap());
+    }
+    settle(&shared.working, AT_ONCE).await;
+    assert_eq!(shared.working.now(), 4);
+    // What is no operation on a runner does not wait for them.
+    let go = Arc::new(Semaphore::new(1));
+    let other = operations.start(work("", &go), None, nick()).await;
+    finished(&operations, other.unwrap()).await;
+
+    // The next daemon goes on with all of them, and does not do more at once either.
+    operations.stop().await;
+    drop(operations);
+    shared.working.now.store(0, Ordering::SeqCst);
+    let operations = open(&dir, &shared.kinds()).await;
+    settle(&shared.working, AT_ONCE).await;
+    assert_eq!(shared.working.now(), 4);
+    shared.may_end_working.add_permits(ids.len());
+    for id in ids {
+        let ended = finished(&operations, id).await;
+        assert_eq!(ended.state, OperationState::Succeeded);
+    }
+    assert_eq!(shared.working.most(), 4);
+    operations.stop().await;
+}
+
+/// Otherwise four runners with long jobs would keep every other runner from being started for hours.
+#[tokio::test]
+async fn run_92_run_50_whoever_waits_for_a_job_holds_up_nobody() {
+    let dir = TempDir::new().unwrap();
+    let shared = Shared::new();
+    let operations = open(&dir, &shared.kinds()).await;
+    let mut waiting = vec![];
+    for number in 0..6 {
+        let work = shared.work(&format!("busy-{number}"), true);
+        waiting.push(operations.start(work, None, nick()).await.unwrap());
+    }
+    settle(&shared.waiting, 6).await;
+    assert_eq!(shared.waiting.now(), 6);
+    let other = operations.start(shared.work("web", false), None, nick());
+    let other = other.await.unwrap();
+    shared.may_end_working.add_permits(1);
+    let ended = finished(&operations, other).await;
+    assert_eq!(ended.state, OperationState::Succeeded);
+    assert_eq!(shared.waiting.now(), 6);
+
+    // Once their jobs have ended, it is like for all others.
+    shared.may_end_waiting.add_permits(6);
+    settle(&shared.working, AT_ONCE).await;
+    assert_eq!((shared.waiting.now(), shared.working.now()), (0, 4));
+    shared.may_end_working.add_permits(6);
+    for id in waiting {
+        finished(&operations, id).await;
+    }
+    assert_eq!(shared.working.most(), 4);
+    operations.stop().await;
+}

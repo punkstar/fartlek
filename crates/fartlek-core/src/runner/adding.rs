@@ -14,6 +14,33 @@ const WORK: &str = "_work";
 /// number if that is taken (CLI-50). `taken` are the names that others have. GitHub does not
 /// tell capital letters apart, and neither does this.
 pub fn default_name<'a>(target: &Target, taken: impl IntoIterator<Item = &'a str>) -> RunnerName {
+    let taken: Vec<_> = taken.into_iter().map(str::to_ascii_lowercase).collect();
+    first_free(target, 0, |name| !taken.iter().any(|taken| taken == name))
+}
+
+/// The same for the pool that `count` runners make, none of which may have a name that is taken
+/// either (CFG-3).
+pub fn default_pool_name<'a>(
+    target: &Target,
+    count: u16,
+    taken: impl IntoIterator<Item = &'a str>,
+) -> RunnerName {
+    let taken: Vec<_> = taken.into_iter().map(str::to_ascii_lowercase).collect();
+    let is_free = |name: &str| {
+        let own = |taken: &str| {
+            let number = taken
+                .strip_prefix(name)
+                .and_then(|rest| rest.strip_prefix('-'));
+            let number = number.and_then(|number| number.parse::<u16>().ok());
+            number.is_some_and(|number| (1..=count).contains(&number))
+        };
+        !taken.iter().any(|taken| taken == name || own(taken))
+    };
+    first_free(target, format!("-{count}").len(), is_free)
+}
+
+/// Finds a name that is free, and short enough for so many more characters after it.
+fn first_free(target: &Target, room: usize, is_free: impl Fn(&str) -> bool) -> RunnerName {
     let base = match target {
         Target::Repository(repository) => repository.name(),
         Target::Organisation(organisation) => organisation.login(),
@@ -25,16 +52,15 @@ pub fn default_name<'a>(target: &Target, taken: impl IntoIterator<Item = &'a str
         "" => "runner",
         base => base,
     };
-    let taken: Vec<_> = taken.into_iter().map(str::to_ascii_lowercase).collect();
     let mut number = 1_u64;
     loop {
         let suffix = match number {
             1 => String::new(),
             number => format!("-{number}"),
         };
-        let length = base.len().min(LONGEST - suffix.len());
+        let length = base.len().min(LONGEST - room - suffix.len());
         let name = format!("{}{suffix}", &base[..length]);
-        if !taken.contains(&name) {
+        if is_free(&name) {
             return RunnerName(name);
         }
         number += 1;
@@ -109,6 +135,23 @@ mod tests {
         let longest = "a".repeat(63);
         assert_eq!(name(&long, &[]), longest);
         assert_eq!(name(&long, &[&longest]), format!("{}-2", "a".repeat(61)));
+    }
+
+    #[test]
+    fn cfg_3_cli_50_a_pool_gets_a_name_of_which_nothing_is_taken() {
+        let name = |target: &str, count, taken: &[&str]| {
+            let target = Target::parse(target).unwrap();
+            let name = default_pool_name(&target, count, taken.iter().copied());
+            crate::runner::expand(&name, count).unwrap();
+            name.to_string()
+        };
+        assert_eq!(name("acme/App", 3, &[]), "app");
+        assert_eq!(name("acme/app", 3, &["app-4", "app-x", "apps-1"]), "app");
+        assert_eq!(name("acme/app", 3, &["app"]), "app-2");
+        assert_eq!(name("acme/app", 3, &["App-3"]), "app-2");
+        assert_eq!(name("acme/app", 2, &["app-2", "app-3-1"]), "app-4");
+        let long = format!("acme/{}", "a".repeat(100));
+        assert_eq!(name(&long, 10, &[]), "a".repeat(60));
     }
 
     fn runner(target: &str, group: Option<&str>, labels: &[&str]) -> Runner {

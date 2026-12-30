@@ -20,6 +20,12 @@ pub trait Work: Send + Sync + 'static {
     /// Does one step. It is given the secret only if the plan says that it needs it.
     async fn run(&self, step: &str, secret: Option<&Secret>) -> Result<(), Failure>;
 
+    /// Whether a step does nothing but wait for something that can take hours, such as for a job to
+    /// end. Then others go on meanwhile, however many wait (RUN-92).
+    fn only_waits(&self, _step: &str) -> bool {
+        false
+    }
+
     /// Undoes one step, which may have been done, done in part, or not have started. An
     /// operation that failed because its secret was lost may have to leave more behind than
     /// one that failed by itself, so it is told why.

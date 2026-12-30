@@ -1,0 +1,94 @@
+---
+source: crates/fartlek/tests/cli/pools.rs
+expression: story
+---
+$ fartlek label web --labels gpu --dry-run
+exit code 0
+--- standard output
+This would set the labels of the runner `web-1`:
+  - give it the label `gpu` on GitHub, in place of the ones chosen before
+This would set the labels of the runner `web-2`:
+  - give it the label `gpu` on GitHub, in place of the ones chosen before
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek label web-2 web --labels gpu
+exit code 0
+--- standard output
+`web-2` has the label `gpu` now.
+`web-1` has the label `gpu` now.
+2 changed.
+--- standard error: nothing
+
+$ fartlek env web A=1 --dry-run
+exit code 0
+--- standard output
+This would set the variables of the runner `web-1`:
+  - set the variable `A`
+This would set the variables of the runner `web-2`:
+  - set the variable `A`
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek env web A=1
+exit code 0
+--- standard output
+`web-1` has the variable `A` now.
+`web-2` has the variable `A` now.
+2 changed.
+This applies the next time Fartlek starts a runner. To do that now, run `fartlek start web-1` and `fartlek start web-2`.
+--- standard error: nothing
+
+$ fartlek env --all
+exit code 0
+--- standard output
+`api` has the variable `B`.
+`web-1` has the variable `B`.
+`web-2` has the variable `B`.
+--- standard error: nothing
+
+$ fartlek env --all web C=3
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not set the variables of runners, because `--all` stands for every runner, and `web` was named as well.
+  Leave out one of the two.
+
+$ fartlek env C=3
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not set the variables of runners, because no runner was named.
+  Name one before the variables, as in `fartlek env <name> KEY=VALUE`.
+
+$ fartlek env
+exit code 2
+--- standard output: nothing
+--- standard error
+error: the following required arguments were not provided:
+  <NAME|KEY=VALUE>...
+
+Usage: fartlek env --socket <PATH> <NAME|KEY=VALUE>...
+
+For more information, try '--help'.
+
+$ fartlek label --all web --clear
+exit code 2
+--- standard output: nothing
+--- standard error
+error: the argument '--all' cannot be used with '[NAME]...'
+
+Usage: fartlek label --all --socket <PATH> <--labels <LABEL,…>|--clear> [NAME]...
+
+For more information, try '--help'.
+
+$ fartlek label --clear
+exit code 2
+--- standard output: nothing
+--- standard error
+error: the following required arguments were not provided:
+  <NAME>...
+
+Usage: fartlek label --socket <PATH> <--labels <LABEL,…>|--clear> <NAME>...
+
+For more information, try '--help'.

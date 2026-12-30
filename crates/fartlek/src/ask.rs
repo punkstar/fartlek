@@ -21,6 +21,12 @@ pub struct AskArgs {
     yes: bool,
 }
 
+impl AskArgs {
+    pub fn is_yes(&self) -> bool {
+        self.yes
+    }
+}
+
 /// The option of every command that changes something.
 #[derive(Args)]
 pub struct DryRunArgs {
@@ -73,6 +79,20 @@ pub fn show_changes(
         };
         text.lines().map(|line| printable(line) + "\n").collect()
     })
+}
+
+/// Whether somebody can answer.
+pub fn is_terminal() -> bool {
+    io::stdin().is_terminal()
+}
+
+/// Asks for one line, and gives back what was typed without the space around it. `None` if nobody
+/// answers any more. Only for somebody at a terminal (CLI-21).
+pub fn line(output: &Output, question: &str) -> Option<String> {
+    output.question(question);
+    let mut answer = String::new();
+    let read = io::stdin().read_line(&mut answer).ok()?;
+    (read > 0).then(|| answer.trim().to_owned())
 }
 
 /// Like [`confirm`], for changes. Returns whether a person was asked, which takes a while, so that
