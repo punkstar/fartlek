@@ -394,6 +394,53 @@ async fn sto_21_sto_22_run_5_whenever_the_volume_goes_there_is_a_way_on_once_it_
     }
 }
 
+/// The machine is started again in the middle of a removal, and there is another volume at the place of
+/// the one that is late. What is on that is not deleted in place of what was meant.
+#[tokio::test]
+async fn sto_22_dmn_42_a_removal_that_goes_on_without_its_volume_deletes_nothing_else() {
+    for account in [false, true] {
+        let (machine, daemon) = machine_with_runner(Run::Stopped).await;
+        assert_eq!(daemon.create_account().await, None);
+        machine.github.lose_runner(&app(), "web");
+        machine.fake.fail_always(Call::RemoveDirectory);
+        let ask = async |daemon: &Daemon| match account {
+            false => daemon.ask_to_remove(false).await.unwrap(),
+            true => {
+                let deleting = daemon.managed.delete(&daemon.operations, builds(), nick());
+                deleting.await.unwrap()
+            }
+        };
+        let id = ask(&daemon).await;
+        daemon.end(id).await.failure.expect("it could not go on");
+        machine.fake.recover(Call::RemoveDirectory);
+        // The next one gets as far as to be accepted.
+        let reached = machine.fake.hang_after_calls(0, When::Before);
+        let id = ask(&daemon).await;
+        reached.await.unwrap();
+        daemon.die().await;
+        machine.unplug();
+        let theirs =
+            ["runners/web", "homes/builds", "logs/web"].map(|dir| machine.data().join(dir));
+        for dir in &theirs {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let files = machine.everything();
+
+        let daemon = machine.daemon().await;
+        let failure = daemon.end(id).await.failure.expect("it cannot go on");
+        assert!(failure.why.contains("not there now"), "{failure:?}");
+        assert_eq!(machine.everything(), files);
+
+        fs::remove_dir_all(machine.data()).unwrap();
+        machine.plug_in();
+        daemon.storage.check().await.unwrap();
+        let id = ask(&daemon).await;
+        assert_eq!(daemon.end(id).await.failure, None);
+        let gone = if account { &theirs[1] } else { &theirs[0] };
+        assert!(!gone.exists());
+    }
+}
+
 /// A volume with another storage root is mounted there.
 #[tokio::test]
 async fn sto_21_nothing_is_put_into_another_storage_root() {
