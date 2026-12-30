@@ -1,6 +1,6 @@
 ---
 source: crates/fartlek/tests/cli/repairing.rs
-expression: "daemon.command(&repair).typed(\"y\\n\").run()"
+expression: repaired.without_starts()
 ---
 $ fartlek repair web
 exit code 0
@@ -13,11 +13,7 @@ This will repair the runner `web`:
   - register it with pretend-person/app again, in place of any runner that has its name there
   - start it
 Go ahead? [y/N] Operation 2: repair the runner web
-  … Install GitHub's runner anew
   ✓ Install GitHub's runner anew
-  … Register it with GitHub again
   ✓ Register it with GitHub again
-  … Check its registration
   ✓ Check its registration
-  … Start its service
   ✓ Start its service

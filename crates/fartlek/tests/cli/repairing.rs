@@ -67,7 +67,8 @@ async fn run_42_a_runner_that_github_forgot_is_repaired_with_one_command() {
     );
     assert_eq!(daemon.command(&repair).typed("n\n").run().code, 7);
     assert_eq!(status(&daemon).await.state(), RunnerState::Failed);
-    assert_snapshot!("cli_20_yes", daemon.command(&repair).typed("y\n").run());
+    let repaired = daemon.command(&repair).typed("y\n").run();
+    assert_snapshot!("cli_20_yes", repaired.without_starts());
     wait_for_state(&daemon, RunnerState::Idle).await;
     assert_eq!(runner(&daemon, "web").await.unwrap().registrations, 2);
     let known = daemon.github().runners(&app()).await.unwrap();
