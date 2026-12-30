@@ -53,7 +53,9 @@ desktop of the person who owns the machine.
   user by accident. When it creates or deletes a user, Fartlek goes by a mark it gave
   the user, not by the name. What it runs as the account goes by the user's name: if
   somebody deletes the user and makes another by that name, runners start as that one,
-  and `doctor` reports it (ACC-45).
+  and `doctor` reports it (ACC-45). `doctor` tells by the user id. A user that was made
+  again with the same id is not reported: it owns the files the old one owned, so nothing
+  new is open to it.
 - **ACC-22** The user has no administrator rights, is in no group beyond its own primary
   group, and cannot use `sudo`.
 - **ACC-23** Its home directory is under the storage root
@@ -72,7 +74,10 @@ desktop of the person who owns the machine.
   fails: the record says how far it came. `create` finishes an account that is half
   created, and `rm` deletes what there is. For an account that is half deleted, `create`
   deletes the rest and makes a new, empty account, which has nothing of the old one,
-  its `path` included. If somebody else has the user id by now, only `rm` can finish.
+  its `path` included. If somebody else has the user id by now, an account that is half
+  created can only be finished by `rm`. One that is half deleted can still be finished by
+  `create`, because the new account gets a user id of its own. It keeps the old
+  account's mark, which nobody sees.
 
 ## Existing accounts
 
