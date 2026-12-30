@@ -20,6 +20,8 @@ use miette::{
 use serde::Serialize;
 
 use crate::accounts;
+use crate::ask;
+use crate::commands;
 use crate::daemon::Client;
 use crate::failure::{Exit, Failure};
 use crate::github::{self, Connection};
@@ -176,6 +178,8 @@ pub async fn plan(
         },
     };
     let mut plan = Plan::new(&file, &machine, prune, &[]).map_err(no_plan)?;
+    // Without it nothing else can be done, so GitHub is not asked for nothing.
+    choosing_storage(output, client, &plan).await?;
     let targets = plan.targets();
     if !targets.is_empty() {
         let connection = github::connect(output, Some(client), what).await?;
@@ -184,6 +188,36 @@ pub async fn plan(
         plan = Plan::new(&file, &machine, prune, &unusable).map_err(no_plan)?;
     }
     Ok(Planned { path, plan })
+}
+
+/// Has the daemon check the directory that would become the storage root, as `fartlek storage init` does
+/// before it asks. One that cannot be chosen is a mistake in the file, and there is no plan.
+async fn choosing_storage(
+    output: &Output,
+    client: &Client,
+    plan: &Plan,
+) -> Result<Option<ask::Change>, Failure> {
+    let mut changes = plan.changes.iter();
+    let root = changes.find_map(|change| match change {
+        Change::ChooseStorage { root, .. } => Some(root),
+        _ => None,
+    });
+    let Some(root) = root else {
+        return Ok(None);
+    };
+    let would = commands::storage::would(client, root).await;
+    let (change, warnings) = would.map_err(|failure| match failure.exit {
+        // The path was in the file, and not on the command line.
+        Exit::WrongCommandLine => Failure {
+            exit: Exit::CommandFailed,
+            ..failure
+        },
+        _ => failure,
+    })?;
+    for warning in warnings {
+        output.warn(&warning);
+    }
+    Ok(Some(change))
 }
 
 /// Asks GitHub about each target. Returns what it calls the ones that can be used, and the others.
@@ -288,8 +322,9 @@ pub struct Shown {
 pub struct ShownChange {
     /// `create`, `change`, `replace` or `remove`.
     pub change: &'static str,
-    /// `account` or `runner`.
+    /// `storage`, `account` or `runner`.
     pub kind: &'static str,
+    /// The path, for `storage`.
     pub name: String,
     pub details: Vec<String>,
 }
@@ -316,7 +351,7 @@ impl ShownChange {
         Self {
             change: change.kind().word(),
             kind: thing.word(),
-            name: thing.name().to_owned(),
+            name: thing.name().into_owned(),
             details: change.details(),
         }
     }
@@ -338,7 +373,7 @@ impl Shown {
             impossible,
             left_alone,
         } = &planned.plan;
-        let named = |thing: &Thing| (thing.word(), thing.name().to_owned());
+        let named = |thing: &Thing| (thing.word(), thing.name().into_owned());
         let impossible = impossible.iter().map(|Impossible { thing, why, next }| {
             let (kind, name) = named(thing);
             let (why, next) = (why.clone(), next.clone());
