@@ -1,0 +1,89 @@
+---
+source: crates/fartlek/tests/cli/config.rs
+expression: story
+---
+version = 
+storage = [
+---
+  × this is not TOML: string values must be quoted
+   ╭─[./fartlek.toml:1:9]
+ 1 │ =
+   · ─
+   ╰────
+  help: Expected literal string.
+
+  × this is not TOML: unclosed array
+   ╭─[./fartlek.toml:2:11]
+ 2 │ [
+   · ─
+   ╰────
+  help: Expected `]`.
+
+error: Could not plan what to change, because there are 2 mistakes in ./fartlek.toml, which are shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+labels = [xcode]
+name = "api"
+run = "stopped
+---
+  × this is not TOML: string values must be quoted
+   ╭─[./fartlek.toml:6:11]
+ 6 │ xcode
+   · ─────
+   ╰────
+  help: Expected literal string.
+
+  × this is not TOML: duplicate key
+   ╭─[./fartlek.toml:7:1]
+ 7 │ name
+   · ────
+   ╰────
+  help: Correct it as TOML, <https://toml.io>, asks for it.
+
+  × this is not TOML: invalid basic string
+   ╭─[./fartlek.toml:8:7]
+ 8 │ "stopped
+   · ────────
+   ╰────
+  help: Expected `"`.
+
+error: Could not plan what to change, because there are 3 mistakes in ./fartlek.toml, which are shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+[accounts.ci
+kind = "managed"
+␛[31m = 1
+---
+  × this is not TOML: unclosed table
+   ╭─[./fartlek.toml:2:1]
+ 2 │ [accounts.ci
+   · ────────────
+   ╰────
+  help: Expected `]`.
+
+  × this is not TOML: key with no value
+   ╭─[./fartlek.toml:4:1]
+ 4 │ ?
+   · ─
+   ╰────
+  help: Expected `=`.
+
+  × this is not TOML: invalid unquoted key
+   ╭─[./fartlek.toml:4:1]
+ 4 │ ?
+   · ─
+   ╰────
+  help: Expected letters, numbers, `-`, `_`.
+
+error: Could not plan what to change, because there are 3 mistakes in ./fartlek.toml, which are shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========

@@ -266,9 +266,11 @@ How it works:
   The check is run, and the merge is carried up branch by branch, with the check on each.
   Nothing is rebased and nothing is force-pushed.
 - The order is: F-052 and F-057; then F-055 and F-056; then F-028 and F-051; then the
-  TUI; then F-053 and F-054, which were begun on top of F-051 when the first three tracks
-  had been joined, and are joined on top of the TUI. A pull request that must not be
-  merged yet is a draft.
+  TUI as far as its logs (F-060 to F-063); then the first part of F-072; then F-053 and
+  F-054; then F-058, F-059 and F-068 to F-070; then the rest of F-072; then the rest of
+  the TUI. What came after the first four tracks was built in chains beside each other,
+  on top of F-051, and each chain is joined onto the one before it by its own
+  implementer. A pull request that must not be merged yet is a draft.
 - A track that is still being built when the track below it is joined merges its own
   bottom branch again afterwards.
 

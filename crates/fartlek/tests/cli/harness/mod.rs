@@ -36,13 +36,19 @@ use rustix::termios::{Winsize, tcsetwinsize};
 mod dot_com;
 mod scripted;
 mod simulated;
+mod window;
 
 #[cfg(target_os = "linux")]
 pub use dot_com::DotCom;
 pub use scripted::ScriptedDaemon;
 pub use simulated::SimulatedDaemon;
+pub use window::Window;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_fartlek");
+
+/// How long a program gets to end once nothing keeps it, and its output to end after it. Less than a
+/// minute, after which a test that drives a terminal has to have failed (TUI-81).
+const LONGEST: Duration = Duration::from_secs(45);
 
 /// Prepares a command. Its environment is empty, and its output is not a terminal.
 pub fn fartlek(args: &[&str]) -> Fartlek {
@@ -91,6 +97,12 @@ impl Fartlek {
     pub fn home(mut self, home: &Path) -> Self {
         self.command.env("HOME", home);
         self.named.push((home.to_owned(), "[HOME]"));
+        self
+    }
+
+    /// Runs it in this directory.
+    pub fn in_dir(mut self, dir: &Path) -> Self {
+        self.command.current_dir(dir);
         self
     }
 
@@ -275,6 +287,36 @@ impl Drop for KilledOnDrop {
     }
 }
 
+impl KilledOnDrop {
+    /// Waits for its end, but not for ever. `shown` says what it has shown by then.
+    fn end_within(&mut self, longest: Duration, shown: impl Fn() -> String) -> ExitStatus {
+        let given_up = Instant::now() + longest;
+        loop {
+            if let Some(status) = self.0.try_wait().expect("an exit") {
+                return status;
+            }
+            let waiting = Instant::now() < given_up;
+            assert!(waiting, "waited for the program to end:\n{}", shown());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// Waits until everything that a program wrote has been read. That does not end while another program
+/// still has the other side.
+fn join_within(longest: Duration, reader: JoinHandle<()>) {
+    let given_up = Instant::now() + longest;
+    while !reader.is_finished() {
+        let waiting = Instant::now() < given_up;
+        assert!(
+            waiting,
+            "waited for the output of a program that has ended to end"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    reader.join().expect("the output");
+}
+
 impl Running {
     fn signal(&self, signal: Signal) {
         kill_process(Pid::from_child(&self.process.0), signal).expect("a signal sent");
@@ -282,7 +324,8 @@ impl Running {
 
     /// Waits for its end. Returns that, its standard output and its standard error.
     fn wait(mut self) -> (ExitStatus, String, String) {
-        let status = self.process.0.wait().expect("an exit");
+        let shown = || format!("{}{}", self.stdout.so_far(), self.stderr.so_far());
+        let status = self.process.end_within(LONGEST, shown);
         (status, self.stdout.finish(), self.stderr.finish())
     }
 }
@@ -331,13 +374,27 @@ impl Capture {
     }
 
     fn wait_for(&self, text: &str) {
+        self.wait_until(text, |shown| shown.contains(text).then_some(()));
+    }
+
+    /// Waits for the end of the line too, and returns the line.
+    fn wait_for_line(&self, text: &str) -> String {
+        self.wait_until(text, |shown| {
+            let mut lines = shown.split_inclusive('\n');
+            let line = lines.find(|line| line.contains(text) && line.ends_with('\n'));
+            line.map(str::to_owned)
+        })
+    }
+
+    /// Waits until `find` finds something in the output. `text` is what it looks for.
+    fn wait_until<T>(&self, text: &str, find: impl Fn(&str) -> Option<T>) -> T {
         let given_up = Instant::now() + Duration::from_secs(20);
         loop {
             // Looked at first, so that what it said last is not missed.
             let ended = self.reader.is_finished();
             let shown = self.so_far();
-            if shown.contains(text) {
-                return;
+            if let Some(found) = find(&shown) {
+                return found;
             }
             let waiting = !ended && Instant::now() < given_up;
             assert!(waiting, "it never said {text:?}: {shown}");
@@ -346,7 +403,7 @@ impl Capture {
     }
 
     fn finish(self) -> String {
-        self.reader.join().expect("the output");
+        join_within(LONGEST, self.reader);
         let bytes = std::mem::take(&mut *self.so_far.lock().expect("the output"));
         // A terminal ends lines with both characters.
         let text = String::from_utf8(bytes).expect("text");
@@ -360,7 +417,8 @@ fn terminal(width: u16) -> (OwnedFd, OwnedFd) {
     grantpt(&ours).expect("a terminal of ours");
     unlockpt(&ours).expect("an unlocked terminal");
     let name = ptsname(&ours, Vec::new()).expect("the terminal's name");
-    let flags = OFlags::RDWR | OFlags::NOCTTY;
+    // Not for the other programs that a test starts. The terminal would not end before they do.
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
     let theirs = rustix::fs::open(&*name, flags, Mode::empty()).expect("its other side");
     let size = Winsize {
         ws_row: 24,

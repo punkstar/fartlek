@@ -34,7 +34,7 @@ pub use draining::{DRAIN_LIMIT, drain_limit, drain_timed_out};
 pub use environment::{LISTED_IN, default_path, environment, service_environment};
 pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, Lost, News, Output};
 pub use mark::Mark;
-pub use pool::{AT_ONCE, expand};
+pub use pool::{AT_ONCE, check_free, expand};
 pub use removing::{Mode, Refused as RemovalRefused};
 pub use repairing::Refused as RepairRefused;
 pub use state::{Blocked, Failed, Rec, State, WayOut, Work};

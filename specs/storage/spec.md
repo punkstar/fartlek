@@ -81,7 +81,13 @@ A storage root on an external volume may not be there. Fartlek never guesses.
   daemon remembers that the storage went, and stops such a process when it next looks at
   the runner, whether or not the storage is back by then. An absence that began and ended
   between two looks, and that nothing told the daemon of, it cannot know about. A stop
-  that was waiting for a job ends, because the job is lost.
+  that was waiting for a job ends, because the job is lost. The daemon's log names the runner
+  and says that its storage had gone. Whoever watches is told `blocked` and then
+  `starting`, once each, as for any absence. A mount event alone does not count as being
+  told of an absence: if the marker is there when the daemon reads it, nothing is known
+  to have gone. A volume that did not answer for 2 seconds has gone (STO-23). A runner
+  that the service manager started again by itself after the storage was back is started
+  once more, because the daemon cannot tell when that was.
 - **STO-25** Starting the daemon before the volume has mounted is normal, not an error.
   The daemon waits for as long as it takes.
 - **STO-26** A volume can be lost for good, and there must be a way out (RUN-5). While

@@ -33,6 +33,30 @@ pub fn expand(
     }
 }
 
+/// Makes sure that these names, and the one of the pool that they make, are free on this machine. `others`
+/// are the names of the runners that there are, each with its pool's, which is empty for one that was made
+/// alone.
+pub fn check_free(
+    names: &[RunnerName],
+    pool: Option<&PoolName>,
+    others: &[(&str, &str)],
+) -> Result<(), Invalid> {
+    let is_runner = |name: &str| others.iter().any(|(runner, _)| *runner == name);
+    let is_pool = |name: &str| others.iter().any(|(_, pool)| *pool == name);
+    for name in names {
+        if is_runner(name.as_str()) {
+            return Err(name.taken());
+        }
+        if is_pool(name.as_str()) {
+            return Err(name.taken_by_pool());
+        }
+    }
+    match pool.filter(|pool| is_runner(pool.as_str())) {
+        Some(pool) => Err(pool.taken_by_runner()),
+        None => Ok(()),
+    }
+}
+
 impl PoolName {
     /// The name of the runner with this number.
     fn runner(&self, number: u16) -> Result<RunnerName, Invalid> {
