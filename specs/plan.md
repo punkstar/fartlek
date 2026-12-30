@@ -154,6 +154,10 @@ The stack is built in this order. Planning items are part of it.
 69. F-070 Uninstalling leaves nothing
 70. F-071 Free space in the header
 71. F-072 Tests the tracks left thin
+72. P-15 What the chains found
+73. F-073 A key pressed while the window changes size
+74. F-074 The TUI and a runner that may be busy
+75. F-075 The jobs of a runner that is gone
 
 Items 46 to 61 were not built in this order. They were built as four tracks and are
 merged in the order D-015 gives. P-13 and F-029 are based on `main`, change nothing a
@@ -163,7 +167,9 @@ stack. So is F-059, which changes how the daemon looks after runners on storage.
 and F-054 were begun on top of F-051 once the first three tracks were joined, and are
 joined on top of the TUI. P-14 is based on P-13. F-068 to F-072 come from what the tracks
 noticed. They are small, and go on top of the joined stack in any order; F-071 needs the
-TUI below it.
+TUI below it. P-15 is based on P-14. F-073 is built before F-066, because the fault it mends
+can hold a check for half an hour. F-074 needs F-058 and the TUI below it. D-015 has the
+order in which all of this is merged.
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
 F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
@@ -945,6 +951,46 @@ On the Mac mini, with an existing account and the default storage root:
   8 at once on a loaded machine.
 - **PR:** #119
 
+### P-15 What the chains found
+- Planning only. The readings of F-058, F-059, F-064 and F-065 are written into the
+  specs. F-064 found a fault in the TUI's terminal that can hold a check for half an
+  hour: F-073. RUN-83 says what `fartlek jobs <name>` does for a runner that is gone:
+  F-075. TUI-60, TUI-24 and TUI-71 say what the TUI shows of what was built beside it,
+  which F-066 builds, and TUI-30 what it shows of RUN-99, which F-074 builds. D-015 has
+  the order the stack now has.
+- **PR:** #127
+
+### F-073 A key pressed while the window changes size
+- **Goal:** No key is lost, and no check waits for one for half an hour.
+- **Rules:** TUI-7, TUI-81.
+- **Depends on:** F-060, F-065, P-15. **Verify:** anywhere.
+- **Done when:** a key that reaches the terminal in the same moment as a change of its
+  size is acted on without another key being pressed, shown by a test that sends the two
+  together 200 times, with the count before the change (F-064 saw the key lost 28 times
+  in 60); the pull request says where the key was lost and how that was shown (F-064 took
+  it to be the terminal library dropping the terminal's readiness when a resize signal
+  arrives with it); every test that drives a terminal fails within a minute, saying what
+  it was waiting for, in place of waiting for ever; the Linux and macOS checks have a
+  time limit of 20 minutes in the workflow.
+
+### F-074 The TUI and a runner that may be busy
+- **Goal:** The TUI says what `status` says about a runner whose output was partly
+  missed.
+- **Rules:** TUI-30, TUI-50, RUN-99.
+- **Depends on:** F-058, F-064, P-15. **Verify:** anywhere.
+- **Done when:** a runner that is `busy` or `draining` with no job named is shown by its
+  state, on the dashboard and in its view, with a snapshot of each; the overview has
+  `status`'s line about the missed output; the questions for stopping, restarting and
+  removing such a runner name no job, with a test for each.
+
+### F-075 The jobs of a runner that is gone
+- **Goal:** History that was kept can be asked for.
+- **Rules:** RUN-83, CLI-12.
+- **Depends on:** F-018, F-051, P-15. **Verify:** anywhere.
+- **Done when:** `fartlek jobs <name>` lists the jobs of a runner that was removed, and
+  says that the runner is gone; a name that has neither a runner nor a history ends with
+  6; completion offers no name of a runner that is gone; `--json` has the same jobs.
+
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
 - **Depends on:** F-015. **Verify:** anywhere.
@@ -1050,7 +1096,10 @@ Built against simulation mode. Can start once F-013 has merged.
 - **Rules:** TUI-40 to TUI-43. **Depends on:** F-061, F-050.
 
 ### F-066 Doctor and the palette
-- **Rules:** TUI-60, TUI-71. **Depends on:** F-061, F-055.
+- **Rules:** TUI-60, TUI-71, TUI-24. **Depends on:** F-061, F-055, F-073, P-15.
+- **Done when:** besides what every item in M5 is done by: the dashboard's count of what
+  needs a person includes the machine's findings; with no runners on a machine that has
+  not been set up the dashboard names `fartlek setup`; the palette runs `repair`.
 
 ### F-067 Demos and the README
 - **Rules:** TUI-82.
@@ -1106,6 +1155,7 @@ run for real, and nothing in CI stands in for them.
 | That a completion script made by one version of the completion library works with the next: the library calls that part of itself unstable | By hand at each upgrade of the library; its version is fixed in `Cargo.lock` |
 | That GitHub lists repositories with the one last pushed to first when asked with `sort=pushed`, and which permission it names when it will not list organisations: both are from memory | C-1 |
 | That `plan` and `apply` find `/etc/fartlek/fartlek.toml` (CFG-10), and that a long `apply` never fails on a registration token that ran out (CFG-35) | C-4 |
+| A key pressed while a real terminal window changes its size, on a Mac's terminals (TUI-7) | C-4 |
 | The TUI on a Mac's terminals, and with a token that has expired | C-4 |
 
 Proven since this list was first written:
@@ -1188,3 +1238,16 @@ Each has what the planner would do. Merging the plan accepts these; a comment ch
 13. **Five more small items.** F-068 to F-072 come from what the tracks noticed. None
     changes what the product is for. Say if you would rather leave any of them until
     after the MVP. F-072, the tests, is the one the planner would keep in any case.
+14. **A key that was lost.** F-064 found that a key pressed in the moment the window
+    changes its size is lost until another is typed: 28 times out of 60 when the two are
+    sent together. It held one check for 30 minutes. The fault is in F-060, which is
+    among the pull requests the planner called ready. F-073 mends it before anything
+    else is built on the TUI, and gives the checks a time limit.
+15. **The jobs of a runner that is gone.** RUN-83 keeps a removed runner's history, and
+    `fartlek jobs <name>` ended with 6 for it. Decided: it shows the history (F-075).
+16. **What the TUI does not do.** It has no key for `repair`, which the palette gets
+    (TUI-71). The form for adding a runner has no lines for a group, variables,
+    `--stopped` or `--replace`. A pool cannot be selected as one. Variables cannot be
+    changed, and accounts cannot be made. The planner left all but `repair` for after
+    the MVP: the CLI does them, and TUI-6 asks only that the TUI do nothing the CLI
+    cannot. Say if one of them belongs in.
