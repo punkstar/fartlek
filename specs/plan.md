@@ -592,6 +592,7 @@ On the Mac mini, with an existing account and the default storage root:
   client; a rule says what `daemon uninstall` does while runners have services; the
   readings F-025 took for CLI-15 and RUN-48 are in the specs.
 - **Result:** DMN-61 corrected, DMN-14 and ACC-46 new. F-026 builds DMN-14 and DMN-61.
+- **PR:** #54
 
 ### F-026 Uninstalling and upgrading, put right
 - **Goal:** Nobody is told to run a command that does not help, and nothing of Fartlek's
