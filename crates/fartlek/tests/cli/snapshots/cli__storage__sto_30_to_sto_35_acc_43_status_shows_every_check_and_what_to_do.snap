@@ -1,5 +1,6 @@
 ---
 source: crates/fartlek/tests/cli/storage.rs
+assertion_line: 172
 expression: story
 ---
 # All is well
@@ -141,5 +142,5 @@ exit code 0
 
 STO-30: Fartlek's storage root, "[DIR]/Volumes/Data/fartlek", is not there now. Everything that runners have is there, so none can run. If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there.
 
-ACC-28, STO-31, ACC-43, STO-32, STO-33, STO-34, STO-35: This could not be checked. The storage root is not there now.
+ACC-28, STO-31, ACC-43, STO-32, STO-33, STO-34, STO-35, RUN-46: This could not be checked. The storage root is not there now.
 --- standard error: nothing

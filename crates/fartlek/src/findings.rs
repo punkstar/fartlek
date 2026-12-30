@@ -46,7 +46,8 @@ pub struct Unchecked {
 
 #[derive(Serialize)]
 pub struct Thing {
-    /// `account`, `runner`, `user`, `storage-root`, or `unknown` if only a newer Fartlek knows.
+    /// `account`, `runner`, `user`, `storage-root`, `directory`, or `unknown` if only a newer Fartlek
+    /// knows.
     pub kind: &'static str,
     /// `null` if the kind is unknown.
     pub name: Option<String>,
@@ -59,17 +60,27 @@ impl Thing {
             Some(Kind::Runner(name)) => ("runner", Some(name)),
             Some(Kind::User(name)) => ("user", Some(name)),
             Some(Kind::StorageRoot(path)) => ("storage-root", Some(path)),
+            Some(Kind::Directory(path)) => ("directory", Some(path)),
             None => ("unknown", None),
         };
         Self { kind, name }
     }
 }
 
+impl Finding {
+    /// Whether it says that a runner waits for somebody, which `status` says for each runner itself.
+    pub fn is_state_of_runner(&self) -> bool {
+        self.rule == "RUN-5"
+    }
+}
+
 impl Findings {
     /// A paragraph for each, which says what is wrong, why and what to do (CLI-10), and which rule it
-    /// comes from (CLI-53).
+    /// comes from (CLI-53). `status` has its own sentences for a runner that waits for somebody.
     pub fn paragraphs(&self) -> impl Iterator<Item = String> {
-        let findings = self.findings.iter().map(|finding| {
+        let findings = self.findings.iter();
+        let findings = findings.filter(|finding| !finding.is_state_of_runner());
+        let findings = findings.map(|finding| {
             let Finding {
                 rule,
                 what,
