@@ -120,9 +120,25 @@ impl GitHub {
         self.wire.ask(&call).await
     }
 
-    /// The repositories to choose a target from.
+    /// The organisations to choose a target from: the ones that the person is in. GitHub does not say
+    /// here whether the person owns one, which managing its runners takes. [`check`](Self::check) finds
+    /// that out.
+    pub async fn organisations(&self) -> Result<Vec<Organisation>> {
+        let path = "/user/orgs?per_page=100".to_owned();
+        let call = call(Method::GET, path, About::default());
+        let found = |page: Vec<User>| {
+            // One whose name Fartlek cannot use cannot be a target either.
+            let names = page.into_iter();
+            names
+                .filter_map(|found| Organisation::parse(&found.login).ok())
+                .collect()
+        };
+        self.wire.list(&call, found).await
+    }
+
+    /// The repositories to choose a target from, the one that was last pushed to first.
     pub async fn repositories(&self) -> Result<Vec<FoundRepository>> {
-        let path = "/user/repos?per_page=100".to_owned();
+        let path = "/user/repos?sort=pushed&per_page=100".to_owned();
         let call = call(Method::GET, path, About::default());
         let found = |page: Vec<RepositoryAnswer>| {
             // One whose name Fartlek cannot use cannot be a target either.
