@@ -35,11 +35,13 @@ use rustix::termios::{Winsize, tcsetwinsize};
 mod dot_com;
 mod scripted;
 mod simulated;
+mod window;
 
 #[cfg(target_os = "linux")]
 pub use dot_com::DotCom;
 pub use scripted::ScriptedDaemon;
 pub use simulated::SimulatedDaemon;
+pub use window::Window;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_fartlek");
 

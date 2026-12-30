@@ -27,5 +27,6 @@ mod service;
 mod shim;
 mod simulation;
 mod storage;
+mod tui;
 mod unplugged;
 mod version;

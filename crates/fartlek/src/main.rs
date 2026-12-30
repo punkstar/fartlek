@@ -26,6 +26,7 @@ mod running;
 mod storage;
 mod table;
 mod terminal;
+mod tui;
 
 use commands::account::{self, AccountCommand};
 use commands::add::{self, AddArgs};
@@ -310,8 +311,10 @@ fn main() -> ExitCode {
             wait_for(auth::run(&output, cli.global.socket.as_deref(), command))
         }
         Some(Command::Completions(args)) => completions::run(&output, args),
-        // The TUI opens here, on a terminal, once it exists.
-        None => output.help(&mut Cli::command()),
+        None => match tui::screen(&output) {
+            Some(color) => wait_for(tui::run(color, cli.global.socket.as_deref())),
+            None => output.help(&mut Cli::command()),
+        },
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
