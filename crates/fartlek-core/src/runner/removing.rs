@@ -1,57 +1,23 @@
-//! Removing a runner: what becomes of its registration with GitHub, and when it is refused
-//! (RUN-60 to RUN-69).
+//! Removing a runner: how the daemon is asked for it, and when it is refused (RUN-62 to RUN-68,
+//! RUN-94 to RUN-97).
 //!
-//! The daemon cannot ask GitHub anything (D-007), so the client looks at both sides and decides.
-//! `specs/runners/lifecycle.tla` has the same: its `ClientLook`, `ClientApiDelete` and
-//! `ReqRemove`.
+//! The daemon cannot ask GitHub anything (D-007), and is never given a token to remove a runner
+//! (D-013). So the client looks at GitHub and removes the registration there, and then asks for the
+//! rest: `ClientLook`, `ClientApiDelete` and `ReqRemove` in the model of the lifecycle.
 
 use std::time::SystemTime;
 
 use super::{Runner, State};
 
-/// How a removal deals with the runner's registration: `Modes` in the model.
+/// What a client says about the runner's registration when it asks for the removal: `Modes` in the
+/// model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// The runner's own script takes it back, with a removal token (RUN-61).
-    Token,
-    /// There is none any more. Whoever asked has made sure of that (RUN-62, RUN-67).
+    /// GitHub does not have it. Whoever asks has removed it, or has seen that it is gone (RUN-62,
+    /// RUN-95).
     Confirmed,
     /// It stays where it is, and the person is told so (RUN-63).
     Local,
-}
-
-/// What this machine has of a runner's registration: `creds` in the model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Held {
-    /// All that the runner's own script needs to take it back.
-    Here,
-    /// Not enough for that, although GitHub may have one.
-    Missing,
-    /// None was ever made, or an earlier removal has dealt with it. What GitHub lists by the
-    /// runner's name is not this runner.
-    Nothing,
-}
-
-/// What a client does about a registration before it asks for the removal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way {
-    /// Get a removal token, for [`Mode::Token`].
-    GetToken,
-    /// Have GitHub forget the runner, for [`Mode::Confirmed`].
-    ForgetFirst,
-    /// Nothing is left to do: [`Mode::Confirmed`].
-    Nothing,
-}
-
-impl Held {
-    /// `listed` is whether GitHub lists a runner with this one's name.
-    pub fn way(self, listed: bool) -> Way {
-        match (self, listed) {
-            (Self::Nothing, _) | (_, false) => Way::Nothing,
-            (Self::Here, true) => Way::GetToken,
-            (Self::Missing, true) => Way::ForgetFirst,
-        }
-    }
 }
 
 /// Why a runner cannot be removed right now.
@@ -91,14 +57,11 @@ impl Runner {
         }
     }
 
-    /// Takes in that GitHub has registered it.
-    pub fn registered(&mut self) {
-        self.on_github = true;
-    }
-
-    /// Takes in that its registration was dealt with. It cannot be anything but removed now
-    /// (RUN-69).
-    pub fn removing(&mut self, now: SystemTime) {
+    /// Takes in that its removal was accepted. It cannot be anything but removed now (RUN-97).
+    pub fn removing(&mut self, mode: Mode, now: SystemTime) {
+        if mode == Mode::Confirmed {
+            self.on_github = false;
+        }
         self.enter(State::Removing, now);
     }
 }
@@ -123,21 +86,6 @@ mod tests {
         let settings = Settings::new([], [], Run::Running).unwrap();
         let mark = Mark::new(1);
         Runner::new(identity.unwrap(), mark, settings, state, NOW, registrations)
-    }
-
-    /// The model's conditions for each mode of `ReqRemove`, and for `ClientApiDelete`.
-    #[test]
-    fn run_61_run_62_run_67_what_is_seen_decides_how_the_registration_is_dealt_with() {
-        for (held, listed, way) in [
-            (Held::Here, true, Way::GetToken),
-            (Held::Here, false, Way::Nothing),
-            (Held::Missing, true, Way::ForgetFirst),
-            (Held::Missing, false, Way::Nothing),
-            (Held::Nothing, true, Way::Nothing),
-            (Held::Nothing, false, Way::Nothing),
-        ] {
-            assert_eq!(held.way(listed), way, "{held:?} {listed}");
-        }
     }
 
     #[test]
@@ -167,30 +115,22 @@ mod tests {
         }
     }
 
-    /// Otherwise a runner of another machine, with the same name, would be taken for this one.
+    /// GitHub may have registered a runner and its answer may have been lost, so only somebody who
+    /// has looked there knows.
     #[test]
-    fn run_67_a_refused_registration_is_not_on_github_unless_an_earlier_one_is() {
-        let failed = |reason| State::Failed {
-            reason,
+    fn run_95_run_97_github_may_have_what_it_was_asked_for_until_somebody_has_looked() {
+        let refused = || State::Failed {
+            reason: Failed::RegistrationRefused,
             why: "it broke".to_owned(),
         };
         let mut web = runner(State::Installing, 0);
+        assert!(!web.on_github, "GitHub never heard of it");
         web.start_registering(NOW);
-        web.enter(failed(Failed::RegistrationRefused), NOW);
-        assert!(!web.on_github);
-        web.start_registering(NOW);
-        web.enter(failed(Failed::RegistrationInterrupted), NOW);
-        assert!(web.on_github, "nobody knows");
-        web.start_registering(NOW);
-        web.enter(failed(Failed::RegistrationRefused), NOW);
-        assert!(web.on_github, "the one before may still be there");
-        web.removing(NOW);
-        assert!(!web.on_github);
-
-        let mut added = runner(State::Installing, 0);
-        added.start_registering(NOW);
-        added.registered();
-        added.stopped(NOW);
-        assert!(added.on_github);
+        web.enter(refused(), NOW);
+        assert!(web.on_github);
+        web.removing(Mode::Local, NOW);
+        assert_eq!((web.state(), web.on_github), (&State::Removing, true));
+        web.removing(Mode::Confirmed, NOW);
+        assert_eq!((web.state(), web.on_github), (&State::Removing, false));
     }
 }

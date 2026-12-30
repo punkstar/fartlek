@@ -350,7 +350,6 @@ impl Adding {
             Err(failure) => return Err(self.unknown(failure.why)),
         }
         self.change(|runner| {
-            runner.registered();
             // One that is to run is not done yet.
             if !self.start {
                 runner.stopped(SystemTime::now());

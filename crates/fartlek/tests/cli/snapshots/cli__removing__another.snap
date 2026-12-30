@@ -1,0 +1,15 @@
+---
+source: crates/fartlek/tests/cli/removing.rs
+expression: removed.without_starts()
+---
+$ fartlek rm mini --yes
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+2          succeeded  remove the runner mini
+--- standard error
+warning: GitHub still lists a runner called `mini` for pretend-person/app. It was left alone, because it does not have the label `[MARK]`, and so something else registered it. If it is to go too, remove it at https://github.com/pretend-person/app/settings/actions/runners.
+Operation 2: remove the runner mini
+  ✓ Stop it and delete its service
+  ✓ Delete its files and its log
+  ✓ Forget it

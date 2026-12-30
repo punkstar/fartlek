@@ -561,8 +561,10 @@ pub struct CheckRemovalResponse {
     /// The runner. Its `registrations` belong into RemoveRunnerRequest.
     #[prost(message, optional, tag = "1")]
     pub runner: ::core::option::Option<Runner>,
-    #[prost(enumeration = "HeldRegistration", tag = "2")]
-    pub registration: i32,
+    /// Whether GitHub may have a registration that this runner made. If not, because it never began to
+    /// register or an earlier removal has seen to that, GitHub need not be asked.
+    #[prost(bool, tag = "3")]
+    pub on_github: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -575,21 +577,17 @@ pub struct RemoveRunnerRequest {
     /// Whether to remove it although it runs a job, which is cancelled.
     #[prost(bool, tag = "3")]
     pub now: bool,
-    /// What becomes of its registration with GitHub.
-    #[prost(oneof = "remove_runner_request::Registration", tags = "4, 5, 6")]
+    /// What became of its registration with GitHub. One of them has to be set.
+    #[prost(oneof = "remove_runner_request::Registration", tags = "5, 6")]
     pub registration: ::core::option::Option<remove_runner_request::Registration>,
 }
 /// Nested message and enum types in `RemoveRunnerRequest`.
 pub mod remove_runner_request {
-    /// What becomes of its registration with GitHub.
+    /// What became of its registration with GitHub. One of them has to be set.
     #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Registration {
-        /// The runner takes it back with this, from GitHub, for the runner's target, and requested just
-        /// now. It is used for this operation alone.
-        #[prost(message, tag = "4")]
-        RemovalToken(super::Secret),
-        /// GitHub does not list the runner any more, or never did. The caller has made sure of that.
+        /// GitHub does not have it. The caller has removed it, or has seen that it is gone.
         #[prost(message, tag = "5")]
         NotOnGithub(super::NotOnGithub),
         /// It stays on GitHub, if it is there, and the person was told so.
@@ -674,45 +672,6 @@ pub struct ListJobsResponse {
     /// Some of them, and at least one. The next message goes on from there.
     #[prost(message, repeated, tag = "1")]
     pub jobs: ::prost::alloc::vec::Vec<Job>,
-}
-/// What this machine has of a runner's registration with GitHub.
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum HeldRegistration {
-    Unspecified = 0,
-    /// All of it. If GitHub lists the runner, RemoveRunner needs a removal token.
-    Here = 1,
-    /// Not enough to take it back. If GitHub lists a runner with this name, it has to be deleted there
-    /// before RemoveRunner is called.
-    Missing = 2,
-    /// There is none, or a removal has dealt with it already. GitHub need not be asked. A runner that
-    /// it lists by this name belongs to another machine.
-    Nothing = 3,
-}
-impl HeldRegistration {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "HELD_REGISTRATION_UNSPECIFIED",
-            Self::Here => "HELD_REGISTRATION_HERE",
-            Self::Missing => "HELD_REGISTRATION_MISSING",
-            Self::Nothing => "HELD_REGISTRATION_NOTHING",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "HELD_REGISTRATION_UNSPECIFIED" => Some(Self::Unspecified),
-            "HELD_REGISTRATION_HERE" => Some(Self::Here),
-            "HELD_REGISTRATION_MISSING" => Some(Self::Missing),
-            "HELD_REGISTRATION_NOTHING" => Some(Self::Nothing),
-            _ => None,
-        }
-    }
 }
 /// Generated client implementations.
 pub mod runners_service_client {
@@ -1019,9 +978,13 @@ pub mod runners_service_client {
         }
         /// Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
         ///
-        /// The daemon cannot ask GitHub anything, so whoever wants to remove a runner does this first,
-        /// then asks GitHub whether it lists the runner, deals with what it lists as `registration` says,
-        /// and then calls RemoveRunner. In this order, no registration is left on GitHub unnoticed.
+        /// The daemon cannot ask GitHub anything, and is never given a token to remove a runner. So whoever
+        /// wants to remove one does this first. Then it looks for the runner's registration on GitHub, by
+        /// the runner's name and its `mark`, and removes it there through GitHub's API. Then it calls
+        /// RemoveRunner. In this order, no registration is left on GitHub unnoticed. A runner that GitHub
+        /// lists by the name without the mark belongs to something else, and is left alone.
+        ///
+        /// If the runner runs a job, it is to be stopped with StopRunner before its registration is removed.
         ///
         /// Fails as RemoveRunner would now, except with REASON_RUNNER_CHANGED.
         pub async fn check_removal(
@@ -1050,13 +1013,12 @@ pub mod runners_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
-        /// Starts the operation that removes a runner from this machine: it stops it, deals with its
-        /// registration, and deletes its service, its files, its log and its record. The history of its
-        /// jobs stays.
+        /// Starts the operation that removes a runner from this machine: it stops it, and deletes its
+        /// service, its files, its log and its record. The history of its jobs stays. GitHub hears nothing
+        /// of it.
         ///
-        /// Until the registration is dealt with, nothing is deleted. If the operation fails before that,
-        /// the runner is as it was. After that it is RUNNER_STATE_REMOVING until it is gone, and calling
-        /// this again goes on where the last operation stopped.
+        /// Once this has answered, nothing leads back: the runner is RUNNER_STATE_REMOVING until it is gone.
+        /// If the operation fails, calling this again goes on where it stopped.
         ///
         /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
         ///
@@ -1263,9 +1225,13 @@ pub mod runners_service_server {
         >;
         /// Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
         ///
-        /// The daemon cannot ask GitHub anything, so whoever wants to remove a runner does this first,
-        /// then asks GitHub whether it lists the runner, deals with what it lists as `registration` says,
-        /// and then calls RemoveRunner. In this order, no registration is left on GitHub unnoticed.
+        /// The daemon cannot ask GitHub anything, and is never given a token to remove a runner. So whoever
+        /// wants to remove one does this first. Then it looks for the runner's registration on GitHub, by
+        /// the runner's name and its `mark`, and removes it there through GitHub's API. Then it calls
+        /// RemoveRunner. In this order, no registration is left on GitHub unnoticed. A runner that GitHub
+        /// lists by the name without the mark belongs to something else, and is left alone.
+        ///
+        /// If the runner runs a job, it is to be stopped with StopRunner before its registration is removed.
         ///
         /// Fails as RemoveRunner would now, except with REASON_RUNNER_CHANGED.
         async fn check_removal(
@@ -1275,13 +1241,12 @@ pub mod runners_service_server {
             tonic::Response<super::CheckRemovalResponse>,
             tonic::Status,
         >;
-        /// Starts the operation that removes a runner from this machine: it stops it, deals with its
-        /// registration, and deletes its service, its files, its log and its record. The history of its
-        /// jobs stays.
+        /// Starts the operation that removes a runner from this machine: it stops it, and deletes its
+        /// service, its files, its log and its record. The history of its jobs stays. GitHub hears nothing
+        /// of it.
         ///
-        /// Until the registration is dealt with, nothing is deleted. If the operation fails before that,
-        /// the runner is as it was. After that it is RUNNER_STATE_REMOVING until it is gone, and calling
-        /// this again goes on where the last operation stopped.
+        /// Once this has answered, nothing leads back: the runner is RUNNER_STATE_REMOVING until it is gone.
+        /// If the operation fails, calling this again goes on where it stopped.
         ///
         /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
         ///

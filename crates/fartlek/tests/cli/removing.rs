@@ -9,23 +9,21 @@ use fartlek_api::daemon::v1::{Reason, WatchRequest};
 use fartlek_api::runners::v1::remove_runner_request::Registration;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::{
-    CheckRemovalRequest, HeldRegistration, NotOnGithub, RemoveRunnerRequest, RunnerState, Secret,
+    CheckRemovalRequest, FailedReason, NotOnGithub, RemoveRunnerRequest, RunnerState,
 };
-use fartlek_api::simulation::v1::GithubFault;
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
+use fartlek_api::simulation::v1::{GithubFault, LoseRegistration, RefuseToStop};
 use insta::assert_snapshot;
 use serde_json::{Value, json};
-use tonic::{Code, Status};
+use tonic::Status;
 
-use crate::adding::{app, end, error, not_in_files, runner};
+use crate::adding::{app, error, runner};
 use crate::harness::SimulatedDaemon;
 use crate::running::wait_until;
 
 const APP: &str = "pretend-person/app";
 const LIST: &str = "GET /repos/{owner}/{repo}/actions/runners";
 const FORGET: &str = "DELETE /repos/{owner}/{repo}/actions/runners/{id}";
-/// What GitHub's runner asks when it takes its registration back.
-const UNREGISTER: &str = "DELETE /repos/{owner}/{repo}/actions/runners/{id} from the runner itself";
 
 /// A daemon with these runners, which are stopped.
 fn with_stopped(names: &[&str]) -> SimulatedDaemon {
@@ -58,7 +56,7 @@ async fn wait_for_state(daemon: &SimulatedDaemon, state: RunnerState) {
 }
 
 #[tokio::test]
-async fn run_60_cli_20_cli_40_rm_says_what_goes_asks_and_removes_it() {
+async fn run_94_cli_20_cli_40_rm_says_what_goes_asks_and_removes_it() {
     let daemon = with_stopped(&["web"]);
     let started = daemon.run(&["start", "web"]);
     assert_eq!(started.code, 0, "{started}");
@@ -114,37 +112,43 @@ async fn run_63_without_github_rm_stops_before_anything_and_local_says_what_stay
     assert_eq!(on_github(&daemon).await, ["web"]);
     let added = daemon.run(&["add", APP, "--stopped", "--name=web", "--replace", "--yes"]);
     assert_eq!(added.code, 0, "{added}");
+    let mark = runner(&daemon, "web").await.unwrap().mark;
     let shown = daemon.run(&["rm", "web", "--local", "--yes", "--json"]);
     let shown: Value = serde_json::from_str(&shown.stdout).unwrap();
     let left = json!([{
         "runner": "web",
         "target": APP,
         "url": "https://github.com/pretend-person/app/settings/actions/runners",
+        "mark": mark,
     }]);
     assert_eq!(shown["left_on_github"], left);
     assert_eq!(shown["operations"][0]["state"], "succeeded");
 }
 
-/// GitHub answers the client, and then goes away.
+/// GitHub answers the client, and then does not forget the runner.
 #[tokio::test]
-async fn run_63_run_69_when_github_goes_away_in_the_middle_the_runner_runs_again() {
+async fn run_94_run_97_when_github_refuses_the_runner_is_left_as_it_was() {
     let daemon = with_stopped(&["web"]);
     daemon.run(&["start", "web"]);
     wait_for_state(&daemon, RunnerState::Idle).await;
-    daemon.break_github(UNREGISTER, GithubFault::Fail).await;
-    assert_snapshot!(daemon.run(&["rm", "web", "--yes"]).without_starts());
-    assert_eq!(on_github(&daemon).await, ["web"]);
-    wait_for_state(&daemon, RunnerState::Idle).await;
-    daemon
-        .break_github(UNREGISTER, GithubFault::Unspecified)
-        .await;
+    let before = runner(&daemon, "web").await.unwrap();
+    for (name, fault) in [
+        ("github_refuses", GithubFault::Unprocessable),
+        ("github_goes_away", GithubFault::Fail),
+    ] {
+        daemon.break_github(FORGET, fault).await;
+        assert_snapshot!(name, daemon.run(&["rm", "web", "--yes"]));
+        assert_eq!(on_github(&daemon).await, ["web"]);
+        assert_eq!(runner(&daemon, "web").await.unwrap(), before);
+    }
+    daemon.break_github(FORGET, GithubFault::Unspecified).await;
     assert_eq!(daemon.run(&["rm", "web", "--yes"]).code, 0);
     assert!(on_github(&daemon).await.is_empty());
 }
 
-/// An add that was interrupted after GitHub had accepted it.
+/// Whatever this machine still has of the registration, only GitHub's API is asked to remove it.
 #[tokio::test]
-async fn run_67_what_only_github_has_is_deleted_there_first() {
+async fn run_95_what_only_github_has_is_deleted_there_first() {
     let daemon = with_stopped(&["web"]);
     let files = daemon.dir().join("state/data/runners/web");
     fs::remove_file(files.join(".credentials")).unwrap();
@@ -171,22 +175,81 @@ async fn run_62_a_runner_that_github_has_forgotten_is_removed() {
     assert_eq!(directories(&daemon), 0);
 }
 
-/// What the message about a name that is taken says to do.
+/// What the message about a name that is taken says to do. The model's `ForeignUntouched`.
 #[tokio::test]
-async fn run_67_a_runner_that_never_got_its_name_leaves_the_other_one_alone() {
+async fn run_96_a_runner_that_something_else_registered_is_left_alone_and_rm_says_so() {
     let daemon = SimulatedDaemon::start_with_account();
     daemon.add_github_runner(APP, "mini").await;
     let refused = daemon.run(&["add", APP, "--name", "mini"]);
     assert!(refused.stderr.contains("`fartlek rm mini`"), "{refused}");
-    // Not even GitHub is asked, so nobody has to be signed in.
-    daemon.break_github(LIST, GithubFault::BadToken).await;
-    assert_eq!(daemon.run(&["rm", "mini", "--yes"]).code, 0);
-    daemon.break_github(LIST, GithubFault::Unspecified).await;
+    assert_snapshot!("another_dry_run", daemon.run(&["rm", "mini", "--dry-run"]));
+    let removed = daemon.run(&["rm", "mini", "--yes"]);
+    assert_snapshot!("another", removed.without_starts());
     assert_eq!(on_github(&daemon).await, ["mini"]);
+
+    // The same for one that was registered once, and whose name another one has by now.
+    let daemon = with_stopped(&["web"]);
+    let known = daemon.github().runners(&app()).await.unwrap();
+    let forgotten = daemon.github().forget_runner(&app(), known[0].id).await;
+    forgotten.unwrap();
+    daemon.add_github_runner(APP, "web").await;
+    let removed = daemon.run(&["rm", "web", "--yes"]);
+    assert_eq!(removed.code, 0, "{removed}");
+    assert!(removed.stderr.contains("It was left alone"), "{removed}");
+    assert_eq!(on_github(&daemon).await, ["web"]);
+}
+
+/// The client removed the registration, and died before it asked the daemon for anything.
+#[tokio::test]
+async fn run_97_a_client_that_died_after_github_forgot_the_runner_leaves_one_to_remove() {
+    let daemon = with_stopped(&["api", "web"]);
+    daemon.run(&["start", "web"]);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    for known in daemon.github().runners(&app()).await.unwrap() {
+        let forgotten = daemon.github().forget_runner(&app(), known.id).await;
+        forgotten.unwrap();
+    }
+    // What GitHub's runner does when it hears of that.
+    let lose = Order::LoseRegistration(LoseRegistration {});
+    daemon.tell("web", lose).await;
+    wait_for_state(&daemon, RunnerState::Failed).await;
+    let web = runner(&daemon, "web").await.unwrap().status.unwrap();
+    assert_eq!(web.failed_reason(), FailedReason::RegistrationLost);
+    let removed = daemon.run(&["rm", "api", "web", "--yes"]);
+    assert_eq!(removed.code, 0, "{removed}");
+    assert_eq!(directories(&daemon), 0);
+}
+
+/// The last moment at which something can come between: GitHub has forgotten the runner, and the
+/// daemon refuses, because it began a job.
+#[tokio::test]
+async fn run_65_run_97_a_removal_that_stops_after_github_forgot_the_runner_says_how_to_finish() {
+    let daemon = with_stopped(&["web"]);
+    daemon.run(&["start", "web"]);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    daemon.slow_github(FORGET, 3_000).await;
+    let rm = daemon.command(&["rm", "web", "--yes", "--verbose"]);
+    let started = rm.start();
+    // It has looked by the time that it asks GitHub for this.
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    daemon
+        .tell("web", Order::StartJob("build".to_owned()))
+        .await;
+    let refused = started.finish();
+    assert_eq!(refused.code, 7, "{refused}");
+    assert!(
+        refused.stderr.contains("is removed from GitHub already"),
+        "{refused}"
+    );
+    assert!(on_github(&daemon).await.is_empty());
+    wait_for_state(&daemon, RunnerState::Busy).await;
+    let removed = daemon.run(&["rm", "web", "--now", "--yes"]);
+    assert_eq!(removed.code, 0, "{removed}");
+    assert_eq!(directories(&daemon), 0);
 }
 
 #[tokio::test]
-async fn run_65_a_busy_runner_needs_now() {
+async fn run_65_run_94_a_busy_runner_needs_now_and_is_stopped_first() {
     let daemon = with_stopped(&["api", "web"]);
     daemon.run(&["start", "web"]);
     wait_for_state(&daemon, RunnerState::Idle).await;
@@ -201,15 +264,29 @@ async fn run_65_a_busy_runner_needs_now() {
         "busy_dry_run",
         daemon.run(&["rm", "web", "--now", "--dry-run"])
     );
+    // It is stopped before GitHub is told anything, and that is all that has happened if GitHub
+    // refuses (RUN-94, RUN-97).
+    daemon
+        .break_github(FORGET, GithubFault::Unprocessable)
+        .await;
+    let refused = daemon.run(&["rm", "web", "--now", "--yes"]);
+    assert_snapshot!("busy_refused", refused.without_starts());
+    assert_eq!(on_github(&daemon).await, ["api", "web"]);
+    wait_for_state(&daemon, RunnerState::Stopped).await;
+    daemon.break_github(FORGET, GithubFault::Unspecified).await;
+    assert_eq!(daemon.run(&["start", "web"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    let job = Order::StartJob("build / test".to_owned());
+    daemon.tell("web", job).await;
     let removed = daemon.run(&["rm", "web", "--now", "--yes"]);
-    assert_eq!(removed.code, 0, "{removed}");
+    assert_snapshot!("busy_now", removed.without_starts());
     let jobs = daemon.run(&["jobs", "web", "--json"]);
     let jobs: Value = serde_json::from_str(&jobs.stdout).unwrap();
     assert_eq!(jobs["jobs"][0]["result"], "canceled");
 }
 
 #[tokio::test]
-async fn run_60_several_runners_are_removed_with_one_command() {
+async fn run_94_several_runners_are_removed_with_one_command() {
     let daemon = with_stopped(&["api", "web"]);
     // A name that is given twice is one runner.
     let removed = daemon.run(&["rm", "api", "web", "api", "--yes", "--json"]);
@@ -220,15 +297,15 @@ async fn run_60_several_runners_are_removed_with_one_command() {
     assert_eq!(directories(&daemon), 0);
 }
 
-async fn check(daemon: &SimulatedDaemon) -> Result<(u32, HeldRegistration), Status> {
+async fn check(daemon: &SimulatedDaemon) -> Result<(u32, bool), Status> {
     let mut client = RunnersServiceClient::new(daemon.connect().await);
     let request = CheckRemovalRequest {
         name: "web".to_owned(),
         now: false,
     };
     let answer = client.check_removal(request).await?.into_inner();
-    let registration = answer.registration();
-    Ok((answer.runner.expect("a runner").registrations, registration))
+    let on_github = answer.on_github;
+    Ok((answer.runner.expect("a runner").registrations, on_github))
 }
 
 async fn remove(
@@ -251,20 +328,12 @@ async fn remove(
 async fn run_68_dmn_31_the_api_refuses_what_makes_no_sense() {
     let daemon = with_stopped(&["web"]);
     let seen = check(&daemon).await.unwrap();
-    assert_eq!(seen, (1, HeldRegistration::Here));
+    assert_eq!(seen, (1, true));
     let gone = || Some(Registration::NotOnGithub(NotOnGithub {}));
     let stale = remove(&daemon, 0, gone()).await.unwrap_err();
     assert_eq!(error(&stale).reason(), Reason::RunnerChanged);
     let silent = remove(&daemon, 1, None).await.unwrap_err();
     assert_eq!(error(&silent).field, "registration");
-    let token = Secret {
-        value: "hush hush".to_owned(),
-    };
-    let wrong = Some(Registration::RemovalToken(token));
-    let wrong = remove(&daemon, 1, wrong).await.unwrap_err();
-    assert_eq!(wrong.code(), Code::InvalidArgument);
-    assert_eq!(error(&wrong).field, "removal_token");
-    assert!(!format!("{wrong:?}").contains("hush"), "{wrong:?}");
     assert_eq!(directories(&daemon), 1);
 }
 
@@ -285,45 +354,26 @@ async fn dmn_50_whoever_watches_is_told_that_a_runner_is_gone() {
     }
 }
 
+/// The daemon is killed in the middle, and the next one goes on.
 #[tokio::test]
-async fn run_61_dmn_35_dmn_81_the_removal_token_is_in_no_file_and_no_log() {
-    let daemon = with_stopped(&["web"]);
-    daemon.slow_github(UNREGISTER, 2_000).await;
-    let token = daemon.github().removal_token(&app()).await.unwrap();
-    let token = token.expose().to_owned();
-    assert!(token.starts_with("pretend-removal-token-"), "{token}");
-    let secret = Secret {
-        value: token.clone(),
-    };
-    let id = remove(&daemon, 1, Some(Registration::RemovalToken(secret))).await;
-    // The script has it now.
-    not_in_files(daemon.dir(), &token);
-    let ended = end(&daemon, id.unwrap()).await;
-    assert!(!format!("{ended:?}").contains(&token));
-    not_in_files(daemon.dir(), &token);
-    assert!(!daemon.log().contains(&token), "{}", daemon.log());
-}
-
-/// The daemon is killed while GitHub is being told, and the next one can remove what is left.
-#[tokio::test]
-async fn run_66_dmn_43_a_daemon_that_is_killed_in_the_middle_leaves_a_runner_to_remove() {
+async fn run_66_dmn_42_a_daemon_that_is_killed_in_the_middle_is_followed_by_one_that_finishes() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = SimulatedDaemon::start_in(dir.path());
     daemon.adopt_ci();
-    let added = daemon.run(&["add", APP, "--stopped", "--name", "web"]);
-    assert_eq!(added.code, 0, "{added}");
-    daemon.slow_github(UNREGISTER, 60_000).await;
+    assert_eq!(daemon.run(&["add", APP, "--name", "web"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    let refuse = Order::RefuseToStop(RefuseToStop {});
+    daemon.tell("web", refuse).await;
     let started = daemon.run(&["rm", "web", "--yes", "--no-wait"]);
     let id = started.stdout.trim().to_owned();
     daemon.kill();
     let daemon = SimulatedDaemon::start_in(dir.path());
-    let interrupted = daemon.run(&["follow", &id]);
-    assert_eq!(interrupted.code, 1, "{interrupted}");
-    assert!(
-        interrupted.stderr.contains("`fartlek rm web`"),
-        "{interrupted}"
-    );
-    let removed = daemon.run(&["rm", "web", "--yes"]);
-    assert_eq!(removed.code, 0, "{removed}");
+    wait_for_state(&daemon, RunnerState::Removing).await;
+    // It would be killed after 30 seconds.
+    daemon.tell("web", Order::End(0)).await;
+    let ended = daemon.run(&["follow", &id]);
+    assert_eq!(ended.code, 0, "{ended}");
+    assert_eq!(daemon.run(&["status", "web"]).code, 6);
     assert_eq!(directories(&daemon), 0);
+    assert!(on_github(&daemon).await.is_empty());
 }

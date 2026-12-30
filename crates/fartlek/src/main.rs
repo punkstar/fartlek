@@ -19,6 +19,7 @@ mod failure;
 mod github;
 mod operation;
 mod output;
+mod registration;
 mod runners;
 mod running;
 mod table;

@@ -74,6 +74,7 @@ impl Runner {
     pub fn start_registering(&mut self, now: SystemTime) {
         if self.state != State::Registering {
             self.registrations = self.registrations.saturating_add(1);
+            self.on_github = true;
             self.enter(State::Registering, now);
         }
     }

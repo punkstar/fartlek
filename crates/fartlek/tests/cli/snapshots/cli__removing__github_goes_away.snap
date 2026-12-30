@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/removing.rs
+expression: "daemon.run(&[\"rm\", \"web\", \"--yes\"])"
+---
+$ fartlek rm web --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not remove the runner `web`, because GitHub is having trouble: status 503.
+  Try again in a moment. https://www.githubstatus.com says how GitHub is doing. Nothing was removed. To remove it from this machine alone, run `fartlek rm web --local`.

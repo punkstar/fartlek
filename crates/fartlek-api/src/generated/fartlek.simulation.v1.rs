@@ -259,6 +259,8 @@ pub enum GithubFault {
     Hide = 7,
     /// There were too many calls. GitHub asks to be left alone for an hour.
     RateLimit = 8,
+    /// GitHub understands the call and will not do it: status 422.
+    Unprocessable = 9,
 }
 impl GithubFault {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -276,6 +278,7 @@ impl GithubFault {
             Self::BadToken => "GITHUB_FAULT_BAD_TOKEN",
             Self::Hide => "GITHUB_FAULT_HIDE",
             Self::RateLimit => "GITHUB_FAULT_RATE_LIMIT",
+            Self::Unprocessable => "GITHUB_FAULT_UNPROCESSABLE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -290,6 +293,7 @@ impl GithubFault {
             "GITHUB_FAULT_BAD_TOKEN" => Some(Self::BadToken),
             "GITHUB_FAULT_HIDE" => Some(Self::Hide),
             "GITHUB_FAULT_RATE_LIMIT" => Some(Self::RateLimit),
+            "GITHUB_FAULT_UNPROCESSABLE" => Some(Self::Unprocessable),
             _ => None,
         }
     }

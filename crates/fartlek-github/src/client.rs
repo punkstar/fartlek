@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use fartlek_core::package::RunnerVersion;
+use fartlek_core::runner::{Mark, RunnerName};
 use fartlek_core::{Host, Repository, Secret};
 use reqwest::Method;
 use serde::{Deserialize, Deserializer};
@@ -47,6 +48,15 @@ pub struct Runner {
     pub labels: Vec<Label>,
 }
 
+/// Whose a runner is that GitHub lists under the name of one of Fartlek's (RUN-96).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listed {
+    /// It carries the mark, so it is that runner's registration. This is its number.
+    Own(u64),
+    /// Something else registered it.
+    Another,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Label {
     #[serde(deserialize_with = "printable")]
@@ -79,6 +89,14 @@ pub struct ReleaseFile {
     /// Such as `sha256:` and 64 digits, if GitHub gave one.
     #[serde(default)]
     pub digest: Option<String>,
+}
+
+impl Runner {
+    /// Whether it is the registration that this mark is of.
+    fn carries(&self, mark: &Mark) -> bool {
+        let mut labels = self.labels.iter();
+        labels.any(|label| label.custom && mark.is(&label.name))
+    }
 }
 
 impl GitHub {
@@ -139,22 +157,13 @@ impl GitHub {
     /// once (GH-23).
     pub async fn registration_token(&self, repository: &Repository) -> Result<Secret> {
         let path = "/actions/runners/registration-token";
-        self.runner_token(&on(Method::POST, repository, path)).await
-    }
-
-    /// The same, for taking a runner's registration away.
-    pub async fn removal_token(&self, repository: &Repository) -> Result<Secret> {
-        let path = "/actions/runners/remove-token";
-        self.runner_token(&on(Method::POST, repository, path)).await
-    }
-
-    async fn runner_token(&self, call: &Call) -> Result<Secret> {
+        let call = on(Method::POST, repository, path);
         // It has no `Debug`, so the token cannot be shown before it is a `Secret`.
         #[derive(Deserialize)]
         struct TokenAnswer {
             token: String,
         }
-        let answer: TokenAnswer = self.wire.ask(call).await?;
+        let answer: TokenAnswer = self.wire.ask(&call).await?;
         Secret::new(answer.token).ok_or(Error::Nonsense("has no token in it"))
     }
 
@@ -163,6 +172,28 @@ impl GitHub {
         let call = on(Method::GET, repository, "/actions/runners?per_page=100");
         let runners = |page: RunnersAnswer| page.runners;
         self.wire.list(&call, runners).await
+    }
+
+    /// Looks for what GitHub lists under a runner's name, and says whose it is (GH-24). `None` if it
+    /// lists nothing.
+    pub async fn registration(
+        &self,
+        repository: &Repository,
+        name: &RunnerName,
+        mark: &Mark,
+    ) -> Result<Option<Listed>> {
+        // A runner's name has nothing in it that would have to be escaped.
+        let path = format!("/actions/runners?name={name}&per_page=100");
+        let call = on(Method::GET, repository, &path);
+        let runners = |page: RunnersAnswer| page.runners;
+        let mut named = self.wire.list(&call, runners).await?;
+        // GitHub does not tell capital letters apart.
+        named.retain(|runner| runner.name.eq_ignore_ascii_case(name.as_str()));
+        let own = named.iter().find(|runner| runner.carries(mark));
+        Ok(match own {
+            Some(runner) => Some(Listed::Own(runner.id)),
+            None => named.first().map(|_| Listed::Another),
+        })
     }
 
     /// Replaces the labels that people chose for a runner. Gives back all it has now.
@@ -182,12 +213,21 @@ impl GitHub {
         Ok(answer.labels)
     }
 
-    /// Makes GitHub forget a runner, whatever its machine thinks.
-    ///
-    /// If GitHub did it but its answer was lost, the second try gets [`Error::NotFound`].
+    /// Makes GitHub forget a runner, whatever its machine thinks. One that GitHub does not have any
+    /// more is forgotten too (GH-25).
     pub async fn forget_runner(&self, repository: &Repository, runner: u64) -> Result<()> {
         let call = on_runner(Method::DELETE, repository, runner, "");
-        self.wire.tell(&call).await
+        match self.wire.tell(&call).await {
+            // GitHub says the same when the token may not see it (GH-34), and then it is still there.
+            Err(error @ Error::NotFound { .. }) => {
+                let known = self.runners(repository).await?;
+                match known.iter().any(|known| known.id == runner) {
+                    true => Err(error),
+                    false => Ok(()),
+                }
+            }
+            told => told,
+        }
     }
 }
 

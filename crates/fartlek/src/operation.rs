@@ -100,6 +100,8 @@ pub struct LeftOnGithub {
     pub target: String,
     /// Where it can be removed.
     pub url: String,
+    /// The label by which it can be told from another runner with the same name.
+    pub mark: String,
 }
 
 impl<'a> Batch<'a> {
@@ -246,7 +248,7 @@ async fn follow_until(
 }
 
 /// Shows an operation's steps as they happen, until it has ended.
-async fn follow(output: &Output, client: &Client, id: u64) -> Result<Operation, Failure> {
+pub async fn follow(output: &Output, client: &Client, id: u64) -> Result<Operation, Failure> {
     let mut checklist = Checklist::new(output);
     let mut daemon = DaemonServiceClient::new(client.channel.clone());
     let what = format!("follow operation {id} to its end");
@@ -298,7 +300,8 @@ fn stopped_starting(verb: &str) -> Failure {
         exit: Exit::Interrupted,
         what: format!("{verb} what you named"),
         why: "you interrupted it".to_owned(),
-        next: "What had started by then goes on. Run `fartlek ls` to see how the runners are."
+        next: "What had started by then goes on. Run `fartlek ls` to see how the runners are, and \
+               the command again to finish."
             .to_owned(),
     }
 }

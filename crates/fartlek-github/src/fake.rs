@@ -59,7 +59,6 @@ pub enum Call {
     Repositories,
     Repository,
     RegistrationToken,
-    RemovalToken,
     Runners,
     SetLabels,
     ForgetRunner,
@@ -68,17 +67,14 @@ pub enum Call {
     Download,
     /// Only GitHub's runner makes it. Here it is no HTTP call, but [`FakeGitHub::register`].
     RegisterRunner,
-    /// The same, when it is told to take its registration back: [`FakeGitHub::unregister`].
-    UnregisterRunner,
 }
 
 impl Call {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 11] = [
         Self::WhoAmI,
         Self::Repositories,
         Self::Repository,
         Self::RegistrationToken,
-        Self::RemovalToken,
         Self::Runners,
         Self::SetLabels,
         Self::ForgetRunner,
@@ -86,7 +82,6 @@ impl Call {
         Self::Release,
         Self::Download,
         Self::RegisterRunner,
-        Self::UnregisterRunner,
     ];
 
     /// Its name, as the GitHub spec writes it.
@@ -98,7 +93,6 @@ impl Call {
             Self::RegistrationToken => {
                 "POST /repos/{owner}/{repo}/actions/runners/registration-token"
             }
-            Self::RemovalToken => "POST /repos/{owner}/{repo}/actions/runners/remove-token",
             Self::Runners => "GET /repos/{owner}/{repo}/actions/runners",
             Self::SetLabels => "PUT /repos/{owner}/{repo}/actions/runners/{id}/labels",
             Self::ForgetRunner => "DELETE /repos/{owner}/{repo}/actions/runners/{id}",
@@ -106,15 +100,12 @@ impl Call {
             Self::Release => "GET /repos/actions/runner/releases/tags/{tag}",
             Self::Download => "GET /actions/runner/releases/download/{tag}/{name}",
             Self::RegisterRunner => "POST /actions/runner-registration",
-            Self::UnregisterRunner => {
-                "DELETE /repos/{owner}/{repo}/actions/runners/{id} from the runner itself"
-            }
         }
     }
 
-    /// Whether Fartlek makes it. GitHub's runner makes the others.
+    /// Whether Fartlek makes it. GitHub's runner makes the other one.
     pub const fn is_fartleks(self) -> bool {
-        !matches!(self, Self::RegisterRunner | Self::UnregisterRunner)
+        !matches!(self, Self::RegisterRunner)
     }
 
     /// Whether only someone who is signed in may make it.
@@ -128,12 +119,12 @@ impl Call {
             Self::WhoAmI => "",
             Self::Repositories | Self::Repository => "metadata=read",
             Self::Runners => "administration=read",
-            Self::RegistrationToken | Self::RemovalToken | Self::SetLabels | Self::ForgetRunner => {
+            Self::RegistrationToken | Self::SetLabels | Self::ForgetRunner => {
                 "administration=write"
             }
             Self::NewestRelease | Self::Release | Self::Download => "contents=read",
-            // They take a runner's token, which has no permissions.
-            Self::RegisterRunner | Self::UnregisterRunner => "",
+            // It takes a registration token, which has no permissions.
+            Self::RegisterRunner => "",
         }
     }
 }
@@ -151,6 +142,8 @@ pub enum Fault {
     BadToken,
     /// GitHub acts as if the thing did not exist.
     Hide,
+    /// GitHub understands the call and will not do it.
+    Unprocessable,
     /// There were too many calls. GitHub asks to be left alone this long, in whole seconds.
     RateLimit(Duration),
     /// It is answered this much later.
@@ -197,8 +190,6 @@ struct World {
     releases: Vec<PretendRelease>,
     /// Which repository each registration token is for.
     registration_tokens: HashMap<String, Repository>,
-    /// The same for the tokens that take a registration back.
-    removal_tokens: HashMap<String, Repository>,
     /// How many runners and tokens it has made. Each gets the next number.
     made: u64,
 }
@@ -378,6 +369,7 @@ impl FakeGitHub {
             Some(Fault::Slow(time)) => tokio::time::sleep(time).await,
             Some(Fault::BadToken) => return Err(NotRegistered::Refused(401)),
             Some(Fault::Hide) => return Err(NotRegistered::Refused(404)),
+            Some(Fault::Unprocessable) => return Err(NotRegistered::Refused(422)),
             Some(Fault::RateLimit(_)) => return Err(NotRegistered::Refused(429)),
             Some(Fault::BreakOff | Fault::Fail) => return Err(NotRegistered::Refused(503)),
             Some(Fault::Refuse | Fault::LackScope | Fault::NeedSingleSignOn) => {
@@ -404,29 +396,6 @@ impl FakeGitHub {
         Ok(id)
     }
 
-    /// Takes a runner's registration back, as GitHub's runner does when it is told to. The token
-    /// has to be a removal token for this very repository. The error is the status that GitHub
-    /// answers with, which is 404 if it does not know the runner.
-    pub async fn unregister(&self, from: &Repository, token: &str, id: u64) -> Result<(), u16> {
-        match self.take_fault(Call::UnregisterRunner) {
-            None => {}
-            Some(Fault::Slow(time)) => tokio::time::sleep(time).await,
-            Some(Fault::BadToken) => return Err(401),
-            Some(Fault::Hide) => return Err(404),
-            Some(Fault::RateLimit(_)) => return Err(429),
-            Some(Fault::BreakOff | Fault::Fail) => return Err(503),
-            Some(Fault::Refuse | Fault::LackScope | Fault::NeedSingleSignOn) => return Err(403),
-        }
-        let mut world = self.world();
-        if world.removal_tokens.get(token) != Some(from) {
-            return Err(401);
-        }
-        let runners = &mut world.known(from).ok_or(404_u16)?.runners;
-        let index = runners.iter().position(|runner| runner.id == id);
-        runners.remove(index.ok_or(404_u16)?);
-        Ok(())
-    }
-
     /// Makes GitHub forget a runner by itself, as it does with one that was not connected for long.
     /// Returns whether it had one with this name.
     pub fn lose_runner(&self, of: &Repository, name: &str) -> bool {
@@ -450,11 +419,6 @@ impl FakeGitHub {
     /// Makes a registration token, as if somebody had asked for one.
     pub fn make_registration_token(&self, to: &Repository) -> String {
         self.world().registration_token(to)
-    }
-
-    /// Makes a removal token, as if somebody had asked for one.
-    pub fn make_removal_token(&self, from: &Repository) -> String {
-        self.world().removal_token(from)
     }
 
     /// Publishes another version of GitHub's runner. It is the newest from now on.
@@ -492,10 +456,6 @@ impl FakeGitHub {
             .route(
                 &format!("{runners}/registration-token"),
                 on(Call::RegistrationToken, post(registration_token)),
-            )
-            .route(
-                &format!("{runners}/remove-token"),
-                on(Call::RemovalToken, post(removal_token)),
             )
             .route(runners, on(Call::Runners, get(list_runners)))
             .route(
@@ -577,19 +537,9 @@ impl World {
         self.made
     }
 
-    fn runner_token(&mut self, kind: &str) -> String {
-        format!("pretend-{kind}-token-{}", self.next_number())
-    }
-
     fn registration_token(&mut self, to: &Repository) -> String {
-        let token = self.runner_token("registration");
+        let token = format!("pretend-registration-token-{}", self.next_number());
         self.registration_tokens.insert(token.clone(), to.clone());
-        token
-    }
-
-    fn removal_token(&mut self, from: &Repository) -> String {
-        let token = self.runner_token("removal");
-        self.removal_tokens.insert(token.clone(), from.clone());
         token
     }
 
@@ -677,6 +627,7 @@ fn faulty(call: Call, fault: Fault) -> Response {
         }
         Fault::BadToken => refusal(StatusCode::UNAUTHORIZED, "Bad credentials"),
         Fault::Hide => not_found(),
+        Fault::Unprocessable => refusal(StatusCode::UNPROCESSABLE_ENTITY, "Validation Failed"),
         Fault::RateLimit(wait) => {
             let message = "You have exceeded a secondary rate limit.";
             let header = [(RETRY_AFTER, wait.as_secs().to_string())];
@@ -777,36 +728,35 @@ async fn registration_token(
         let to = world.repositories[index].repository.clone();
         world.registration_token(&to)
     })?;
-    Ok(runner_token(&token))
-}
-
-async fn removal_token(
-    State(fake): State<FakeGitHub>,
-    Path(place): Path<Place>,
-    uri: Uri,
-) -> Result<impl IntoResponse, Response> {
-    let token = fake.administer(&place, &uri, |world, index| {
-        let from = world.repositories[index].repository.clone();
-        world.removal_token(&from)
-    })?;
-    Ok(runner_token(&token))
-}
-
-fn runner_token(token: &str) -> (StatusCode, Json<Value>) {
     let answer = json!({ "token": token, "expires_at": "2099-01-01T00:00:00Z" });
-    (StatusCode::CREATED, Json(answer))
+    Ok((StatusCode::CREATED, Json(answer)))
+}
+
+/// Which runners are wanted. All of them without a name.
+#[derive(Deserialize)]
+struct Named {
+    name: Option<String>,
 }
 
 async fn list_runners(
     State(fake): State<FakeGitHub>,
     Path(place): Path<Place>,
     Query(page): Query<Page>,
+    Query(named): Query<Named>,
     uri: Uri,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, Response> {
     let all: Vec<_> = fake.administer(&place, &uri, |world, index| {
         let runners = &world.repositories[index].runners;
-        runners.iter().map(KnownRunner::json).collect()
+        let wanted = |runner: &&KnownRunner| match &named.name {
+            Some(name) => runner.name == *name,
+            None => true,
+        };
+        runners
+            .iter()
+            .filter(wanted)
+            .map(KnownRunner::json)
+            .collect()
     })?;
     let (link, items) = page.of(&all, &uri, &headers);
     let answer = json!({ "total_count": all.len(), "runners": items });

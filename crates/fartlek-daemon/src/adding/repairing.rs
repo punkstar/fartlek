@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use fartlek_core::Secret;
 use fartlek_core::operation::{Operation, OperationState, Reason};
-use fartlek_core::runner::{Failed, Held, Run, State};
+use fartlek_core::runner::{Failed, Run, State};
+use fartlek_github::Listed;
 use fartlek_github::fake::{Call as GitHubCall, Fault};
 use fartlek_platform::fake::When as At;
 
@@ -86,7 +87,8 @@ async fn run_25_run_42_a_runner_that_failed_is_installed_and_registered_anew() {
             assert_ne!(fs::read(&script).unwrap(), b"a job wrote this", "{how}");
             // Its name was taken over, so there is one still.
             assert_eq!(machine.github.runner_names(&app()), ["web"], "{how}");
-            assert_eq!(daemon.look_at_removal(false).await.unwrap().1, Held::Here);
+            let ours = machine.listed(&daemon.runner()).await;
+            assert!(matches!(ours, Some(Listed::Own(_))), "{how}");
         }
     }
 }
@@ -116,7 +118,7 @@ async fn run_42_only_a_runner_that_has_failed_is_repaired() {
 
 /// GitHub refuses the new registration. The old one may still be there, and is not forgotten.
 #[tokio::test]
-async fn run_67_a_refused_repair_does_not_forget_what_github_may_still_have() {
+async fn run_95_a_refused_repair_does_not_forget_what_github_may_still_have() {
     for first in [Failed::RegistrationInterrupted, Failed::RegistrationLost] {
         let (machine, daemon) = failed_runner(first).await;
         let hide = Fault::Hide;
@@ -125,8 +127,7 @@ async fn run_67_a_refused_repair_does_not_forget_what_github_may_still_have() {
         assert_eq!(ended.state, OperationState::Failed);
         assert_eq!(daemon.failed().0, Failed::RegistrationRefused);
         assert!(machine.is_on_github());
-        let (_, held) = daemon.look_at_removal(false).await.unwrap();
-        assert_eq!(held, Held::Missing, "{first:?}");
+        assert!(daemon.look_at_removal(false).await.unwrap().on_github);
         // Whoever goes on trying to repair it succeeds, and so does whoever removes it.
         let ended = daemon.repair_and_wait(&machine).await;
         assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");

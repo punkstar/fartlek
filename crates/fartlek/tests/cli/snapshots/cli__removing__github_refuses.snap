@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/removing.rs
+expression: "daemon.run(&[\"rm\", \"web\", \"--yes\"])"
+---
+$ fartlek rm web --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not remove the runner `web`, because GitHub refused with status 422, “Validation Failed”.
+  This is not about the token. Try again in a few minutes. Nothing was removed. To remove it from this machine alone, run `fartlek rm web --local`.

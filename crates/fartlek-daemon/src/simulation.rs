@@ -359,6 +359,7 @@ fn fault(request: &api::SetGithubFaultRequest) -> Result<(Call, Option<Fault>), 
         api::GithubFault::NeedSingleSignOn => Some(Fault::NeedSingleSignOn),
         api::GithubFault::BadToken => Some(Fault::BadToken),
         api::GithubFault::Hide => Some(Fault::Hide),
+        api::GithubFault::Unprocessable => Some(Fault::Unprocessable),
         api::GithubFault::RateLimit => Some(Fault::RateLimit(Duration::from_secs(3600))),
     };
     Ok((call, fault))
