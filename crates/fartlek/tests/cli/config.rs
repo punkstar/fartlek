@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::harness::{Shown, SimulatedDaemon, fartlek};
+use crate::storage::{mkdir, volume};
 
 const APP: &str = "pretend-person/app";
 const REPOSITORY: &str = "GET /repos/{owner}/{repo}";
@@ -293,4 +294,34 @@ fn cfg_22_sto_14_another_storage_root_is_refused_with_the_reason() {
     assert_eq!(shown.code, 1, "{shown}");
     let dir = daemon.dir().to_string_lossy().into_owned();
     assert_snapshot!("storage", shown.to_string().replace(&dir, "[DIR]"));
+}
+
+/// On a machine with nothing in the storage root that it has.
+#[tokio::test]
+async fn cfg_22_cfg_31_sto_12_another_storage_root_is_planned_if_it_can_be_chosen() {
+    let daemon = SimulatedDaemon::start_with_account();
+    daemon.set_volume(volume(&daemon)).await;
+    let path = mkdir(&daemon, "Data/my runners");
+    let text = |root: &str| {
+        file(&format!(
+            "[storage]\nroot = {root:?}\n{}",
+            runner("web", "")
+        ))
+    };
+    let before = daemon.run(&["storage", "status", "--json"]).stdout;
+    let mut story = String::new();
+    let mut tell = |root: &str, code: i32| {
+        let shown = run(&daemon, &text(root), &["plan"]);
+        assert_eq!(shown.code, code, "{shown}");
+        story += &format!("{shown}\n");
+    };
+    tell(&path, 0);
+    // Nothing is there, so the volume may not be mounted.
+    tell(&format!("{path}/gone"), 1);
+    // Something else is in it.
+    fs::write(daemon.dir().join("Volumes/Data/other"), "").unwrap();
+    tell(path.strip_suffix("/my runners").unwrap(), 1);
+    let dir = daemon.dir().to_string_lossy().into_owned();
+    assert_snapshot!("storage_chosen", story.replace(&dir, "[DIR]"));
+    assert_eq!(daemon.run(&["storage", "status", "--json"]).stdout, before);
 }
