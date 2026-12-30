@@ -4,7 +4,8 @@
 //! is given, except for the names of programs. It never runs a program, with one exception.
 //!
 //! Its services exist only in memory too, until [`FakePlatform::run_services`] makes them real
-//! processes. Simulation mode does that. Tests of the daemon's own rules do not need it.
+//! processes. Simulation mode does that. Tests of the daemon's own rules do not need it. The service
+//! of the daemon itself is the same, until [`FakePlatform::act_for_a_command`].
 //!
 //! Directories that are given to a user are real ones in that directory. Whose they are is only
 //! written down beside them, because giving a real file away takes root.
@@ -26,14 +27,18 @@ use rustix::fs::OFlags;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
+use crate::error::require_absolute;
 use crate::{
-    Accounts, Command, Directories, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT,
-    OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result, RunAs, STOP_GRACE,
-    ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User, token_file::TokenFile,
+    Accounts, Command, DAEMON_SERVICE, DaemonService, DaemonServiceStatus, Directories,
+    Environment, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT, OperatingSystem,
+    Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result, RunAs, STOP_GRACE, ServiceName,
+    ServiceSpec, ServiceState, ServiceStatus, Supervisor, User, token_file::TokenFile,
 };
 
+mod daemon_service;
 mod services;
 
+use daemon_service::DaemonProcess;
 use services::Services;
 
 /// A keychain that is a file in this directory, so that a second one finds what a first one
@@ -80,6 +85,12 @@ struct Machine {
     services: BTreeMap<String, Service>,
     /// The ones that are real, in place of those.
     real_services: Option<Arc<Services>>,
+    /// The daemon's own, if that is a real process.
+    daemon_process: Option<Arc<DaemonProcess>>,
+    /// Whether the daemon's service is asked for something by root.
+    caller_is_root: bool,
+    /// Files and directories that others than root can change.
+    changeable: Vec<PathBuf>,
     pace: Arc<Mutex<Pace>>,
     /// The directories that were given to a user, by the user's id. Any other belongs to root.
     owners: BTreeMap<PathBuf, u32>,
@@ -114,6 +125,9 @@ impl Default for Machine {
             ran: VecDeque::new(),
             services: BTreeMap::new(),
             real_services: None,
+            daemon_process: None,
+            caller_is_root: true,
+            changeable: vec![],
             pace: Arc::default(),
             owners: BTreeMap::new(),
             faults: HashMap::new(),
@@ -238,6 +252,11 @@ pub enum Call {
     RemoveService,
     InspectService,
     ListServices,
+    ChangeableByOthers,
+    InstallDaemon,
+    RestartDaemon,
+    RemoveDaemon,
+    InspectDaemon,
 }
 
 impl FakePlatform {
@@ -411,6 +430,27 @@ impl FakePlatform {
     pub fn set_pace(&self, pace: Pace) {
         let machine = self.machine();
         *machine.pace.lock().unwrap_or_else(PoisonError::into_inner) = pace;
+    }
+
+    /// Makes this the machine as a command sees it that ends soon, beside a daemon that may be
+    /// running. The daemon's own service is a real process from now on. Runners' services can only
+    /// be listed, because the daemon looks after them.
+    pub fn act_for_a_command(&self) {
+        self.machine().daemon_process = Some(Arc::new(DaemonProcess::on(&self.dir)));
+    }
+
+    /// Says whether it is root who changes the daemon's service. Usually it is.
+    pub fn set_caller_is_root(&self, is_root: bool) {
+        self.machine().caller_is_root = is_root;
+    }
+
+    /// Lets others than root change this file or directory. Usually they can change none.
+    pub fn let_others_change(&self, path: &Path) {
+        self.machine().changeable.push(path.to_owned());
+    }
+
+    fn daemon_process(&self) -> Option<Arc<DaemonProcess>> {
+        self.machine().daemon_process.clone()
     }
 
     fn real_services(&self) -> Option<Arc<Services>> {
@@ -1025,12 +1065,141 @@ impl Supervisor for FakePlatform {
         self.make(Call::ListServices, async {
             Ok(match self.real_services() {
                 Some(real) => real.list(),
+                None if self.daemon_process().is_some() => {
+                    let recorded = services::recorded(&self.dir);
+                    recorded.map_err(|error| Error::Failed {
+                        what: "list the services".to_owned(),
+                        why: error.to_string(),
+                    })?
+                }
                 None => {
                     let machine = self.machine();
                     let names = machine.services.keys().filter_map(|label| runner_of(label));
                     names.collect()
                 }
             })
+        })
+        .await
+    }
+}
+
+/// The daemon's service in memory. It is among the others, under its own label.
+impl Machine {
+    fn install_daemon(&mut self, program: &Path, dir: &Path) -> Result<()> {
+        let found = self.inspect_daemon();
+        if found.is_some_and(|found| found.running && found.program == program) {
+            return Ok(());
+        }
+        let spec = ServiceSpec {
+            name: "daemon".parse()?,
+            user: "root".to_owned(),
+            program: program.to_owned(),
+            args: daemon_service::arguments(dir),
+            env: Environment::new(),
+            working_dir: dir.to_owned(),
+            output: dir.join("daemon.log"),
+        };
+        let service = Service {
+            spec,
+            process: Process::Running,
+            runs: 1,
+        };
+        self.services.insert(DAEMON_SERVICE.to_owned(), service);
+        Ok(())
+    }
+
+    fn inspect_daemon(&self) -> Option<DaemonServiceStatus> {
+        let service = self.services.get(DAEMON_SERVICE)?;
+        Some(DaemonServiceStatus {
+            program: service.spec.program.clone(),
+            running: matches!(service.process, Process::Running),
+        })
+    }
+}
+
+fn daemon_failed(verb: &str) -> impl FnOnce(std::io::Error) -> Error {
+    let what = format!("{verb} the daemon's service");
+    move |error| Error::Failed {
+        what,
+        why: error.to_string(),
+    }
+}
+
+#[async_trait]
+impl DaemonService for FakePlatform {
+    fn caller_is_root(&self) -> bool {
+        self.machine().caller_is_root
+    }
+
+    async fn changeable_by_others(&self, program: &Path) -> Result<Option<PathBuf>> {
+        self.make_on(Call::ChangeableByOthers, |machine| {
+            require_absolute(program)?;
+            let mut paths = program.ancestors();
+            let found = paths.find(|path| machine.changeable.iter().any(|known| known == path));
+            Ok(found.map(Path::to_owned))
+        })
+        .await
+    }
+
+    async fn install(&self, program: &Path) -> Result<()> {
+        self.make(Call::InstallDaemon, async {
+            require_absolute(program)?;
+            match self.daemon_process() {
+                Some(real) => {
+                    let grace = self.machine().pace().stop_grace;
+                    let installed = real.install(program, grace).await;
+                    installed.map_err(daemon_failed("install"))
+                }
+                None => self.machine().install_daemon(program, &self.dir),
+            }
+        })
+        .await
+    }
+
+    async fn restart(&self) -> Result<()> {
+        self.make(Call::RestartDaemon, async {
+            let found = match self.daemon_process() {
+                Some(real) => {
+                    let grace = self.machine().pace().stop_grace;
+                    let restarted = real.restart(grace).await;
+                    restarted.map_err(daemon_failed("restart"))?
+                }
+                None => match self.machine().services.get_mut(DAEMON_SERVICE) {
+                    Some(service) => {
+                        service.process = Process::Running;
+                        service.runs += 1;
+                        true
+                    }
+                    None => false,
+                },
+            };
+            found.then_some(()).ok_or(Error::DaemonNotInstalled)
+        })
+        .await
+    }
+
+    async fn remove(&self) -> Result<()> {
+        self.make(Call::RemoveDaemon, async {
+            match self.daemon_process() {
+                Some(real) => {
+                    let grace = self.machine().pace().stop_grace;
+                    real.remove(grace).await.map_err(daemon_failed("remove"))
+                }
+                None => {
+                    self.machine().services.remove(DAEMON_SERVICE);
+                    Ok(())
+                }
+            }
+        })
+        .await
+    }
+
+    async fn inspect(&self) -> Result<Option<DaemonServiceStatus>> {
+        self.make(Call::InspectDaemon, async {
+            match self.daemon_process() {
+                Some(real) => real.inspect().map_err(daemon_failed("look at")),
+                None => Ok(self.machine().inspect_daemon()),
+            }
         })
         .await
     }

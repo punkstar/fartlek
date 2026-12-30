@@ -23,11 +23,12 @@ impl OperatingSystem {
         }
     }
 
-    /// The command that puts the person who runs it in the control group.
-    pub const fn join_control_group(self) -> &'static str {
+    /// The command that puts the person who runs it in the control group. There is none where that
+    /// would make them an administrator (CLI-14).
+    pub const fn join_control_group(self) -> Option<&'static str> {
         match self {
-            Self::MacOs => "sudo dseditgroup -o edit -a $USER -t user admin",
-            Self::Linux => "sudo usermod -aG fartlek $USER",
+            Self::MacOs => None,
+            Self::Linux => Some("sudo usermod -aG fartlek $USER"),
         }
     }
 }

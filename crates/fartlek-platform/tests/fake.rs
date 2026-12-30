@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::path::Path;
 use std::time::Duration;
 
 use fartlek_core::package::MachineKind;
@@ -98,10 +99,22 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::RemoveService => platform.supervisor.remove(&web).await,
         Call::InspectService => platform.supervisor.inspect(&web).await.map(drop),
         Call::ListServices => platform.supervisor.list().await.map(drop),
+        Call::ChangeableByOthers => {
+            let program = Path::new("/bin/fartlek");
+            let found = platform.daemon_service.changeable_by_others(program);
+            found.await.map(drop)
+        }
+        Call::InstallDaemon => {
+            let program = Path::new("/bin/fartlek");
+            platform.daemon_service.install(program).await
+        }
+        Call::RestartDaemon => platform.daemon_service.restart().await,
+        Call::RemoveDaemon => platform.daemon_service.remove().await,
+        Call::InspectDaemon => platform.daemon_service.inspect().await.map(drop),
     }
 }
 
-const EVERY_CALL: [Call; 16] = [
+const EVERY_CALL: [Call; 21] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
@@ -118,6 +131,11 @@ const EVERY_CALL: [Call; 16] = [
     Call::RemoveService,
     Call::InspectService,
     Call::ListServices,
+    Call::ChangeableByOthers,
+    Call::InstallDaemon,
+    Call::RestartDaemon,
+    Call::RemoveDaemon,
+    Call::InspectDaemon,
 ];
 
 #[tokio::test]
@@ -128,6 +146,7 @@ async fn any_call_can_be_told_to_fail() {
         fake.add_program("/bin/true", |_, _| async { printed("") });
         let supervisor = fake.platform().supervisor;
         supervisor.create(service(&dir, "web", "ci")).await.unwrap();
+        make(Call::InstallDaemon, &dir, &fake).await.unwrap();
 
         fake.fail_always(call);
         for _ in 0..2 {
@@ -136,7 +155,8 @@ async fn any_call_can_be_told_to_fail() {
         }
         for other in EVERY_CALL {
             // Removing the service would make the calls after it fail for good reason.
-            if other != call && other != Call::RemoveService && other != Call::CreateService {
+            let changes = [Call::RemoveService, Call::CreateService, Call::RemoveDaemon];
+            if other != call && !changes.contains(&other) {
                 make(other, &dir, &fake).await.unwrap();
             }
         }

@@ -30,7 +30,7 @@ use crate::{Environment, ProcessIds, ServiceName, ServiceSpec, ServiceState, Ser
 
 /// How often it looks whether a process has ended that an earlier daemon started. Only a parent
 /// is told.
-const LOOK_EVERY: Duration = Duration::from_millis(50);
+pub const LOOK_EVERY: Duration = Duration::from_millis(50);
 
 pub struct Services {
     dir: PathBuf,
@@ -48,9 +48,9 @@ struct Service {
     state: watch::Sender<ServiceState>,
 }
 
-struct Files {
-    record: PathBuf,
-    lock: PathBuf,
+pub struct Files {
+    pub record: PathBuf,
+    pub lock: PathBuf,
 }
 
 /// What has to be known about a service after the daemon that knew it is gone.
@@ -79,6 +79,22 @@ enum Process {
     None,
 }
 
+/// Names the services that are in this machine's directory, in order, without looking after them.
+pub fn recorded(machine: &Path) -> io::Result<Vec<ServiceName>> {
+    let entries = match fs::read_dir(machine.join("services")) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        entries => entries?,
+    };
+    let mut names = vec![];
+    for entry in entries {
+        let file = entry?.file_name();
+        let name = file.to_str().and_then(|file| file.strip_suffix(".json"));
+        names.extend(name.and_then(|name| name.parse::<ServiceName>().ok()));
+    }
+    names.sort();
+    Ok(names)
+}
+
 impl Services {
     /// Goes on with the services that are in this directory, or starts with none.
     pub fn open(machine: &Path, pace: Arc<Mutex<Pace>>) -> io::Result<Self> {
@@ -91,12 +107,7 @@ impl Services {
             fs::set_permissions(machine, Permissions::from_mode(mode | 0o011))?;
         }
         let mut all = BTreeMap::new();
-        for entry in fs::read_dir(&dir)? {
-            let file = entry?.file_name();
-            let name = file.to_str().and_then(|file| file.strip_suffix(".json"));
-            let Some(name) = name.and_then(|name| name.parse::<ServiceName>().ok()) else {
-                continue;
-            };
+        for name in recorded(machine)? {
             let files = Files::new(&dir, &name);
             let record = serde_json::from_slice(&fs::read(&files.record)?)?;
             all.insert(name, Service::resume(files, record, pace.clone())?);
@@ -187,14 +198,14 @@ impl Files {
     }
 
     /// Opens the lock without taking it.
-    fn lock(&self) -> io::Result<File> {
+    pub fn lock(&self) -> io::Result<File> {
         let mut options = OpenOptions::new();
         options.read(true).append(true).create(true).mode(0o600);
         options.open(&self.lock)
     }
 
     /// Whether a process holds the lock.
-    fn is_held(&self) -> io::Result<bool> {
+    pub fn is_held(&self) -> io::Result<bool> {
         match self.lock()?.try_lock() {
             Ok(()) => Ok(false),
             Err(TryLockError::WouldBlock) => Ok(true),
