@@ -109,30 +109,32 @@ The stack is built in this order. Planning items are part of it.
 27. F-021a The daemon commands
 28. P-8 Clarifications from M1
 29. F-023 Tests named for what P-8 wrote down
-30. F-024 The daemon runs an installed copy
-31. F-030a Managed accounts
-32. F-031 A runner's environment
-33. F-032a Account findings in doctor
-34. F-040 The storage root
-35. F-041a Availability
-36. F-042a Storage checks
-37. F-043a Homes on storage
-38. F-050 Organisations
-39. F-051 Pools and parallel work
-40. F-052 Labels
-41. F-053 The file: reading and planning
-42. F-054 The file: applying and exporting
-43. F-055 Doctor
-44. F-056 Setup
-45. F-057 CLI delights
-46. F-060 The shell of the TUI
-47. F-061 Dashboard
-48. F-062 Runner view: overview and jobs
-49. F-063 Runner view: logs
-50. F-064 Actions
-51. F-065 Adding a runner
-52. F-066 Doctor and the palette
-53. F-067 Demos and the README
+30. P-9 P-8 corrected
+31. F-025 What F-023 found, fixed
+32. F-024 The daemon runs an installed copy
+33. F-030a Managed accounts
+34. F-031 A runner's environment
+35. F-032a Account findings in doctor
+36. F-040 The storage root
+37. F-041a Availability
+38. F-042a Storage checks
+39. F-043a Homes on storage
+40. F-050 Organisations
+41. F-051 Pools and parallel work
+42. F-052 Labels
+43. F-053 The file: reading and planning
+44. F-054 The file: applying and exporting
+45. F-055 Doctor
+46. F-056 Setup
+47. F-057 CLI delights
+48. F-060 The shell of the TUI
+49. F-061 Dashboard
+50. F-062 Runner view: overview and jobs
+51. F-063 Runner view: logs
+52. F-064 Actions
+53. F-065 Adding a runner
+54. F-066 Doctor and the palette
+55. F-067 Demos and the README
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
 F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
@@ -543,6 +545,30 @@ On the Mac mini, with an existing account and the default storage root:
   nothing, because then the spec is wrong and changes first.
 - **PR:** #50
 
+### P-9 P-8 corrected
+- **Goal:** The specs say what the code does, where F-023 showed that P-8 did not.
+- **Depends on:** F-023.
+- **Done when:** each of the eighteen places F-023 listed is corrected in the spec, or is
+  a rule for F-025 where the code was the one at fault; F-057 no longer asks for what
+  F-019 had already built.
+- **Result:** fifteen sentences corrected in DMN-8, DMN-9, DMN-45, CLI-9, CLI-20, GH-22,
+  GH-35, RUN-10, RUN-13, RUN-31, RUN-46, RUN-51, RUN-74, RUN-76 and RUN-77, and one row
+  of the calls table. Two were the code's fault and are now rules: RUN-48, because
+  taking over a directory of no runner loses what was in it, and ACC-5 by user id.
+  CLI-15 writes down how a command for several names ends.
+- **PR:** #51
+
+### F-025 What F-023 found, fixed
+- **Goal:** The two places where F-023 found the code at fault are put right.
+- **Rules:** RUN-48, ACC-5, CLI-15.
+- **Depends on:** P-9. **Verify:** anywhere.
+- **Done when:** `fartlek add` refuses a name whose directory is there and belongs to no
+  runner, the directory and what is in it are as they were, and the message says where
+  it is; an operating-system user that is already an account cannot be adopted again
+  under another name for the same user id; CLI-15 has a test with its number, for some
+  failing and for all failing; the tests F-023 named for RUN-46 and ACC-5 prove the
+  whole rule.
+
 ### F-024 The daemon runs an installed copy
 - **Goal:** Nothing that anybody but root can change is ever run as root, and Fartlek
   can still be installed with Homebrew or from a home directory.
@@ -689,8 +715,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Rules:** the MVP list under "Delights" in [cli/spec.md](cli/spec.md); CLI-31, CLI-42.
 - **Depends on:** F-054. **Verify:** anywhere.
 - **Done when:** each delight has a snapshot test; completion completes live names within
-  half a second; `fartlek add`, `auth login` and `auth logout` accept `--dry-run`
-  (CLI-22); `add --replace` asks first (CLI-20).
+  half a second.
 
 ---
 
@@ -773,6 +798,9 @@ run for real, and nothing in CI stands in for them.
 | Services under launchd, and reconciling against it | F-016b |
 | The daemon installed as a system service | F-021b |
 | Anything on an external volume | F-041b, C-3 |
+| Who owns a runner's log files, and the groups of a process run under a bare user id | F-015b |
+| That an administrator is refused as a runner's account on a real Mac (ACC-11, ACC-12) | F-014b |
+| That a program a job left running in a session of its own can be ended | S-1 |
 
 ## What only Nick can do
 

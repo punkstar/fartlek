@@ -26,7 +26,8 @@ desktop of the person who owns the machine.
 - **ACC-4** There is no way to run a runner without an account, and no default that
   silently uses the calling person's own user. When exactly one account exists, a runner
   added without `--account` uses it. With none or several, `add` says which to name.
-- **ACC-5** One operating-system user is at most one account.
+- **ACC-5** One operating-system user is at most one account, whatever name it is adopted
+  under. Two names for one user id are one user.
 
 ## Rules for every account
 
@@ -108,6 +109,9 @@ A job can also make its own runner, and any other that shares its account, look 
 idle, write their job history and end a polite stop early, because the account writes
 their logs (RUN-74) and Fartlek learns what a runner is doing from its log (RUN-80). It
 cannot do that to a runner under another account.
+
+A job can leave programs running after it has ended, and after its runner has stopped
+(RUN-31). They go on running as the account.
 
 A separate account is a separation of files and rights. It is not a sandbox or a virtual
 machine. Jobs share the machine's network, processor and memory, can see which processes

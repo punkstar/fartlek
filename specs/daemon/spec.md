@@ -27,14 +27,17 @@ covers the process itself, its socket, the rules every API call follows, and the
   ([runners/spec.md](../runners/spec.md), RUN-40 onwards). It answers callers while it
   does so.
 - **DMN-8** `fartlek daemon run --simulate --dir <directory>` keeps the simulated machine
-  in that directory, and a later simulated daemon given the same directory finds it as
-  it was left. Its runners go on running after the daemon stops, as real ones do
+  in that directory, and a later simulated daemon given the same directory finds its
+  store, its runners and their files as they were left. What the fake GitHub held is not
+  kept: after a restart it lists none of the machine's runners. Neither are changes made
+  to pretend users through the simulation-only API. Its runners go on running after the daemon stops, as real ones do
   (DMN-6), until the directory is deleted: deleting it is how a person cleans up. Without
   `--dir` the daemon makes a temporary directory, prints it and the `FARTLEK_SOCKET` to
   use, and deletes it when it stops. A simulated daemon that is killed outright leaves
   its temporary directory behind.
 - **DMN-9** A simulated machine starts with six pretend runners, so that there is
-  something to look at. `--empty` starts it with none. The fake GitHub listens on a Unix
+  something to look at. `--empty` starts a new one with no runners and no accounts, and
+  does nothing to a machine that is already there. The fake GitHub listens on a Unix
   socket beside the daemon's. A client learns where from the simulation-only API, and
   asks only a daemon that says it is simulated, so DMN-20 holds unchanged for a real
   one.
@@ -119,7 +122,9 @@ operation.
 - **DMN-44** Finished operations are kept for 7 days, then deleted.
 - **DMN-45** A stop that waits for a job can last hours (RUN-50). A stop, restart or
   removal with `--now` for the same runner ends that wait and takes its place. Every
-  other call for the runner is refused while it waits, as DMN-41 says.
+  other call that would change the runner is refused while it waits. DMN-41 says how,
+  unless the call is refused for a reason of its own first, as a repair is when nothing
+  is wrong with the runner.
 
 ### Events
 

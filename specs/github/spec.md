@@ -67,14 +67,14 @@ Fartlek makes these calls and no others. Paths are for repositories; organisatio
 | Repositories and organisations to choose from | `GET /user/repos`, `GET /user/orgs` |
 | Newest runner release (no token; the daemon also makes this call) | `GET /repos/actions/runner/releases/latest` |
 | One runner release by its version, for a pinned runner (no token; the daemon makes this call) | `GET /repos/actions/runner/releases/tags/{tag}` |
-| The package itself (no token; the daemon makes this call) | The address the release gives for the asset. It may send the caller on to another host, which is safe because RUN-11 checks what arrives |
+| The package itself (no token; the daemon makes this call) | `https://github.com/actions/runner/releases/download/{tag}/{asset}`, which the daemon builds itself ([upstream.md](../runners/upstream.md)). GitHub may send the caller on to another host, which is safe because RUN-11 checks what arrives |
 
 - **GH-20** Every call sends the API version header and a `User-Agent` naming Fartlek
   and its version.
 - **GH-21** Lists are followed to their last page.
 - **GH-22** A call that fails for a reason that may pass (a network error, a 5xx, a rate
-  limit) is tried again up to 3 times, waiting as long as GitHub asks, but never more
-  than a minute. Anything else fails at once.
+  limit) is tried again up to 3 times, waiting as long as GitHub asks. If GitHub asks
+  for more than a minute, the call is not tried again. Anything else fails at once.
 - **GH-23** A registration token is requested immediately before it is used and is used
   once. Fartlek asks GitHub for no other kind of token: a runner is removed with the
   "Forget a runner" call (RUN-95).
@@ -102,7 +102,10 @@ GitHub refuses with little detail. Fartlek turns a refusal into what the person 
 - **GH-34** GitHub answers "not found" both when a target does not exist and when the
   token cannot see it. The message says both are possible.
 - **GH-35** A command that stops because a target was not found ends with exit code 6.
-  One that stops for any other refusal by GitHub ends with exit code 4.
+  One that stops because GitHub does not accept the token, or because the token lacks a
+  permission, ends with exit code 4. Every other failure at GitHub ends with exit code
+  1: a rate limit, a request that GitHub calls invalid, a registration that GitHub's
+  runner is refused.
 
 ## The fake GitHub
 
