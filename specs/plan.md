@@ -949,7 +949,7 @@ On the Mac mini, with an existing account and the default storage root:
   the 300 ms that completion gives it (CLI-31), no longer depends on how fast the daemon
   answers: it tells an answer from no answer in time, and passes 300 times in a row with
   8 at once on a loaded machine.
-- **PR:** #119
+- **PR:** #119, #135
 
 ### P-15 What the chains found
 - Planning only. The readings of F-058, F-059, F-064 and F-065 are written into the
