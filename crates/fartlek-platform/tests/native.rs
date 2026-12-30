@@ -33,8 +33,6 @@ fn run_93_this_machine_has_at_least_one_core() {
 #[tokio::test]
 async fn the_other_calls_say_that_they_are_not_implemented() {
     let platform = native();
-    let name: ServiceName = "web".parse().unwrap();
-
     if cfg!(target_os = "linux") {
         assert_not_implemented(platform.layout.paths());
         assert_not_implemented(platform.accounts.user("ci").await);
@@ -64,21 +62,24 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
             assert_not_implemented(platform.exec.run(command).await);
         }
     }
-    let service = ServiceSpec {
-        name: name.clone(),
-        user: "ci".to_owned(),
-        program: "/usr/bin/true".into(),
-        args: vec![],
-        env: Environment::new(),
-        working_dir: "/".into(),
-        output: "/dev/null".into(),
-    };
-    assert_not_implemented(platform.supervisor.create(service).await);
-    assert_not_implemented(platform.supervisor.start(&name).await);
-    assert_not_implemented(platform.supervisor.stop(&name).await);
-    assert_not_implemented(platform.supervisor.remove(&name).await);
-    assert_not_implemented(platform.supervisor.inspect(&name).await);
-    assert_not_implemented(platform.supervisor.list().await);
+    if cfg!(target_os = "linux") {
+        let name: ServiceName = "web".parse().unwrap();
+        let service = ServiceSpec {
+            name: name.clone(),
+            user: "ci".to_owned(),
+            program: "/usr/bin/true".into(),
+            args: vec![],
+            env: Environment::new(),
+            working_dir: "/".into(),
+            output: "/dev/null".into(),
+        };
+        assert_not_implemented(platform.supervisor.create(service).await);
+        assert_not_implemented(platform.supervisor.start(&name).await);
+        assert_not_implemented(platform.supervisor.stop(&name).await);
+        assert_not_implemented(platform.supervisor.remove(&name).await);
+        assert_not_implemented(platform.supervisor.inspect(&name).await);
+        assert_not_implemented(platform.supervisor.list().await);
+    }
     let root = Path::new("/");
     if cfg!(target_os = "linux") {
         assert_not_implemented(platform.volumes.holding(root).await);

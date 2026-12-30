@@ -22,6 +22,8 @@ mod exec;
 mod hardware;
 mod installed_copy;
 mod keychain;
+#[cfg(any(target_os = "macos", test))]
+mod launchd;
 mod layout;
 mod process;
 mod supervisor;

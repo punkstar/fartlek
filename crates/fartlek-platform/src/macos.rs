@@ -21,6 +21,8 @@ use crate::{
 mod accounts;
 mod directories;
 mod exec;
+mod launchctl;
+mod services;
 mod volumes;
 
 pub struct MacOs;
@@ -171,28 +173,34 @@ impl Exec for MacOs {
 
 #[async_trait]
 impl Supervisor for MacOs {
-    async fn create(&self, _service: ServiceSpec) -> Result<()> {
-        not_implemented("create services")
+    async fn create(&self, service: ServiceSpec) -> Result<()> {
+        service.check()?;
+        match self.user(&service.user).await? {
+            None => return Err(Error::NoSuchUser(service.user)),
+            Some(user) if user.is_root() => return Err(Error::RunsAsRoot(service.user)),
+            Some(_) => {}
+        }
+        services::create(service).await
     }
 
-    async fn start(&self, _name: &ServiceName) -> Result<()> {
-        not_implemented("start services")
+    async fn start(&self, name: &ServiceName) -> Result<()> {
+        services::start(name).await
     }
 
-    async fn stop(&self, _name: &ServiceName) -> Result<()> {
-        not_implemented("stop services")
+    async fn stop(&self, name: &ServiceName) -> Result<()> {
+        services::stop(name).await
     }
 
-    async fn remove(&self, _name: &ServiceName) -> Result<()> {
-        not_implemented("remove services")
+    async fn remove(&self, name: &ServiceName) -> Result<()> {
+        services::remove(name).await
     }
 
-    async fn inspect(&self, _name: &ServiceName) -> Result<Option<ServiceStatus>> {
-        not_implemented("inspect services")
+    async fn inspect(&self, name: &ServiceName) -> Result<Option<ServiceStatus>> {
+        services::inspect(name).await
     }
 
     async fn list(&self) -> Result<Vec<ServiceName>> {
-        not_implemented("list services")
+        services::list()
     }
 }
 
