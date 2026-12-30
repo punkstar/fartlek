@@ -1,0 +1,28 @@
+---
+source: crates/fartlek/tests/cli/output.rs
+expression: "fartlek(&[]).run()"
+---
+$ fartlek
+exit code 0
+--- standard output
+A terminal-based manager for self-hosted GitHub Actions runners
+
+Usage: fartlek [OPTIONS] [COMMAND]
+
+Commands:
+  version      Show the versions of this program and of the daemon
+  completions  Print a script that completes commands and flags in your shell
+  daemon       Manage the daemon, which does Fartlek's work
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help (see more with '--help')
+  -V, --version  Print version
+
+Global options:
+      --socket <PATH>  Reach the daemon at this socket instead of this machine's own [env: FARTLEK_SOCKET=]
+      --color <WHEN>   When to use colour [default: auto] [possible values: auto, always, never]
+      --no-color       Never use colour. The same as `--color never`
+      --quiet          Print only errors
+      --verbose        Also say what Fartlek is doing, and why
+--- standard error: nothing

@@ -1,2 +1,5 @@
 /target
 /crates/xtask/buf/node_modules
+# Snapshots waiting to be accepted
+*.snap.new
+*.pending-snap

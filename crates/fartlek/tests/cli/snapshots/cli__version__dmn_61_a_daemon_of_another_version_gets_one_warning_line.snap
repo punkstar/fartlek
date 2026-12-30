@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/version.rs
+expression: shown
+---
+$ fartlek version
+exit code 0
+--- standard output
+PART    VERSION
+Client  [VERSION]
+Daemon  0.0.9
+--- standard error
+warning: This is fartlek [VERSION], but the daemon is 0.0.9. Run `sudo fartlek daemon restart` to bring the daemon up to date.

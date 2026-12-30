@@ -1,0 +1,285 @@
+//! Reaching the daemon, and saying why when it cannot be reached (CLI-13).
+
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
+use fartlek_api::daemon::v1::{GetInfoRequest, GetInfoResponse};
+use fartlek_platform::OperatingSystem;
+use tonic::Code;
+use tonic::transport::Channel;
+
+use crate::failure::{Exit, Failure};
+use crate::output::Output;
+
+/// How long the daemon gets to answer its first call.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// A daemon that answers, and answers this user.
+#[derive(Debug)]
+pub struct Client {
+    pub info: GetInfoResponse,
+    /// Give a clone to a generated client's `new`.
+    #[expect(dead_code, reason = "first used by F-007")]
+    pub channel: Channel,
+}
+
+/// Connects to the daemon and asks it who it is. Every command that needs the daemon starts
+/// here, so every one of them warns when the versions differ (DMN-61).
+///
+/// `chosen` is the socket the person named. Without one, it is this machine's own.
+pub async fn connect(output: &Output, chosen: Option<&Path>) -> Result<Client, Failure> {
+    let socket = Socket::resolve(chosen)?;
+    let reason = if socket.chosen {
+        "as `--socket` or `FARTLEK_SOCKET` says"
+    } else {
+        "where this machine's daemon listens"
+    };
+    output.detail(&format!(
+        "Connecting to the daemon at {}, {reason}.",
+        socket.path.display()
+    ));
+
+    let client = match tokio::time::timeout(PATIENCE, greet(&socket.path)).await {
+        Ok(Ok(client)) => client,
+        Ok(Err(problem)) => {
+            let case = case_for(problem, socket.chosen, installed());
+            return Err(unreachable(&case, &socket.path, OperatingSystem::CURRENT));
+        }
+        Err(_) => {
+            let why = format!("it did not answer within {} seconds", PATIENCE.as_secs());
+            let case = Case::Other(why);
+            return Err(unreachable(&case, &socket.path, OperatingSystem::CURRENT));
+        }
+    };
+
+    let version = &client.info.version;
+    output.detail(&format!("The daemon answered. Its version is {version}."));
+    if version != CLIENT_VERSION {
+        output.warn(&format!(
+            "This is fartlek {CLIENT_VERSION}, but the daemon is {version}. \
+             Run `sudo fartlek daemon restart` to bring the daemon up to date."
+        ));
+    }
+    Ok(client)
+}
+
+struct Socket {
+    path: PathBuf,
+    chosen: bool,
+}
+
+impl Socket {
+    fn resolve(chosen: Option<&Path>) -> Result<Self, Failure> {
+        if let Some(path) = chosen {
+            return Ok(Self {
+                path: path.to_owned(),
+                chosen: true,
+            });
+        }
+        match fartlek_platform::native().layout.paths() {
+            Ok(paths) => Ok(Self {
+                path: paths.socket,
+                chosen: false,
+            }),
+            Err(error) => Err(Failure {
+                exit: Exit::DaemonUnreachable,
+                what: "reach the daemon".to_owned(),
+                why: format!("its socket is not known: {}", sentence_part(&error)),
+                next: "Name the daemon's socket with `--socket <path>`.".to_owned(),
+            }),
+        }
+    }
+}
+
+/// An error's text without its full stop, to go inside a sentence.
+fn sentence_part(error: &impl ToString) -> String {
+    error.to_string().trim_end_matches('.').to_owned()
+}
+
+/// What went wrong before the daemon said who it is.
+enum Problem {
+    Connecting(std::io::Error),
+    Asking(tonic::Status),
+}
+
+async fn greet(socket: &Path) -> Result<Client, Problem> {
+    let channel = fartlek_api::connect(socket)
+        .await
+        .map_err(|error| Problem::Connecting(error.source))?;
+    let info = DaemonServiceClient::new(channel.clone())
+        .get_info(GetInfoRequest {})
+        .await
+        .map_err(Problem::Asking)?
+        .into_inner();
+    Ok(Client { info, channel })
+}
+
+/// Whether the operating system has the daemon as a service.
+#[derive(Clone, Copy, Debug)]
+enum Installed {
+    #[cfg_attr(not(test), expect(dead_code, reason = "F-021a finds this out"))]
+    Yes,
+    #[cfg_attr(not(test), expect(dead_code, reason = "F-021a finds this out"))]
+    No,
+    Unknown,
+}
+
+/// F-021a asks the platform here. Until then nothing can tell.
+fn installed() -> Installed {
+    Installed::Unknown
+}
+
+/// Why the daemon cannot be reached.
+#[derive(Debug, PartialEq, Eq)]
+enum Case {
+    NotInstalled,
+    NotRunning,
+    /// There is no socket, and nothing can say whether the daemon was ever installed.
+    NotRunningMaybeNotInstalled,
+    /// Nothing answers on the socket the person named, which is not the service's.
+    NothingAtChosenSocket,
+    RefusesThisUser,
+    /// Completes "because …".
+    Other(String),
+}
+
+fn case_for(problem: Problem, chosen: bool, installed: Installed) -> Case {
+    let error = match problem {
+        Problem::Asking(status) if status.code() == Code::PermissionDenied => {
+            return Case::RefusesThisUser;
+        }
+        Problem::Asking(status) => {
+            let code = status.code();
+            return Case::Other(format!("it answered with an error: {code}"));
+        }
+        Problem::Connecting(error) => error,
+    };
+    match (error.kind(), installed) {
+        (ErrorKind::PermissionDenied, _) => Case::RefusesThisUser,
+        (ErrorKind::NotFound | ErrorKind::ConnectionRefused, _) if chosen => {
+            Case::NothingAtChosenSocket
+        }
+        (ErrorKind::NotFound | ErrorKind::ConnectionRefused, Installed::No) => Case::NotInstalled,
+        (ErrorKind::NotFound, Installed::Unknown) => Case::NotRunningMaybeNotInstalled,
+        // A socket that nobody listens on was left by a daemon that died.
+        (ErrorKind::NotFound | ErrorKind::ConnectionRefused, _) => Case::NotRunning,
+        _ => Case::Other(format!("connecting to it failed: {error}")),
+    }
+}
+
+fn unreachable(case: &Case, socket: &Path, system: OperatingSystem) -> Failure {
+    let socket = socket.display();
+    let (why, next) = match case {
+        Case::NotInstalled => (
+            "it is not installed".to_owned(),
+            "Install it with `sudo fartlek daemon install`.".to_owned(),
+        ),
+        Case::NotRunning => (
+            format!("it is not running: nothing answers at {socket}"),
+            "Start it with `sudo fartlek daemon restart`.".to_owned(),
+        ),
+        Case::NotRunningMaybeNotInstalled => (
+            format!("it is not running: there is no socket at {socket}"),
+            "Start it with `sudo fartlek daemon restart`, or, if it was never installed, \
+             install it with `sudo fartlek daemon install`."
+                .to_owned(),
+        ),
+        Case::NothingAtChosenSocket => (
+            format!("it is not running: nothing answers at {socket}"),
+            "That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to \
+             reach this machine's own daemon, or start a pretend one with \
+             `fartlek daemon run --simulate --dir <directory>`."
+                .to_owned(),
+        ),
+        Case::RefusesThisUser => (
+            format!(
+                "it refused this user: only root and members of the `{}` group may use it",
+                system.control_group()
+            ),
+            format!(
+                "Run the command again with `sudo`, or join the group with `{}` and sign in \
+                 again.",
+                system.join_control_group()
+            ),
+        ),
+        Case::Other(why) => (
+            why.clone(),
+            format!(
+                "Check that {socket} is the daemon's socket. If it is, run \
+                 `sudo fartlek daemon restart`."
+            ),
+        ),
+    };
+    Failure {
+        exit: Exit::DaemonUnreachable,
+        what: "reach the daemon".to_owned(),
+        why,
+        next,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn connecting(kind: ErrorKind) -> Problem {
+        Problem::Connecting(kind.into())
+    }
+
+    #[test]
+    fn cli_13_each_case_is_told_apart() {
+        use ErrorKind::{ConnectionRefused, NotFound, PermissionDenied};
+        let service = |kind, installed| case_for(connecting(kind), false, installed);
+
+        for kind in [NotFound, ConnectionRefused] {
+            assert_eq!(service(kind, Installed::No), Case::NotInstalled);
+            assert_eq!(service(kind, Installed::Yes), Case::NotRunning);
+            for installed in [Installed::Yes, Installed::No, Installed::Unknown] {
+                let case = case_for(connecting(kind), true, installed);
+                assert_eq!(case, Case::NothingAtChosenSocket);
+            }
+        }
+        assert_eq!(
+            service(NotFound, Installed::Unknown),
+            Case::NotRunningMaybeNotInstalled
+        );
+        assert_eq!(
+            service(ConnectionRefused, Installed::Unknown),
+            Case::NotRunning
+        );
+        for chosen in [true, false] {
+            let refused = connecting(PermissionDenied);
+            let case = case_for(refused, chosen, Installed::Yes);
+            assert_eq!(case, Case::RefusesThisUser);
+            let refused = Problem::Asking(tonic::Status::permission_denied(""));
+            let case = case_for(refused, chosen, Installed::Yes);
+            assert_eq!(case, Case::RefusesThisUser);
+        }
+    }
+
+    #[test]
+    fn cli_13_each_case_says_what_to_run() {
+        let cases = [
+            Case::NotInstalled,
+            Case::NotRunning,
+            Case::NotRunningMaybeNotInstalled,
+            Case::NothingAtChosenSocket,
+            Case::RefusesThisUser,
+            Case::Other("it did not answer".to_owned()),
+        ];
+        let mut page = String::new();
+        for system in [OperatingSystem::MacOs, OperatingSystem::Linux] {
+            for case in &cases {
+                let failure = unreachable(case, Path::new("/path/to/daemon.sock"), system);
+                assert_eq!(failure.exit, Exit::DaemonUnreachable);
+                let Failure { why, next, .. } = failure;
+                page += &format!("{system:?}, {case:?}\n  because {why}.\n  {next}\n\n");
+            }
+        }
+        insta::assert_snapshot!(page);
+    }
+}

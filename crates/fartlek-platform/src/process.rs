@@ -14,6 +14,22 @@ impl OperatingSystem {
     } else {
         Self::Linux
     };
+
+    /// The name of the group whose members may use the daemon (DMN-21).
+    pub const fn control_group(self) -> &'static str {
+        match self {
+            Self::MacOs => "admin",
+            Self::Linux => "fartlek",
+        }
+    }
+
+    /// The command that puts the person who runs it in the control group.
+    pub const fn join_control_group(self) -> &'static str {
+        match self {
+            Self::MacOs => "sudo dseditgroup -o edit -a $USER -t user admin",
+            Self::Linux => "sudo usermod -aG fartlek $USER",
+        }
+    }
 }
 
 /// The user and group whose rights a process has.

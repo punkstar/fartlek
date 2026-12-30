@@ -12,13 +12,25 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+anstyle.workspace = true
 clap.workspace = true
+clap_complete.workspace = true
+fartlek-api = { path = "../fartlek-api" }
 fartlek-daemon = { path = "../fartlek-daemon" }
+fartlek-platform = { path = "../fartlek-platform" }
+rustix = { workspace = true, features = ["termios"] }
+serde.workspace = true
+serde_json.workspace = true
+strsim.workspace = true
+supports-hyperlinks.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+tonic.workspace = true
+unicode-width.workspace = true
 
 [dev-dependencies]
-fartlek-api = { path = "../fartlek-api" }
-rustix = { workspace = true, features = ["process"] }
-serde_json.workspace = true
+insta.workspace = true
+rustix = { workspace = true, features = ["fs", "process", "pty"] }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
-tonic.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
+tokio-stream = { workspace = true, features = ["net"] }
+tonic = { workspace = true, features = ["router", "server"] }

@@ -1,0 +1,13 @@
+# Clippy reads this file instead of the one at the top of the repository, so what that one
+# says is repeated here.
+allow-unwrap-in-tests = true
+
+# Everything is printed by `output.rs`, and a command fails only by returning a `Failure`.
+disallowed-methods = [
+    { path = "std::io::stdout", reason = "print through `Output`" },
+    { path = "std::io::stderr", reason = "print through `Output`" },
+    { path = "std::process::exit", reason = "return a `Failure`" },
+    { path = "clap::Parser::parse", reason = "it prints and exits by itself; use `try_parse_from`" },
+    { path = "clap::error::Error::exit", reason = "give the error to `Output::usage`" },
+    { path = "clap::error::Error::print", reason = "give the error to `Output::usage`" },
+]

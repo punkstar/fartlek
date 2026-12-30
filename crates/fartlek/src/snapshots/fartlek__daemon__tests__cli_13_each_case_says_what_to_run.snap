@@ -1,0 +1,51 @@
+---
+source: crates/fartlek/src/daemon.rs
+expression: page
+---
+MacOs, NotInstalled
+  because it is not installed.
+  Install it with `sudo fartlek daemon install`.
+
+MacOs, NotRunning
+  because it is not running: nothing answers at /path/to/daemon.sock.
+  Start it with `sudo fartlek daemon restart`.
+
+MacOs, NotRunningMaybeNotInstalled
+  because it is not running: there is no socket at /path/to/daemon.sock.
+  Start it with `sudo fartlek daemon restart`, or, if it was never installed, install it with `sudo fartlek daemon install`.
+
+MacOs, NothingAtChosenSocket
+  because it is not running: nothing answers at /path/to/daemon.sock.
+  That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate --dir <directory>`.
+
+MacOs, RefusesThisUser
+  because it refused this user: only root and members of the `admin` group may use it.
+  Run the command again with `sudo`, or join the group with `sudo dseditgroup -o edit -a $USER -t user admin` and sign in again.
+
+MacOs, Other("it did not answer")
+  because it did not answer.
+  Check that /path/to/daemon.sock is the daemon's socket. If it is, run `sudo fartlek daemon restart`.
+
+Linux, NotInstalled
+  because it is not installed.
+  Install it with `sudo fartlek daemon install`.
+
+Linux, NotRunning
+  because it is not running: nothing answers at /path/to/daemon.sock.
+  Start it with `sudo fartlek daemon restart`.
+
+Linux, NotRunningMaybeNotInstalled
+  because it is not running: there is no socket at /path/to/daemon.sock.
+  Start it with `sudo fartlek daemon restart`, or, if it was never installed, install it with `sudo fartlek daemon install`.
+
+Linux, NothingAtChosenSocket
+  because it is not running: nothing answers at /path/to/daemon.sock.
+  That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate --dir <directory>`.
+
+Linux, RefusesThisUser
+  because it refused this user: only root and members of the `fartlek` group may use it.
+  Run the command again with `sudo`, or join the group with `sudo usermod -aG fartlek $USER` and sign in again.
+
+Linux, Other("it did not answer")
+  because it did not answer.
+  Check that /path/to/daemon.sock is the daemon's socket. If it is, run `sudo fartlek daemon restart`.
