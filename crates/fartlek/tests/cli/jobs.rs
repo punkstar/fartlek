@@ -1,7 +1,11 @@
 //! `fartlek jobs`, on the history of a new pretend machine and on what real processes print.
 
+use std::str::FromStr;
+use std::time::SystemTime;
+
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use insta::assert_snapshot;
+use prost_types::Timestamp;
 use rustix::process::Signal;
 use serde_json::{Value, json};
 
@@ -102,7 +106,12 @@ async fn run_80_run_84_the_history_is_what_the_runner_said() {
         (&json!("test"), &json!("build"))
     );
     assert_eq!(build["result"], "failed");
-    let time = |job: &Value, field: &str| job[field].as_str().expect("a time").to_owned();
+    // Not as text: a time in whole seconds is written without a fraction, and sorts wrongly.
+    let time = |job: &Value, field: &str| {
+        let time = job[field].as_str().expect("a time");
+        let time = Timestamp::from_str(time).expect("a time");
+        SystemTime::try_from(time).expect("a time")
+    };
     assert!(time(build, "started_at") <= time(build, "ended_at"));
     assert!(time(build, "ended_at") <= time(test, "started_at"));
 }
