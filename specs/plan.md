@@ -812,7 +812,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-051, F-040, F-014. **Verify:** anywhere.
 - **Done when:** every error in CFG-6's form has a snapshot test; each row of the table in
   CFG-22 has a test; planning is pure and lives in `fartlek-core`.
-- **PR:** #109
+- **PR:** #109, #113
 
 ### F-054 The file: applying and exporting
 - **Rules:** CFG-30 to CFG-35, CFG-40, CFG-41.

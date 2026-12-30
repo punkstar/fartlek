@@ -1,11 +1,17 @@
-//! `fartlek.toml`: what it may say (CFG-1 to CFG-7).
+//! `fartlek.toml`: what it may say (CFG-1 to CFG-7), and what has to change to make a machine as it says
+//! (CFG-20 to CFG-23).
 //!
 //! Text goes in and a [`File`] comes out, or everything that is wrong with the text at once. Whoever
 //! calls this has read the file, and shows what is wrong with it.
 
+mod plan;
 mod problem;
 mod read;
 
+pub use plan::{
+    AccountState, Change, Condition, Impossible, Kind, KnownAccount, KnownRunner, LeftAlone,
+    Machine, NoPlan, Plan, RunnerChange, Thing, Unusable,
+};
 pub use problem::{Problem, Refused};
 
 use std::ops::Range;
