@@ -1,0 +1,103 @@
+---
+source: crates/fartlek-tui/src/tests/runner.rs
+expression: "both(|screen| open(screen, vec![failed()]))"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│ api  ✗ failed                                                                  │
+│                                                                                │
+│ ✗ api has failed, because GitHub does not know its registration any more.      │
+│   To register it again, run `fartlek repair api`.                              │
+│                                                                                │
+│ State       ✗ failed for 3h                                                    │
+│ Target      acme/api                                                           │
+│ On GitHub   https://github.com/acme/api                                        │
+│ Account     ci (existing)                                                      │
+│ Should be   running                                                            │
+│ Registered  once                                                               │
+│ Mark        fartlek-0123456789abcdef                                           │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ j down · k up · ? help · q quit                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹api›  red ‹  ✗ failed›
+ 5  red ‹✗›
+ 6  bold ‹`fartlek repair api`›
+ 8  dim ‹State       ›  red ‹✗ failed›
+ 9  dim ‹Target      ›
+10  dim ‹On GitHub   ›
+11  dim ‹Account     ›
+12  dim ‹Should be   ›
+13  dim ‹Registered  ›
+14  dim ‹Mark        ›
+22  dim ‹─…›
+24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ api  ✗ failed                                                                                                          │
+│                                                                                                                        │
+│ ✗ api has failed, because GitHub does not know its registration any more.                                              │
+│   To register it again, run `fartlek repair api`.                                                                      │
+│                                                                                                                        │
+│ State       ✗ failed for 3h                                                                                            │
+│ Target      acme/api                                                                                                   │
+│ On GitHub   https://github.com/acme/api                                                                                │
+│ Account     ci (existing)                                                                                              │
+│ Should be   running                                                                                                    │
+│ Registered  once                                                                                                       │
+│ Mark        fartlek-0123456789abcdef                                                                                   │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                        j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹api›  red ‹  ✗ failed›
+ 5  red ‹✗›
+ 6  bold ‹`fartlek repair api`›
+ 8  dim ‹State       ›  red ‹✗ failed›
+ 9  dim ‹Target      ›
+10  dim ‹On GitHub   ›
+11  dim ‹Account     ›
+12  dim ‹Should be   ›
+13  dim ‹Registered  ›
+14  dim ‹Mark        ›
+39  dim ‹─…›
+40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

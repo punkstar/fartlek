@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use fartlek_api::accounts::v1::Account;
 use fartlek_api::daemon::v1::watch_response::Event;
 use fartlek_api::daemon::v1::{GetInfoResponse, WatchResponse};
 use fartlek_api::runners::v1::Runner;
@@ -47,6 +48,7 @@ pub enum SignIn {
 pub struct Known {
     pub storage: Option<Storage>,
     pub runners: BTreeMap<String, Runner>,
+    pub accounts: BTreeMap<String, Account>,
 }
 
 pub struct Machine {
@@ -79,6 +81,11 @@ impl Machine {
     /// Whether the daemon answers, also if it has not said yet how everything is.
     pub fn is_there(&self) -> bool {
         self.incoming.is_some() || self.link == Link::Up
+    }
+
+    /// Whether what is known is how things are now, or were a moment ago.
+    pub fn knows(&self) -> bool {
+        matches!(self.link, Link::Up | Link::CatchingUp)
     }
 
     pub fn reached(&mut self, info: GetInfoResponse, update: Option<String>) {
@@ -133,12 +140,14 @@ impl Known {
             Event::DeletedRunner(name) => {
                 self.runners.remove(&name);
             }
+            Event::Account(account) => {
+                self.accounts.insert(account.name.clone(), account);
+            }
+            Event::DeletedAccount(name) => {
+                self.accounts.remove(&name);
+            }
             Event::Storage(storage) => self.storage = Some(storage),
-            Event::Operation(_)
-            | Event::DeletedOperationId(_)
-            | Event::Account(_)
-            | Event::DeletedAccount(_)
-            | Event::SnapshotComplete(_) => {}
+            Event::Operation(_) | Event::DeletedOperationId(_) | Event::SnapshotComplete(_) => {}
         }
     }
 }

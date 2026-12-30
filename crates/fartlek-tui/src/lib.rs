@@ -12,6 +12,7 @@
 
 mod adding;
 mod app;
+mod away;
 mod dashboard;
 mod footer;
 mod header;
@@ -23,6 +24,8 @@ mod outside;
 mod prose;
 mod run;
 mod runner;
+mod runner_view;
+mod scroll;
 mod table;
 mod terminal;
 #[cfg(test)]

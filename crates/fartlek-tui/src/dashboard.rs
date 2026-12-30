@@ -11,11 +11,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::adding::Adding;
+use crate::away;
 use crate::keys::{Binding, Key, Shown, action, shown};
 use crate::list::{Order, Place, rows};
-use crate::machine::{Link, Machine, Trouble};
-use crate::prose::{count, prose};
+use crate::machine::Link;
+use crate::prose::count;
 use crate::runner::Row;
+use crate::runner_view::RunnerView;
 use crate::table::{Mark, Table, shorten};
 use crate::theme;
 use crate::view::{Context, Next, View, page_in};
@@ -44,6 +46,7 @@ enum Action {
     Up,
     First,
     Last,
+    Open,
     Add,
     Select,
     Filter,
@@ -92,6 +95,13 @@ const TYPING_KEYS: &[Binding<Typing>] = &[
 
 /// The most important first: in a narrow window the last hints go first.
 const KEYS: &[Binding<Action>] = &[
+    Binding {
+        on: &[Key::of(KeyCode::Enter)],
+        action: Action::Open,
+        shown: "Enter",
+        hint: "Enter open",
+        help: "show everything about the runner",
+    },
     Binding {
         on: &[Key::char('a')],
         action: Action::Add,
@@ -197,14 +207,20 @@ impl Dashboard {
         }
     }
 
+    /// The current runner, if it is among these.
+    fn current(&self, rows: &[Row]) -> Option<String> {
+        let current = self.place.current();
+        let current = current.filter(|name| rows.iter().any(|row| row.name == **name));
+        current.map(str::to_owned)
+    }
+
     /// Selects the current runner, or takes it out, and goes on to the next.
     fn select(&mut self, rows: &[Row]) {
-        let current = self.place.current();
-        let Some(name) = current.filter(|name| rows.iter().any(|row| row.name == **name)) else {
+        let Some(name) = self.current(rows) else {
             return;
         };
-        if !self.selected.remove(name) {
-            self.selected.insert(name.to_owned());
+        if !self.selected.remove(&name) {
+            self.selected.insert(name);
         }
         self.place.go_by(1, rows);
     }
@@ -265,6 +281,11 @@ impl View for Dashboard {
             Action::Select => self.select(&rows),
             Action::Filter => self.filter.is_typed = true,
             Action::Order => self.order = self.order.next(),
+            Action::Open => {
+                if let Some(name) = self.current(&rows) {
+                    return Next::Open(Box::new(RunnerView::new(name)));
+                }
+            }
             Action::Add => return Next::Open(Box::new(Adding)),
         }
         Next::Stay
@@ -348,10 +369,8 @@ impl View for Dashboard {
 
     fn draw(&self, cx: Context, frame: &mut Buffer) {
         let page = page_in(cx.body);
-        match &cx.machine.link {
-            Link::Connecting => return connecting(cx).render(page, frame),
-            Link::Down(trouble) => return cannot_reach(trouble, cx.machine).render(page, frame),
-            Link::Up | Link::CatchingUp => {}
+        if away::draw(cx, page, frame) {
+            return;
         }
         if cx.machine.known.runners.is_empty() {
             return no_runners().render(page, frame);
@@ -381,19 +400,6 @@ impl View for Dashboard {
     }
 }
 
-fn connecting(cx: Context) -> Paragraph<'static> {
-    // Somebody answered before.
-    let again = if cx.machine.info.is_some() {
-        " again"
-    } else {
-        ""
-    };
-    Paragraph::new(Line::from(vec![
-        Span::styled(theme::spinner(cx.now), theme::WORKING),
-        Span::raw(format!(" Connecting to the daemon{again}…")),
-    ]))
-}
-
 /// What Fartlek is, and how to begin (TUI-24).
 fn no_runners() -> Paragraph<'static> {
     let page = vec![
@@ -408,27 +414,5 @@ fn no_runners() -> Paragraph<'static> {
             Span::raw(" to add the first runner."),
         ]),
     ];
-    Paragraph::new(page).wrap(Wrap { trim: false })
-}
-
-/// Says why the daemon cannot be reached, and what to do (TUI-25). It is the CLI's own message.
-fn cannot_reach<'a>(trouble: &'a Trouble, machine: &Machine) -> Paragraph<'a> {
-    let Trouble { what, why, next } = trouble;
-    let mut page = vec![
-        Line::from(vec![
-            Span::styled(theme::NEEDS_SOMEONE_SYMBOL, theme::NEEDS_SOMEONE),
-            Span::raw(format!(" Could not {what}, because {why}.")),
-        ]),
-        Line::default(),
-        prose(next),
-        Line::default(),
-    ];
-    if machine.info.is_some() {
-        page.push(Line::raw("The runners go on without the daemon."));
-    }
-    page.push(Line::styled(
-        "This screen connects by itself as soon as the daemon answers.",
-        theme::QUIET,
-    ));
     Paragraph::new(page).wrap(Wrap { trim: false })
 }

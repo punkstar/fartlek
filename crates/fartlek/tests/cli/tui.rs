@@ -128,3 +128,37 @@ fn without_a_keyboard_it_prints_the_help() {
     let shown = fartlek(&[]).stdout_on_terminal(80).run();
     assert!(shown.stdout.contains("Usage:"), "{shown}");
 }
+
+/// Everything that `fartlek status <name>` prints is in the overview.
+#[test]
+fn tui_30_the_overview_shows_what_status_shows() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    // One that has failed, which is the first in the list, and one that is well.
+    for (name, open) in [("api", "\r"), ("ios-app-2", "/ios-app-2\r\r")] {
+        let status = daemon.run(&["status", name]);
+        assert_eq!(status.code, 0, "{status}");
+        let window = Window::open(daemon.command(&[]));
+        window.resize(120, 40);
+        window.wait_for("6 runners");
+        window.type_in(open);
+        window.wait_for("Should be");
+        let shown = words(&window.text());
+        for line in status.stdout.lines() {
+            let line = words(line);
+            // The name stands alone at the top, and time goes on.
+            let line = match line.split_once(' ') {
+                Some(("Name", name)) => name,
+                Some(("State", state)) => state.split(" for ").next().unwrap_or(state),
+                _ => &line,
+            };
+            assert!(shown.contains(line), "no {line:?}:\n{}", window.text());
+        }
+        window.type_in("q");
+        window.finish();
+    }
+}
+
+/// The text with one space between two words, however it was laid out.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
