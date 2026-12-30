@@ -52,9 +52,10 @@ impl Report<6> for Listing {
 
 pub async fn run(output: &Output, socket: Option<&Path>, args: &LsArgs) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
-    let runners = runners::list(&client).await?;
+    let mut runners = runners::list(&client).await?;
     runners::warn_if_crowded(output, &client, &runners);
-    accounts::warn_of_runners(output, &client, &runners).await?;
+    let accounts = accounts::of_runners(&client, &mut runners).await?;
+    accounts::warn_of_runners(output, &accounts, &runners);
     let listing = Listing { runners };
     if listing.runners.is_empty() {
         return output.outcome(&args.result, &listing, NO_RUNNERS);

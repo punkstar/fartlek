@@ -9,11 +9,13 @@ pub mod package;
 pub mod pretend;
 pub mod runner;
 mod secret;
+mod size;
 mod target;
 mod token;
 
 pub use duration::{exact_duration, parse_duration, short_duration};
 pub use invalid::Invalid;
 pub use secret::Secret;
+pub use size::short_size;
 pub use target::{Host, Organisation, Repository, Target};
 pub use token::{NotAToken, looks_like_token, parse_token};

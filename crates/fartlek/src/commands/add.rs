@@ -247,8 +247,7 @@ async fn account(
             exit: Exit::NoSuchThing,
             what: what.to_owned(),
             why: "this machine has no account for its jobs to run as".to_owned(),
-            next: "Make a user one with `fartlek account adopt <name> --user <user>`, then run \
-                   the command again."
+            next: "Create one with `fartlek account create <name>`, then run the command again."
                 .to_owned(),
         }),
         (Some(_), Some(_)) => Err(Failure {

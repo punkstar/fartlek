@@ -37,6 +37,8 @@ pub struct Entry {
     /// The target's page on GitHub.
     pub url: Option<String>,
     pub account: String,
+    /// `existing` or `managed`. `null` if that is not known.
+    pub account_kind: Option<&'static str>,
     /// `null` for the organisation's default group, and for a repository.
     pub group: Option<String>,
     /// `null` if it was made alone.
@@ -166,6 +168,7 @@ impl Entry {
             target,
             target_kind,
             account: identity.account,
+            account_kind: None,
             group: some(identity.group),
             pool: some(identity.pool),
             run: word(settings.run().as_str_name(), "RUN_"),

@@ -1,0 +1,37 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: removed
+---
+$ fartlek account rm builds --dry-run
+exit code 0
+--- standard output
+This would delete the account `builds`:
+  - end whatever still runs as `_fartlek-builds`
+  - delete its home [DIR]/state/data/homes/builds, with 3.0 MB in it
+  - delete the user `_fartlek-builds`
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek account rm builds
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not delete the account `builds`, because that needs a yes, and there is nobody at a terminal to ask.
+  Pass `--yes` to go ahead, or `--dry-run` to see what it would do.
+
+$ fartlek account rm builds --yes
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+3          succeeded  delete the account builds
+--- standard error
+Operation 3: delete the account builds
+  ✓ Delete its home
+  ✓ Delete the user _fartlek-builds
+  ✓ Forget it
+
+$ fartlek account ls
+exit code 0
+--- standard output
+This machine has no accounts yet. Create one with `fartlek account create <name>`, or make a user that exists one with `fartlek account adopt <name> --user <user>`.
+--- standard error: nothing

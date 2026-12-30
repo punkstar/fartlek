@@ -7,4 +7,4 @@ exit code 6
 --- standard output: nothing
 --- standard error
 error: Could not add a runner for pretend-person/app, because this machine has no account for its jobs to run as.
-  Make a user one with `fartlek account adopt <name> --user <user>`, then run the command again.
+  Create one with `fartlek account create <name>`, then run the command again.
