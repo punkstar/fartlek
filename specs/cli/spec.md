@@ -54,8 +54,9 @@ has to be pleasant for a person and dependable for a script at the same time.
   failed, and with 1 when all of them did, whatever code each would have ended with by
   itself. That holds once the command has begun to act. A name that does not exist ends
   it with 6 before anything is done. A command that looks at every runner before it
-  acts, as `rm` and `repair` do, ends with the code of the first that cannot be done,
-  and has then done nothing to any of them.
+  acts, as `rm`, `repair` and `label` do, ends with the code of the first that cannot be
+  done, and has then done nothing to any of them. `env` is not one of these: it changes
+  each runner by itself.
 
 - **CLI-13** When the daemon cannot be reached, the message says whether it is not
   installed, not running, or refusing this user, and gives the command for each case.
@@ -75,14 +76,33 @@ has to be pleasant for a person and dependable for a script at the same time.
   ask. It stops with exit code 7 and says to pass `--yes`.
 - **CLI-22** `--dry-run` is accepted by every command that changes something, and shows
   what it would do without doing it. Signing in and out are among them.
+  A dry run asks the daemon what it would refuse, so that it finds what the real command
+  would find: a name that is taken or does not exist, a directory, an account, the storage
+  root, another operation on the same runner. What only GitHub knows, the client finds out
+  as it does for the real command. A token given to a dry run is not used.
 
 ### Names
 
 - **CLI-30** Where a command takes a runner name, it takes several, and `--all`. A name
   may be a pool's name, which stands for every runner in the pool.
+  `--all` together with names is refused, because it would be unclear what was meant. On
+  a machine without runners `--all` succeeds and says that there is nothing to do, so that
+  the steps of CLI-55 can be run again. With `--all` or a pool's name, a runner that the
+  command has nothing to do for is left alone, and that is no failure: `repair` leaves
+  alone a runner that nothing is wrong with, and `stop` one that has failed, because
+  nothing of it runs. `--verbose` says which were left alone and why. A runner that is
+  named itself is refused as before. What cannot be done to a runner that the command was
+  meant for is still a failure: `start --all` with a failed runner ends with 5 (CLI-15).
 - **CLI-31** Shell completion completes commands, flags, runner names, account names and
   targets. Names come from the daemon at the moment of completion. Completion never
   prints an error and never takes more than half a second.
+  A pool's name is completed wherever a runner's is. Targets are the ones that runners on
+  this machine have: GitHub is not asked. The daemon gets 300 ms to answer, and without
+  an answer there are no names. An operation's id is not completed. The script asks
+  `fartlek` itself for the words each time, and the library that makes it does not
+  promise that one version's script works with another's. So `fartlek completions --help`
+  says to have the shell read the script at each start, and a package that installs the
+  script as a file makes it from the version it installs (REL-12).
 
 ### Waiting
 
@@ -95,6 +115,10 @@ has to be pleasant for a person and dependable for a script at the same time.
 - **CLI-43** `fartlek follow <operation>` follows an operation that is already running,
   by its id, or shows how a finished one ended. It exits with the operation's result.
 - **CLI-42** Listing commands accept `--watch`, which redraws as things change.
+  They are `ls`, `account ls` and `jobs`. `--watch` does not go with `--json`, which is
+  one document (CLI-2), and with `--quiet` there is nothing to watch. On a terminal a list
+  longer than the window is cut at the end and says how many lines are missing. Away from
+  a terminal each new list is printed below the last.
 
 ## Commands
 
@@ -103,7 +127,7 @@ terminal, it prints help.
 
 | Command | What it does |
 |---|---|
-| `fartlek setup` | First-run guide: installs the daemon, chooses storage, makes an account, checks sign-in, offers to add a runner |
+| `fartlek setup` | First-run guide: installs the daemon, chooses storage, makes an account, checks sign-in, offers to add a runner. `--yes`, `--runner <target>`, `--no-runner` |
 | `fartlek add <target>` | Adds runners for a repository or organisation. `--name`, `--account`, `--labels`, `--count`, `--group`, `--env`, `--replace`, `--stopped` |
 | `fartlek ls` | Lists runners: state, name, target, account, current job, time in state |
 | `fartlek status [name…]` | One runner in detail, or a summary of the machine |
@@ -112,19 +136,19 @@ terminal, it prints help.
 | `fartlek restart <name…>` | Stops, then starts |
 | `fartlek rm <name…>` | Removes runners from this machine and from GitHub. `--now`, `--local`, and `--leave-data` when the storage root is lost (STO-26) |
 | `fartlek repair <name…>` | Registers a runner again when its registration was lost. `--replace`, `--now` |
-| `fartlek label <name…>` | Sets a runner's labels |
+| `fartlek label <name…>` | Sets runners' labels. `--labels` replaces all of them and `--clear` takes all away; one of the two is required |
 | `fartlek env <name…>` | Shows a runner's extra environment variables, or changes them. `KEY=VALUE…`, `--unset KEY`, `--clear`. Says that a change applies at the next start, and names the command that restarts |
-| `fartlek logs <name>` | Prints a runner's log. `--follow`, `--since`, `--lines` |
+| `fartlek logs <name…>` | Prints runners' logs. `--follow`, `--since`, `--lines`. With several runners each line begins with its runner's name |
 | `fartlek follow <operation>` | Follows an operation that is running, or shows how it ended |
 | `fartlek jobs [name…]` | Job history. `--since`, `--result` |
 | `fartlek open <name>` | Opens the runner's page on GitHub in the browser |
-| `fartlek plan` | Shows what `apply` would change |
-| `fartlek apply` | Makes the machine match `fartlek.toml`. `--prune` |
+| `fartlek plan` | Shows what `apply` would change. `--file`, `--prune` |
+| `fartlek apply` | Makes the machine match `fartlek.toml`. `--file`, `--prune`, `--yes` |
 | `fartlek export` | Prints the machine's runners as `fartlek.toml` |
 | `fartlek account ls`, `create`, `adopt`, `rm`, `path` | Manages accounts. `create` and `adopt` take `--path`. `account path <name>` shows the `PATH` an account's runners start with, `account path <name> <path>` sets it, and `--default` goes back to the default. `rm` takes `--leave-data` when the storage root is lost (STO-26) |
 | `fartlek storage status`, `init` | Shows or chooses the storage root |
 | `fartlek auth status`, `login`, `logout` | Manages GitHub sign-in |
-| `fartlek doctor` | Checks the daemon, storage, accounts, sign-in and every runner, and says how to fix what it finds |
+| `fartlek doctor` | Checks the daemon, storage, accounts, sign-in and every runner, and says how to fix what it finds. `--simulate`, `--dir` |
 | `fartlek daemon install`, `uninstall`, `status`, `restart`, `run` | Manages the daemon itself. `run` takes `--simulate`, `--dir` and `--empty` (DMN-8, DMN-9) |
 | `fartlek completions <shell>` | Prints a completion script |
 | `fartlek version` | Versions of the client and the daemon |
@@ -146,13 +170,35 @@ terminal, it prints help.
   that is somebody trying things out who forgot the options.
 - **CLI-53** `fartlek doctor` exits 0 when everything is healthy, 5 when something needs
   attention, and prints each finding with the rule it comes from.
+  What could not be checked needs attention too: it is not known to be healthy. A runner
+  that has failed or is blocked is a finding. One that only waits for the storage root is
+  not one of its own, because the storage's finding says it (STO-30). Where Fartlek does
+  not know the system's layout, `doctor` stops with exit code 1 and says so. It takes
+  `--simulate --dir` as `daemon status` does (CLI-57), because it has to work without a
+  daemon. `fartlek status` without names says in one line how many findings there are and
+  names `doctor`; it does not list them. A runner that is blocked or has failed keeps its
+  own sentences in `status` and is not counted a second time.
 - **CLI-54** `fartlek setup` can be run again at any time. It skips what is already done
   and never undoes anything.
+  `--yes` takes what is proposed: the storage root as it is, and the account `ci`. What a
+  runner is for cannot be proposed, so with `--yes`, or without a terminal, it takes
+  `--runner <target>` or `--no-runner`, and without either it stops with exit code 7
+  before it begins. Storage is asked about only while it can still be chosen (STO-14).
+  The daemon counts as installed when it answers. One that is installed and does not run
+  is started, and one of another version is left alone, with DMN-61's warning. A runner
+  that failed and can be repaired is repaired, if there is no other: that is what an
+  interrupted `add` leaves. With `--json` it prints one document at the end, and none if
+  a step fails.
 - **CLI-56** With no daemon to ask, `fartlek version` still prints the client's version,
   then exits 3.
 - **CLI-55** `fartlek uninstall` does not exist in the MVP. Removing Fartlek is
   `fartlek rm --all`, `fartlek account rm` for each managed account, then
   `fartlek daemon uninstall`, and `doctor` confirms nothing is left.
+  `daemon uninstall` deletes the state directory when nothing is left in it (DMN-15). On a
+  machine without Fartlek, `doctor`'s first finding is that the daemon is not installed,
+  so it ends with 5, and it then says that nothing is left: no service, no program, no
+  user that Fartlek made and no directory. A machine that never had Fartlek looks the
+  same.
 
 ## Delights
 
@@ -162,10 +208,16 @@ Each is a work item of its own after the commands exist.
 In the MVP:
 
 - Steps of a long operation shown as a live checklist, with the time each took.
-- A summary line after anything that changed several runners: 3 added, 1 failed.
+- A summary line after anything that changed several runners: 3 added, 1 failed. It is
+  part of the result, on standard output, for people and not with `--json`. When all
+  failed there is none, and the error says so.
 - `fartlek ls` grouping runners by pool, with a one-line health summary above the table.
-- Durations and times written for people: "3 minutes ago", "for 2 hours".
-- `fartlek status` with nothing wrong printing one calm line, not a wall of green.
+- Durations and times written for people: "3 minutes ago", "for 2 hours". In a table's
+  `FOR` and `TOOK` columns they stay short, as `2h`, so that a narrow terminal does not
+  cut a job's name for them.
+- `fartlek status` with nothing wrong printing one calm line, not a wall of green. It says
+  "All is well." only when it said nothing else: no runner needs somebody, there is no
+  finding, nothing was left unchecked and no warning was given.
 
 After the MVP:
 
@@ -173,8 +225,3 @@ After the MVP:
 - A prompt segment and a status-bar snippet showing how many runners are busy.
 - `fartlek jobs --stats`: how long jobs take, how often they fail, by runner and by day.
 - Man pages.
-
-## To be checked
-
-- How each shell's completion calls back into `fartlek` for live names, and what the
-  completion library supports today.

@@ -20,6 +20,7 @@ decision by merging the pull request that adds it.
 | D-012 | The MVP is built as one stack, simulation first | Accepted 2026-12-29 |
 | D-013 | Only the client removes a registration | Proposed 2026-12-30 |
 | D-014 | The daemon runs an installed copy of the program | Proposed 2026-12-30 |
+| D-015 | Tracks are built side by side and joined into one order | Proposed 2026-12-30 |
 
 "Accepted" decisions were made by Nick in conversation. "Proposed" decisions are the
 planner's and become accepted when the pull request that adds them merges. D-006 to D-011
@@ -240,3 +241,44 @@ Consequences:
   shows both, and `doctor` names the command.
 - Where the copy lives on macOS waits for spike S-2, which also decides whether it has to
   be inside an application bundle.
+
+## D-015 Tracks are built side by side and joined into one order
+
+From F-028 on, the stack was built as four tracks at the same time, each from `main`, by
+four implementers. Before they are merged they are put into one order, each track on top
+of the one before, by merging. The owner still merges one stack from the bottom (D-012).
+
+- One stack built one item at a time spent most of its time waiting: for a check, for a
+  merge, for the item below. Nick asked for the waiting to stop (2026-12-30).
+- The tracks were chosen so that their items do not need each other: what storage left
+  over and pools (F-028, F-051); labels, environment and the CLI's delights (F-052,
+  F-057); `doctor` and `setup` (F-055, F-056); the TUI (F-060 onwards).
+- They still change the same files: the list of commands, the help text, the output
+  code, generated code, the plan. So they do not merge in any order as they stand. That
+  was found by trying it, after the planner had said they would.
+
+How it works:
+
+- A track's pull requests are a stack of their own. Its bottom one is based on `main`.
+- A **join** puts a finished track on top of another. The lower track's top branch is
+  merged into the upper track's bottom branch. Conflicts are resolved so that both
+  tracks' behaviour survives. Generated files and snapshots are made again, not edited.
+  The check is run, and the merge is carried up branch by branch, with the check on each.
+  Nothing is rebased and nothing is force-pushed.
+- The order is: F-052 and F-057; then F-055 and F-056; then F-028 and F-051; then the
+  TUI as far as its logs (F-060 to F-063); then the first part of F-072; then F-053 and
+  F-054; then F-058, F-059 and F-068 to F-070; then the rest of F-072; then the rest of
+  the TUI. What came after the first four tracks was built in chains beside each other,
+  on top of F-051, and each chain is joined onto the one before it by its own
+  implementer. A pull request that must not be merged yet is a draft.
+- A track that is still being built when the track below it is joined merges its own
+  bottom branch again afterwards.
+
+Consequences:
+
+- A join is work of its own and can go wrong. Each one is described in the "Handoff" of
+  the top pull request of the track that was joined.
+- A rule that says "wherever", such as CLI-30, becomes true only at the join, so the join
+  has to finish it.
+- "Depends on" no longer names everything that must be below an item: F-054 needs F-052's
+  commands and does not list them. The planner checks this before an item starts.
