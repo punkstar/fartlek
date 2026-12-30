@@ -689,6 +689,7 @@ On the Mac mini, with an existing account and the default storage root:
   test; the layout matches the spec; the storage root's directories are made by this
   item's code and never by a package download, which makes `data` today (STO-21);
   `daemon uninstall` names the storage root that is in use when it says what it left.
+- **PR:** #64, #65, #66
 
 ### F-041 Availability
 - **Rules:** STO-20 to STO-25, RUN-36.
