@@ -118,6 +118,12 @@ impl Window {
         self.signal(Signal::CONT);
     }
 
+    /// For the experiment.
+    pub fn modes_after(mut self) -> String {
+        self.process.0.wait().expect("an exit");
+        modes(&self.theirs)
+    }
+
     /// Waits for the program's end, and makes sure that it left the terminal as it found it.
     pub fn finish(mut self) -> Left {
         let status = self.process.0.wait().expect("an exit");

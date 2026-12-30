@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 # `use-dev-tty` is about how it waits for the terminal: without it, a key that arrives together with a
 # change of the window's size is not seen until the next one. It reads standard input all the same.
-crossterm = { workspace = true, features = ["bracketed-paste", "events", "use-dev-tty"] }
+crossterm = { workspace = true, features = ["bracketed-paste", "events"] }
 fartlek-api = { path = "../fartlek-api" }
 fartlek-core = { path = "../fartlek-core" }
 futures-util.workspace = true
