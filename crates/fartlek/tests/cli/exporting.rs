@@ -4,8 +4,9 @@ use fartlek_api::simulation::v1::GithubFault;
 use insta::assert_snapshot;
 
 use crate::adding::REGISTER;
-use crate::config::run;
+use crate::config::{file, run, runner};
 use crate::harness::{Shown, SimulatedDaemon};
+use crate::storage::{mkdir, volume};
 
 const APP: &str = "pretend-person/app";
 
@@ -118,4 +119,23 @@ async fn cfg_40_a_runner_that_has_failed_is_exported_with_a_warning() {
         exported.stderr,
         "warning: The runner `web` has failed. Applying the file repairs it.\n"
     );
+}
+
+/// The storage root is the one that the machine has, also after a file chose it.
+#[tokio::test]
+async fn cfg_33_cfg_40_a_storage_root_that_was_chosen_is_exported() {
+    let daemon = SimulatedDaemon::start_with_account();
+    daemon.set_volume(volume(&daemon)).await;
+    let path = mkdir(&daemon, "Data/fartlek");
+    let line = format!("root = {path:?}");
+    let text = file(&format!(
+        "[storage]\n{line}\n{}",
+        runner("web", "run = \"stopped\"")
+    ));
+    let applied = run(&daemon, &text, &["apply", "--yes"]);
+    assert_eq!(applied.code, 0, "{applied}");
+    let exported = succeeds(&daemon, &["export"]).stdout;
+    assert!(exported.contains(&line), "{exported}");
+    assert_changes_nothing(&daemon, &exported);
+    assert_changes_nothing(&daemon, &text);
 }
