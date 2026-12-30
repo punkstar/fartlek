@@ -2,7 +2,7 @@ use std::path::Path;
 
 use fartlek_core::package::RunnerVersion;
 use fartlek_core::runner::{Mark, RunnerName};
-use fartlek_core::{Host, Repository, Secret};
+use fartlek_core::{Host, Organisation, Repository, Secret, Target};
 use reqwest::Method;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ pub struct Releases {
     wire: Wire,
 }
 
-/// An account on GitHub.
+/// An account on GitHub, a person's or an organisation's.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct User {
     #[serde(deserialize_with = "printable")]
@@ -133,31 +133,47 @@ impl GitHub {
         self.wire.list(&call, found).await
     }
 
-    /// Makes sure that the repository exists and that the token can manage its runners
-    /// (GH-11). Gives back the repository in GitHub's spelling, and under its new name if it
-    /// was renamed. Use that one from here on.
+    /// Makes sure that the target exists and that the token can manage its runners (GH-11). Gives back
+    /// the target in GitHub's spelling, and a repository that was renamed under its new name. Use that
+    /// one from here on.
     ///
     /// A fine-grained token that may see the runners but not change them gets through. There
     /// is no way to find out but to ask for a registration token, which comes next.
-    pub async fn check(&self, repository: &Repository) -> Result<Repository> {
-        let call = on(Method::GET, repository, "");
-        let answer: RepositoryAnswer = self.wire.ask(&call).await?;
-        let nonsense = Error::Nonsense("names a repository that cannot be one");
-        let found = answer.check().ok_or(nonsense)?;
-        let target = found.repository;
-        if !found.administrator {
-            return Err(Error::NotAdministrator { target });
-        }
+    pub async fn check(&self, target: &Target) -> Result<Target> {
+        let call = on(Method::GET, target, "");
+        let target = match target {
+            Target::Repository(_) => {
+                let answer: RepositoryAnswer = self.wire.ask(&call).await?;
+                let nonsense = Error::Nonsense("names a repository that cannot be one");
+                let found = answer.check().ok_or(nonsense)?;
+                let target = Target::from(found.repository);
+                if !found.administrator {
+                    return Err(Error::NotAdministrator { target });
+                }
+                target
+            }
+            Target::Organisation(_) => {
+                let answer: User = self.wire.ask(&call).await?;
+                let nonsense = |_| Error::Nonsense("names an organisation that cannot be one");
+                Organisation::parse(&answer.login).map_err(nonsense)?.into()
+            }
+        };
         let call = on(Method::GET, &target, "/actions/runners?per_page=1");
-        self.wire.ask::<RunnersAnswer>(&call).await?;
-        Ok(target)
+        match self.wire.ask::<RunnersAnswer>(&call).await {
+            Ok(_) => Ok(target),
+            // The organisation is there, so it is its runners that the token may not see.
+            Err(Error::NotFound { target, .. }) if matches!(target, Target::Organisation(_)) => {
+                Err(Error::NotAdministrator { target })
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// A new token that registers a runner. Ask for it right before it is used, and use it
     /// once (GH-23).
-    pub async fn registration_token(&self, repository: &Repository) -> Result<Secret> {
+    pub async fn registration_token(&self, target: &Target) -> Result<Secret> {
         let path = "/actions/runners/registration-token";
-        let call = on(Method::POST, repository, path);
+        let call = on(Method::POST, target, path);
         // It has no `Debug`, so the token cannot be shown before it is a `Secret`.
         #[derive(Deserialize)]
         struct TokenAnswer {
@@ -167,9 +183,9 @@ impl GitHub {
         Secret::new(answer.token).ok_or(Error::Nonsense("has no token in it"))
     }
 
-    /// The runners registered with this repository, on any machine.
-    pub async fn runners(&self, repository: &Repository) -> Result<Vec<Runner>> {
-        let call = on(Method::GET, repository, "/actions/runners?per_page=100");
+    /// The runners registered with this target, on any machine.
+    pub async fn runners(&self, target: &Target) -> Result<Vec<Runner>> {
+        let call = on(Method::GET, target, "/actions/runners?per_page=100");
         let runners = |page: RunnersAnswer| page.runners;
         self.wire.list(&call, runners).await
     }
@@ -178,13 +194,13 @@ impl GitHub {
     /// lists nothing.
     pub async fn registration(
         &self,
-        repository: &Repository,
+        target: &Target,
         name: &RunnerName,
         mark: &Mark,
     ) -> Result<Option<Listed>> {
         // A runner's name has nothing in it that would have to be escaped.
         let path = format!("/actions/runners?name={name}&per_page=100");
-        let call = on(Method::GET, repository, &path);
+        let call = on(Method::GET, target, &path);
         let runners = |page: RunnersAnswer| page.runners;
         let mut named = self.wire.list(&call, runners).await?;
         // GitHub does not tell capital letters apart.
@@ -199,7 +215,7 @@ impl GitHub {
     /// Replaces the labels that people chose for a runner. Gives back all it has now.
     pub async fn set_labels(
         &self,
-        repository: &Repository,
+        target: &Target,
         runner: u64,
         labels: &[String],
     ) -> Result<Vec<Label>> {
@@ -207,7 +223,7 @@ impl GitHub {
         struct LabelsAnswer {
             labels: Vec<Label>,
         }
-        let mut call = on_runner(Method::PUT, repository, runner, "/labels");
+        let mut call = on_runner(Method::PUT, target, runner, "/labels");
         call.body = Some(json!({ "labels": labels }));
         let answer: LabelsAnswer = self.wire.ask(&call).await?;
         Ok(answer.labels)
@@ -215,12 +231,12 @@ impl GitHub {
 
     /// Makes GitHub forget a runner, whatever its machine thinks. One that GitHub does not have any
     /// more is forgotten too (GH-25).
-    pub async fn forget_runner(&self, repository: &Repository, runner: u64) -> Result<()> {
-        let call = on_runner(Method::DELETE, repository, runner, "");
+    pub async fn forget_runner(&self, target: &Target, runner: u64) -> Result<()> {
+        let call = on_runner(Method::DELETE, target, runner, "");
         match self.wire.tell(&call).await {
             // GitHub says the same when the token may not see it (GH-34), and then it is still there.
             Err(error @ Error::NotFound { .. }) => {
-                let known = self.runners(repository).await?;
+                let known = self.runners(target).await?;
                 match known.iter().any(|known| known.id == runner) {
                     true => Err(error),
                     false => Ok(()),
@@ -285,18 +301,23 @@ fn call(method: Method, path: String, about: About) -> Call {
     }
 }
 
-/// A call about a repository.
-fn on(method: Method, repository: &Repository, rest: &str) -> Call {
+/// A call about a target.
+fn on(method: Method, target: &Target, rest: &str) -> Call {
     let about = About {
-        target: Some(repository.clone()),
+        target: Some(target.clone()),
         runner: None,
     };
-    call(method, format!("/repos/{repository}{rest}"), about)
+    // Both are made of checked names.
+    let path = match target {
+        Target::Repository(repository) => format!("/repos/{repository}{rest}"),
+        Target::Organisation(organisation) => format!("/orgs/{organisation}{rest}"),
+    };
+    call(method, path, about)
 }
 
-fn on_runner(method: Method, repository: &Repository, runner: u64, rest: &str) -> Call {
+fn on_runner(method: Method, target: &Target, runner: u64, rest: &str) -> Call {
     let rest = format!("/actions/runners/{runner}{rest}");
-    let mut call = on(method, repository, &rest);
+    let mut call = on(method, target, &rest);
     call.about.runner = Some(runner);
     call
 }

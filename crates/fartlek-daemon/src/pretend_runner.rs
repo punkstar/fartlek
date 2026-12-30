@@ -14,7 +14,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use fartlek_core::{Host, Repository};
+use fartlek_core::{Host, Target};
 use fartlek_github::fake::{FakeGitHub, NotRegistered};
 use fartlek_platform::fake::FakePlatform;
 use fartlek_platform::{Command, Environment, Output, RunAs};
@@ -186,10 +186,10 @@ fn refuses_root(machine: &FakePlatform, command: &Command) -> bool {
     is_root && command.env.get("RUNNER_ALLOW_RUNASROOT").is_none()
 }
 
-/// The repository that a page is of.
-fn repository_at(page: &str) -> Option<Repository> {
+/// The target that a page is of.
+fn target_at(page: &str) -> Option<Target> {
     let path = page.strip_prefix(&format!("https://{}/", Host::GitHubCom.name()))?;
-    Repository::parse(path).ok()
+    Target::parse(path).ok()
 }
 
 /// Configures the pretend runner without asking anyone, as `config.sh` does.
@@ -204,7 +204,7 @@ async fn configure(machine: &FakePlatform, github: &FakeGitHub, command: &Comman
                    the runner, run 'config.cmd remove' or './config.sh remove' first.\n";
         return output(1, "", why);
     }
-    let (repository, registration) = match Registration::read(&command.env) {
+    let (target, registration) = match Registration::read(&command.env) {
         Ok(read) => read,
         Err(missing) => {
             let why = format!(
@@ -219,7 +219,7 @@ async fn configure(machine: &FakePlatform, github: &FakeGitHub, command: &Comman
         labels,
         replace,
     } = registration;
-    let registered = github.register(&repository, token, name, &labels, replace);
+    let registered = github.register(&target, token, name, &labels, replace);
     let id = match registered.await {
         Ok(id) => id,
         Err(NotRegistered::NameTaken) => {
@@ -235,8 +235,7 @@ async fn configure(machine: &FakePlatform, github: &FakeGitHub, command: &Comman
             return output(1, "", &why);
         }
     };
-    let page = format!("https://{}/{repository}", Host::GitHubCom.name());
-    let content = json!({ "agentId": id, "agentName": name, "gitHubUrl": page });
+    let content = json!({ "agentId": id, "agentName": name, "gitHubUrl": target.page() });
     let content = format!("{content}\n");
     done(
         fs::write(credentials, "{ \"scheme\": \"OAuth\" }\n")
@@ -254,21 +253,21 @@ struct Registration<'a> {
 
 impl<'a> Registration<'a> {
     /// The error names an input that it cannot do without.
-    fn read(env: &'a Environment) -> Result<(Repository, Self), &'static str> {
+    fn read(env: &'a Environment) -> Result<(Target, Self), &'static str> {
         // One that is empty counts as not given.
         let input = |name: &str| {
             let value = env.get(&format!("ACTIONS_RUNNER_INPUT_{name}"));
             value.map(str::trim).filter(|value| !value.is_empty())
         };
         let is_set = |name| input(name).is_some_and(|value| value.eq_ignore_ascii_case("true"));
-        let repository = input("URL").and_then(repository_at);
+        let target = input("URL").and_then(target_at);
         // Without this one the real script would wait for somebody to type.
         if !is_set("UNATTENDED") {
             return Err("unattended");
         }
         let labels = input("LABELS").unwrap_or_default().split(',');
         Ok((
-            repository.ok_or("url")?,
+            target.ok_or("url")?,
             Self {
                 token: input("TOKEN").ok_or("token")?,
                 name: input("NAME").ok_or("name")?,
@@ -288,7 +287,7 @@ mod tests {
     struct Machine {
         fake: FakePlatform,
         github: FakeGitHub,
-        app: Repository,
+        app: Target,
         dir: TempDir,
     }
 
@@ -302,7 +301,7 @@ mod tests {
         Machine {
             fake,
             github,
-            app: Repository::parse("pretend-person/app").unwrap(),
+            app: Target::parse("pretend-person/app").unwrap(),
             dir,
         }
     }

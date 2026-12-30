@@ -256,7 +256,7 @@ pub struct GetFakeGithubResponse {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AddGithubRunnerRequest {
-    /// One that the fake GitHub has, written "owner/name".
+    /// One that the fake GitHub has, written "owner/name". Or an organisation that it has, by its name.
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]

@@ -1,7 +1,9 @@
 use std::fmt;
 use std::time::Duration;
 
-use fartlek_core::Repository;
+use fartlek_core::Target;
+
+use crate::refusal::needed_scope;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -15,27 +17,29 @@ pub enum Error {
     BadToken,
     /// The token has not been authorised for an organisation's single sign-on (GH-33).
     NeedsSingleSignOn {
-        target: Option<Repository>,
+        target: Option<Target>,
         /// Where to authorise it. It works for an hour.
         link: Option<String>,
     },
     /// A fine-grained token was not given these permissions (GH-30).
     LacksPermission {
-        target: Option<Repository>,
+        target: Option<Target>,
         /// As GitHub's settings show them, such as `“Administration” (read and write)`.
         permissions: Vec<String>,
     },
-    /// A classic token was not given the `repo` scope (GH-30).
-    LacksRepoScope {
-        target: Repository,
+    /// A classic token was not given the scope that the target needs: `repo` for a repository, and
+    /// `admin:org` for an organisation (GH-30, GH-31).
+    LacksScope {
+        target: Target,
     },
-    /// The token is for someone who cannot administer the repository (GH-32).
+    /// The token is for someone who cannot administer the repository, or is no owner of the
+    /// organisation (GH-31, GH-32).
     NotAdministrator {
-        target: Repository,
+        target: Target,
     },
     /// It does not exist, or the token cannot see it (GH-34).
     NotFound {
-        target: Repository,
+        target: Target,
         /// The runner that was not found there, if the call was about one.
         runner: Option<u64>,
     },
@@ -46,7 +50,7 @@ pub enum Error {
     },
     /// GitHub said no for another reason.
     Refused {
-        target: Option<Repository>,
+        target: Option<Target>,
         status: u16,
         /// GitHub's own words, made safe to print.
         said: Option<String>,
@@ -86,17 +90,29 @@ impl fmt::Display for Error {
                     None => Ok(()),
                 }
             }
-            Self::LacksRepoScope { target } => write!(
+            Self::LacksScope { target } => write!(
                 f,
-                "the token lacks the `repo` scope, which managing the runners of {target} needs"
+                "the token lacks the `{}` scope, which managing the runners of {target} needs",
+                needed_scope(target)
             ),
-            Self::NotAdministrator { target } => {
-                write!(f, "the token has no administrator access to {target}")
-            }
+            Self::NotAdministrator { target } => match target {
+                Target::Repository(_) => {
+                    write!(f, "the token has no administrator access to {target}")
+                }
+                Target::Organisation(_) => {
+                    write!(f, "the token may not manage the runners of {target}")
+                }
+            },
             Self::NotFound {
                 target,
                 runner: None,
-            } => write!(f, "GitHub shows this token no repository {target}"),
+            } => {
+                let kind = match target {
+                    Target::Repository(_) => "repository",
+                    Target::Organisation(_) => "organisation",
+                };
+                write!(f, "GitHub shows this token no {kind} {target}")
+            }
             Self::NotFound {
                 target,
                 runner: Some(id),
@@ -114,11 +130,23 @@ impl fmt::Display for Error {
     }
 }
 
+const ADMINISTRATOR: &str =
+    "Managing a repository's runners needs administrator access to the repository.";
+const OWNER: &str = "Managing an organisation's runners needs an owner of the organisation.";
+const OWNER_AND_SCOPE: &str = "Managing an organisation's runners needs an owner of the \
+                               organisation, and a classic token needs the `admin:org` scope.";
+
+/// What managing the runners of a target needs, in a whole sentence (GH-31, GH-32).
+const fn needs(target: &Target) -> &'static str {
+    match target {
+        Target::Repository(_) => ADMINISTRATOR,
+        Target::Organisation(_) => OWNER_AND_SCOPE,
+    }
+}
+
 impl Error {
     /// What the person can do about it, in whole sentences.
     pub fn next_step(&self) -> String {
-        const ADMINISTRATOR: &str =
-            "Managing a repository's runners needs administrator access to the repository.";
         match self {
             Self::BadToken => {
                 "Make a new token at https://github.com/settings/tokens and pipe it into \
@@ -143,17 +171,43 @@ impl Error {
                     permissions.join(" and ")
                 );
                 match target {
-                    Some(_) => format!("{give} under “Repository permissions”. {ADMINISTRATOR}"),
+                    Some(Target::Repository(_)) => {
+                        format!("{give} under “Repository permissions”. {ADMINISTRATOR}")
+                    }
+                    Some(target @ Target::Organisation(_)) => format!(
+                        "{give} under “Organization permissions”. If it has no such list, make a new \
+                         one with {target} as its resource owner. {OWNER}"
+                    ),
                     None => format!("{give}."),
                 }
             }
-            Self::LacksRepoScope { .. } => format!(
-                "Open https://github.com/settings/tokens, edit the token and tick `repo`. \
-                 {ADMINISTRATOR}"
-            ),
-            Self::NotAdministrator { target } => format!(
-                "{ADMINISTRATOR} Ask an administrator of {target} to give you the Admin role, or \
-                 use the token of someone who has it."
+            Self::LacksScope { target } => {
+                let needs = match target {
+                    Target::Repository(_) => ADMINISTRATOR,
+                    Target::Organisation(_) => OWNER,
+                };
+                format!(
+                    "Open https://github.com/settings/tokens, edit the token and tick `{}`. {needs}",
+                    needed_scope(target)
+                )
+            }
+            Self::NotAdministrator { target } => match target {
+                Target::Repository(_) => format!(
+                    "{ADMINISTRATOR} Ask an administrator of {target} to give you the Admin role, \
+                     or use the token of someone who has it."
+                ),
+                Target::Organisation(_) => format!(
+                    "{OWNER_AND_SCOPE} Ask an owner of {target} to make you one, or use the token \
+                     of someone who is."
+                ),
+            },
+            Self::NotFound {
+                target: Target::Organisation(_),
+                runner: None,
+            } => format!(
+                "Either it does not exist or the token cannot see it. Check the spelling. A \
+                 person's account has no runners of its own, so if it is one, name one of its \
+                 repositories, as `owner/name`. {OWNER_AND_SCOPE}"
             ),
             Self::NotFound { runner: None, .. } => {
                 "Either it does not exist or the token cannot see it. Check the spelling. If it \
@@ -174,8 +228,9 @@ impl Error {
                 "This is not about the token. Try again in a few minutes.".to_owned()
             }
             Self::Refused {
-                target: Some(_), ..
-            } => format!("Check that the token may do this. {ADMINISTRATOR}"),
+                target: Some(target),
+                ..
+            } => format!("Check that the token may do this. {}", needs(target)),
             Self::Refused { target: None, .. } => "Check that the token may do this.".to_owned(),
             Self::Broken { .. } => {
                 "Try again in a moment. https://www.githubstatus.com says how GitHub is doing."

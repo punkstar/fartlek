@@ -14,12 +14,10 @@ use fartlek_api::simulation::v1::simulation_service_server::{
     SimulationService, SimulationServiceServer,
 };
 use fartlek_core::account::UserName;
-use fartlek_core::pretend::{
-    Order, github_call, github_slowness, runner_status, unknown_repository,
-};
+use fartlek_core::pretend::{Order, github_call, github_slowness, runner_status, unknown_target};
 use fartlek_core::runner::{Runner, RunnerName};
 use fartlek_core::storage::{Access, StorageRoot, Volume};
-use fartlek_core::{Invalid, Repository};
+use fartlek_core::{Invalid, Target};
 use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault};
 use fartlek_platform::fake::{Condition, FakePlatform, Pace};
@@ -329,10 +327,10 @@ impl SimulationService for Service {
         request: Request<api::AddGithubRunnerRequest>,
     ) -> Result<Response<api::AddGithubRunnerResponse>, Status> {
         let request = request.into_inner();
-        let added = Repository::parse(&request.repository).and_then(|repository| {
+        let added = Target::parse(&request.repository).and_then(|target| {
             let name = RunnerName::parse(&request.name)?;
-            let added = self.github.add_runner(&repository, name.as_str(), &[]);
-            added.ok_or_else(|| unknown_repository(&repository))
+            let added = self.github.add_runner(&target, name.as_str(), &[]);
+            added.ok_or_else(|| unknown_target(&target))
         });
         added.map_err(|invalid| Problem::from(invalid).status("add a runner to GitHub"))?;
         Ok(Response::new(api::AddGithubRunnerResponse {}))

@@ -76,6 +76,14 @@ impl Target {
         }
     }
 
+    /// Who it belongs to on GitHub. An organisation belongs to itself.
+    pub fn owner(&self) -> &str {
+        match self {
+            Self::Repository(repository) => repository.owner(),
+            Self::Organisation(organisation) => organisation.login(),
+        }
+    }
+
     /// The address of its page on GitHub.
     pub fn page(&self) -> String {
         format!("https://{}/{self}", self.host().name())
@@ -133,6 +141,18 @@ impl Organisation {
 
     pub fn login(&self) -> &str {
         &self.login
+    }
+}
+
+impl From<Repository> for Target {
+    fn from(repository: Repository) -> Self {
+        Self::Repository(repository)
+    }
+}
+
+impl From<Organisation> for Target {
+    fn from(organisation: Organisation) -> Self {
+        Self::Organisation(organisation)
     }
 }
 
