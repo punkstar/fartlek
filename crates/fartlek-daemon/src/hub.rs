@@ -6,6 +6,8 @@ use fartlek_core::operation::Operation;
 use fartlek_core::runner::{Runner, RunnerName};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::storage::Found;
+
 /// How many changes wait for a client that is not reading. One that lets more pile up is
 /// dropped (DMN-51).
 const QUEUE: usize = 1024;
@@ -22,6 +24,8 @@ pub struct Hub {
 }
 
 struct State {
+    /// `None` until somebody has looked at it.
+    storage: Option<Arc<Found>>,
     operations: BTreeMap<u64, Arc<Operation>>,
     accounts: BTreeMap<AccountName, Arc<KnownAccount>>,
     runners: BTreeMap<RunnerName, Arc<Runner>>,
@@ -54,6 +58,8 @@ pub enum Change {
     /// It is new, or it or its user is not what it was.
     Account(Arc<KnownAccount>),
     AccountDeleted(AccountName),
+    /// The storage root is not what it was, or its volume is not.
+    Storage(Arc<Found>),
 }
 
 /// Why a client gets no more changes.
@@ -65,6 +71,7 @@ pub enum End {
 
 /// How things are now, and every change after that. None is missing or there twice.
 pub struct Subscription {
+    pub storage: Option<Arc<Found>>,
     pub operations: Vec<Arc<Operation>>,
     pub accounts: Vec<Arc<KnownAccount>>,
     pub runners: Vec<Arc<Runner>>,
@@ -86,6 +93,7 @@ impl Hub {
         });
         let runners = runners.into_iter();
         let state = State {
+            storage: None,
             operations: BTreeMap::new(),
             accounts: accounts.collect(),
             runners: runners.map(|r| (r.name().clone(), Arc::new(r))).collect(),
@@ -135,6 +143,13 @@ impl Hub {
         if state.runners.remove(name).is_some() {
             state.announce(&Change::RunnerDeleted(name.clone()));
         }
+    }
+
+    /// Announces how the storage root is now.
+    pub fn put_storage(&self, found: Arc<Found>) {
+        let mut state = self.state();
+        state.storage = Some(found.clone());
+        state.announce(&Change::Storage(found));
     }
 
     /// Announces a new account, after it was stored.
@@ -205,6 +220,7 @@ impl Hub {
             None => _ = end.send(End::Stopping),
         }
         Subscription {
+            storage: state.storage.clone(),
             operations: state.operations.values().cloned().collect(),
             accounts: state.accounts.values().cloned().collect(),
             runners: state.runners.values().cloned().collect(),

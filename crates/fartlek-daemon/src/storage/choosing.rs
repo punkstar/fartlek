@@ -1,4 +1,4 @@
-//! Making another directory the storage root (STO-10 to STO-14), and looking at the one there is.
+//! Making another directory the storage root (STO-10 to STO-14).
 //!
 //! A person makes the directory, and it can be theirs until this takes it over. So it is looked at,
 //! made root's own, and looked at once more, because its owner could have put something into it
@@ -10,20 +10,16 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use fartlek_core::Invalid;
-use fartlek_core::storage::{StorageId, StorageRecord, StorageRoot, Volume};
+use fartlek_core::storage::{Marker, StorageId, StorageRecord, StorageRoot, Volume};
 use fartlek_platform::{Platform, ProcessIds};
 use fartlek_store::{StorageChanged, Store};
 use rustix::fs::OFlags;
 
-use super::{DIR_MODE, Marker, Storage, make_inside, new_id, read_marker, write_marker};
+use super::{DIR_MODE, Storage, make_inside, new_id, read_marker, write_marker};
 use crate::Error;
 use crate::problem::Problem;
-
-/// How long the system gets to say how things are. A volume that is going away may never answer.
-const PATIENCE: Duration = Duration::from_secs(2);
 
 /// Everybody may change what is in a directory, unless only the owners of what is in it may.
 const EVERYONE_WRITES: u32 = 0o002;
@@ -38,15 +34,6 @@ pub struct Choice {
     pub volume: Volume,
     /// The one there was, if this is another.
     pub previous: Option<Arc<StorageRecord>>,
-}
-
-/// How the storage root is at the moment.
-#[derive(Debug)]
-pub struct Found {
-    pub record: Arc<StorageRecord>,
-    pub marker: Marker,
-    /// `None` if there is nothing there, or if the system does not say.
-    pub volume: Option<Volume>,
 }
 
 impl Storage {
@@ -92,32 +79,8 @@ impl Storage {
             volume: volume.id.clone(),
         };
         may_change(store.change_storage(Some(&record)).await?)?;
-        self.set(record);
+        self.set(record, volume.clone()).await;
         Ok(choice(Some(id), Some(now)))
-    }
-
-    /// Looks at the storage root. It changes nothing.
-    pub async fn look(&self, platform: &Platform) -> Found {
-        let record = self.record();
-        let root = record.root.clone();
-        let reading = tokio::task::spawn_blocking(move || read_marker(&root));
-        let marker = tokio::time::timeout(PATIENCE, reading).await;
-        let silent = || Marker::Wrong("the operating system did not answer".to_owned());
-        let marker = marker.ok().and_then(Result::ok).unwrap_or_else(silent);
-        let asking = platform.volumes.holding(record.root.path());
-        let volume = match tokio::time::timeout(PATIENCE, asking).await {
-            Ok(Ok(volume)) => volume,
-            Ok(Err(error)) => {
-                tracing::error!("{error}");
-                None
-            }
-            Err(_) => None,
-        };
-        Found {
-            record,
-            marker,
-            volume,
-        }
     }
 }
 

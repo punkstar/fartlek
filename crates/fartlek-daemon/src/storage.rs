@@ -7,17 +7,19 @@
 //! so that nothing is put where a volume is not mounted.
 
 mod choosing;
+mod looking;
 mod service;
 
-pub use service::Service;
+pub use looking::Found;
+pub use service::{Service, to_api};
 
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use fartlek_core::storage::{StorageId, StorageRecord, StorageRoot};
+use fartlek_core::storage::{Marker, StorageId, StorageRecord, StorageRoot};
 use fartlek_platform::Volumes;
 use fartlek_store::Store;
 use rustix::fs::OFlags;
@@ -25,6 +27,8 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 
 use crate::Error;
 use crate::files::own_directory;
+use crate::hub::Hub;
+use looking::Reading;
 
 /// Everyone may look at the storage root and at the packages, and only the daemon may change them.
 pub const DIR_MODE: u32 = 0o755;
@@ -38,61 +42,59 @@ const MARKER_MODE: u32 = 0o644;
 const LONGEST_MARKER: u64 = 4096;
 
 /// Where runner data goes. Clones are the same one.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Storage(Arc<Inner>);
 
-#[derive(Debug)]
 struct Inner {
-    now: Mutex<Arc<StorageRecord>>,
+    /// As it was when somebody looked last.
+    now: Mutex<Arc<Found>>,
+    /// Held by whoever looks, so that nobody takes in what is older than what another has seen.
+    looking: tokio::sync::Mutex<Option<Reading>>,
+    volumes: Arc<dyn Volumes>,
+    /// Whom to tell when it is not what it was.
+    hub: OnceLock<Hub>,
     /// Held to be read by whatever begins to put something into the storage root, until there is a
     /// record that says so, and to be written by whoever chooses another one (STO-14).
     using: Arc<RwLock<()>>,
 }
 
-/// What the marker file of a directory says.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Marker {
-    Id(StorageId),
-    /// There is none, or no such directory.
-    Absent,
-    /// There is something, which is no marker. Completes "because …".
-    Wrong(String),
-}
-
 impl Storage {
-    /// Finds the storage root that is recorded. Whether it is there does not matter: a volume can be
-    /// mounted later. Only a machine that never had one gets the default one now. The state directory
-    /// that this is in is there already, and is root's.
-    pub async fn open(store: &Store, volumes: &dyn Volumes, default: &Path) -> Result<Self, Error> {
+    /// Finds the storage root that is recorded, and whether it is there. It need not be: a volume can
+    /// be mounted later (STO-25). Only a machine that never had one gets the default one now. The
+    /// state directory that this is in is there already, and is root's.
+    pub async fn open(
+        store: &Store,
+        volumes: &Arc<dyn Volumes>,
+        default: &Path,
+    ) -> Result<Self, Error> {
         let known = store.storage().await?;
         let record = match known {
             Some(record) => record,
             None => {
-                let record = make_default(volumes, default).await?;
+                let record = make_default(&**volumes, default).await?;
                 store.add_storage(&record).await?
             }
         };
-        Ok(Self(Arc::new(Inner {
-            now: Mutex::new(Arc::new(record)),
+        let this = Self(Arc::new(Inner {
+            now: Mutex::new(Arc::new(Found::nothing(record))),
+            looking: tokio::sync::Mutex::default(),
+            volumes: volumes.clone(),
+            hub: OnceLock::new(),
             using: Arc::default(),
-        })))
+        }));
+        this.look_first().await;
+        Ok(this)
     }
 
     /// What is recorded of it.
     pub fn record(&self) -> Arc<StorageRecord> {
-        let now = self.0.now.lock();
-        now.unwrap_or_else(PoisonError::into_inner).clone()
+        self.last_seen().record.clone()
     }
 
     /// Keeps the storage root the one it is for as long as what this returns exists. Once a runner or a
     /// managed account is recorded, it stays that anyway.
     pub async fn stays(&self) -> OwnedRwLockReadGuard<()> {
         self.0.using.clone().read_owned().await
-    }
-
-    fn set(&self, record: StorageRecord) {
-        let now = self.0.now.lock();
-        *now.unwrap_or_else(PoisonError::into_inner) = Arc::new(record);
     }
 
     /// Where it is, and everything in it. It may not be there at the moment.
@@ -106,22 +108,9 @@ impl Storage {
     pub fn prepare(&self) -> Result<StorageRoot, Error> {
         let record = self.record();
         let root = &record.root;
-        let why = match read_marker(root) {
-            Marker::Id(id) if id == record.id => {
-                make_inside(root)?;
-                return Ok(root.clone());
-            }
-            Marker::Id(_) => "it is another storage root than the one that Fartlek uses".to_owned(),
-            Marker::Absent => "Fartlek's storage root is not there now".to_owned(),
-            Marker::Wrong(why) => why,
-        };
-        Err(Error::Failed {
-            what: format!("keep runners' files in {:?}", root.path()),
-            why,
-            next: "If it is on a volume of its own, make sure that this is mounted where it was. \
-                   `fartlek storage status` shows more."
-                .to_owned(),
-        })
+        record.availability(&read_marker(root))?;
+        make_inside(root)?;
+        Ok(root.clone())
     }
 }
 

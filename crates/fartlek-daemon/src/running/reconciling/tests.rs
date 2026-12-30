@@ -540,7 +540,7 @@ async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     runners.record(web).await.unwrap();
     // Which volume that is on says a pretend machine. It does not matter here.
     let volumes = FakePlatform::new(dir.path()).unwrap().platform().volumes;
-    let storage = Storage::open(&store, &*volumes, &dir.path().join("data")).await;
+    let storage = Storage::open(&store, &volumes, &dir.path().join("data")).await;
     let storage = storage.unwrap();
     let runner_dir = dir.path().join("data/runners/web");
     let given = platform.directories.give(&runner_dir, &user).await;

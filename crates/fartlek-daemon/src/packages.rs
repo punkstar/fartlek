@@ -440,6 +440,9 @@ impl fmt::Display for Error {
             Self::Directory(crate::Error::Failed { what, why, .. }) => {
                 write!(f, "the daemon could not {what}: {why}")
             }
+            Self::Directory(crate::Error::StorageUnavailable(unavailable)) => {
+                f.write_str(&unavailable.why)
+            }
             Self::Directory(error) => error.fmt(f),
             Self::Disk { what, path, error } => {
                 write!(f, "the daemon could not {what} {path:?}: {error}")
@@ -475,6 +478,9 @@ impl Error {
                  or GitHub published it wrongly. Do not install it by hand."
                 .into(),
             Self::Directory(crate::Error::Failed { next, .. }) => next.clone(),
+            Self::Directory(crate::Error::StorageUnavailable(unavailable)) => {
+                unavailable.next.clone()
+            }
             Self::Directory(_) => "Try again.".into(),
             Self::Disk { .. } => "Check that the disk works and has space, then try again.".into(),
         }

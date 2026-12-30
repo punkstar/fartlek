@@ -102,8 +102,9 @@ impl Machine {
         let root = self.dir.path().join("data");
         let releases = Releases::fake(&self.dir.path().join("github.sock")).unwrap();
         let kind = platform.hardware.kind().unwrap();
-        let storage = Storage::open(&store, &*platform.volumes, &root).await;
+        let storage = Storage::open(&store, &platform.volumes, &root).await;
         let storage = storage.unwrap();
+        storage.announce_to(&hub);
         let packages = Packages::new(releases, kind, storage.clone());
         let runners = Runners::new(store.clone(), hub.clone());
         let managed = ManagedAccounts::new(

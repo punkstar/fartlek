@@ -464,7 +464,7 @@ pub struct WatchRequest {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct WatchResponse {
-    #[prost(oneof = "watch_response::Event", tags = "1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "watch_response::Event", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
     pub event: ::core::option::Option<watch_response::Event>,
 }
 /// Nested message and enum types in `WatchResponse`.
@@ -493,6 +493,10 @@ pub mod watch_response {
         /// The runner with this name is gone.
         #[prost(string, tag = "7")]
         DeletedRunner(::prost::alloc::string::String),
+        /// The storage root as it is now, in place of what was known of it. It is available only while its
+        /// marker is MARKER_STATE_MATCHES. While it is not, runners that are to run are blocked.
+        #[prost(message, tag = "8")]
+        Storage(super::super::super::storage::v1::Storage),
     }
 }
 #[allow(clippy::all)]

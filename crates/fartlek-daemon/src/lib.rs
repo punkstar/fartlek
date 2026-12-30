@@ -210,10 +210,11 @@ impl Daemon {
         let processor_cores = platform.hardware.cores()?;
         // Before anything looks for what is in it.
         let default = paths.default_storage_root();
-        let storage = Storage::open(&store, &*platform.volumes, &default).await?;
+        let storage = Storage::open(&store, &platform.volumes, &default).await?;
         let packages = Packages::new(releases, machine, storage.clone());
         let (listener, socket) = socket::listen(&paths.socket, control_group.gid).await?;
         let hub = Hub::new(store.accounts().await?, store.runners().await?);
+        storage.announce_to(&hub);
         let runners = Runners::new(store.clone(), hub.clone());
         let program = std::env::current_exe()
             .map_err(|error| Error::failed("find the program that is running", error))?;
@@ -254,6 +255,7 @@ impl Daemon {
         let accounts = Accounts::new(users, store, &operations);
         accounts.look().await;
         accounts.keep_looking(&operations);
+        storage.storage.keep_looking(&operations, || async {});
         services.keep_looking(&operations);
         services.listener().keep_listening(&operations);
         history::keep_deleting(runners.store(), &operations).await;

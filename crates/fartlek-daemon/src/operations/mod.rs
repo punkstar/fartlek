@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use fartlek_core::Secret;
 use fartlek_core::operation::{KEPT_FOR, Next, Operation, OperationState, Reason, RequestedBy};
+use fartlek_platform::MountChanges;
 use fartlek_store::Store;
 use tokio::sync::{mpsc, watch};
 
@@ -133,7 +134,7 @@ impl Operations {
     where
         W: Future<Output = ()> + Send,
     {
-        self.repeat(wait, wait, work);
+        self.repeat(wait, wait, None, work);
     }
 
     /// The same, but the first time is now. Nobody waits for that.
@@ -141,11 +142,28 @@ impl Operations {
     where
         W: Future<Output = ()> + Send,
     {
-        self.repeat(Duration::ZERO, wait, work);
+        self.repeat(Duration::ZERO, wait, None, work);
     }
 
-    fn repeat<W>(&self, first: Duration, then: Duration, work: impl Fn() -> W + Send + 'static)
-    where
+    /// The same, and also whenever mounts change.
+    pub fn now_and_every_or_when<W>(
+        &self,
+        wait: Duration,
+        changes: Option<MountChanges>,
+        work: impl Fn() -> W + Send + 'static,
+    ) where
+        W: Future<Output = ()> + Send,
+    {
+        self.repeat(Duration::ZERO, wait, changes, work);
+    }
+
+    fn repeat<W>(
+        &self,
+        first: Duration,
+        then: Duration,
+        mut changes: Option<MountChanges>,
+        work: impl Fn() -> W + Send + 'static,
+    ) where
         W: Future<Output = ()> + Send,
     {
         let alive = self.0.alive.lock();
@@ -155,7 +173,17 @@ impl Operations {
             // Without one, the daemon is stopping already.
             let Some(_alive) = alive else { return };
             let mut wait = first;
-            while let Some(()) = this.unless_stopping(tokio::time::sleep(wait)).await {
+            loop {
+                // It ends when the wait is over, or before that when mounts change.
+                let waiting = async {
+                    match &mut changes {
+                        Some(changes) => _ = tokio::time::timeout(wait, changes.next()).await,
+                        None => tokio::time::sleep(wait).await,
+                    }
+                };
+                if this.unless_stopping(waiting).await.is_none() {
+                    return;
+                }
                 work().await;
                 wait = then;
             }

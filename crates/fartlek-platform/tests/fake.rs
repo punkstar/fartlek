@@ -121,6 +121,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::InspectService => platform.supervisor.inspect(&web).await.map(drop),
         Call::ListServices => platform.supervisor.list().await.map(drop),
         Call::HoldingVolume => platform.volumes.holding(dir.path()).await.map(drop),
+        Call::MountChanges => platform.volumes.changes().map(drop),
         Call::ChangeableByOthers => {
             let program = Path::new("/bin/fartlek");
             let found = platform.daemon_service.changeable_by_others(program);
@@ -138,7 +139,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 26] = [
+const EVERY_CALL: [Call; 27] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
@@ -159,6 +160,7 @@ const EVERY_CALL: [Call; 26] = [
     Call::InspectService,
     Call::ListServices,
     Call::HoldingVolume,
+    Call::MountChanges,
     Call::ChangeableByOthers,
     Call::InstallDaemon,
     Call::RestartDaemon,
@@ -294,6 +296,43 @@ async fn sto_12_a_directory_is_on_the_volume_that_is_mounted_closest_above_it() 
     }
     let relative = volumes.holding(Path::new("Volumes")).await;
     assert_eq!(relative, Err(Error::NotAbsolute("Volumes".into())));
+}
+
+/// What is on it is gone from where it was, and is there again when it is.
+#[tokio::test]
+async fn sto_23_a_volume_that_is_unplugged_is_gone_until_it_is_plugged_in_again() {
+    let (dir, fake) = machine();
+    let at = dir.path().join("Volumes/Data");
+    let file = at.join("fartlek/file");
+    fs::create_dir_all(at.join("fartlek")).unwrap();
+    fs::write(&file, "kept").unwrap();
+    let volumes = fake.platform().volumes;
+    let mut changes = volumes.changes().unwrap();
+    let mut told = async || {
+        let waited = tokio::time::timeout(std::time::Duration::ZERO, changes.next()).await;
+        waited.is_ok()
+    };
+    assert!(!told().await);
+
+    fake.take_volume_away(&at).unwrap();
+    assert!(told().await);
+    assert!(!told().await, "it is told once");
+    assert!(!at.exists());
+    assert_eq!(volumes.holding(&at).await, Ok(None));
+    assert!(fake.take_volume_away(&at).is_err());
+
+    // Something else is where it was, so it cannot be mounted there.
+    fs::create_dir_all(at.join("made-meanwhile")).unwrap();
+    assert!(fake.bring_volume_back(&at).is_err());
+    assert!(!told().await);
+    fs::remove_dir(at.join("made-meanwhile")).unwrap();
+
+    // Another daemon on the same machine can do it too.
+    drop(fake);
+    let fake = FakePlatform::new(dir.path()).unwrap();
+    fake.bring_volume_back(&at).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "kept");
+    assert!(fake.take_volume_away(Path::new("/")).is_err());
 }
 
 #[tokio::test]

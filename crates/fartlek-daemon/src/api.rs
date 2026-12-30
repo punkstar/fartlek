@@ -17,7 +17,7 @@ use crate::findings::{self, Findings};
 use crate::follow::{Messages, Tell, follow};
 use crate::hub::{Change, Hub};
 use crate::problem::Problem;
-use crate::{accounts, runners};
+use crate::{accounts, runners, storage};
 
 /// Answers for the daemon itself.
 pub struct Api {
@@ -84,7 +84,8 @@ impl DaemonService for Api {
                 | Change::Runner(_)
                 | Change::RunnerDeleted(_)
                 | Change::Account(_)
-                | Change::AccountDeleted(_) => Tell::Nothing,
+                | Change::AccountDeleted(_)
+                | Change::Storage(_) => Tell::Nothing,
             },
         )))
     }
@@ -107,11 +108,13 @@ impl DaemonService for Api {
         let tell = |event| Tell::This(api::WatchResponse { event: Some(event) });
         let peer = request.extensions().get().cloned();
         let mut subscription = self.hub.subscribe();
+        let storage = subscription.storage.take().into_iter();
         let operations = std::mem::take(&mut subscription.operations).into_iter();
         let accounts = std::mem::take(&mut subscription.accounts).into_iter();
         let runners = std::mem::take(&mut subscription.runners).into_iter();
         let snapshot = operations
             .map(|now| Event::Operation(operation(&now)))
+            .chain(storage.map(|now| Event::Storage(storage::to_api(&now))))
             .chain(accounts.map(|now| Event::Account(accounts::to_api(&now))))
             .chain(runners.map(|now| Event::Runner(runners::to_api(&now))))
             .chain([Event::SnapshotComplete(api::SnapshotComplete {})]);
@@ -127,6 +130,7 @@ impl DaemonService for Api {
                     Change::Runner(now) => Event::Runner(runners::to_api(&now)),
                     Change::RunnerDeleted(name) => Event::DeletedRunner(name.to_string()),
                     Change::Account(now) => Event::Account(accounts::to_api(&now)),
+                    Change::Storage(now) => Event::Storage(storage::to_api(&now)),
                     Change::AccountDeleted(name) => Event::DeletedAccount(name.to_string()),
                 })
             },

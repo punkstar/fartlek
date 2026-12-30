@@ -47,7 +47,7 @@ pub use supervisor::{
     RESTART_DELAY, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor,
 };
 
-pub use volumes::Volumes;
+pub use volumes::{MountChanges, Volumes};
 
 /// Everything that is asked of an operating system: all but the last by the daemon, and the last by
 /// the commands that manage the daemon. Cloning it is cheap.

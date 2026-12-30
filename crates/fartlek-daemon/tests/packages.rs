@@ -51,7 +51,7 @@ async fn storage_in(dir: &Path) -> Storage {
         .expect("a machine")
         .platform()
         .volumes;
-    let storage = Storage::open(&store, &*volumes, &dir.join("data")).await;
+    let storage = Storage::open(&store, &volumes, &dir.join("data")).await;
     storage.expect("a storage root")
 }
 

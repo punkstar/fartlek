@@ -6,6 +6,7 @@ import "fartlek/accounts/v1/account.proto";
 import "fartlek/daemon/v1/finding.proto";
 import "fartlek/daemon/v1/operation.proto";
 import "fartlek/runners/v1/runner.proto";
+import "fartlek/storage/v1/storage.proto";
 import "google/protobuf/timestamp.proto";
 
 // The daemon itself, apart from what it manages.
@@ -99,6 +100,10 @@ message WatchResponse {
 
     // The runner with this name is gone.
     string deleted_runner = 7;
+
+    // The storage root as it is now, in place of what was known of it. It is available only while its
+    // marker is MARKER_STATE_MATCHES. While it is not, runners that are to run are blocked.
+    fartlek.storage.v1.Storage storage = 8;
   }
 }
 
