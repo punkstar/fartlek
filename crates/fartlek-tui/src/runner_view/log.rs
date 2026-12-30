@@ -1,26 +1,28 @@
 //! What a runner prints, as it prints it (TUI-32).
 
 mod lines;
+mod search;
 
+use std::ops::Range;
 use std::time::SystemTime;
 
 use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::Trouble;
-use crate::keys::{Binding, Key, action};
+use crate::keys::{Binding, Key, Shown, action, shown};
 use crate::prose::{could_not, count, prose, waiting};
 use crate::scroll::Move;
-use crate::table::shorten;
 use crate::theme;
 use crate::view::Next;
 use crate::wishes::{Answer, Wish};
 
 use lines::{Lines, MOST_LINES, rows};
+use search::{Search, Typing, found, part};
 
 pub struct Log {
     runner: String,
@@ -35,6 +37,8 @@ pub struct Log {
     top: Place,
     /// The number after that of the last line that was in the window.
     seen: u64,
+    /// What is looked for, once something is.
+    search: Option<Search>,
 }
 
 enum State {
@@ -59,9 +63,33 @@ pub enum Action {
     Move(Move),
     Follow,
     Wrap,
+    Search,
+    Next,
+    Previous,
 }
 
 pub const KEYS: &[Binding<Action>] = &[
+    Binding {
+        on: &[Key::char('/')],
+        action: Action::Search,
+        shown: "/",
+        hint: "/ search",
+        help: "look for what you type. Esc ends the search",
+    },
+    Binding {
+        on: &[Key::char('n')],
+        action: Action::Next,
+        shown: "n",
+        hint: "n next",
+        help: "go to the next line with it, and after the last to the first",
+    },
+    Binding {
+        on: &[Key::char('N')],
+        action: Action::Previous,
+        shown: "N",
+        hint: "",
+        help: "go to the line with it before, and before the first to the last",
+    },
     Binding {
         on: &[Key::char('f')],
         action: Action::Follow,
@@ -80,14 +108,14 @@ pub const KEYS: &[Binding<Action>] = &[
         on: &[Key::char('j'), Key::of(KeyCode::Down)],
         action: Action::Move(Move::Down),
         shown: "j ↓",
-        hint: "j down",
+        hint: "",
         help: "go down",
     },
     Binding {
         on: &[Key::char('k'), Key::of(KeyCode::Up)],
         action: Action::Move(Move::Up),
         shown: "k ↑",
-        hint: "k up",
+        hint: "",
         help: "go up, and stop following",
     },
     Binding {
@@ -117,6 +145,7 @@ impl Log {
             wraps: false,
             top: Place::default(),
             seen: 0,
+            search: None,
         }
     }
 
@@ -141,6 +170,10 @@ impl Log {
         self.lines = Lines::default();
         self.follows = true;
         (self.top, self.seen) = (Place::default(), 0);
+        if let Some(search) = &mut self.search {
+            // The numbers of lines begin again.
+            search.forget();
+        }
     }
 
     pub fn wish(&self) -> Option<Wish> {
@@ -166,6 +199,9 @@ impl Log {
                 for piece in &more.pieces {
                     self.lines.add(piece);
                 }
+                if let Some(search) = &mut self.search {
+                    search.failed = false;
+                }
             }
             Answer::LogEnds => self.state = State::Ended,
             Answer::Trouble(trouble) => self.state = State::Trouble(trouble),
@@ -176,7 +212,110 @@ impl Log {
         matches!(self.state, State::Asked) && self.mark.is_some()
     }
 
+    /// Whether letters are what is looked for, and not keys.
+    pub fn takes_text(&self) -> bool {
+        self.search.as_ref().is_some_and(|search| search.is_typed)
+    }
+
+    pub fn keys(&self) -> Vec<Shown> {
+        match self.takes_text() {
+            true => shown(search::KEYS),
+            false => shown(KEYS),
+        }
+    }
+
+    pub fn paste(&mut self, text: &str, page: Rect) {
+        let text = text.chars().filter(|c| !c.is_control()).collect::<String>();
+        if self.takes_text() {
+            self.type_in(|words| words.push_str(&text), page);
+        }
+    }
+
+    /// Changes what is looked for, and looks for it from where the window was before.
+    fn type_in(&mut self, change: impl FnOnce(&mut String), page: Rect) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        change(&mut search.words);
+        let (top, follows) = search.before;
+        (self.top, self.follows) = (top, follows);
+        // What is in the window counts, and after that whatever is nearest.
+        let found = search
+            .down(&self.lines, top.line..self.lines.end())
+            .or_else(|| search.up(&self.lines, self.lines.first()..top.line));
+        self.arrive(found, page);
+    }
+
+    /// Goes to another line that has what is looked for.
+    fn step(&mut self, down: bool, page: Rect) {
+        let Some(search) = &self.search else { return };
+        let (first, end) = (self.lines.first(), self.lines.end());
+        let found = match down {
+            true => {
+                let from = search
+                    .at
+                    .map_or(self.top.line, |at| at + 1)
+                    .clamp(first, end);
+                let below = search.down(&self.lines, from..end);
+                below.or_else(|| search.down(&self.lines, first..from))
+            }
+            false => {
+                let to = search.at.unwrap_or(self.top.line).clamp(first, end);
+                let above = search.up(&self.lines, first..to);
+                above.or_else(|| search.up(&self.lines, to..end))
+            }
+        };
+        self.arrive(found, page);
+    }
+
+    /// Has the window show the line that was found, if one was. It then stays there.
+    fn arrive(&mut self, line: Option<u64>, page: Rect) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        search.at = line;
+        search.failed = line.is_none() && !search.words.is_empty();
+        let Some(line) = line else { return };
+        self.follows = false;
+        let at = Place {
+            line,
+            row: self.row_found(line, page),
+        };
+        let room = usize::from(page.height).max(1);
+        let is_shown = self.top <= at && at <= self.below(self.top, room - 1, page);
+        if !is_shown {
+            self.top = self.above(at, room / 2, page);
+        }
+    }
+
+    /// In which row of a line it is what is looked for.
+    fn row_found(&self, line: u64, page: Rect) -> usize {
+        let (Some(line), Some(search)) = (self.lines.get(line), &self.search) else {
+            return 0;
+        };
+        let Some(range) = found(&line.text, &search.words).next() else {
+            return 0;
+        };
+        if !self.wraps {
+            return 0;
+        }
+        let mut end = 0;
+        let rows = rows(&line.text, page.width.into());
+        let ends = rows.map(|row| {
+            end += row.len();
+            end
+        });
+        ends.take_while(|end| *end <= range.start).count()
+    }
+
     pub fn press(&mut self, key: Key, page: Rect) -> Next {
+        if self.takes_text() {
+            self.press_in_search(key, page);
+            return Next::Stay;
+        }
+        if key == Key::of(KeyCode::Esc) && self.search.take().is_some() {
+            return Next::Stay;
+        }
         match action(KEYS, key) {
             Some(Action::Move(Move::Down)) => self.scroll(1, page),
             Some(Action::Move(Move::Up)) => self.scroll(-1, page),
@@ -187,9 +326,33 @@ impl Log {
                 self.wraps = !self.wraps;
                 self.top.row = 0;
             }
+            Some(Action::Search) => {
+                self.search = Some(Search::from((self.top, self.follows)));
+            }
+            Some(Action::Next) => self.step(true, page),
+            Some(Action::Previous) => self.step(false, page),
             None => return Next::NotMine,
         }
         Next::Stay
+    }
+
+    fn press_in_search(&mut self, key: Key, page: Rect) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        match (action(search::KEYS, key), key.code) {
+            (Some(Typing::Keep), _) if search.words.is_empty() => self.search = None,
+            (Some(Typing::Keep), _) => search.is_typed = false,
+            (Some(Typing::Drop), _) => {
+                (self.top, self.follows) = search.before;
+                self.search = None;
+            }
+            (None, KeyCode::Backspace) => self.type_in(|words| _ = words.pop(), page),
+            (None, KeyCode::Char(letter)) if !key.ctrl => {
+                self.type_in(|words| words.push(letter), page);
+            }
+            (None, _) => {}
+        }
     }
 
     /// Goes down by so many rows, or up. Up is where nothing new comes, so that ends following.
@@ -286,6 +449,10 @@ impl Log {
     }
 
     pub fn status(&self) -> Line<'static> {
+        let search = self.search.as_ref();
+        if let Some(search) = search.filter(|search| search.is_typed) {
+            return search.status();
+        }
         if self.lines.is_empty() {
             return Line::default();
         }
@@ -299,6 +466,10 @@ impl Log {
             let newer = count(usize::try_from(newer).unwrap_or(usize::MAX), "newer line");
             status.push_span(Span::raw(" · "));
             status.push_span(Span::styled(format!("↓ {newer}"), theme::STRONG));
+        }
+        if let Some(search) = search {
+            status.push_span(Span::raw(" · "));
+            status.extend(search.status().spans);
         }
         let oldest = self.lines.first();
         if !self.follows && oldest > 0 && self.top.line == oldest {
@@ -341,7 +512,13 @@ impl Log {
             }
             State::Open | State::Ended => {}
         }
+        self.draw_lines(page, frame);
+    }
+
+    fn draw_lines(&self, page: Rect, frame: &mut Buffer) {
         let width = usize::from(page.width);
+        let search = self.search.as_ref();
+        let words = search.map_or("", |search| search.words.as_str());
         let mut y = page.top();
         for number in self.top.line..self.lines.end() {
             let Some(line) = self.lines.get(number) else {
@@ -351,22 +528,78 @@ impl Log {
                 true => Style::new(),
                 false => theme::QUIET,
             };
-            let short;
-            let (text, skipped) = match self.wraps {
-                true if number == self.top.line => (line.text.as_str(), self.top.row),
-                true => (line.text.as_str(), 0),
-                false => {
-                    short = shorten(&line.text, width);
-                    (short.as_str(), 0)
+            let is_current = search.is_some_and(|search| search.at == Some(number));
+            let marks: Vec<_> = found(&line.text, words).collect();
+            if !self.wraps {
+                // Where it was found has to be in the window.
+                let first = marks.first().filter(|_| is_current).cloned();
+                let part = part(&line.text, first, width);
+                let shown = part.range.clone();
+                let x = page.x + u16::from(part.has_before);
+                draw_marked(&line.text, shown, &marks, (x, y), style, frame);
+                if part.has_before {
+                    frame.set_string(page.x, y, "…", style);
                 }
-            };
-            for row in rows(text, width).skip(skipped) {
+                if part.has_after {
+                    frame.set_string(page.right() - 1, y, "…", style);
+                }
+                if is_current {
+                    frame.set_string(page.x - 1, y, CURRENT, theme::STRONG);
+                }
+                y += 1;
                 if y == page.bottom() {
                     return;
                 }
-                frame.set_stringn(page.x, y, row, width, style);
+                continue;
+            }
+            let skipped = match number == self.top.line {
+                true => self.top.row,
+                false => 0,
+            };
+            let mut end = 0;
+            for (index, row) in rows(&line.text, width).enumerate() {
+                let start = end;
+                end += row.len();
+                if index < skipped {
+                    continue;
+                }
+                draw_marked(&line.text, start..end, &marks, (page.x, y), style, frame);
+                if is_current && index == 0 {
+                    frame.set_string(page.x - 1, y, CURRENT, theme::STRONG);
+                }
                 y += 1;
+                if y == page.bottom() {
+                    return;
+                }
             }
         }
     }
+}
+
+/// Stands before the line that was found last.
+const CURRENT: &str = "▸";
+
+/// Draws a part of a line, and has what was found in the line stand out.
+fn draw_marked(
+    text: &str,
+    shown: Range<usize>,
+    marks: &[Range<usize>],
+    (mut x, y): (u16, u16),
+    style: Style,
+    frame: &mut Buffer,
+) {
+    let mut at = shown.start;
+    let mut draw = |range: Range<usize>, style: Style| {
+        if !range.is_empty() {
+            (x, _) = frame.set_stringn(x, y, &text[range], usize::MAX, style);
+        }
+    };
+    for mark in marks {
+        let start = mark.start.clamp(at, shown.end);
+        let end = mark.end.clamp(start, shown.end);
+        draw(at..start, style);
+        draw(start..end, style.add_modifier(Modifier::REVERSED));
+        at = end;
+    }
+    draw(at..shown.end, style);
 }

@@ -336,6 +336,35 @@ fn tui_32_the_log_begins_again_after_the_daemon_was_away() {
     edges_are(&screen, 84, 101);
 }
 
+#[test]
+fn tui_70_every_key_of_a_log_is_in_its_help() {
+    let mut screen = Screen::new(80, 40);
+    with(&mut screen, numbered(1..=3));
+    screen.press("?");
+    let help = screen.text();
+    for key in [
+        "/",
+        "n",
+        "N",
+        "f",
+        "w",
+        "j ↓",
+        "k ↑",
+        "g Home",
+        "G End",
+        "Tab",
+        "Shift-Tab",
+        "1",
+        "2",
+        "3",
+        "?",
+        "Esc",
+        "q Ctrl-C",
+    ] {
+        assert!(help.contains(&format!("\n   {key} ")), "{key}");
+    }
+}
+
 /// Far more than anybody reads, as it comes from the daemon: 64 KB at a time. The newest is on every frame,
 /// and what is kept is limited (`lines.rs` measures it).
 #[test]
@@ -366,7 +395,7 @@ fn tui_7_every_size_of_a_log_can_be_drawn() {
     with(&mut screen, numbered(1..=100));
     screen.answer(printed());
     screen.answer(more(["日本語".repeat(500)]));
-    for keys in ["", "w", "k k k k k k k k k", "g", "w"] {
+    for keys in ["", "w", "k k k k k k k k k", "g", "w", "/ 本", "enter w"] {
         screen.press(keys);
         for width in 60..130 {
             for height in [15, 16, 24, 40] {
@@ -375,4 +404,199 @@ fn tui_7_every_size_of_a_log_can_be_drawn() {
             }
         }
     }
+}
+
+/// A hundred lines of which every tenth is an error.
+fn errors() -> Answer {
+    more((1..=100).map(|number| match number % 10 {
+        0 => format!("line {number} has an Error"),
+        _ => format!("line {number}"),
+    }))
+}
+
+/// The line that is marked as the one that was found.
+fn current(screen: &Screen) -> Option<String> {
+    let text = screen.text();
+    let line = text.lines().find_map(|line| line.strip_prefix('▸'));
+    line.map(str::to_owned)
+}
+
+fn found_is(screen: &Screen, number: u32) {
+    let expected = format!("line {number} has an Error");
+    assert_eq!(current(screen), Some(expected), "{}", screen.text());
+}
+
+#[test]
+fn tui_32_what_is_looked_for_stands_out_while_it_is_typed_and_after() {
+    assert_snapshot!(both(|screen| {
+        with(screen, errors());
+        screen.press("/");
+        screen.type_in("error");
+    }));
+    let mut screen = Screen::new(80, 24);
+    with(&mut screen, errors());
+    screen.press("/ e r r o r enter N N");
+    assert_snapshot!("kept", screen.frame());
+}
+
+#[test]
+fn tui_81_n_goes_to_the_next_match_and_capital_n_to_the_one_before() {
+    let mut screen = Screen::new(80, 24);
+    with(&mut screen, errors());
+    screen.press("/");
+    screen.type_in("error");
+    // The first that is in the window. It is where it was.
+    found_is(&screen, 90);
+    assert_eq!(edges(&screen).0, "line 83");
+    screen.press("enter n");
+    found_is(&screen, 100);
+    for (key, there) in [
+        // Round and round.
+        ("n", 10),
+        ("n", 20),
+        ("N", 10),
+        ("N", 100),
+        ("N", 90),
+        ("N", 80),
+        ("n", 90),
+    ] {
+        screen.press(key);
+        found_is(&screen, there);
+    }
+    // It goes on from the match, and not from the window.
+    screen.press("g n");
+    found_is(&screen, 100);
+}
+
+#[test]
+fn tui_32_a_match_ends_following_and_g_begins_it_again() {
+    let mut screen = Screen::new(80, 24);
+    with(&mut screen, errors());
+    screen.press("/ e r r");
+    screen.answer(numbered(101..=200));
+    found_is(&screen, 90);
+    screen.press("enter");
+    let shown = screen.text();
+    assert!(
+        shown.contains("paused · ↓ 100 newer lines · /err"),
+        "{shown}"
+    );
+    screen.press("G");
+    edges_are(&screen, 183, 200);
+    assert!(screen.text().contains("following · /err"));
+}
+
+#[test]
+fn tui_81_esc_goes_back_to_where_the_search_began_and_then_ends_it() {
+    let mut screen = Screen::new(80, 24);
+    with(&mut screen, errors());
+    let before = screen.frame();
+    screen.press("/");
+    screen.type_in("line 20");
+    assert_ne!(edges(&screen).1, "line 100 has an Error");
+    screen.press("esc");
+    assert_eq!(screen.frame(), before);
+    // Once it was kept, the window stays, and nothing stands out any more.
+    screen.press("/");
+    screen.type_in("line 20");
+    screen.press("enter");
+    let at = edges(&screen);
+    screen.press("esc");
+    assert_eq!((edges(&screen), current(&screen)), (at, None));
+    assert!(!screen.text().contains("/line"));
+    screen.press("esc");
+    assert!(screen.text().contains("1 runner"));
+}
+
+#[test]
+fn tui_32_a_search_looks_again_from_where_it_began_with_each_letter() {
+    let mut screen = Screen::new(80, 24);
+    with(&mut screen, numbered(1..=100));
+    screen.press("/");
+    screen.type_in("line 4");
+    // The nearest above, because nothing in the window or below has it.
+    assert_eq!(current(&screen).unwrap(), "line 49");
+    screen.type_in("2");
+    assert_eq!(current(&screen).unwrap(), "line 42");
+    screen.type_in("x");
+    assert_eq!(current(&screen), None);
+    let shown = screen.text();
+    assert!(shown.contains("/line 42x   no line has it"), "{shown}");
+    edges_are(&screen, 83, 100);
+    screen.press("backspace backspace backspace");
+    screen.type_in("9");
+    assert_eq!(current(&screen).unwrap(), "line 90");
+}
+
+/// All keys are letters then, also the ones of tabs.
+#[test]
+fn tui_81_what_is_looked_for_can_be_anything_and_can_be_pasted() {
+    let mut screen = Screen::new(80, 24);
+    with(&mut screen, more(["q?1/ nN".to_owned()]));
+    screen.press("/ q ? 1 /");
+    assert!(!screen.app.is_leaving());
+    screen.report(crossterm::event::Event::Paste(" nN\n".to_owned()));
+    assert!(screen.text().contains("/q?1/ nN"));
+    assert_eq!(current(&screen).unwrap(), "q?1/ nN");
+    // Nothing to look for is no search.
+    screen.press("esc / enter");
+    assert!(screen.text().contains("following"));
+    screen.press("n N");
+    assert!(screen.text().contains("following"));
+    screen.report(crossterm::event::Event::Paste("q".to_owned()));
+    assert!(!screen.app.is_leaving());
+    screen.press("/ ctrl-c");
+    assert!(screen.app.is_leaving());
+}
+
+#[test]
+fn tui_32_a_search_that_found_nothing_can_find_what_comes_later() {
+    let mut screen = Screen::new(80, 24);
+    with(&mut screen, numbered(1..=100));
+    screen.press("/ e r r enter n");
+    let shown = screen.text();
+    assert!(
+        shown.contains("following · /err: no line has it"),
+        "{shown}"
+    );
+    screen.answer(more(["an error".to_owned()]));
+    assert!(screen.text().contains("following · /err\n"));
+    screen.press("n");
+    assert_eq!(current(&screen).unwrap(), "an error");
+}
+
+#[test]
+fn tui_32_a_match_at_the_end_of_a_long_line_is_shown() {
+    let mut screen = Screen::new(80, 24);
+    let long = format!("{}needle{}", "a".repeat(200), "b".repeat(100));
+    let lines = (1..=40).map(|number| match number {
+        10 => long.clone(),
+        _ => format!("{number}: {}", "c".repeat(200)),
+    });
+    with(&mut screen, more(lines));
+    screen.press("/");
+    screen.type_in("needle");
+    let line = current(&screen).unwrap();
+    assert!(line.starts_with("…a") && line.ends_with("b…"), "{line}");
+    assert!(line.contains("needle"));
+    // The same when lines are wrapped: the row that has it is in the window.
+    screen.press("esc w /");
+    screen.type_in("needle");
+    let shown = shown(&screen);
+    assert!(shown.iter().any(|row| row.contains("needle")), "{shown:?}");
+}
+
+/// The search goes on in the log that begins after the daemon was away.
+#[test]
+fn tui_32_a_search_outlives_the_daemon() {
+    let mut screen = Screen::new(80, 24);
+    with(&mut screen, errors());
+    screen.press("/ e r r enter");
+    screen.tell(Message::Lost);
+    screen.connect(vec![marked("web", "fartlek-1")]);
+    screen.answer(Answer::LogBegins);
+    screen.answer(errors());
+    assert_eq!(current(&screen), None);
+    screen.press("n");
+    found_is(&screen, 90);
 }

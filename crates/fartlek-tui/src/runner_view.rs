@@ -205,12 +205,27 @@ impl View for RunnerView {
         // The most important first.
         let [first, then] = match self.tab {
             Tab::Overview | Tab::Jobs => [shown(TAB_KEYS), shown(scroll::KEYS)],
-            Tab::Logs => [shown(log::KEYS), shown(TAB_KEYS)],
+            // What is typed would not be a tab's number.
+            Tab::Logs if self.log.takes_text() => return self.log.keys(),
+            Tab::Logs => [self.log.keys(), shown(TAB_KEYS)],
         };
         [first, then].concat()
     }
 
+    fn takes_text(&self) -> bool {
+        self.tab == Tab::Logs && self.log.takes_text()
+    }
+
+    fn paste(&mut self, text: &str, cx: Context) {
+        if self.tab == Tab::Logs {
+            self.log.paste(text, log_page(cx));
+        }
+    }
+
     fn press(&mut self, key: Key, cx: Context) -> Next {
+        if self.takes_text() {
+            return self.log.press(key, log_page(cx));
+        }
         if let Some(to) = action(TAB_KEYS, key) {
             self.go(to);
             return Next::Stay;
