@@ -215,7 +215,7 @@ impl Facts<'_> {
             self.finding(
                 rule,
                 Wrong {
-                    what: format!("The storage root is not available, because {why}."),
+                    what: sentence(&why),
                     why: "Everything that runners have is there, so none can run.".to_owned(),
                     next,
                 },
@@ -318,7 +318,10 @@ impl Facts<'_> {
                 Err(why) => check.report.unchecked.push(Unchecked {
                     rules: vec![check.rule],
                     about,
-                    why: format!("Whether the account `{account}` can: {why}"),
+                    why: format!(
+                        "Nobody knows whether the account `{account}` can read and write in the \
+                         storage root. {why}"
+                    ),
                 }),
             }
         }
@@ -370,6 +373,13 @@ impl Facts<'_> {
 }
 
 const NOT_CHECKED: &str = "not checked";
+
+/// Makes a sentence of what completes "because …".
+fn sentence(why: &str) -> String {
+    let mut rest = why.chars();
+    let first = rest.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(rest).chain(['.']).collect()
+}
 
 fn yes_or_no(yes: bool) -> String {
     (if yes { "yes" } else { "no" }).to_owned()

@@ -87,6 +87,7 @@ fn sto_30_a_storage_root_that_is_not_there_is_found_and_the_rest_is_not_checked(
         finding.what.contains("/Volumes/Data/fartlek"),
         "{finding:?}"
     );
+    assert!(finding.what.starts_with("Fartlek's"), "{finding:?}");
     assert!(finding.next.contains("connect that volume"), "{finding:?}");
     assert_eq!(finding.about, [About::Storage(root.path().to_owned())]);
 }
