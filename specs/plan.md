@@ -412,7 +412,7 @@ On the Mac mini, with an existing account and the default storage root:
   failure halfway; with GitHub unreachable it stops before deleting anything; `--local`
   prints what it left on GitHub; a symbolic link planted in a runner's directory is not
   followed by root, proven by a test.
-- **PR:** #35
+- **PR:** #35, #36, #37, #38
 
 ### F-020 Reconciling
 - **Goal:** The daemon makes the machine match the store, at start and continuously.
