@@ -158,6 +158,7 @@ mod escape {
     use std::path::{Component, Path};
 
     use super::*;
+    use crate::harness::fartlek;
 
     /// What the C library, the Rust library and SQLite read of the system itself on Linux:
     /// shared libraries, what the process may use, and random numbers. It says nothing about
