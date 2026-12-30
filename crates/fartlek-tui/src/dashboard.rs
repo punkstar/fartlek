@@ -18,7 +18,7 @@ use crate::keys::{Binding, Key, Shown, action, shown};
 use crate::list::{Order, Place, rows};
 use crate::machine::Link;
 use crate::orders::About;
-use crate::prose::count;
+use crate::prose::{count, prose};
 use crate::runner::Row;
 use crate::runner_view::RunnerView;
 use crate::table::{Mark, Table, shorten};
@@ -416,7 +416,7 @@ impl View for Dashboard {
             return;
         }
         if cx.machine.known.runners.is_empty() {
-            return no_runners().render(page, frame);
+            return no_runners(is_set_up(cx)).render(page, frame);
         }
         let rows = self.rows(cx);
         if rows.is_empty() {
@@ -470,19 +470,32 @@ fn needs_someone(runners: &[Row], cx: Context) -> Vec<Span<'static>> {
     parts
 }
 
+/// Whether jobs have somebody to run as. An account is the last thing that `fartlek setup` makes before the
+/// first runner, and a daemon that answers and the storage root, which it has from the start, come before.
+fn is_set_up(cx: Context) -> bool {
+    !cx.machine.known.accounts.is_empty()
+}
+
 /// What Fartlek is, and how to begin (TUI-24).
-fn no_runners() -> Paragraph<'static> {
-    let page = vec![
+fn no_runners(is_set_up: bool) -> Paragraph<'static> {
+    let mut page = vec![
         Line::raw(
             "Fartlek sets up GitHub Actions runners on this machine, and keeps them running, so \
              that your workflows run here.",
         ),
         Line::default(),
-        Line::from(vec![
-            Span::raw("Press "),
-            Span::styled("a", theme::STRONG),
-            Span::raw(" to add the first runner."),
-        ]),
     ];
+    if !is_set_up {
+        page.push(prose(
+            "This machine is not set up for that yet. Run `fartlek setup` in another window: it goes \
+             through everything step by step, up to the first runner. What it does is seen here.",
+        ));
+        page.push(Line::default());
+    }
+    page.push(Line::from(vec![
+        Span::raw("Press "),
+        Span::styled("a", theme::STRONG),
+        Span::raw(" to add the first runner."),
+    ]));
     Paragraph::new(page).wrap(Wrap { trim: false })
 }
