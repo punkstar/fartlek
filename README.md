@@ -1,12 +1,154 @@
 # Fartlek
 
-A terminal-based manager for self-hosted GitHub Actions runners: a daemon, a CLI and a TUI.
+A terminal-based manager for self-hosted GitHub Actions runners: a daemon, a command
+line and a full-screen terminal interface, in one program.
 
-Fartlek sets runners up for you, runs several side by side, keeps them under a separate
-user account, and can keep all their data on an external volume. macOS comes first and
-Linux second.
+Fartlek is built to set runners up for you, run several side by side, run their jobs
+under a user account that is not yours, and keep their data on an external volume if you
+want it there. macOS comes first and Linux second.
 
-**Status:** planning. Nothing is built yet. The plan and the specs are in [`specs/`](specs/).
+> **Fartlek cannot run real jobs yet.** What you can use today is **simulation mode**: a
+> pretend machine and a pretend GitHub, with the real daemon, commands and terminal
+> interface on top. The parts that create users and services on a real Mac are not
+> written yet.
+
+```
+ fartlek · a pretend machine           daemon ● running · storage ● ready · github ● pretend-person
+────────────────────────────────────────────────────────────────────────────────────────────────────
+    STATE        NAME ↓     TARGET              ACCOUNT    JOB                               FOR
+  ✗ failed       api        acme/api            ci         lost its registration             3h
+  ▲ blocked      mac-app    acme/mac-app        desktop    needs a desktop session           6m
+  ● idle         demo-1     pretend-person/app  ci         —                                 3s
+  ● idle         demo-2     pretend-person/app  ci         —                                 3s
+  ◆ busy         ios-app-1  acme/ios-app        ci         build-and-test / ios              12m
+  ● idle         ios-app-2  acme/ios-app        ci         —                                 41m
+  ○ stopped      shared     example-org (org)   ci         —                                 1d
+  ● idle         web        acme/web            ci         —                                 2h
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ 8 runners · 1 busy · 2 need you       Enter open · l logs · a add · s start/stop · ? help · q quit
+```
+
+## Try it in simulation
+
+There are no releases to download yet, so you build it from source. You need a Mac or a
+Linux machine and Rust 1.100.1. Simulation needs no root and no GitHub account, and
+leaves the rest of your machine alone.
+
+```sh
+git clone https://github.com/punkstar/fartlek.git
+cd fartlek
+cargo build
+```
+
+Start a pretend machine, and leave it running:
+
+```sh
+mkdir -p ~/fartlek-demo
+./target/debug/fartlek daemon run --simulate --dir ~/fartlek-demo
+```
+
+In a second terminal, in the same directory, add two runners and open the terminal
+interface:
+
+```sh
+export FARTLEK_SOCKET=~/fartlek-demo/daemon.sock
+./target/debug/fartlek add pretend-person/app --account ci --name demo --count 2
+./target/debug/fartlek
+```
+
+`add` warns that the account `ci` is shared with other runners. That is expected here.
+
+The six runners that were there already are for looking at, and some are broken on
+purpose. Starting, repairing or removing them can fail, because they have no files and
+the pretend GitHub does not know their repositories. Use the ones you added to try
+things out.
+
+To finish, stop the daemon with Ctrl-C and delete `~/fartlek-demo`. Runners you added go
+on running until that directory is gone.
+
+## The terminal interface
+
+`fartlek` with no arguments opens it. The most useful keys are always shown at the
+bottom, and `?` lists all of them.
+
+| Key | What it does |
+|---|---|
+| `Enter` | Open a runner: its overview, jobs and logs |
+| `a` | Add a runner |
+| `s` | Stop a runner, or start it if it is stopped |
+| `r` | Restart |
+| `d` | Remove, here and from GitHub. It asks first |
+| `L` | Edit labels |
+| `l` | Show the log |
+| `Space` | Select several runners, to act on all of them |
+| `/` | Filter |
+| `q` | Quit. Work the daemon is doing goes on |
+
+## The command line
+
+`fartlek help` lists every command, and `fartlek <command> --help` explains one. These
+are the ones you will use most:
+
+| Command | What it does |
+|---|---|
+| `fartlek setup` | Set a machine up, step by step |
+| `fartlek add <target>` | Add runners for a repository (`owner/name`) or an organisation |
+| `fartlek ls`, `fartlek status [name]` | List runners, or show one in detail |
+| `fartlek start`, `stop`, `restart <name>` | Stopping waits for the current job, unless you say `--now` |
+| `fartlek logs <name> --follow` | Follow a runner's log |
+| `fartlek jobs` | Show the jobs that runners have run |
+| `fartlek rm <name>` | Remove a runner from the machine and from GitHub |
+| `fartlek doctor` | Check everything, and say how to fix what is wrong |
+
+Commands that remove or replace something ask first. `--dry-run` shows what a command
+would change, and `--json` prints results for a script.
+
+## Describe a machine in a file
+
+`fartlek.toml` says which runners a machine should have:
+
+```toml
+version = 1
+
+[accounts.ci]
+kind = "managed"
+
+[[runners]]
+name = "app"
+repo = "pretend-person/app"
+account = "ci"
+labels = ["xcode"]
+count = 2
+```
+
+`fartlek plan` shows what would change, `fartlek apply` changes it, and `fartlek export`
+prints the file for the machine as it is. Runners and accounts that are missing from the
+file are left alone unless you say `--prune`.
+
+To try this one, start a pretend machine in a new directory with `--empty` added to
+`daemon run`. The usual one already has an account called `ci`, of another kind.
+
+## How it works
+
+This is the design. On a real machine it waits for the parts that are not written yet.
+
+- **A daemon runs as root and does the work.** The command line and the terminal
+  interface run as you, and talk to it over a local socket.
+- **Your GitHub token stays with you.** The daemon never stores one. It is handed a
+  short-lived registration token when you add a runner.
+- **The operating system keeps runners running**, so they go on working while the daemon
+  restarts.
+- **Each runner is GitHub's own**, the unmodified
+  [`actions/runner`](https://github.com/actions/runner).
+
+[The architecture](specs/architecture.md) has the details, and
+[the decisions](specs/decisions.md) have the reasons.
+
+## Working on Fartlek
+
+What Fartlek must do is written in [`specs/`](specs/README.md) before it is built, and
+[the plan](specs/plan.md) says what comes next. [CLAUDE.md](CLAUDE.md) has the rules for
+making a change. `cargo xtask check` runs the checks that a change has to pass.
 
 ## License
 
