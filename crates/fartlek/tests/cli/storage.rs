@@ -128,11 +128,13 @@ async fn sto_30_to_sto_35_acc_43_status_shows_every_check_and_what_to_do() {
     let id = json(&daemon.run(&["storage", "status", "--json"]))["id"].take();
     let id = id.as_str().unwrap();
     let mut story = String::new();
-    // The summary of the machine says the same, as `doctor` will.
+    // `doctor` says the same, and `status` how much of it there is.
     let mut tell = |heading: &str| {
-        for command in [&["storage", "status"][..], &["status"]] {
+        for command in [&["storage", "status"][..], &["doctor"], &["status"]] {
             let shown = daemon.run(command);
-            assert_eq!(shown.code, 0, "{shown}");
+            // The home of `ci` is on another volume all the time, which is something.
+            let code = if command == ["doctor"] { 5 } else { 0 };
+            assert_eq!(shown.code, code, "{shown}");
             let shown = named(&daemon, &shown).replace(id, "[ID]");
             story += &format!("# {heading}\n{shown}\n");
         }

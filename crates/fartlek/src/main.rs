@@ -14,6 +14,7 @@ mod accounts;
 mod ask;
 mod checklist;
 mod commands;
+mod completion;
 mod daemon;
 mod failure;
 mod findings;
@@ -27,13 +28,17 @@ mod storage;
 mod table;
 mod terminal;
 mod tui;
+mod watch;
 
 use commands::account::{self, AccountCommand};
 use commands::add::{self, AddArgs};
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
+use commands::doctor::{self, DoctorArgs};
+use commands::env::{self, EnvArgs};
 use commands::follow::{self, FollowArgs};
 use commands::jobs::{self, JobsArgs};
+use commands::label::{self, LabelArgs};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
 use commands::pretend::{self, PretendArgs};
@@ -42,6 +47,7 @@ use commands::repair::{self, RepairArgs};
 use commands::rm::{self, RmArgs};
 use commands::running::{self as start_stop, RestartArgs, StartArgs, StopArgs};
 use commands::service;
+use commands::setup::{self, SetupArgs};
 use commands::status::{self, StatusArgs};
 use commands::storage::{self as storage_command, StorageCommand};
 use commands::version::{self, VersionArgs};
@@ -62,6 +68,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Set this machine up, step by step. It can be run again at any time.
+    Setup(SetupArgs),
     /// Add a runner for a repository.
     Add(AddArgs),
     /// List the runners on this machine.
@@ -78,6 +86,10 @@ enum Command {
     Rm(RmArgs),
     /// Register runners again whose registration was lost, or that never got one.
     Repair(RepairArgs),
+    /// Set the labels of runners, here and on GitHub.
+    Label(LabelArgs),
+    /// Show or change the extra environment variables of runners' jobs.
+    Env(EnvArgs),
     /// Print a runner's log.
     Logs(LogsArgs),
     /// Show the jobs that runners have run.
@@ -115,6 +127,8 @@ enum Command {
     Version(VersionArgs),
     /// Print a script that completes commands and flags in your shell.
     Completions(CompletionsArgs),
+    /// Check everything, and say what is wrong and what to do about it.
+    Doctor(DoctorArgs),
     /// Manage the daemon, which does Fartlek's work.
     #[command(subcommand)]
     Daemon(DaemonCommand),
@@ -230,6 +244,11 @@ impl From<LogFormatArg> for LogFormat {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
+    if let Some((shell, words)) = completion::asked_for(&args) {
+        completion::answer(&shell, words);
+        // Whatever went wrong, whoever pressed Tab is typing something else (CLI-31).
+        return ExitCode::SUCCESS;
+    }
     let cli = match Cli::try_parse_from(&args) {
         Ok(cli) => cli,
         Err(answer) => {
@@ -258,6 +277,12 @@ fn main() -> ExitCode {
         Some(Command::Version(args)) => {
             wait_for(version::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Setup(setup)) => wait_for(setup::run(
+            &output,
+            cli.global.socket.as_deref(),
+            setup,
+            &words(&args),
+        )),
         Some(Command::Add(args)) => wait_for(add::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Ls(args)) => wait_for(ls::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Status(args)) => {
@@ -282,6 +307,10 @@ fn main() -> ExitCode {
         Some(Command::Repair(args)) => {
             wait_for(repair::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Label(args)) => {
+            wait_for(label::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Env(args)) => wait_for(env::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Logs(args)) => {
             wait_for(logs::run(&output, cli.global.socket.as_deref(), args))
         }
@@ -310,6 +339,9 @@ fn main() -> ExitCode {
         Some(Command::Auth(command)) => {
             wait_for(auth::run(&output, cli.global.socket.as_deref(), command))
         }
+        Some(Command::Doctor(args)) => {
+            wait_for(doctor::run(&output, cli.global.socket.as_deref(), args))
+        }
         Some(Command::Completions(args)) => completions::run(&output, args),
         None => match tui::screen(&output) {
             Some(color) => wait_for(tui::run(color, cli.global.socket.as_deref())),
@@ -322,6 +354,12 @@ fn main() -> ExitCode {
     }
 }
 
+/// A command line as text.
+fn words(args: &[OsString]) -> Vec<String> {
+    let words = args.iter().map(|arg| arg.to_string_lossy().into_owned());
+    words.collect()
+}
+
 /// Runs a command that manages the daemon's service. `args` is the whole command line.
 async fn manage(
     output: &Output,
@@ -329,10 +367,7 @@ async fn manage(
     command: &DaemonCommand,
     args: &[OsString],
 ) -> Result<(), Failure> {
-    let typed: Vec<_> = args
-        .iter()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
+    let typed = words(args);
     match command {
         DaemonCommand::Install(args) => service::install(output, socket, args, &typed).await,
         DaemonCommand::Uninstall(args) => service::uninstall(output, socket, args, &typed).await,
@@ -416,7 +451,7 @@ mod tests {
     /// added here, and any other has to accept `--dry-run`.
     #[test]
     fn cli_22_every_command_that_changes_something_can_say_what_it_would_do() {
-        const CHANGE_NOTHING: [&str; 12] = [
+        const CHANGE_NOTHING: [&str; 13] = [
             "ls",
             "status",
             "logs",
@@ -424,6 +459,7 @@ mod tests {
             "follow",
             "version",
             "completions",
+            "doctor",
             "account ls",
             "storage status",
             "auth status",

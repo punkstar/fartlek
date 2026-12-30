@@ -5,7 +5,7 @@ expression: "daemon.run(&[\"jobs\", \"web\"])"
 $ fartlek jobs web
 exit code 0
 --- standard output
-RESULT     RUNNER  JOB               STARTED  TOOK
-succeeded  web     test              2h ago   3m 0s
-canceled   web     deploy (staging)  3d ago   4m 12s
+RESULT     RUNNER  JOB               STARTED      TOOK
+succeeded  web     test              2 hours ago  3m 0s
+canceled   web     deploy (staging)  3 days ago   4m 12s
 --- standard error: nothing

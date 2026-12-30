@@ -1,7 +1,9 @@
 //! A runner's registration with GitHub, which only a client can look at and remove (D-013).
 
+use std::collections::BTreeSet;
+
 use fartlek_core::Target;
-use fartlek_core::runner::{Mark, RunnerName};
+use fartlek_core::runner::{Label, Mark, RunnerName};
 use fartlek_github::Listed;
 
 use crate::failure::{Exit, Failure};
@@ -55,6 +57,24 @@ impl Registration {
     ) -> Result<(), Failure> {
         let forgotten = connection.github.forget_runner(&self.target, id).await;
         forgotten.map_err(|error| connection.failure(what, &error))
+    }
+
+    /// Gives it these labels in place of the ones it has, by the number that [`find`](Self::find)
+    /// gave. GitHub replaces all that were chosen, so the mark goes along: without it nobody would
+    /// know any more that this is Fartlek's (RUN-26).
+    pub async fn set_labels(
+        &self,
+        connection: &Connection,
+        what: &str,
+        id: u64,
+        labels: &BTreeSet<Label>,
+    ) -> Result<(), Failure> {
+        let labels = labels.iter().map(ToString::to_string);
+        let labels: Vec<_> = labels.chain([self.mark.to_string()]).collect();
+        let set = connection.github.set_labels(&self.target, id, &labels);
+        set.await
+            .map_err(|error| connection.failure(what, &error))?;
+        Ok(())
     }
 }
 

@@ -5,18 +5,20 @@
 //! a runner's directory was given to is in the runner's record, and who has which id is known by the
 //! system. Of an administrator's home, only the directory itself is looked at.
 
-use std::fs;
+use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+use std::{fs, io};
 
 use fartlek_api::daemon::v1 as api;
 use fartlek_api::daemon::v1::about::Kind;
 use fartlek_core::account::AccountName;
 use fartlek_core::finding::accounts::{AccountHome, Facts, UserFound, judge};
-use fartlek_core::finding::{About, Finding, Home, Mode, Report, Unchecked, storage};
+use fartlek_core::finding::storage::Answer;
+use fartlek_core::finding::{About, Finding, Home, Mode, Report, Unchecked, runners, storage};
 use fartlek_platform::Accounts;
 
 use crate::accounts::rights;
@@ -47,7 +49,39 @@ impl Findings {
     pub async fn look(&self) -> Report {
         let mut report = self.accounts().await;
         report.add(self.storage().await);
+        report.add(self.runners().await);
         report
+    }
+
+    /// RUN-5, RUN-46 and RUN-82.
+    async fn runners(&self) -> Report {
+        let storage = &self.storage.storage;
+        let root = storage.root();
+        let directory = root.runners();
+        let listed = match storage.check().await {
+            Ok(()) => names_of_directories(directory.clone()).await,
+            Err(_) => Err(storage::NOT_THERE.to_owned()),
+        };
+        // After the directories were listed: a new runner has its record before its directory.
+        let runners = self.hub.runners();
+        let strangers = match listed {
+            Ok(mut names) => {
+                let is_runner = |name: &OsString| {
+                    let mut runners = runners.iter();
+                    runners.any(|runner| *name == *runner.name().as_str())
+                };
+                names.retain(|name| !is_runner(name));
+                // One that was removed meanwhile lost its directory first, and then its record.
+                still_there(directory, names).await
+            }
+            Err(why) => Err(why),
+        };
+        runners::judge(&runners::Facts {
+            runners: runners.iter().map(|runner| &**runner).collect(),
+            now: SystemTime::now(),
+            root: &root,
+            strangers,
+        })
     }
 
     /// STO-30 to STO-35, and what ACC-43 says about a storage volume.
@@ -145,6 +179,48 @@ impl Findings {
     }
 }
 
+/// The names of the directories in this one, whatever they are called. A link is none. A
+/// machine that never had a runner has no such directory.
+async fn names_of_directories(dir: PathBuf) -> Answer<Vec<OsString>> {
+    let list = move || {
+        let entries = match fs::read_dir(dir) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(vec![]),
+            entries => entries?,
+        };
+        let mut names = vec![];
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                names.push(entry.file_name());
+            }
+        }
+        Ok(names)
+    };
+    from_the_system(list).await
+}
+
+/// Those of these directories in this one that are there now.
+async fn still_there(dir: PathBuf, mut names: Vec<OsString>) -> Answer<Vec<OsString>> {
+    let look = move || {
+        names.retain(|name| fs::symlink_metadata(dir.join(name)).is_ok());
+        Ok(names)
+    };
+    from_the_system(look).await
+}
+
+/// What the system says of the runners' directories, or why nobody knows, in a sentence.
+async fn from_the_system<T: Send + 'static>(
+    look: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Answer<T> {
+    let look = tokio::task::spawn_blocking(look);
+    let looked = tokio::time::timeout(PATIENCE, look).await;
+    match looked.ok().and_then(Result::ok) {
+        Some(Ok(answer)) => Ok(answer),
+        Some(Err(error)) => Err(format!("The operating system said: {error}.")),
+        None => Err("The operating system did not answer.".to_owned()),
+    }
+}
+
 /// Who may do what with a directory.
 async fn mode(dir: PathBuf) -> Mode {
     let look = tokio::task::spawn_blocking(move || match fs::symlink_metadata(dir) {
@@ -188,6 +264,7 @@ fn about(about: About) -> api::About {
         About::Runner(name) => Kind::Runner(name.to_string()),
         About::User(name) => Kind::User(name),
         About::Storage(path) => Kind::StorageRoot(path.to_string_lossy().into_owned()),
+        About::Directory(path) => Kind::Directory(path.to_string_lossy().into_owned()),
     };
     api::About { kind: Some(kind) }
 }

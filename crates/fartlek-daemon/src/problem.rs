@@ -60,6 +60,9 @@ pub enum Problem {
     },
     /// The storage root is not there now.
     StorageUnavailable(Unavailable),
+    /// Files were to be left where they are because their volume is lost, and it is there. This is the
+    /// command that deletes them too.
+    StorageAvailable(String),
     /// A directory of the daemon's own could not be made or used.
     Files(crate::Error),
     Stopping,
@@ -105,7 +108,10 @@ impl From<RepairRefused> for Problem {
 
 impl From<Unavailable> for Problem {
     fn from(unavailable: Unavailable) -> Self {
-        Self::StorageUnavailable(unavailable)
+        Self::StorageUnavailable(Unavailable {
+            why: unavailable.why,
+            next: format!("{} Once it is, run the command again.", unavailable.next),
+        })
     }
 }
 
@@ -244,9 +250,14 @@ impl Problem {
             }
             Self::StorageUnavailable(Unavailable { why, next }) => {
                 let code = Code::FailedPrecondition;
-                let next = format!("{next} Once it is, run the command again.");
                 (code, Reason::StorageUnavailable, why, next)
             }
+            Self::StorageAvailable(command) => (
+                Code::FailedPrecondition,
+                Reason::StorageAvailable,
+                "Fartlek's storage root is there, so nothing has to be left behind".to_owned(),
+                format!("Run `{command}`, which deletes the files too."),
+            ),
             Self::Files(error) => {
                 tracing::error!("{error}");
                 let (why, next) = error.because();
@@ -313,6 +324,18 @@ impl Problem {
 }
 
 impl Problem {
+    /// The same for what has a way out if the volume never comes back, which `if_lost` says in whole
+    /// sentences (STO-26).
+    pub fn or_if_lost(self, if_lost: &str) -> Self {
+        match self {
+            Self::StorageUnavailable(Unavailable { why, next }) => {
+                let next = format!("{next} {if_lost}");
+                Self::StorageUnavailable(Unavailable { why, next })
+            }
+            other => other,
+        }
+    }
+
     /// What to say when a runner cannot be added because its account is not ready.
     pub fn account_not_ready(hub: &Hub, account: &AccountName) -> Self {
         let known = hub.account(account);

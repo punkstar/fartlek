@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use fartlek_api::accounts::v1 as api;
 use fartlek_api::accounts::v1::accounts_service_server::AccountsService;
+use fartlek_core::Invalid;
 use fartlek_core::account::{
     Account, AccountKind, AccountName, ControlGroup, ManagedState, Refusal, Rights, SearchPath,
     UserName, UserStatus, check_user, same_user,
@@ -50,6 +51,8 @@ pub struct Adoption {
     pub name: AccountName,
     pub user: UserName,
     pub allow_administrator: bool,
+    /// The `PATH` that its runners start with. `None` is the default one (ACC-30).
+    pub path: Option<SearchPath>,
     /// Check everything, and change nothing.
     pub dry_run: bool,
 }
@@ -80,6 +83,7 @@ impl Accounts {
             name,
             user,
             allow_administrator,
+            path,
             dry_run,
         } = adoption;
         let _claim = self.claim(&name)?;
@@ -94,7 +98,7 @@ impl Accounts {
             name,
             kind: AccountKind::Existing,
             user,
-            path: None,
+            path,
         };
         // Names first, because what is wrong with them is easier to see.
         self.add(&account, true).await?;
@@ -414,6 +418,7 @@ impl AccountsService for Service {
         let accounts = self.accounts.hub.accounts();
         Ok(Response::new(api::ListAccountsResponse {
             accounts: accounts.iter().map(|account| to_api(account)).collect(),
+            default_path: self.managed.default_path().unwrap_or_default().to_owned(),
         }))
     }
 
@@ -432,6 +437,7 @@ impl AccountsService for Service {
                     name: AccountName::parse_new(&request.name)?,
                     user: UserName::parse(&request.user)?,
                     allow_administrator: request.allow_administrator,
+                    path: search_path(&request.path)?,
                     dry_run: request.dry_run,
                 })
                 .await?;
@@ -481,10 +487,7 @@ impl AccountsService for Service {
         let this = self.accounts.clone();
         let set = to_the_end(async move {
             let (requested_by, account) = (requested_by?, existing_name(&name)?);
-            let path = match &*path {
-                "" => None,
-                path => Some(SearchPath::parse(path)?),
-            };
+            let path = search_path(&path)?;
             let known = this.set_path(&account, path).await?;
             log(&requested_by, &name, None, "An account's path was set.");
             Ok(known)
@@ -500,11 +503,18 @@ impl AccountsService for Service {
         request: Request<api::CreateAccountRequest>,
     ) -> Result<Response<api::CreateAccountResponse>, Status> {
         let requested_by = requested_by(&request);
-        let api::CreateAccountRequest { name, dry_run } = request.into_inner();
+        let api::CreateAccountRequest {
+            name,
+            dry_run,
+            path,
+        } = request.into_inner();
         let created = async {
             let (requested_by, name) = (requested_by?, AccountName::parse_new(&name)?);
+            let path = search_path(&path)?;
             let home = self.managed.home(&name);
-            let account = to_api(&self.managed.check_creation(&name).await?);
+            let mut known = self.managed.check_creation(&name).await?;
+            known.account.path = path.clone().or(known.account.path);
+            let account = to_api(&known);
             let operation_id = match dry_run {
                 true => {
                     let free = self.accounts.claims.check_free(&subject(&name));
@@ -512,7 +522,9 @@ impl AccountsService for Service {
                     0
                 }
                 false => {
-                    let created = self.managed.create(&self.operations, name, requested_by);
+                    let created = self
+                        .managed
+                        .create(&self.operations, name, path, requested_by);
                     created.await?
                 }
             };
@@ -533,10 +545,11 @@ impl AccountsService for Service {
         &self,
         request: Request<api::CheckAccountDeletionRequest>,
     ) -> Result<Response<api::CheckAccountDeletionResponse>, Status> {
-        let name = request.into_inner().name;
+        let api::CheckAccountDeletionRequest { name, leave_data } = request.into_inner();
         let checked = async {
-            let name = existing_name(&name)?;
-            self.managed.check_deletion(&self.operations, &name).await
+            let (operations, name) = (&self.operations, existing_name(&name)?);
+            let checked = self.managed.check_deletion(operations, &name, leave_data);
+            checked.await
         };
         let checked = checked.await;
         let what = format!("delete the account {name:?}");
@@ -557,16 +570,25 @@ impl AccountsService for Service {
         request: Request<api::DeleteAccountRequest>,
     ) -> Result<Response<api::DeleteAccountResponse>, Status> {
         let requested_by = requested_by(&request);
-        let name = request.into_inner().name;
+        let api::DeleteAccountRequest { name, leave_data } = request.into_inner();
         let started = async {
             let (requested_by, name) = (requested_by?, existing_name(&name)?);
-            let deleted = self.managed.delete(&self.operations, name, requested_by);
+            let (managed, operations) = (&self.managed, &self.operations);
+            let deleted = managed.delete(operations, name, leave_data, requested_by);
             deleted.await
         };
         let started = started.await;
         let what = format!("delete the account {name:?}");
         let operation_id = started.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::DeleteAccountResponse { operation_id }))
+    }
+}
+
+/// The `PATH` that a request names. An empty one is none.
+fn search_path(path: &str) -> Result<Option<SearchPath>, Invalid> {
+    match path {
+        "" => Ok(None),
+        path => SearchPath::parse(path).map(Some),
     }
 }
 
@@ -665,6 +687,7 @@ mod tests {
                 name: AccountName::parse_new(name).unwrap(),
                 user: UserName::parse(user).unwrap(),
                 allow_administrator,
+                path: None,
                 dry_run: false,
             };
             self.accounts.adopt(adoption).await
@@ -771,6 +794,7 @@ mod tests {
                 name: AccountName::parse("other").unwrap(),
                 user: UserName::parse("builder").unwrap(),
                 allow_administrator: false,
+                path: None,
                 dry_run,
             };
             let refused = machine.accounts.adopt(adoption).await.unwrap_err();
