@@ -15,9 +15,9 @@ const STATE_DIR_MODE: u32 = 0o711;
 /// Others may look, and the socket's own mode says who may connect.
 const SOCKET_DIR_MODE: u32 = 0o755;
 
-const LOCK: &str = "daemon.lock";
+pub const LOCK: &str = "daemon.lock";
 
-const WRITABLE_BY_OTHERS: u32 = 0o022;
+pub const WRITABLE_BY_OTHERS: u32 = 0o022;
 
 /// Creates the directories for the daemon's files, or makes sure that the ones already there
 /// can be trusted.
