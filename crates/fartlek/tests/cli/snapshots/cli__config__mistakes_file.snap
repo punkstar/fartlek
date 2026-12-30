@@ -1,0 +1,129 @@
+---
+source: crates/fartlek/tests/cli/config.rs
+expression: story
+---
+---
+  × the file does not say which version it has
+   ╭─[./fartlek.toml:1:1]
+   ╰────
+  help: Start the file with `version = 1`.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = "1"
+---
+  × this is no version of the file
+   ╭─[./fartlek.toml:1:11]
+ 1 │ "1"
+   · ───
+   ╰────
+  help: Start the file with `version = 1`.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 2
+new = 1
+---
+  × version 2 of the file is newer than Fartlek 0.1.0
+   ╭─[./fartlek.toml:1:11]
+ 1 │ 2
+   · ─
+   ╰────
+  help: Fartlek 0.1.0 reads version 1. To read version 2, upgrade to a Fartlek that came out with
+        it or later.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+storage = 1
+runner = []
+---
+  × `[storage]` is a number, and not a table
+   ╭─[./fartlek.toml:2:1]
+ 2 │ storage
+   · ───────
+   ╰────
+  help: Give it a header in brackets, and its keys on the lines after that.
+
+  × Fartlek does not know `runner` in the file
+   ╭─[./fartlek.toml:3:1]
+ 3 │ runner
+   · ──────
+   ╰────
+  help: What can be here is `version`, `storage`, `accounts`, `runners`.
+
+error: Could not plan what to change, because there are 2 mistakes in ./fartlek.toml, which are shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+[storage]
+size = 1
+---
+  × `[storage]` does not say where the storage root is
+   ╭─[./fartlek.toml:2:2]
+ 2 │ storage
+   · ───────
+   ╰────
+  help: Write `root = "/a/whole/path"` in it, or leave `[storage]` out.
+
+  × Fartlek does not know `size` in `[storage]`
+   ╭─[./fartlek.toml:3:1]
+ 3 │ size
+   · ────
+   ╰────
+  help: What can be here is `root`.
+
+error: Could not plan what to change, because there are 2 mistakes in ./fartlek.toml, which are shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+storage.root = "data"
+---
+  × "data" is not a whole path
+   ╭─[./fartlek.toml:2:16]
+ 2 │ "data"
+   · ──────
+   ╰────
+  help: Write it from the first `/` on.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+[runners]
+name = "web"
+---
+  × `runners` is not a list of runners
+   ╭─[./fartlek.toml:2:2]
+ 2 │ runners
+   · ───────
+   ╰────
+  help: Start each runner with `[[runners]]`, with two brackets.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+runners = [1]
+---
+  × a runner is a number, and not a table
+   ╭─[./fartlek.toml:2:12]
+ 2 │ 1
+   · ─
+   ╰────
+  help: Give it a header in brackets, and its keys on the lines after that.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
