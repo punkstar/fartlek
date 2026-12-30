@@ -81,7 +81,7 @@ is no default keychain. Without it the default is the system's keychain, which a
 to. Every check under 9 to 12 that gave an answer gave the same one with and without the two.
 
 **7. Does a service that was loaded by hand survive a restart?** *Unknown here.* In
-[C-1](../../evidence/C-1.md) a runner that Fartlek had set up was running again after one.
+[C-1](../../evidence/C-1.md) a runner that Fartlek had set up was running again after one, and its user was not signed in.
 
 **8. Dying and stopping.** *Observed.*
 - A service with `KeepAlive` that ends at once was started 9 times in 90 seconds, every 10
@@ -135,7 +135,6 @@ directory with `--version`, and that did not end within the 10 minutes `jobs` al
 
 | Open | Where |
 |---|---|
-| Whether a runner's service starts after a restart (4, 7) before its user signs in | C-1. That it starts is answered |
 | The login window and hidden users (3) | F-030b, or a second run |
 | `xcodebuild` and the simulator (9, 10) for a hidden user | F-030b. For an existing user C-1 answered it |
 | A Homebrew tool (12) | C-1, from the output of its first job |
