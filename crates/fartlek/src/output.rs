@@ -28,7 +28,7 @@ pub enum Volume {
 
 /// The options of every command that prints a result. [`Output::result`] asks for them, so
 /// such a command cannot forget to accept `--json` (CLI-2).
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct ResultArgs {
     /// Print the result as one JSON document.
     #[arg(long)]
@@ -219,8 +219,8 @@ impl Output {
         let _ = io::stderr().write_all(lines.join("\n").as_bytes());
     }
 
-    /// Prints why the command failed. Only `main` calls this, and `operation.rs` for each of
-    /// several things that failed.
+    /// Prints why the command failed. Only `main` calls this, and `operation.rs` and
+    /// `apply.rs` for each of several things that failed.
     pub fn fail(&self, failure: &Failure) -> Exit {
         let Failure {
             exit,

@@ -5,12 +5,13 @@
 //! gets them from here, and the daemon after that. So the record never claims labels that GitHub
 //! refused, and whoever compares it with what is wanted sees that something is left to do.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use clap::{ArgGroup, Args};
 use fartlek_api::runners::v1::SetRunnerLabelsRequest;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
-use fartlek_core::runner::{Run, Settings};
+use fartlek_core::runner::{Label, Run, Settings};
 use fartlek_github::Listed;
 use serde::Serialize;
 
@@ -116,6 +117,31 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &LabelArgs) -> Re
         })?;
     }
     all_done(output, "set the labels of", looks.len(), failures)
+}
+
+/// Sets the labels of one runner as `fartlek label <name>` does.
+pub async fn set(
+    output: &Output,
+    client: &Client,
+    name: &str,
+    labels: &BTreeSet<Label>,
+) -> Result<(), Failure> {
+    let wanted = Settings {
+        labels: labels.clone(),
+        env: BTreeMap::new(),
+        run: Run::Stopped,
+    };
+    let all = runners::list(client).await?;
+    let runner = runners::named(&all, name)?;
+    record(client, runner, &wanted, true).await?;
+    let labeller = Labeller {
+        connection: github::connect(output, Some(client), &labelling(name)).await?,
+        output,
+        client,
+        wanted,
+    };
+    let look = labeller.look(runner).await?;
+    labeller.set(&look).await.map(drop)
 }
 
 fn labelling(name: &str) -> String {

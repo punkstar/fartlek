@@ -195,13 +195,13 @@ pub async fn restart(
     ended.and(warned)
 }
 
-async fn start_one(channel: Channel, request: StartRunnerRequest) -> Result<u64, Status> {
+pub async fn start_one(channel: Channel, request: StartRunnerRequest) -> Result<u64, Status> {
     let mut daemon = RunnersServiceClient::new(channel);
     let answer = daemon.start_runner(request).await?;
     Ok(answer.into_inner().operation_id)
 }
 
-async fn stop_one(channel: Channel, request: StopRunnerRequest) -> Result<u64, Status> {
+pub async fn stop_one(channel: Channel, request: StopRunnerRequest) -> Result<u64, Status> {
     let mut daemon = RunnersServiceClient::new(channel);
     let answer = daemon.stop_runner(request).await?;
     Ok(answer.into_inner().operation_id)

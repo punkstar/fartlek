@@ -34,7 +34,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// often than this, somebody else is at work on it.
 const LOOKS: usize = 3;
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct RmArgs {
     #[command(flatten)]
     names: NamesArgs,
@@ -116,6 +116,20 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RmArgs) -> Resul
     let left = args.local.then_some(left);
     let (wait, result) = (&args.wait, &args.result);
     batch.see_through(output, &client, wait, result, left).await
+}
+
+/// Begins to remove one runner as `fartlek rm <name>` does, for a command that has asked already. Returns
+/// the operation's number.
+pub async fn begin(output: &Output, client: &Client, name: &str) -> Result<u64, Failure> {
+    let args = RmArgs::default();
+    let remover = Remover {
+        output,
+        client,
+        args: &args,
+        github: tokio::sync::OnceCell::new(),
+    };
+    let look = remover.look(name).await?;
+    remover.remove(look, false).await
 }
 
 /// The step that leaves these directories as they are (STO-26).

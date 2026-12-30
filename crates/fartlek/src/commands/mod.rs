@@ -3,6 +3,7 @@
 
 pub mod account;
 pub mod add;
+pub mod apply;
 pub mod auth;
 pub mod completions;
 pub mod doctor;
