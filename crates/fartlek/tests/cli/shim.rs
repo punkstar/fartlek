@@ -27,11 +27,16 @@ struct Service {
 }
 
 fn service(run: &str) -> Service {
-    let dir = tempfile::tempdir().expect("a directory");
+    // On a Mac, everybody's own temporary directory is closed to everybody else.
+    let place = match geteuid().is_root() && cfg!(target_os = "macos") {
+        true => "/private/tmp".into(),
+        false => std::env::temp_dir(),
+    };
+    let dir = tempfile::tempdir_in(&place).expect("a directory");
     let script = dir.path().join("run.sh");
     fs::write(&script, run).expect("run.sh written");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("run.sh made a program");
-    let logs = tempfile::tempdir().expect("another directory");
+    let logs = tempfile::tempdir_in(&place).expect("another directory");
     let mut command = Command::new(env!("CARGO_BIN_EXE_fartlek"));
     command
         .args(["shim", "web"])
