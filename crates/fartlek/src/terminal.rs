@@ -24,6 +24,8 @@ pub struct Stream {
     pub links: bool,
     /// How many columns fit on a line. `None` when it is not a terminal, and any number do.
     pub width: Option<usize>,
+    /// Whether it is a terminal where what is already there can be drawn again.
+    pub live: bool,
 }
 
 impl Stream {
@@ -39,6 +41,7 @@ impl Stream {
             color: shows_color(color, terminal, set("NO_COLOR") || dumb),
             links: terminal && !dumb && supports_hyperlinks::supports_hyperlinks(),
             width: terminal.then(width),
+            live: terminal && !dumb,
         }
     }
 }

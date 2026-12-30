@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
-use fartlek_api::daemon::v1::{GetInfoRequest, GetInfoResponse};
+use fartlek_api::daemon::v1::{Error, GetInfoRequest, GetInfoResponse, Reason};
 use fartlek_platform::OperatingSystem;
-use tonic::Code;
 use tonic::transport::Channel;
+use tonic::{Code, Status};
 
 use crate::failure::{Exit, Failure};
 use crate::output::Output;
@@ -23,7 +23,6 @@ const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct Client {
     pub info: GetInfoResponse,
     /// Give a clone to a generated client's `new`.
-    #[expect(dead_code, reason = "first used by F-007")]
     pub channel: Channel,
 }
 
@@ -65,6 +64,81 @@ pub async fn connect(output: &Output, chosen: Option<&Path>) -> Result<Client, F
         ));
     }
     Ok(client)
+}
+
+/// Why the daemon says a call failed, if it says so.
+pub fn reason(status: &Status) -> Option<Reason> {
+    Error::from_status(status).map(|error| error.reason())
+}
+
+/// Turns the answer to a call that failed into a failure of the command (DMN-33).
+///
+/// `what` completes "Could not …". It is used when the daemon itself did not answer.
+pub fn failure(what: &str, status: &Status) -> Failure {
+    if let Some(error) = Error::from_status(status) {
+        return failure_from(error);
+    }
+    let (exit, why, next) = match status.code() {
+        Code::Unimplemented => (
+            Exit::CommandFailed,
+            "the daemon does not know how, because it is not the same version as this program"
+                .to_owned(),
+            "Bring it up to date with `sudo fartlek daemon restart`, then run the command again.",
+        ),
+        // The command got past its first call, so this is new.
+        Code::PermissionDenied => (
+            Exit::DaemonUnreachable,
+            "the daemon does not let this user use it any more".to_owned(),
+            "Run the command again. It will say who may.",
+        ),
+        code => (
+            Exit::DaemonUnreachable,
+            format!("the connection to the daemon was lost: {code}"),
+            "Run the command again when the daemon is running.",
+        ),
+    };
+    Failure {
+        exit,
+        what: what.to_owned(),
+        why,
+        next: next.to_owned(),
+    }
+}
+
+/// The exit code follows the reason. A reason that a newer daemon added is a plain failure,
+/// and its sentences still say what happened.
+pub fn failure_from(error: Error) -> Failure {
+    let exit = match error.reason() {
+        Reason::InvalidField => Exit::WrongCommandLine,
+        Reason::NoSuchOperation => Exit::NoSuchThing,
+        Reason::DaemonStopping => Exit::DaemonUnreachable,
+        Reason::Unspecified
+        | Reason::OperationInProgress
+        | Reason::Internal
+        | Reason::StepFailed
+        | Reason::SecretLost
+        | Reason::UnknownOperation
+        | Reason::FellBehind => Exit::CommandFailed,
+    };
+    Failure {
+        exit,
+        what: error.what,
+        why: error.why,
+        next: error.next,
+    }
+}
+
+/// The daemon answered before, and does not answer now.
+pub fn no_answer(what: &str, waited: Duration) -> Failure {
+    Failure {
+        exit: Exit::DaemonUnreachable,
+        what: what.to_owned(),
+        why: format!(
+            "the daemon did not answer within {} seconds",
+            waited.as_secs()
+        ),
+        next: "It may still do it. Look before you run the command again.".to_owned(),
+    }
 }
 
 struct Socket {
@@ -259,6 +333,26 @@ mod tests {
             let case = case_for(refused, chosen, Installed::Yes);
             assert_eq!(case, Case::RefusesThisUser);
         }
+    }
+
+    #[test]
+    fn dmn_33_the_exit_code_follows_the_reason_and_not_the_words() {
+        let exit = |reason: i32| {
+            let error = Error {
+                reason,
+                what: "do it".to_owned(),
+                why: "there is no such thing, invalid, stopping".to_owned(),
+                ..Default::default()
+            };
+            let failure = failure("something else", &error.into_status(Code::Unknown));
+            assert_eq!(failure.what, "do it");
+            failure.exit
+        };
+        assert_eq!(exit(Reason::InvalidField.into()), Exit::WrongCommandLine);
+        assert_eq!(exit(Reason::NoSuchOperation.into()), Exit::NoSuchThing);
+        assert_eq!(exit(Reason::DaemonStopping.into()), Exit::DaemonUnreachable);
+        assert_eq!(exit(Reason::SecretLost.into()), Exit::CommandFailed);
+        assert_eq!(exit(9_999), Exit::CommandFailed, "from a newer daemon");
     }
 
     #[test]

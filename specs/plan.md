@@ -240,7 +240,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - `Watch` gives a snapshot, then changes. A client that stops reading is disconnected
     and the daemon is unaffected.
   - The CLI follows an operation as a live checklist (CLI-40, CLI-41).
-- **PR:** #11
+- **PR:** #11, #12, #13, #14
 
 ### F-008 Simulation mode, end to end
 - **Goal:** One command starts a believable pretend machine, and a harness runs CLI
