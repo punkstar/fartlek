@@ -24,9 +24,10 @@ mod values;
 
 pub use accounts::{AccountAdded, AccountRemoved};
 pub use error::{Error, Result};
+pub use files::{DATABASE, is_own_file};
 pub use jobs::{Heard, JobsBefore, JobsWanted};
 pub use runners::RunnerAdded;
-pub use storage::StorageChanged;
+pub use storage::{Recorded, StorageChanged};
 
 /// The daemon's database. Cloning it is cheap, and every clone is the same database.
 ///
@@ -157,6 +158,29 @@ fn open_blocking(state_dir: &Path, migrations: &[&str]) -> Result<Store> {
         writer: Arc::new(Mutex::new(writer)),
         was_created,
     })
+}
+
+/// What the store in this directory has a record of. For when no daemon runs. It runs no migrations and
+/// changes nothing that is recorded. A store that was never made, or never finished, has nothing.
+pub async fn recorded(state_dir: &Path) -> Result<Recorded> {
+    let path = files::database_path(state_dir);
+    blocking("read Fartlek's database", move || {
+        let what = format!("read Fartlek's database at {path:?}");
+        let failed = |error: rusqlite::Error| Error::failed(&what, error);
+        if let Err(error) = std::fs::symlink_metadata(&path)
+            && error.kind() == std::io::ErrorKind::NotFound
+        {
+            return Ok(Recorded::default());
+        }
+        let mut reader = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(failed)?;
+        schema::refuse_newer(&reader, &path, schema::MIGRATIONS)?;
+        if schema::version(&reader).map_err(failed)? == 0 {
+            return Ok(Recorded::default());
+        }
+        let mut read = || storage::recorded(&reader.transaction()?);
+        read().map_err(failed)
+    })
+    .await
 }
 
 /// Opens a file that is already there. A path is never read as a URI, and each connection

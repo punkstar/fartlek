@@ -189,7 +189,7 @@ impl Adder {
     async fn repairable(&self, name: &RunnerName, now: bool) -> Result<u32, Problem> {
         let find = || self.runners.hub().runner(name.as_str());
         if find().ok_or(Problem::NoSuchRunner)?.is_live() {
-            self.services.listener().listen(name).await;
+            self.services.listener().listen_to_the_end(name).await;
         }
         let runner = find().ok_or(Problem::NoSuchRunner)?;
         let work = self.adding(name.clone(), How::Repair, false, false);

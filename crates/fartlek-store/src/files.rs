@@ -11,7 +11,8 @@ use rusqlite::{Connection, ffi};
 
 use crate::error::{Error, Result};
 
-const DATABASE: &str = "store.db";
+/// The database itself.
+pub const DATABASE: &str = "store.db";
 const UNFINISHED_COPY: &str = "store.db.copying";
 const COPIES_KEPT: usize = 3;
 
@@ -20,6 +21,17 @@ const PRIVATE: u32 = 0o600;
 
 pub fn database_path(state_dir: &Path) -> PathBuf {
     state_dir.join(DATABASE)
+}
+
+/// Whether the store makes a file of this name beside its database: the database, a copy of it, or what
+/// SQLite adds to one of them.
+pub fn is_own_file(name: &str) -> bool {
+    let suffixes = ["", "-journal", "-wal", "-shm"];
+    let whole = suffixes.iter().any(|suffix| {
+        let name = name.strip_suffix(suffix);
+        name.is_some_and(|name| name == DATABASE || name == UNFINISHED_COPY)
+    });
+    whole || parse_copy_name(name).is_some()
 }
 
 /// Makes sure the database's file exists and is private, before anything is written to it.

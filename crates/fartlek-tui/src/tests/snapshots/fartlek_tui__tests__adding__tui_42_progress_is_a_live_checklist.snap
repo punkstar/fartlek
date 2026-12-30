@@ -1,0 +1,97 @@
+---
+source: crates/fartlek-tui/src/tests/adding.rs
+expression: "both(|screen|\n{\n    form(screen, &[]); screen.press(\"enter enter enter enter\");\n    screen.begin(1, 7); screen.hear(adding(7, false));\n})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Adding api for acme/api                                                       │
+│                                                                                │
+│  ✓ Unpack the runner                                                           │
+│  ⠋ Register it with GitHub                                                     │
+│  · Check its registration                                                      │
+│  · Start its service                                                           │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ ⠋ Adding api: Register it with GitHub                                          │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Esc to the dashboard · j down · k up · ? help · q quit                         │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Adding api for acme/api›
+ 6  green ‹✓›
+ 7  blue ‹⠋›
+ 8  dim ‹·›
+ 9  dim ‹·›
+20  dim ‹─…›
+21  blue ‹⠋›
+22  dim ‹─…›
+24  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  Adding api for acme/api                                                                                               │
+│                                                                                                                        │
+│  ✓ Unpack the runner                                                                                                   │
+│  ⠋ Register it with GitHub                                                                                             │
+│  · Check its registration                                                                                              │
+│  · Start its service                                                                                                   │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ ⠋ Adding api: Register it with GitHub                                                                                  │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                 Esc to the dashboard · j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Adding api for acme/api›
+ 6  green ‹✓›
+ 7  blue ‹⠋›
+ 8  dim ‹·›
+ 9  dim ‹·›
+37  dim ‹─…›
+38  blue ‹⠋›
+39  dim ‹─…›
+40  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

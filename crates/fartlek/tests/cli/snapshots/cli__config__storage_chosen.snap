@@ -29,5 +29,5 @@ $ fartlek plan
 exit code 1
 --- standard output: nothing
 --- standard error
-error: Could not make "[DIR]/Volumes/Data" the storage root, because "[DIR]/Volumes/Data" is not empty, and is no storage root of Fartlek's: it holds "other".
+error: Could not make "[DIR]/Volumes/Data" the storage root, because "[DIR]/Volumes/Data" is not empty, and is no storage root of Fartlek's: it holds "my runners".
   Choose an empty directory. If you meant to use the whole volume, make a directory on it.

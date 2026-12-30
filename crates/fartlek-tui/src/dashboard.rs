@@ -307,7 +307,7 @@ impl View for Dashboard {
                     return Next::Open(Box::new(RunnerView::at_log(name)));
                 }
             }
-            Action::Add => return Next::Open(Box::new(Adding)),
+            Action::Add => return Next::Open(Box::new(Adding::default())),
         }
         Next::Stay
     }
@@ -338,6 +338,12 @@ impl View for Dashboard {
 
     fn about(&self) -> About<'_> {
         About::Everything
+    }
+
+    fn choose(&mut self, runner: &str) {
+        // It is not to be hidden.
+        self.filter = Filter::default();
+        self.place.choose(runner);
     }
 
     fn status(&self, cx: Context) -> Line<'static> {

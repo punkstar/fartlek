@@ -251,6 +251,7 @@ impl Count {
 struct OnRunner {
     name: String,
     waits: bool,
+    urgent: bool,
     waiting: Arc<Count>,
     working: Arc<Count>,
     may_end_waiting: Arc<Semaphore>,
@@ -285,6 +286,10 @@ impl Work for OnRunner {
 
     fn only_waits(&self, step: &str) -> bool {
         step == "wait"
+    }
+
+    fn needs_no_place(&self) -> bool {
+        self.urgent
     }
 
     async fn run(&self, step: &str, _secret: Option<&Secret>) -> Result<(), Failure> {
@@ -325,14 +330,23 @@ impl Shared {
     }
 
     fn work(&self, name: &str, waits: bool) -> Arc<dyn Work> {
-        Arc::new(OnRunner {
+        Arc::new(self.on_runner(name, waits, false))
+    }
+
+    fn urgent_work(&self, name: &str) -> Arc<dyn Work> {
+        Arc::new(self.on_runner(name, false, true))
+    }
+
+    fn on_runner(&self, name: &str, waits: bool, urgent: bool) -> OnRunner {
+        OnRunner {
             name: name.to_owned(),
             waits,
+            urgent,
             waiting: self.waiting.clone(),
             working: self.working.clone(),
             may_end_waiting: self.may_end_waiting.clone(),
             may_end_working: self.may_end_working.clone(),
-        })
+        }
     }
 
     fn kinds(self: &Arc<Self>) -> Kinds {
@@ -416,5 +430,34 @@ async fn run_92_run_50_whoever_waits_for_a_job_holds_up_nobody() {
         finished(&operations, id).await;
     }
     assert_eq!(shared.working.most(), 4);
+    operations.stop().await;
+}
+
+/// The four places are taken, and a fifth operation waits for one. None of them ends until the test says
+/// so.
+#[tokio::test]
+async fn run_92_what_cannot_wait_begins_at_once_and_takes_no_place() {
+    let dir = TempDir::new().unwrap();
+    let shared = Shared::new();
+    let operations = open(&dir, &shared.kinds()).await;
+    let mut ids = vec![];
+    for number in 0..5 {
+        let work = shared.work(&format!("web-{number}"), false);
+        ids.push(operations.start(work, None, nick()).await.unwrap());
+    }
+    settle(&shared.working, AT_ONCE).await;
+    assert_eq!(shared.working.now(), 4);
+
+    let urgent = operations.start(shared.urgent_work("api"), None, nick());
+    ids.push(urgent.await.unwrap());
+    settle(&shared.working, AT_ONCE + 1).await;
+    // The one that waited does so still.
+    assert_eq!(shared.working.now(), 5);
+
+    shared.may_end_working.add_permits(ids.len());
+    for id in ids {
+        let ended = finished(&operations, id).await;
+        assert_eq!(ended.state, OperationState::Succeeded);
+    }
     operations.stop().await;
 }

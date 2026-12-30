@@ -293,7 +293,7 @@ impl View for RunnerView {
         match wish {
             Wish::Jobs { .. } => self.jobs.hear(answer),
             Wish::Log { .. } => self.log.hear(answer),
-            Wish::Removal { .. } => {}
+            Wish::Removal { .. } | Wish::Targets { .. } | Wish::Target { .. } => {}
         }
     }
 

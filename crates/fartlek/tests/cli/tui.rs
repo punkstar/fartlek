@@ -1,10 +1,13 @@
 //! The terminal interface in a real terminal. What each screen shows is tested in `fartlek-tui`, without
 //! one.
 
+use std::time::Duration;
+
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use fartlek_api::simulation::v1::{GithubFault, PrintLines};
 use rustix::process::Signal;
 
+use crate::adding::app;
 use crate::harness::{SimulatedDaemon, Window, fartlek};
 use crate::removing::on_github;
 use crate::running::wait_until;
@@ -64,6 +67,16 @@ fn tui_25_it_connects_by_itself_once_the_daemon_is_there() {
     window.wait_for("daemon ●");
 }
 
+/// It says what it waited for, and what was there instead.
+#[test]
+#[should_panic(expected = "waited for the program to end:\n fartlek")]
+fn tui_81_a_test_does_not_wait_for_ever_for_a_program_to_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.wait_for("? help");
+    window.finish_within(Duration::from_millis(100));
+}
+
 /// A way for the program to end, and its name.
 type Ending<'a> = (&'a str, &'a dyn Fn(&Window));
 
@@ -95,6 +108,29 @@ fn tui_7_the_window_can_change_its_size() {
     window.resize(100, 30);
     window.wait_for("? help");
     window.wait_without("too small");
+    window.type_in("q");
+    window.finish();
+}
+
+/// The key opens the help and closes it again. Before F-073 about 7 in 200 did nothing until another key
+/// was pressed.
+#[test]
+fn tui_7_a_key_that_is_pressed_as_the_window_changes_its_size_is_acted_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.wait_for("? help");
+    for _ in 0..100 {
+        window.at_once(|| {
+            window.resize(100, 30);
+            window.type_in("?");
+        });
+        window.wait_for("show every key, or hide them again");
+        window.at_once(|| {
+            window.resize(80, 24);
+            window.type_in("?");
+        });
+        window.wait_without("show every key, or hide them again");
+    }
     window.type_in("q");
     window.finish();
 }
@@ -345,6 +381,49 @@ async fn tui_51_tui_50_a_busy_runner_is_removed_when_its_job_has_ended_or_now() 
     }
 }
 
+/// Here, and on GitHub.
+#[tokio::test]
+async fn tui_50_the_labels_of_a_runner_are_set() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("L");
+    window.wait_for("Labels of web");
+    window.type_in("gpu, big\r");
+    window.wait_for("● Labelled web.");
+    window.type_in("\r");
+    window.wait_for("big, gpu");
+    let known = daemon.github().runners(&app()).await.expect("the runners");
+    let labels: Vec<_> = known[0].labels.iter().map(|label| &*label.name).collect();
+    assert!(
+        labels.contains(&"gpu") && labels.contains(&"big"),
+        "{labels:?}"
+    );
+    window.type_in("q");
+    window.finish();
+}
+
+/// GitHub has nobody to give them to.
+#[tokio::test]
+async fn tui_50_tui_52_labels_that_github_does_not_get_are_said_to_be_missing_there() {
+    let daemon = with_web();
+    let github = daemon.github();
+    let known = github.runners(&app()).await.expect("the runners");
+    github
+        .forget_runner(&app(), known[0].id)
+        .await
+        .expect("gone");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("web");
+    window.type_in("L");
+    window.wait_for("Labels of web");
+    window.type_in("gpu\r");
+    window.wait_for("Could not give the runner `web` its labels on GitHub");
+    window.wait_for("`fartlek repair web`");
+    window.type_in("q");
+    window.finish();
+}
+
 /// Nothing was removed, and the message is the one of `fartlek rm`.
 #[tokio::test]
 async fn run_63_tui_52_a_removal_that_github_refuses_leaves_the_runner() {
@@ -362,6 +441,79 @@ async fn run_63_tui_52_a_removal_that_github_refuses_leaves_the_runner() {
     window.wait_for("● idle");
     assert_eq!(on_github(&daemon).await, ["web"]);
     window.type_in("q");
+    window.finish();
+}
+
+/// What GitHub says the person can add runners for, and what it says about one that they cannot.
+#[tokio::test]
+async fn tui_40_tui_43_a_target_is_chosen_from_what_github_says() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    window.type_in("a");
+    window.wait_for("pretend-person/app");
+    window.wait_for("pretend-org (org)");
+    assert!(!window.text().contains("someone-else/library"));
+    window.type_in("someone-else/library\r");
+    window.wait_for("Could not add a runner for someone-else/library");
+    // Written in another way, and shown in GitHub's.
+    window.type_in(&"\x7f".repeat(20));
+    window.wait_for("4 of 4");
+    window.type_in("PERSON\r");
+    window.wait_for("Add a runner for pretend-person/app");
+    window.type_in("\x03");
+    window.finish();
+}
+
+/// The whole way, and what is on GitHub in the end.
+#[tokio::test]
+async fn tui_41_tui_42_runners_are_added() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    // One, with everything as it is filled in.
+    window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("Add a runner for pretend-person/app");
+    window.type_in("\r\r\r\r");
+    window.wait_for("● Added app.");
+    window.wait_for("● idle");
+    // Several, of which some have to wait.
+    window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("fartlek add pretend-person/app --name app-2 --account ci");
+    window.type_in("\t\tbig\t\x7f6\r");
+    window.wait_for("● Added 6 runners.");
+    window.wait_for("7 runners");
+    let shown = daemon.run(&["ls", "--json"]);
+    let shown: serde_json::Value = serde_json::from_str(&shown.stdout).unwrap();
+    let runners = shown["runners"].as_array().unwrap();
+    let pool = runners.iter().filter(|runner| runner["pool"] == "app-2");
+    let pool: Vec<_> = pool.collect();
+    assert_eq!(pool.len(), 6);
+    assert!(
+        pool.iter()
+            .all(|runner| runner["labels"] == serde_json::json!(["big"]))
+    );
+    assert_eq!(on_github(&daemon).await.len(), 7);
+    window.type_in("q");
+    window.finish();
+}
+
+#[tokio::test]
+async fn tui_43_without_an_account_nothing_has_to_be_typed() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    window.type_in("a");
+    window.wait_for("this machine has no account");
+    // It goes on by itself.
+    daemon.adopt_ci();
+    window.wait_for("pretend-person/app");
+    window.type_in("\x03");
     window.finish();
 }
 

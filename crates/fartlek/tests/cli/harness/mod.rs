@@ -32,12 +32,14 @@ use rustix::process::{Pid, Signal, kill_process};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 
+mod between;
 #[cfg(target_os = "linux")]
 mod dot_com;
 mod scripted;
 mod simulated;
 mod window;
 
+pub use between::Between;
 #[cfg(target_os = "linux")]
 pub use dot_com::DotCom;
 pub use scripted::ScriptedDaemon;
@@ -45,6 +47,10 @@ pub use simulated::SimulatedDaemon;
 pub use window::Window;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_fartlek");
+
+/// How long a program gets to end once nothing keeps it, and its output to end after it. Less than a
+/// minute, after which a test that drives a terminal has to have failed (TUI-81).
+const LONGEST: Duration = Duration::from_secs(45);
 
 /// Prepares a command. Its environment is empty, and its output is not a terminal.
 pub fn fartlek(args: &[&str]) -> Fartlek {
@@ -283,6 +289,36 @@ impl Drop for KilledOnDrop {
     }
 }
 
+impl KilledOnDrop {
+    /// Waits for its end, but not for ever. `shown` says what it has shown by then.
+    fn end_within(&mut self, longest: Duration, shown: impl Fn() -> String) -> ExitStatus {
+        let given_up = Instant::now() + longest;
+        loop {
+            if let Some(status) = self.0.try_wait().expect("an exit") {
+                return status;
+            }
+            let waiting = Instant::now() < given_up;
+            assert!(waiting, "waited for the program to end:\n{}", shown());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// Waits until everything that a program wrote has been read. That does not end while another program
+/// still has the other side.
+fn join_within(longest: Duration, reader: JoinHandle<()>) {
+    let given_up = Instant::now() + longest;
+    while !reader.is_finished() {
+        let waiting = Instant::now() < given_up;
+        assert!(
+            waiting,
+            "waited for the output of a program that has ended to end"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    reader.join().expect("the output");
+}
+
 impl Running {
     fn signal(&self, signal: Signal) {
         kill_process(Pid::from_child(&self.process.0), signal).expect("a signal sent");
@@ -290,7 +326,8 @@ impl Running {
 
     /// Waits for its end. Returns that, its standard output and its standard error.
     fn wait(mut self) -> (ExitStatus, String, String) {
-        let status = self.process.0.wait().expect("an exit");
+        let shown = || format!("{}{}", self.stdout.so_far(), self.stderr.so_far());
+        let status = self.process.end_within(LONGEST, shown);
         (status, self.stdout.finish(), self.stderr.finish())
     }
 }
@@ -368,7 +405,7 @@ impl Capture {
     }
 
     fn finish(self) -> String {
-        self.reader.join().expect("the output");
+        join_within(LONGEST, self.reader);
         let bytes = std::mem::take(&mut *self.so_far.lock().expect("the output"));
         // A terminal ends lines with both characters.
         let text = String::from_utf8(bytes).expect("text");

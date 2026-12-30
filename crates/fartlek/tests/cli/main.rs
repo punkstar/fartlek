@@ -21,6 +21,7 @@ mod homes;
 mod jobs;
 mod labels;
 mod logs;
+mod missed;
 mod operations;
 mod organisations;
 mod output;

@@ -13,6 +13,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 │   s           stop the runner, or start it if it is stopped                    │
 │   r           stop the runner, and start it again                              │
 │   d           remove the runner, here and from GitHub. It asks first           │
+│   L           edit the runner's labels                                         │
 │   Space       select the runner, or take it out, and go to the next            │
 │   /           show only runners with what you type. Esc shows all again        │
 │   o           order by name, state, target or time                             │
@@ -24,9 +25,8 @@ expression: "both(|screen| screen.press(\"?\"))"
 │ Everywhere                                                                     │
 │   ?           show every key, or hide them again                               │
 │   Esc         go back one step                                                 │
-│   q Ctrl-C    leave. The daemon and the runners go on                          │
 │────────────────────────────────────────────────────────────────────────────────│
-│                                                                                │
+│ more below                                                                     │
 │ j down · k up · ? help · q quit                                                │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹? · ›  dim ‹?›
@@ -38,17 +38,17 @@ expression: "both(|screen| screen.press(\"?\"))"
  7  bold ‹  s           ›
  8  bold ‹  r           ›
  9  bold ‹  d           ›
-10  bold ‹  Space       ›
-11  bold ‹  /           ›
-12  bold ‹  o           ›
-13  bold ‹  j ↓         ›
-14  bold ‹  k ↑         ›
-15  bold ‹  g Home      ›
-16  bold ‹  G End       ›
-18  bold ‹Everywhere›
-19  bold ‹  ?           ›
-20  bold ‹  Esc         ›
-21  bold ‹  q Ctrl-C    ›
+10  bold ‹  L           ›
+11  bold ‹  Space       ›
+12  bold ‹  /           ›
+13  bold ‹  o           ›
+14  bold ‹  j ↓         ›
+15  bold ‹  k ↑         ›
+16  bold ‹  g Home      ›
+17  bold ‹  G End       ›
+19  bold ‹Everywhere›
+20  bold ‹  ?           ›
+21  bold ‹  Esc         ›
 22  dim ‹─…›
 24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
@@ -63,6 +63,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 │   s           stop the runner, or start it if it is stopped                                                            │
 │   r           stop the runner, and start it again                                                                      │
 │   d           remove the runner, here and from GitHub. It asks first                                                   │
+│   L           edit the runner's labels                                                                                 │
 │   Space       select the runner, or take it out, and go to the next                                                    │
 │   /           show only runners with what you type. Esc shows all again                                                │
 │   o           order by name, state, target or time                                                                     │
@@ -91,7 +92,6 @@ expression: "both(|screen| screen.press(\"?\"))"
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
-│                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                                                        j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -104,16 +104,17 @@ expression: "both(|screen| screen.press(\"?\"))"
  7  bold ‹  s           ›
  8  bold ‹  r           ›
  9  bold ‹  d           ›
-10  bold ‹  Space       ›
-11  bold ‹  /           ›
-12  bold ‹  o           ›
-13  bold ‹  j ↓         ›
-14  bold ‹  k ↑         ›
-15  bold ‹  g Home      ›
-16  bold ‹  G End       ›
-18  bold ‹Everywhere›
-19  bold ‹  ?           ›
-20  bold ‹  Esc         ›
-21  bold ‹  q Ctrl-C    ›
+10  bold ‹  L           ›
+11  bold ‹  Space       ›
+12  bold ‹  /           ›
+13  bold ‹  o           ›
+14  bold ‹  j ↓         ›
+15  bold ‹  k ↑         ›
+16  bold ‹  g Home      ›
+17  bold ‹  G End       ›
+19  bold ‹Everywhere›
+20  bold ‹  ?           ›
+21  bold ‹  Esc         ›
+22  bold ‹  q Ctrl-C    ›
 39  dim ‹─…›
 40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

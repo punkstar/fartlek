@@ -1,0 +1,18 @@
+---
+source: crates/fartlek/tests/cli/missed.rs
+expression: without_times(&status)
+---
+$ fartlek status web
+exit code 0
+--- standard output
+Name        web
+State       busy for [TIME]
+Output      part of it was missed, [TIME] ago
+Target      pretend-person/app
+Account     ci (existing)
+Should be   running
+Registered  once
+Mark        [MARK]
+
+Part of what it printed was missed, so it may be running a job. `fartlek stop web --now` stops it at once, and ends whatever it is doing. To stop it once it says that it runs no job, run `fartlek stop web`.
+--- standard error: nothing

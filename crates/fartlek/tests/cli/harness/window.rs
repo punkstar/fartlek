@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, spawn};
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, kill_process};
-use rustix::termios::{Termios, Winsize, tcgetattr, tcsetwinsize};
+use rustix::process::{Pid, Signal, WaitOptions, kill_process, waitpid};
+use rustix::termios::{LocalModes, Termios, Winsize, tcgetattr, tcsetwinsize};
 
-use super::{Fartlek, KilledOnDrop, terminal};
+use super::{Fartlek, KilledOnDrop, LONGEST, join_within, terminal};
 
 /// A terminal with a program in it. What the program writes goes to a terminal emulator, so what is on
 /// the screen can be asked.
@@ -108,12 +108,29 @@ impl Window {
         kill_process(Pid::from_child(&self.process.0), signal).expect("a signal sent");
     }
 
+    /// Has the program find everything that this does to it at the same moment.
+    pub fn at_once(&self, act: impl FnOnce()) {
+        self.signal(Signal::STOP);
+        // It does not stop at once.
+        let process = Pid::from_child(&self.process.0);
+        waitpid(Some(process), WaitOptions::UNTRACED).expect("a program that has stopped");
+        act();
+        self.signal(Signal::CONT);
+    }
+
     /// Waits for the program's end, and makes sure that it left the terminal as it found it.
-    pub fn finish(mut self) -> Left {
-        let status = self.process.0.wait().expect("an exit");
+    pub fn finish(self) -> Left {
+        self.finish_within(LONGEST)
+    }
+
+    /// The same, for a test that knows that it will not end.
+    pub fn finish_within(mut self, longest: Duration) -> Left {
+        let emulator = self.emulator.clone();
+        let shown = || emulator.lock().expect("a screen").screen().contents();
+        let status = self.process.end_within(longest, shown);
         assert_eq!(modes(&self.theirs), self.modes);
         drop(self.theirs);
-        self.reader.join().expect("the output");
+        join_within(longest, self.reader);
         let emulator =
             std::mem::replace(&mut *self.emulator.lock().expect("a screen"), blank(1, 1));
         let screen = emulator.screen();
@@ -142,5 +159,8 @@ fn modes(terminal: &OwnedFd) -> String {
         local_modes,
         ..
     } = tcgetattr(terminal).expect("a terminal");
+    // Not a mode: macOS sets it itself when a terminal goes back to reading whole lines, and takes it
+    // away when somebody reads.
+    let local_modes = local_modes - LocalModes::PENDIN;
     format!("{input_modes:?} {output_modes:?} {control_modes:?} {local_modes:?}")
 }

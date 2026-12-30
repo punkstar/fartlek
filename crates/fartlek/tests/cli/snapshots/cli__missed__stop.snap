@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/missed.rs
+expression: "dry_run(&[\"stop\", \"web\"])"
+---
+$ fartlek stop web --dry-run
+exit code 0
+--- standard output
+This would stop the runner `web`:
+  - wait until it says that it runs no job: part of what it printed was missed
+Nothing was changed.
+--- standard error: nothing

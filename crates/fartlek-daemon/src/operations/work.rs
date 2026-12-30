@@ -26,6 +26,12 @@ pub trait Work: Send + Sync + 'static {
         false
     }
 
+    /// Whether it begins at once, however many are at work on runners, and takes none of their places
+    /// (RUN-92). Only for what is over quickly and what a person wants without delay.
+    fn needs_no_place(&self) -> bool {
+        false
+    }
+
     /// Undoes one step, which may have been done, done in part, or not have started. An
     /// operation that failed because its secret was lost may have to leave more behind than
     /// one that failed by itself, so it is told why.

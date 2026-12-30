@@ -16,7 +16,7 @@ use crate::header;
 use crate::help::Help;
 use crate::keys::{EVERYWHERE, Everywhere, Key, action};
 use crate::machine::{Machine, SignIn, Trouble};
-use crate::orders::{Errand, Orders};
+use crate::orders::{Begun, Errand, Orders};
 use crate::theme;
 use crate::view::{Context, Next, View};
 use crate::wishes::{Answer, Wish, Wishes};
@@ -56,7 +56,7 @@ pub enum Message {
     /// An [`Errand`] came back, with the number of an operation that began, or with why none did.
     CameBack {
         errand: u64,
-        answer: Result<u64, Trouble>,
+        answer: Result<Begun, Trouble>,
     },
     /// The daemon had more to say than was listened to. It starts over (DMN-51).
     FellBehind,
@@ -235,6 +235,13 @@ impl App {
         for index in 0..self.views.len() {
             self.with_view_at(index, |view, cx| view.refresh(cx));
         }
+        let over = self.views.iter().enumerate().skip(1);
+        let mut over = over.filter_map(|(index, view)| Some((index, view.is_over()?.to_owned())));
+        if let Some((index, runner)) = over.next_back() {
+            self.views.remove(index);
+            self.views[0].choose(&runner);
+            self.with_view_at(0, |view, cx| view.refresh(cx));
+        }
     }
 
     /// What is to be asked of the daemon for the orders since the last time. Whoever takes an errand has
@@ -286,6 +293,7 @@ impl App {
         let body = self.layout().body;
         let cx = Context {
             machine: &self.machine,
+            orders: &self.orders,
             now: self.now,
             body,
         };
@@ -295,6 +303,7 @@ impl App {
     fn context(&self) -> Context<'_> {
         Context {
             machine: &self.machine,
+            orders: &self.orders,
             now: self.now,
             body: self.layout().body,
         }
