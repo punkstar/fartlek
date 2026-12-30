@@ -13,6 +13,8 @@ use crate::storage::{Access, Ownership, StorageRoot, Unavailable, Volume};
 
 mod after_s_2;
 
+pub use after_s_2::turn_ownership_on;
+
 /// Less than this is worth a finding (STO-34).
 pub const LEAST_FREE: u64 = 20_000_000_000;
 
@@ -235,7 +237,7 @@ impl Facts<'_> {
                 Ownership::Kept => return (yes_or_no(true), None),
                 Ownership::Ignored => (
                     "is mounted so that the system pays no attention to whose a file is".to_owned(),
-                    after_s_2::turn_ownership_on(self.machine),
+                    after_s_2::turn_ownership_on_under_runners(self.machine),
                 ),
                 Ownership::NoneOnThisFilesystem => (
                     format!(
