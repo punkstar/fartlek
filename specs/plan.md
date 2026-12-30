@@ -328,6 +328,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-001. **Verify:** anywhere.
 - **Done when:** each call works against the fake; each refusal in GH-30 to GH-34 has a
   test showing the message a person would read; retries follow GH-22.
+- **PR:** #17
 
 ### F-011 Signing in
 - **Goal:** `fartlek auth status`, `login --with-token` and `logout`.

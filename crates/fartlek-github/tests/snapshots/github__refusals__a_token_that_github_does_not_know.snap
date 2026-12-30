@@ -1,0 +1,6 @@
+---
+source: crates/fartlek-github/tests/github.rs
+expression: "refused(Fault::BadToken).await"
+---
+error: Could not add a runner to pretend-person/app, because GitHub does not accept the token, which may have expired.
+  Make a new token at https://github.com/settings/tokens and sign in with it.

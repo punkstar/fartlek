@@ -1,73 +1,270 @@
 use std::path::Path;
-use std::time::Duration;
 
-use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
-use reqwest::redirect;
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use fartlek_core::{Host, Repository, Secret};
+use reqwest::Method;
+use serde::{Deserialize, Deserializer};
+use serde_json::{Value, json};
 
 use crate::fake::PRETEND_TOKEN;
+use crate::refusal::About;
+use crate::wire::{Call, Wire};
 use crate::{Error, Result};
 
-/// How long one call may take.
-const PATIENCE: Duration = Duration::from_secs(10);
-
 /// GitHub, as one person sees it.
-///
-/// For now it can only be the fake one. F-010 adds github.com.
 pub struct GitHub {
-    http: reqwest::Client,
-    /// What comes before the path of a call.
-    base: &'static str,
+    wire: Wire,
+}
+
+/// GitHub's releases of its runner, which anyone may see. It never has a token, so the daemon
+/// can use it (D-007).
+pub struct Releases {
+    wire: Wire,
 }
 
 /// An account on GitHub.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct User {
+    #[serde(deserialize_with = "printable")]
     pub login: String,
 }
 
+/// A repository that GitHub showed to the token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundRepository {
+    /// In GitHub's own spelling.
+    pub repository: Repository,
+    pub administrator: bool,
+}
+
+/// A runner that GitHub knows.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Runner {
+    pub id: u64,
+    #[serde(deserialize_with = "printable")]
+    pub name: String,
+    pub labels: Vec<Label>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Label {
+    #[serde(deserialize_with = "printable")]
+    pub name: String,
+    /// Whether a person chose it. GitHub's runner adds the others.
+    #[serde(rename = "type", deserialize_with = "is_custom")]
+    pub custom: bool,
+}
+
+/// A release of GitHub's runner.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Release {
+    /// Such as `v2.330.0`.
+    #[serde(rename = "tag_name", deserialize_with = "printable")]
+    pub tag: String,
+    #[serde(rename = "assets")]
+    pub files: Vec<ReleaseFile>,
+}
+
+/// Nothing here has been checked. Whoever downloads it does that.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReleaseFile {
+    #[serde(deserialize_with = "printable")]
+    pub name: String,
+    #[serde(rename = "browser_download_url", deserialize_with = "printable")]
+    pub url: String,
+    pub size: u64,
+    /// Such as `sha256:` and 64 digits, if GitHub gave one.
+    #[serde(default)]
+    pub digest: Option<String>,
+}
+
 impl GitHub {
-    /// The fake GitHub that listens on this socket.
-    ///
-    /// Every connection goes to the socket, whatever the address says, and the address is one
-    /// that can never exist. The token is one that only the fake knows, so nobody's own is
-    /// ever sent to it.
+    /// The real one, with this person's token.
+    pub fn new(host: Host, token: Secret) -> Result<Self> {
+        let wire = Wire::new(host, Some(token))?;
+        Ok(Self { wire })
+    }
+
+    /// The fake GitHub that listens on this socket. The token is one that only the fake knows,
+    /// so nobody's own is ever sent to it.
     pub fn fake(socket: &Path) -> Result<Self> {
-        let mut token = HeaderValue::from_str(&format!("Bearer {PRETEND_TOKEN}"))
-            .map_err(|error| Error::Failed(error.to_string()))?;
-        token.set_sensitive(true);
-        let http = reqwest::Client::builder()
-            .unix_socket(socket)
-            .redirect(redirect::Policy::none())
-            .timeout(PATIENCE)
-            .user_agent(concat!("fartlek/", env!("CARGO_PKG_VERSION")))
-            .default_headers(HeaderMap::from_iter([(AUTHORIZATION, token)]))
-            .build()?;
-        Ok(Self {
-            http,
-            base: "http://github.invalid",
-        })
+        let token = Secret::new(PRETEND_TOKEN.to_owned());
+        let wire = Wire::fake(socket, token)?;
+        Ok(Self { wire })
     }
 
     /// Whose token this is.
     pub async fn who_am_i(&self) -> Result<User> {
-        self.get("/user").await
+        let call = call(Method::GET, "/user".to_owned(), About::default());
+        self.wire.ask(&call).await
     }
 
-    async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
-        let answer = self.http.get(format!("{}{path}", self.base)).send().await?;
-        let status = answer.status();
-        if status.is_success() {
-            Ok(answer.json().await?)
-        } else if status.is_server_error() {
-            Err(Error::Broken {
-                status: status.as_u16(),
-            })
-        } else {
-            Err(Error::Refused {
-                status: status.as_u16(),
-            })
-        }
+    /// The repositories to choose a target from.
+    pub async fn repositories(&self) -> Result<Vec<FoundRepository>> {
+        let path = "/user/repos?per_page=100".to_owned();
+        let call = call(Method::GET, path, About::default());
+        let found = |page: Vec<RepositoryAnswer>| {
+            // One whose name Fartlek cannot use cannot be a target either.
+            page.into_iter()
+                .filter_map(RepositoryAnswer::check)
+                .collect()
+        };
+        self.wire.list(&call, found).await
     }
+
+    /// Makes sure that the repository exists and that the token can manage its runners
+    /// (GH-11). Gives back the repository in GitHub's spelling, and under its new name if it
+    /// was renamed. Use that one from here on.
+    ///
+    /// A fine-grained token that may see the runners but not change them gets through. There
+    /// is no way to find out but to ask for a registration token, which comes next.
+    pub async fn check(&self, repository: &Repository) -> Result<Repository> {
+        let call = on(Method::GET, repository, "");
+        let answer: RepositoryAnswer = self.wire.ask(&call).await?;
+        let nonsense = Error::Nonsense("names a repository that cannot be one");
+        let found = answer.check().ok_or(nonsense)?;
+        let target = found.repository;
+        if !found.administrator {
+            return Err(Error::NotAdministrator { target });
+        }
+        let call = on(Method::GET, &target, "/actions/runners?per_page=1");
+        self.wire.ask::<RunnersAnswer>(&call).await?;
+        Ok(target)
+    }
+
+    /// A new token that registers a runner. Ask for it right before it is used, and use it
+    /// once (GH-23).
+    pub async fn registration_token(&self, repository: &Repository) -> Result<Secret> {
+        let path = "/actions/runners/registration-token";
+        self.runner_token(&on(Method::POST, repository, path)).await
+    }
+
+    /// The same, for taking a runner's registration away.
+    pub async fn removal_token(&self, repository: &Repository) -> Result<Secret> {
+        let path = "/actions/runners/remove-token";
+        self.runner_token(&on(Method::POST, repository, path)).await
+    }
+
+    async fn runner_token(&self, call: &Call) -> Result<Secret> {
+        // It has no `Debug`, so the token cannot be shown before it is a `Secret`.
+        #[derive(Deserialize)]
+        struct TokenAnswer {
+            token: String,
+        }
+        let answer: TokenAnswer = self.wire.ask(call).await?;
+        Secret::new(answer.token).ok_or(Error::Nonsense("has no token in it"))
+    }
+
+    /// The runners registered with this repository, on any machine.
+    pub async fn runners(&self, repository: &Repository) -> Result<Vec<Runner>> {
+        let call = on(Method::GET, repository, "/actions/runners?per_page=100");
+        let runners = |page: RunnersAnswer| page.runners;
+        self.wire.list(&call, runners).await
+    }
+
+    /// Replaces the labels that people chose for a runner. Gives back all it has now.
+    pub async fn set_labels(
+        &self,
+        repository: &Repository,
+        runner: u64,
+        labels: &[String],
+    ) -> Result<Vec<Label>> {
+        #[derive(Deserialize)]
+        struct LabelsAnswer {
+            labels: Vec<Label>,
+        }
+        let mut call = on_runner(Method::PUT, repository, runner, "/labels");
+        call.body = Some(json!({ "labels": labels }));
+        let answer: LabelsAnswer = self.wire.ask(&call).await?;
+        Ok(answer.labels)
+    }
+
+    /// Makes GitHub forget a runner, whatever its machine thinks.
+    ///
+    /// If GitHub did it but its answer was lost, the second try gets [`Error::NotFound`].
+    pub async fn forget_runner(&self, repository: &Repository, runner: u64) -> Result<()> {
+        let call = on_runner(Method::DELETE, repository, runner, "");
+        self.wire.tell(&call).await
+    }
+}
+
+impl Releases {
+    pub fn github_com() -> Result<Self> {
+        let wire = Wire::new(Host::GitHubCom, None)?;
+        Ok(Self { wire })
+    }
+
+    /// The fake GitHub that listens on this socket.
+    pub fn fake(socket: &Path) -> Result<Self> {
+        let wire = Wire::fake(socket, None)?;
+        Ok(Self { wire })
+    }
+
+    pub async fn newest(&self) -> Result<Release> {
+        let path = "/repos/actions/runner/releases/latest".to_owned();
+        self.wire
+            .ask(&call(Method::GET, path, About::default()))
+            .await
+    }
+}
+
+fn call(method: Method, path: String, about: About) -> Call {
+    Call {
+        method,
+        path,
+        body: None,
+        about,
+    }
+}
+
+/// A call about a repository.
+fn on(method: Method, repository: &Repository, rest: &str) -> Call {
+    let about = About {
+        target: Some(repository.clone()),
+        runner: None,
+    };
+    call(method, format!("/repos/{repository}{rest}"), about)
+}
+
+fn on_runner(method: Method, repository: &Repository, runner: u64, rest: &str) -> Call {
+    let rest = format!("/actions/runners/{runner}{rest}");
+    let mut call = on(method, repository, &rest);
+    call.about.runner = Some(runner);
+    call
+}
+
+#[derive(Deserialize)]
+struct RepositoryAnswer {
+    full_name: String,
+    #[serde(default)]
+    permissions: Permissions,
+}
+
+#[derive(Default, Deserialize)]
+struct Permissions {
+    #[serde(default)]
+    admin: bool,
+}
+
+impl RepositoryAnswer {
+    fn check(self) -> Option<FoundRepository> {
+        Some(FoundRepository {
+            repository: Repository::parse(&self.full_name).ok()?,
+            administrator: self.permissions.admin,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct RunnersAnswer {
+    runners: Vec<Runner>,
+}
+
+/// Reads text without what could change how a terminal behaves. Such text can then no longer
+/// be mistaken for a name of ours, which never has any.
+fn printable<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<String, D::Error> {
+    Ok(String::deserialize(from)?.replace(char::is_control, "\u{fffd}"))
+}
+
+fn is_custom<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<bool, D::Error> {
+    Ok(Value::deserialize(from)? == "custom")
 }

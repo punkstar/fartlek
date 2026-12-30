@@ -1,0 +1,6 @@
+---
+source: crates/fartlek-github/tests/github.rs
+expression: "refused(Fault::RateLimit(wait)).await"
+---
+error: Could not add a runner to pretend-person/app, because GitHub has had too many calls for now.
+  Try again in 43 minutes.

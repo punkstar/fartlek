@@ -88,7 +88,7 @@ enum GithubFault {
   // The call works.
   GITHUB_FAULT_UNSPECIFIED = 0;
 
-  // It is refused, as when a token lacks a permission.
+  // It is refused, because a fine-grained token lacks a permission.
   GITHUB_FAULT_REFUSE = 1;
 
   // It is answered late.
@@ -96,6 +96,21 @@ enum GithubFault {
 
   // It is answered with an error of GitHub's own.
   GITHUB_FAULT_FAIL = 3;
+
+  // It is refused, because a classic token lacks a scope.
+  GITHUB_FAULT_LACK_SCOPE = 4;
+
+  // It is refused, because the token is not authorised for single sign-on.
+  GITHUB_FAULT_NEED_SINGLE_SIGN_ON = 5;
+
+  // GitHub does not know the token.
+  GITHUB_FAULT_BAD_TOKEN = 6;
+
+  // GitHub acts as if the thing did not exist.
+  GITHUB_FAULT_HIDE = 7;
+
+  // There were too many calls. GitHub asks to be left alone for an hour.
+  GITHUB_FAULT_RATE_LIMIT = 8;
 }
 
 message SetGithubFaultResponse {}

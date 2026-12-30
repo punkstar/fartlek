@@ -4,20 +4,24 @@
 //!
 //! To add a call: add it to [`Call`], and add its route in [`FakeGitHub::router`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use axum::extract::{Request, State};
-use axum::http::StatusCode;
-use axum::http::header::AUTHORIZATION;
+use axum::extract::{Path, Query, Request, State};
+use axum::http::header::{AUTHORIZATION, HOST, LINK, LOCATION, RETRY_AFTER, USER_AGENT};
+use axum::http::{HeaderMap, HeaderName, StatusCode, Uri};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{MethodRouter, get};
-use axum::{Extension, Json, Router};
-use serde::Serialize;
+use axum::routing::{MethodRouter, delete, get, post, put};
+use axum::{Json, Router};
+use fartlek_core::Repository;
+use serde::Deserialize;
+use serde_json::{Value, json};
 use tokio::net::UnixListener;
+
+use crate::refusal::{ACCEPTED_PERMISSIONS, SINGLE_SIGN_ON, TOKEN_SCOPES};
 
 /// The only token the fake accepts. It is no secret: it opens nothing.
 pub const PRETEND_TOKEN: &str = "pretend-token";
@@ -25,19 +29,79 @@ pub const PRETEND_TOKEN: &str = "pretend-token";
 /// Who [`PRETEND_TOKEN`] belongs to.
 pub const PRETEND_LOGIN: &str = "pretend-person";
 
+/// The repositories there are from the start, and whether [`PRETEND_LOGIN`] administers them.
+pub const PRETEND_REPOSITORIES: [(&str, bool); 3] = [
+    ("pretend-person/app", true),
+    ("pretend-org/website", true),
+    ("someone-else/library", false),
+];
+
+/// The link that single sign-on is authorised with.
+pub const PRETEND_SSO_LINK: &str =
+    "https://github.com/orgs/pretend-org/sso?authorization_request=pretend";
+
+/// How many calls it remembers for [`FakeGitHub::asked`].
+const REMEMBERED: usize = 1000;
+
 /// The calls it answers, for choosing which one goes wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Call {
     WhoAmI,
+    Repositories,
+    Repository,
+    RegistrationToken,
+    RemovalToken,
+    Runners,
+    SetLabels,
+    ForgetRunner,
+    NewestRelease,
 }
 
 impl Call {
-    pub const ALL: [Self; 1] = [Self::WhoAmI];
+    pub const ALL: [Self; 9] = [
+        Self::WhoAmI,
+        Self::Repositories,
+        Self::Repository,
+        Self::RegistrationToken,
+        Self::RemovalToken,
+        Self::Runners,
+        Self::SetLabels,
+        Self::ForgetRunner,
+        Self::NewestRelease,
+    ];
 
     /// Its name, as the GitHub spec writes it.
     pub const fn name(self) -> &'static str {
         match self {
             Self::WhoAmI => "GET /user",
+            Self::Repositories => "GET /user/repos",
+            Self::Repository => "GET /repos/{owner}/{repo}",
+            Self::RegistrationToken => {
+                "POST /repos/{owner}/{repo}/actions/runners/registration-token"
+            }
+            Self::RemovalToken => "POST /repos/{owner}/{repo}/actions/runners/remove-token",
+            Self::Runners => "GET /repos/{owner}/{repo}/actions/runners",
+            Self::SetLabels => "PUT /repos/{owner}/{repo}/actions/runners/{id}/labels",
+            Self::ForgetRunner => "DELETE /repos/{owner}/{repo}/actions/runners/{id}",
+            Self::NewestRelease => "GET /repos/actions/runner/releases/latest",
+        }
+    }
+
+    /// Whether only someone who is signed in may make it.
+    pub const fn needs_token(self) -> bool {
+        !matches!(self, Self::NewestRelease)
+    }
+
+    /// What GitHub says that a fine-grained token needs for it.
+    const fn accepted_permissions(self) -> &'static str {
+        match self {
+            Self::WhoAmI => "",
+            Self::Repositories | Self::Repository => "metadata=read",
+            Self::Runners => "administration=read",
+            Self::RegistrationToken | Self::RemovalToken | Self::SetLabels | Self::ForgetRunner => {
+                "administration=write"
+            }
+            Self::NewestRelease => "contents=read",
         }
     }
 }
@@ -45,47 +109,142 @@ impl Call {
 /// What goes wrong with a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
-    /// It is refused, as when the token lacks a permission.
+    /// It is refused, because a fine-grained token lacks a permission.
     Refuse,
+    /// It is refused, because a classic token lacks a scope.
+    LackScope,
+    /// It is refused, because the token is not authorised for single sign-on.
+    NeedSingleSignOn,
+    /// The token is one that GitHub does not know.
+    BadToken,
+    /// GitHub acts as if the thing did not exist.
+    Hide,
+    /// There were too many calls. GitHub asks to be left alone this long, in whole seconds.
+    RateLimit(Duration),
     /// It is answered this much later.
     Slow(Duration),
-    /// GitHub itself is broken.
+    /// GitHub itself is broken. It asks to be tried again right away, so that nobody waits.
     Fail,
+}
+
+/// A call that was made, without the token it had.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asked {
+    pub call: Call,
+    pub user_agent: Option<String>,
+    pub api_version: Option<String>,
+    pub with_token: bool,
 }
 
 /// The pretend GitHub. Clones are the same one, so a test keeps one to change things while
 /// another is served.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct FakeGitHub {
-    faults: Arc<Mutex<HashMap<Call, Planned>>>,
+    state: Arc<Mutex<World>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Default)]
+struct World {
+    faults: HashMap<Call, Planned>,
+    asked: VecDeque<Asked>,
+    repositories: Vec<Known>,
+    /// Old names, with the new ones.
+    renamed: Vec<(Repository, Repository)>,
+    /// How many runners and tokens it has made. Each gets the next number.
+    made: u64,
+}
+
 struct Planned {
     fault: Fault,
-    always: bool,
+    /// How many more times, or for ever.
+    times: Option<u32>,
 }
 
-/// The login of whoever makes a call.
-#[derive(Clone)]
-struct Caller(&'static str);
+struct Known {
+    repository: Repository,
+    administrator: bool,
+    runners: Vec<KnownRunner>,
+}
+
+struct KnownRunner {
+    id: u64,
+    name: String,
+    /// The ones that a person chose.
+    labels: Vec<String>,
+}
+
+impl Default for FakeGitHub {
+    fn default() -> Self {
+        let fake = Self {
+            state: Arc::default(),
+        };
+        for (name, administrator) in PRETEND_REPOSITORIES {
+            // They are all names, and a test looks each of them up.
+            if let Ok(repository) = Repository::parse(name) {
+                fake.add_repository(repository, administrator);
+            }
+        }
+        fake
+    }
+}
 
 impl FakeGitHub {
     /// Makes the next `call` go wrong. Later ones work.
     pub fn fault_next(&self, call: Call, fault: Fault) {
-        let always = false;
-        self.faults().insert(call, Planned { fault, always });
+        self.fault_times(call, fault, 1);
+    }
+
+    /// Makes the next `times` of `call` go wrong.
+    pub fn fault_times(&self, call: Call, fault: Fault, times: u32) {
+        let times = Some(times);
+        self.world().faults.insert(call, Planned { fault, times });
     }
 
     /// Makes every `call` go wrong, until [`recover`](Self::recover).
     pub fn fault_always(&self, call: Call, fault: Fault) {
-        let always = true;
-        self.faults().insert(call, Planned { fault, always });
+        let times = None;
+        self.world().faults.insert(call, Planned { fault, times });
     }
 
     /// Makes `call` work again.
     pub fn recover(&self, call: Call) {
-        self.faults().remove(&call);
+        self.world().faults.remove(&call);
+    }
+
+    /// The calls that were made, oldest first. It forgets the oldest after a thousand.
+    pub fn asked(&self) -> Vec<Asked> {
+        self.world().asked.iter().cloned().collect()
+    }
+
+    /// Adds a repository that the pretend person can see.
+    pub fn add_repository(&self, repository: Repository, administrator: bool) {
+        self.world().repositories.push(Known {
+            repository,
+            administrator,
+            runners: Vec::new(),
+        });
+    }
+
+    /// Gives a repository another name. The old one leads to the new one.
+    pub fn rename_repository(&self, old: &Repository, new: Repository) {
+        let mut world = self.world();
+        if let Some(known) = world.known(old) {
+            known.repository = new.clone();
+            world.renamed.push((old.clone(), new));
+        }
+    }
+
+    /// Adds a runner, as if one had registered itself, and gives back its id. `None` if there
+    /// is no such repository.
+    pub fn add_runner(&self, to: &Repository, name: &str, labels: &[&str]) -> Option<u64> {
+        let mut world = self.world();
+        let id = world.next_number();
+        world.known(to)?.runners.push(KnownRunner {
+            id,
+            name: name.to_owned(),
+            labels: labels.iter().map(|&label| label.to_owned()).collect(),
+        });
+        Some(id)
     }
 
     /// Answers whoever connects, until it is dropped.
@@ -94,78 +253,387 @@ impl FakeGitHub {
     }
 
     fn router(&self) -> Router {
+        let on = |call, answer: MethodRouter<Self>| {
+            answer.layer(from_fn_with_state((self.clone(), call), before))
+        };
+        let runners = "/repos/{owner}/{repo}/actions/runners";
         Router::new()
-            .route("/user", self.on(Call::WhoAmI, get(who_am_i)))
-            .fallback(|| async { refusal(StatusCode::NOT_FOUND, "Not Found") })
-    }
-
-    /// Puts what every call has in common in front of one: its planned fault, and knowing who
-    /// is calling.
-    fn on(&self, call: Call, answer: MethodRouter) -> MethodRouter {
-        answer.layer(from_fn_with_state((self.clone(), call), before))
+            .route("/user", on(Call::WhoAmI, get(who_am_i)))
+            .route("/user/repos", on(Call::Repositories, get(repositories)))
+            .route(
+                "/repos/{owner}/{repo}",
+                on(Call::Repository, get(repository)),
+            )
+            .route(
+                &format!("{runners}/registration-token"),
+                on(Call::RegistrationToken, post(registration_token)),
+            )
+            .route(
+                &format!("{runners}/remove-token"),
+                on(Call::RemovalToken, post(removal_token)),
+            )
+            .route(runners, on(Call::Runners, get(list_runners)))
+            .route(
+                &format!("{runners}/{{id}}/labels"),
+                on(Call::SetLabels, put(set_labels)),
+            )
+            .route(
+                &format!("{runners}/{{id}}"),
+                on(Call::ForgetRunner, delete(forget_runner)),
+            )
+            .route(
+                "/repos/actions/runner/releases/latest",
+                on(Call::NewestRelease, get(newest_release)),
+            )
+            .fallback(|| async { not_found() })
+            .with_state(self.clone())
     }
 
     fn take_fault(&self, call: Call) -> Option<Fault> {
-        let mut faults = self.faults();
-        let planned = *faults.get(&call)?;
-        if !planned.always {
-            faults.remove(&call);
+        let mut world = self.world();
+        let planned = world.faults.get_mut(&call)?;
+        let fault = planned.fault;
+        if let Some(times) = &mut planned.times {
+            *times = times.saturating_sub(1);
+            if *times == 0 {
+                world.faults.remove(&call);
+            }
         }
-        Some(planned.fault)
+        Some(fault)
     }
 
-    fn faults(&self) -> MutexGuard<'_, HashMap<Call, Planned>> {
-        self.faults.lock().unwrap_or_else(PoisonError::into_inner)
+    fn remember(&self, call: Call, headers: &HeaderMap) {
+        let text = |name: HeaderName| Some(headers.get(name)?.to_str().ok()?.to_owned());
+        let asked = Asked {
+            call,
+            user_agent: text(USER_AGENT),
+            api_version: text(HeaderName::from_static("x-github-api-version")),
+            with_token: headers.contains_key(AUTHORIZATION),
+        };
+        let mut world = self.world();
+        if world.asked.len() == REMEMBERED {
+            world.asked.pop_front();
+        }
+        world.asked.push_back(asked);
+    }
+
+    /// Finds the repository for a call that only its administrators may make.
+    fn administer<T>(
+        &self,
+        Place { owner, repo, .. }: &Place,
+        uri: &Uri,
+        then: impl FnOnce(&mut World, usize) -> T,
+    ) -> Result<T, Response> {
+        let mut world = self.world();
+        let index = world.find(owner, repo, uri)?;
+        if !world.repositories[index].administrator {
+            let message = "Must have admin rights to Repository.";
+            return Err(refusal(StatusCode::FORBIDDEN, message));
+        }
+        Ok(then(&mut world, index))
+    }
+
+    fn world(&self) -> MutexGuard<'_, World> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
+impl World {
+    fn next_number(&mut self) -> u64 {
+        self.made += 1;
+        self.made
+    }
+
+    fn known(&mut self, repository: &Repository) -> Option<&mut Known> {
+        let mut known = self.repositories.iter_mut();
+        known.find(|known| known.repository == *repository)
+    }
+
+    /// Where a repository is in the list. The error is GitHub's answer when it is not there,
+    /// or is there under another name. Like GitHub, it ignores case.
+    fn find(&self, owner: &str, repo: &str, uri: &Uri) -> Result<usize, Response> {
+        let asked = format!("{owner}/{repo}");
+        let is_asked =
+            |repository: &Repository| repository.to_string().eq_ignore_ascii_case(&asked);
+        let mut known = self.repositories.iter();
+        if let Some(index) = known.position(|known| is_asked(&known.repository)) {
+            return Ok(index);
+        }
+        let mut renamed = self.renamed.iter();
+        let (_, new) = renamed
+            .find(|(old, _)| is_asked(old))
+            .ok_or_else(not_found)?;
+        let path = uri.path_and_query().map_or("", |path| path.as_str());
+        let path = path.replacen(&asked, &new.to_string(), 1);
+        Err((StatusCode::TEMPORARY_REDIRECT, [(LOCATION, path)]).into_response())
+    }
+}
+
+/// What every call has in common: its planned fault, and knowing who is calling.
 async fn before(
     State((fake, call)): State<(FakeGitHub, Call)>,
-    mut request: Request,
+    request: Request,
     next: Next,
 ) -> Response {
-    match fake.take_fault(call) {
-        None => {}
-        Some(Fault::Slow(time)) => tokio::time::sleep(time).await,
-        Some(Fault::Refuse) => {
-            return refusal(
-                StatusCode::FORBIDDEN,
-                "Resource not accessible by personal access token",
-            );
-        }
-        Some(Fault::Fail) => {
-            return refusal(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable");
+    fake.remember(call, request.headers());
+    if let Some(fault) = fake.take_fault(call) {
+        match fault {
+            Fault::Slow(time) => tokio::time::sleep(time).await,
+            other => return faulty(call, other),
         }
     }
     let token = request.headers().get(AUTHORIZATION);
-    let token = token.and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "));
-    if token != Some(PRETEND_TOKEN) {
+    let signed_in = token.is_some_and(|value| {
+        let token = value.to_str().ok();
+        token.and_then(|token| token.strip_prefix("Bearer ")) == Some(PRETEND_TOKEN)
+    });
+    if !signed_in && (call.needs_token() || token.is_some()) {
         return refusal(StatusCode::UNAUTHORIZED, "Bad credentials");
     }
-    request.extensions_mut().insert(Caller(PRETEND_LOGIN));
     next.run(request).await
 }
 
-#[derive(Serialize)]
-struct Refusal {
-    message: &'static str,
+fn faulty(call: Call, fault: Fault) -> Response {
+    match fault {
+        Fault::Refuse => {
+            let message = "Resource not accessible by personal access token";
+            let header = [(ACCEPTED_PERMISSIONS, call.accepted_permissions())];
+            (header, refusal(StatusCode::FORBIDDEN, message)).into_response()
+        }
+        Fault::LackScope => {
+            let message = "Must have admin rights to Repository.";
+            let header = [(TOKEN_SCOPES, "gist, public_repo")];
+            (header, refusal(StatusCode::FORBIDDEN, message)).into_response()
+        }
+        Fault::NeedSingleSignOn => {
+            let message = "Resource protected by organization SAML enforcement.";
+            let header = [(SINGLE_SIGN_ON, format!("required; url={PRETEND_SSO_LINK}"))];
+            (header, refusal(StatusCode::FORBIDDEN, message)).into_response()
+        }
+        Fault::BadToken => refusal(StatusCode::UNAUTHORIZED, "Bad credentials"),
+        Fault::Hide => not_found(),
+        Fault::RateLimit(wait) => {
+            let message = "You have exceeded a secondary rate limit.";
+            let header = [(RETRY_AFTER, wait.as_secs().to_string())];
+            (header, refusal(StatusCode::FORBIDDEN, message)).into_response()
+        }
+        Fault::Slow(_) | Fault::Fail => {
+            let answer = refusal(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable");
+            ([(RETRY_AFTER, "0")], answer).into_response()
+        }
+    }
 }
 
-fn refusal(status: StatusCode, message: &'static str) -> Response {
-    (status, Json(Refusal { message })).into_response()
+fn refusal(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({ "message": message }))).into_response()
 }
 
-#[derive(Serialize)]
-struct User {
-    login: &'static str,
+fn not_found() -> Response {
+    refusal(StatusCode::NOT_FOUND, "Not Found")
+}
+
+/// The parts of a path. A call without a runner's id has 0.
+#[derive(Deserialize)]
+struct Place {
+    owner: String,
+    repo: String,
+    #[serde(default)]
     id: u64,
-    r#type: &'static str,
 }
 
-async fn who_am_i(Extension(Caller(login)): Extension<Caller>) -> Json<User> {
-    Json(User {
-        login,
-        id: 1,
-        r#type: "User",
-    })
+#[derive(Deserialize)]
+struct Page {
+    #[serde(default = "Page::first")]
+    page: usize,
+    #[serde(default = "Page::size")]
+    per_page: usize,
+}
+
+impl Page {
+    const fn first() -> usize {
+        1
+    }
+
+    const fn size() -> usize {
+        30
+    }
+
+    /// One page of a list, and the link to the next if there is one.
+    fn of(&self, all: &[Value], uri: &Uri, headers: &HeaderMap) -> (HeaderMap, Vec<Value>) {
+        let size = self.per_page.clamp(1, 100);
+        let mut pages = all.chunks(size).skip(self.page.saturating_sub(1));
+        let items = pages.next().unwrap_or_default().to_vec();
+        let mut link = HeaderMap::new();
+        if pages.next().is_some() {
+            let host = headers.get(HOST).and_then(|host| host.to_str().ok());
+            let address = format!("http://{}{}", host.unwrap_or_default(), uri.path());
+            let page = |page| format!("<{address}?per_page={size}&page={page}>");
+            let last = all.len().div_ceil(size);
+            let (next, last) = (page(self.page + 1), page(last));
+            let text = format!("{next}; rel=\"next\", {last}; rel=\"last\"");
+            link.extend(text.parse().ok().map(|text| (LINK, text)));
+        }
+        (link, items)
+    }
+}
+
+async fn who_am_i() -> Json<Value> {
+    Json(json!({ "login": PRETEND_LOGIN, "id": 1, "type": "User" }))
+}
+
+async fn repositories(
+    State(fake): State<FakeGitHub>,
+    Query(page): Query<Page>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let all: Vec<_> = fake.world().repositories.iter().map(Known::json).collect();
+    let (link, items) = page.of(&all, &uri, &headers);
+    (link, Json(items))
+}
+
+async fn repository(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+) -> Result<Json<Value>, Response> {
+    let world = fake.world();
+    let index = world.find(&place.owner, &place.repo, &uri)?;
+    Ok(Json(world.repositories[index].json()))
+}
+
+async fn registration_token(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+) -> Result<impl IntoResponse, Response> {
+    runner_token(&fake, &place, &uri, "registration")
+}
+
+async fn removal_token(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+) -> Result<impl IntoResponse, Response> {
+    runner_token(&fake, &place, &uri, "removal")
+}
+
+/// No two are the same, so a test can see that none is used twice.
+fn runner_token(
+    fake: &FakeGitHub,
+    place: &Place,
+    uri: &Uri,
+    kind: &str,
+) -> Result<(StatusCode, Json<Value>), Response> {
+    let number = fake.administer(place, uri, |world, _| world.next_number())?;
+    let token = format!("pretend-{kind}-token-{number}");
+    let answer = json!({ "token": token, "expires_at": "2099-01-01T00:00:00Z" });
+    Ok((StatusCode::CREATED, Json(answer)))
+}
+
+async fn list_runners(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    Query(page): Query<Page>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, Response> {
+    let all: Vec<_> = fake.administer(&place, &uri, |world, index| {
+        let runners = &world.repositories[index].runners;
+        runners.iter().map(KnownRunner::json).collect()
+    })?;
+    let (link, items) = page.of(&all, &uri, &headers);
+    let answer = json!({ "total_count": all.len(), "runners": items });
+    Ok((link, Json(answer)))
+}
+
+#[derive(Deserialize)]
+struct Labels {
+    labels: Vec<String>,
+}
+
+async fn set_labels(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+    Json(Labels { labels }): Json<Labels>,
+) -> Result<Json<Value>, Response> {
+    let labels = fake.administer(&place, &uri, |world, index| {
+        let mut runners = world.repositories[index].runners.iter_mut();
+        let runner = runners.find(|runner| runner.id == place.id)?;
+        runner.labels = labels;
+        Some(runner.labels())
+    })?;
+    let labels = labels.ok_or_else(not_found)?;
+    Ok(Json(
+        json!({ "total_count": labels.len(), "labels": labels }),
+    ))
+}
+
+async fn forget_runner(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+) -> Result<StatusCode, Response> {
+    let forgotten = fake.administer(&place, &uri, |world, index| {
+        let runners = &mut world.repositories[index].runners;
+        let before = runners.len();
+        runners.retain(|runner| runner.id != place.id);
+        runners.len() < before
+    })?;
+    if forgotten {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(not_found())
+    }
+}
+
+/// A release with nothing to download yet. Its name is newer than any real one.
+async fn newest_release() -> Json<Value> {
+    const VERSION: &str = "2.999.0";
+    let file = |system: &str| {
+        let name = format!("actions-runner-{system}-{VERSION}.tar.gz");
+        json!({
+            "name": name,
+            "browser_download_url": format!(
+                "http://github.invalid/actions/runner/releases/download/v{VERSION}/{name}"
+            ),
+            "size": 0,
+            // The digest of nothing.
+            "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        })
+    };
+    let files = ["osx-arm64", "osx-x64", "linux-arm64", "linux-x64"].map(file);
+    Json(json!({ "tag_name": format!("v{VERSION}"), "assets": files }))
+}
+
+impl Known {
+    fn json(&self) -> Value {
+        json!({
+            "full_name": self.repository.to_string(),
+            "permissions": { "admin": self.administrator, "push": true, "pull": true },
+        })
+    }
+}
+
+impl KnownRunner {
+    fn json(&self) -> Value {
+        json!({
+            "id": self.id,
+            "name": self.name,
+            "os": "macOS",
+            "status": "online",
+            "busy": false,
+            "labels": self.labels(),
+        })
+    }
+
+    fn labels(&self) -> Vec<Value> {
+        let own = ["self-hosted", "macOS", "ARM64"].map(|label| (label, "read-only"));
+        let chosen = self.labels.iter().map(|label| (label.as_str(), "custom"));
+        own.into_iter()
+            .chain(chosen)
+            .map(|(name, kind)| json!({ "name": name, "type": kind }))
+            .collect()
+    }
 }

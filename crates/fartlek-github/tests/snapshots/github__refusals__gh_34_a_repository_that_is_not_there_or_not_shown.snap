@@ -1,0 +1,6 @@
+---
+source: crates/fartlek-github/tests/github.rs
+expression: "message(\"add a runner to pretend-person/ap\", checked)"
+---
+error: Could not add a runner to pretend-person/ap, because GitHub shows this token no repository pretend-person/ap.
+  Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.

@@ -1,0 +1,6 @@
+---
+source: crates/fartlek-github/tests/github.rs
+expression: "refused(Fault::Fail).await"
+---
+error: Could not add a runner to pretend-person/app, because GitHub is having trouble: status 503.
+  Try again in a moment. https://www.githubstatus.com says how GitHub is doing.

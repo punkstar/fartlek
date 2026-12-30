@@ -1,0 +1,6 @@
+---
+source: crates/fartlek-github/tests/github.rs
+expression: "refused(Fault::NeedSingleSignOn).await"
+---
+error: Could not add a runner to pretend-person/app, because pretend-person requires single sign-on, and the token is not authorised for it.
+  Open https://github.com/orgs/pretend-org/sso?authorization_request=pretend within an hour to authorise the token, then try again.
