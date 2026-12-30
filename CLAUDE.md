@@ -52,7 +52,8 @@ ways:
 - **Step 5.** The draft pull request's base is that same branch, not `main`.
 
 Never force-push a branch in the stack, and never rebase one. To bring in a fix from
-below, merge the branch below into yours.
+below, merge the branch below into yours. Run the check on a merge before you push it, as
+on any other commit.
 
 ### Opening a pull request from a cloud session
 
@@ -151,6 +152,11 @@ the plan, a spike's `findings.md`, and a checkpoint's file in `specs/evidence/`.
   Apache-compatible.
 - Generated code is committed. Run `cargo xtask gen` after changing `proto/`.
 - No `unwrap` or `expect` on anything that comes from outside the process.
+- A test never depends on how fast the machine is, what it is called, how many processors
+  it has, or which of several things that run side by side is done first. A file that a
+  test hands to a running program is written aside and renamed into place.
+- A test for another operating system is not written with a result that was guessed. It
+  is run there before anything relies on it.
 - What a person reads follows one shape: what failed, why, and what to do next, naming
   the command that does it. Plain words. No jargon the reader did not bring.
 
