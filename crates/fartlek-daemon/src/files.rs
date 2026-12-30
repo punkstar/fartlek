@@ -25,7 +25,7 @@ pub fn prepare_directories(paths: &Paths) -> Result<(), Error> {
     if let Some(parent) = paths.state_dir.parent() {
         require_trusted(parent)?;
     }
-    prepare_state_dir(&paths.state_dir)?;
+    own_directory(&paths.state_dir, STATE_DIR_MODE)?;
 
     if let Some(socket_dir) = paths.socket.parent() {
         if create(socket_dir, SOCKET_DIR_MODE)? {
@@ -36,8 +36,10 @@ pub fn prepare_directories(paths: &Paths) -> Result<(), Error> {
     Ok(())
 }
 
-fn prepare_state_dir(path: &Path) -> Result<(), Error> {
-    create(path, STATE_DIR_MODE)?;
+/// Makes sure that this is a directory of the daemon's own, with this mode. Its parent has to
+/// be one that can be trusted.
+pub fn own_directory(path: &Path, mode: u32) -> Result<(), Error> {
+    create(path, mode)?;
     // Not `metadata`, which would follow a link to somewhere else.
     let found = fs::symlink_metadata(path)
         .map_err(|error| Error::failed(format!("look at {path:?}"), error))?;
@@ -46,10 +48,10 @@ fn prepare_state_dir(path: &Path) -> Result<(), Error> {
     } else if found.uid() != ProcessIds::current().uid {
         "it belongs to another user, who could have changed what is in it"
     } else {
-        return set_mode(path, STATE_DIR_MODE);
+        return set_mode(path, mode);
     };
     Err(Error::Failed {
-        what: format!("keep Fartlek's state in {path:?}"),
+        what: format!("keep Fartlek's files in {path:?}"),
         why: why.to_owned(),
         next: format!(
             "Look at it with `ls -ld {path:?}`, move it away, then start the daemon again."
@@ -188,7 +190,9 @@ mod tests {
         fs::write(&file, "").unwrap();
 
         for path in [link, file] {
-            let message = prepare_state_dir(&path).unwrap_err().to_string();
+            let message = own_directory(&path, STATE_DIR_MODE)
+                .unwrap_err()
+                .to_string();
             assert!(message.contains("it is not a directory"), "{message}");
         }
         assert_eq!(mode(&elsewhere), 0o700);

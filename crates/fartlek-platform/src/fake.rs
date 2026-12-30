@@ -10,12 +10,13 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
+use fartlek_core::package::MachineKind;
 use tokio::time::Instant;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Keychain, Layout, Output, Paths, Platform, ProcessIds,
-    RESTART_DELAY, Result, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User,
-    token_file::TokenFile,
+    Accounts, Command, Error, Exec, Group, Hardware, Keychain, Layout, Output, Paths, Platform,
+    ProcessIds, RESTART_DELAY, Result, ServiceName, ServiceSpec, ServiceState, ServiceStatus,
+    Supervisor, User, token_file::TokenFile,
 };
 
 /// A keychain that is a file in this directory, so that a second one finds what a first one
@@ -36,14 +37,29 @@ pub struct FakePlatform {
     machine: Arc<Mutex<Machine>>,
 }
 
-#[derive(Default)]
 struct Machine {
+    kind: MachineKind,
     users: BTreeMap<String, User>,
     /// The control group's id, where it is not [`CONTROL_GID`].
     control_gid: Option<u32>,
     programs: HashMap<PathBuf, Program>,
     services: BTreeMap<ServiceName, Service>,
     faults: HashMap<Call, Fault>,
+}
+
+impl Default for Machine {
+    /// A Mac with Apple silicon, whatever this really runs on, so that a simulation looks the
+    /// same everywhere.
+    fn default() -> Self {
+        Self {
+            kind: MachineKind::MacArm64,
+            users: BTreeMap::new(),
+            control_gid: None,
+            programs: HashMap::new(),
+            services: BTreeMap::new(),
+            faults: HashMap::new(),
+        }
+    }
 }
 
 type Program = Arc<dyn Fn(FakePlatform, Command) -> RunningProgram + Send + Sync>;
@@ -72,6 +88,7 @@ enum Fault {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Call {
     Paths,
+    MachineKind,
     User,
     UserById,
     ControlGroup,
@@ -113,6 +130,11 @@ impl FakePlatform {
     /// This machine, as the daemon sees it.
     pub fn platform(&self) -> Platform {
         Platform::from_one(self.clone())
+    }
+
+    /// Makes it another kind of machine.
+    pub fn set_kind(&self, kind: MachineKind) {
+        self.machine().kind = kind;
     }
 
     /// Adds an ordinary user, with no special rights and an id of its own. Its home is
@@ -304,6 +326,12 @@ impl Layout for FakePlatform {
             socket: self.dir.join("daemon.sock"),
             daemon_log: Some(self.dir.join("daemon.log")),
         })
+    }
+}
+
+impl Hardware for FakePlatform {
+    fn kind(&self) -> Result<MachineKind> {
+        Ok(self.call(Call::MachineKind)?.kind)
     }
 }
 

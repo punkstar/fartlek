@@ -1,12 +1,13 @@
-//! The macOS platform. Nothing here is implemented yet: it waits for the
+//! The macOS platform. Only naming the machine is implemented yet: the rest waits for the
 //! spikes in `specs/spikes/`.
 
 use async_trait::async_trait;
 use fartlek_core::Secret;
+use fartlek_core::package::MachineKind;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Keychain, Layout, Output, Paths, Place, Result,
-    ServiceName, ServiceSpec, ServiceStatus, Supervisor, User,
+    Accounts, Command, Error, Exec, Group, Hardware, Keychain, Layout, Output, Paths, Place,
+    Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, hardware,
 };
 
 pub struct MacOs;
@@ -21,6 +22,12 @@ fn not_implemented<T>(what: &'static str) -> Result<T> {
 impl Layout for MacOs {
     fn paths(&self) -> Result<Paths> {
         not_implemented("say where its files go")
+    }
+}
+
+impl Hardware for MacOs {
+    fn kind(&self) -> Result<MachineKind> {
+        hardware::native()
     }
 }
 

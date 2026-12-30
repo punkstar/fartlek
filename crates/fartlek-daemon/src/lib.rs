@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 use fartlek_api::daemon::v1::daemon_service_server::DaemonServiceServer;
+use fartlek_github::Releases;
 use fartlek_platform::fake::FakePlatform;
 use fartlek_platform::{Platform, ProcessIds};
 use fartlek_store::Store;
@@ -21,6 +22,7 @@ mod files;
 mod follow;
 mod log;
 mod operations;
+pub mod packages;
 mod pretend;
 mod problem;
 mod simulation;
@@ -34,6 +36,7 @@ use access::Gate;
 use api::Api;
 use files::Lock;
 use operations::{Kinds, Operations};
+use packages::Packages;
 use simulation::Simulation;
 use socket::SocketFile;
 
@@ -109,6 +112,7 @@ pub struct Daemon {
     listener: UnixListener,
     socket: SocketFile,
     operations: Operations,
+    packages: Packages,
     gate: Gate,
     started_at: SystemTime,
     /// Only in simulation mode.
@@ -138,6 +142,14 @@ impl Daemon {
             true => Some(Simulation::start(&paths, control_group.gid).await?),
             false => None,
         };
+        // A simulated daemon asks the fake GitHub, and never the real one.
+        let releases = match &simulation {
+            Some(simulation) => simulation.releases(),
+            None => Releases::github_com(),
+        };
+        let releases = releases.map_err(|error| Error::failed("prepare to ask GitHub", error))?;
+        let machine = platform.hardware.kind()?;
+        let packages = Packages::new(releases, machine, &paths.default_storage_root());
         let kinds = simulation
             .as_ref()
             .map_or_else(Kinds::new, Simulation::kinds);
@@ -148,11 +160,17 @@ impl Daemon {
             listener,
             socket,
             operations,
+            packages,
             gate: Gate::new(platform.accounts),
             started_at,
             simulation,
             lock,
         })
+    }
+
+    /// Where the daemon gets GitHub's runner from.
+    pub fn packages(&self) -> &Packages {
+        &self.packages
     }
 
     /// Answers callers until `stop` completes, then lets calls in progress finish.
@@ -161,6 +179,7 @@ impl Daemon {
             listener,
             socket,
             operations,
+            packages: _,
             gate,
             started_at,
             simulation,

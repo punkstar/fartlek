@@ -346,6 +346,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** a tampered package is refused and deleted; two installs at once download
   once; old versions are pruned; the facts under "Packages" in
   [runners/upstream.md](runners/upstream.md) are confirmed or corrected.
+- **PR:** #19
 
 ### F-013 Runner records and listing
 - **Goal:** Runners exist in the store and the API, and can be listed, before they can do
