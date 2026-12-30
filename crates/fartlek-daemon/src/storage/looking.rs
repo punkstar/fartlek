@@ -8,13 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use fartlek_core::storage::{Marker, StorageRecord, StorageRoot, Unavailable, Volume};
+use fartlek_core::storage::{Marker, StorageRecord, StorageRoot, Unavailable, Volume, if_lost};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use super::{Storage, read_marker};
 use crate::hub::Hub;
 use crate::operations::Operations;
+use crate::problem::Problem;
 
 /// How often it is looked at, whatever the operating system tells (STO-23).
 pub const LOOK_EVERY: Duration = Duration::from_secs(10);
@@ -87,6 +88,23 @@ impl Storage {
             return before.availability();
         }
         self.take_in(&before.record, marker).await.availability()
+    }
+
+    /// Makes sure that `remove`, a command that removes something, can go on now: with the storage root
+    /// if it deletes `files` there, and only without it if it is to leave them (STO-26).
+    pub async fn check_removal(
+        &self,
+        leave_data: bool,
+        remove: &str,
+        files: &str,
+    ) -> Result<(), Problem> {
+        match (self.check().await, leave_data) {
+            (Ok(()), false) | (Err(_), true) => Ok(()),
+            (Ok(()), true) => Err(Problem::StorageAvailable(remove.to_owned())),
+            (Err(unavailable), false) => {
+                Err(Problem::from(unavailable).or_if_lost(&if_lost(remove, files)))
+            }
+        }
     }
 
     /// Looks at the storage root, and at its volume. It changes nothing there.

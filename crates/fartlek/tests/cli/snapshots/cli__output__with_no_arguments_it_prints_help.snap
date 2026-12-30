@@ -10,6 +10,7 @@ A terminal-based manager for self-hosted GitHub Actions runners
 Usage: fartlek [OPTIONS] [COMMAND]
 
 Commands:
+  setup        Set this machine up, step by step. It can be run again at any time
   add          Add a runner for a repository
   ls           List the runners on this machine
   status       Show runners in detail, or a summary of the machine
@@ -18,6 +19,8 @@ Commands:
   restart      Stop runners after their current jobs, or at once, and start them again
   rm           Remove runners from this machine and from GitHub
   repair       Register runners again whose registration was lost, or that never got one
+  label        Set the labels of runners, here and on GitHub
+  env          Show or change the extra environment variables of runners' jobs
   logs         Print a runner's log
   jobs         Show the jobs that runners have run
   follow       Follow an operation until it has ended, and show its result
@@ -26,6 +29,7 @@ Commands:
   auth         Manage how you are signed in to GitHub
   version      Show the versions of this program and of the daemon
   completions  Print a script that completes commands and flags in your shell
+  doctor       Check everything, and say what is wrong and what to do about it
   daemon       Manage the daemon, which does Fartlek's work
   help         Print this message or the help of the given subcommand(s)
 

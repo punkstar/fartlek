@@ -169,19 +169,24 @@ async fn run_3_run_33_run_34_acc_30_acc_31_a_job_s_environment_is_what_the_spec_
 }
 
 /// Which file that is and what becomes of its lines is `LoadAndSetEnv` in
-/// `src/Runner.Listener/Program.cs` of GitHub's runner, whose stand-in does the same. The specs say
-/// that a job can add to the environment. It can also change what Fartlek passes on, and take it away.
+/// `src/Runner.Listener/Program.cs` of GitHub's runner, whose stand-in does the same. A
+/// job can add to the environment, change what Fartlek passes on, and take it away.
 #[tokio::test]
 async fn acc_31_a_job_can_change_the_environment_of_later_jobs_of_its_runner() {
     let daemon = SimulatedDaemon::start_with_account();
     add_web(&daemon).await;
+    // Its own `PATH` wins over the default (ACC-30), and not over what a job writes.
+    set_env(&daemon, "web", &[("PATH", "/own")]).await.unwrap();
+    let restart = ["restart", "web", "--now"];
+    assert_eq!(daemon.run(&restart).code, 0);
+    wait_for_state(&daemon, RunnerState::Idle).await;
     let mut expected = printed(&daemon, 1).await;
+    assert_eq!(expected["PATH"], "/own");
     // As a job would, which runs as the account that the directory belongs to.
     let file = daemon.dir().join("state/data/runners/web/.env");
     fs::write(&file, "ADDED=by a job\nPATH=/theirs\nLANG=\n").unwrap();
     // It is read when the runner starts, and not before.
     assert_eq!(printed(&daemon, 2).await, expected);
-    let restart = ["restart", "web", "--now"];
     assert_eq!(daemon.run(&restart).code, 0);
     wait_for_state(&daemon, RunnerState::Idle).await;
     expected.extend(variables(&[("ADDED", "by a job"), ("PATH", "/theirs")]));
@@ -191,7 +196,7 @@ async fn acc_31_a_job_can_change_the_environment_of_later_jobs_of_its_runner() {
     fs::remove_file(&file).unwrap();
     assert_eq!(daemon.run(&restart).code, 0);
     wait_for_state(&daemon, RunnerState::Idle).await;
-    assert_eq!(printed(&daemon, 4).await["PATH"], DEFAULT_PATH);
+    assert_eq!(printed(&daemon, 4).await["PATH"], "/own");
     assert!(!file.exists());
 }
 

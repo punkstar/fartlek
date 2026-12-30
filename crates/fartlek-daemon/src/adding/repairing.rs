@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use fartlek_core::Secret;
 use fartlek_core::operation::{Operation, OperationState, Reason};
-use fartlek_core::runner::{Blocked, Failed, JobResult, Run, State};
+use fartlek_core::runner::{Blocked, EnvName, Failed, JobResult, Run, State};
 use fartlek_github::Listed;
 use fartlek_github::fake::{Call as GitHubCall, Fault};
 use fartlek_platform::RunAs;
@@ -508,4 +508,17 @@ async fn run_29_the_new_token_is_not_given_to_a_script_that_a_job_may_have_chang
     });
     daemon.repair_and_wait(&machine).await;
     assert!(*clean.lock().unwrap());
+}
+
+#[tokio::test]
+async fn run_3_a_repaired_runner_starts_with_the_variables_that_were_set_by_then() {
+    let (machine, daemon) = failed_runner(Failed::RegistrationLost).await;
+    let mut runner = daemon.runner();
+    let name = EnvName::parse("A").unwrap();
+    assert_ne!(runner.settings.env.insert(name, "2".to_owned()), None);
+    daemon.put(runner).await;
+    let ended = daemon.repair_and_wait(&machine).await;
+    assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+    let service = machine.fake.service(&web()).unwrap();
+    assert_eq!(service.env.get("A"), Some("2"));
 }
