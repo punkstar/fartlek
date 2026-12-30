@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/removing.rs
+expression: "daemon.run(&[\"rm\", \"mini\", \"--dry-run\"])"
+---
+$ fartlek rm mini --dry-run
+exit code 0
+--- standard output
+This would remove the runner `mini`:
+  - leave alone the runner that GitHub lists as `mini` for pretend-person/app, which something else registered
+  - delete its service, its log, and its directory with all that its jobs left there
+Nothing was changed.
+--- standard error: nothing

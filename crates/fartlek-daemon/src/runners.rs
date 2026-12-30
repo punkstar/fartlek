@@ -13,7 +13,7 @@ use fartlek_core::account::AccountName;
 use fartlek_core::operation::{Failure, Operation, Reason, RequestedBy};
 use fartlek_core::runner::log::LATEST;
 use fartlek_core::runner::{
-    Blocked, Failed, GroupName, Held, Identity, Job, Mark, Mode, Output, PoolName, Run, Runner,
+    Blocked, Failed, GroupName, Identity, Job, Mark, Mode, Output, PoolName, Run, Runner,
     RunnerName, Settings, State, drain_limit,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
@@ -297,15 +297,10 @@ impl Service {
         request: &api::CheckRemovalRequest,
     ) -> Result<api::CheckRemovalResponse, Problem> {
         let api::CheckRemovalRequest { name, now } = request;
-        let (runner, held) = self.remover.check(&self.operations, name, *now).await?;
-        let registration = match held {
-            Held::Here => api::HeldRegistration::Here,
-            Held::Missing => api::HeldRegistration::Missing,
-            Held::Nothing => api::HeldRegistration::Nothing,
-        };
+        let runner = self.remover.check(&self.operations, name, *now).await?;
         Ok(api::CheckRemovalResponse {
             runner: Some(to_api(&runner)),
-            registration: registration.into(),
+            on_github: runner.on_github,
         })
     }
 
@@ -313,20 +308,21 @@ impl Service {
         use api::remove_runner_request::Registration;
         let requested_by = requested_by(&request)?;
         let request = request.into_inner();
-        let (mode, token) = match request.registration {
-            None => (None, None),
-            Some(Registration::RemovalToken(secret)) => {
-                let token = token("removal_token", Some(secret))?;
-                (Some(Mode::Token), Some(token))
+        let mode = match request.registration {
+            Some(Registration::NotOnGithub(_)) => Mode::Confirmed,
+            Some(Registration::LeaveOnGithub(_)) => Mode::Local,
+            None => {
+                return Err(Problem::from(Invalid {
+                    field: "registration",
+                    why: "it does not say what became of the runner's registration".to_owned(),
+                    next: "Look for it on GitHub and remove it there first.".to_owned(),
+                }));
             }
-            Some(Registration::NotOnGithub(_)) => (Some(Mode::Confirmed), None),
-            Some(Registration::LeaveOnGithub(_)) => (Some(Mode::Local), None),
         };
         let removal = Removal {
             registrations: request.registrations,
             now: request.now,
             mode,
-            token,
         };
         self.remover
             .start(&self.operations, &request.name, removal, requested_by)

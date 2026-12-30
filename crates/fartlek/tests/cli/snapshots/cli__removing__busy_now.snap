@@ -1,0 +1,16 @@
+---
+source: crates/fartlek/tests/cli/removing.rs
+expression: removed.without_starts()
+---
+$ fartlek rm web --now --yes
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+7          succeeded  remove the runner web
+--- standard error
+Operation 6: stop the runner web
+  ✓ Stop its service
+Operation 7: remove the runner web
+  ✓ Stop it and delete its service
+  ✓ Delete its files and its log
+  ✓ Forget it

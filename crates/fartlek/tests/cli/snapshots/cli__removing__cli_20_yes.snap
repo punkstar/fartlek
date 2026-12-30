@@ -12,8 +12,6 @@ This will remove the runner `web`:
   - remove its registration with pretend-person/app from GitHub
   - delete its service, its log, and its directory with all that its jobs left there
 Go ahead? [y/N] Operation 3: remove the runner web
-  ✓ Stop it
-  ✓ Take back its registration with pretend-person/app
-  ✓ Record that it is registered no more
+  ✓ Stop it and delete its service
   ✓ Delete its files and its log
   ✓ Forget it

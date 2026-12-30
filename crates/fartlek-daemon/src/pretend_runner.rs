@@ -20,7 +20,7 @@ use fartlek_platform::fake::FakePlatform;
 use fartlek_platform::{Command, Environment, Output};
 
 use crate::pretend_run::script;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::programs::{
     CONFIGURE, DELETE_ALL, FIND, LOCAL_REGISTRATION, RUN, TAR, TEST, TOUCH, UNLOCK_ALL,
@@ -65,7 +65,6 @@ pub fn install(machine: &FakePlatform, github: &FakeGitHub, program: &Path) {
         async move {
             match texts(&command.args)[..] {
                 [] => configure(&machine, &github, &command).await,
-                ["remove"] => unconfigure(&machine, &github, &command).await,
                 _ => unknown_arguments(),
             }
         }
@@ -157,60 +156,6 @@ fn refuses_root(machine: &FakePlatform, command: &Command) -> bool {
 fn repository_at(page: &str) -> Option<Repository> {
     let path = page.strip_prefix(&format!("https://{}/", Host::GitHubCom.name()))?;
     Repository::parse(path).ok()
-}
-
-/// Takes the pretend runner's registration back, as `config.sh remove` does.
-async fn unconfigure(machine: &FakePlatform, github: &FakeGitHub, command: &Command) -> Output {
-    if refuses_root(machine, command) {
-        return output(1, "Must not run with sudo\n", "");
-    }
-    let files = LOCAL_REGISTRATION.map(|file| command.working_dir.join(file));
-    let forget = || {
-        let mut there = files.iter().filter(|file| file.exists());
-        done(there.try_for_each(fs::remove_file))
-    };
-    if !files.iter().all(|file| file.exists()) {
-        let forgotten = forget();
-        let why = "Cannot connect to server, because config files are missing. Skipping removing \
-                   runner from the server.\n";
-        return output(forgotten.code.unwrap_or(1), why, "");
-    }
-    // Without a token the real one would wait for somebody to type.
-    let Some(token) = command.env.get("ACTIONS_RUNNER_INPUT_TOKEN") else {
-        return output(1, "", "There is no token.\n");
-    };
-    let [_, settings] = &files;
-    let settings = fs::read(settings).unwrap_or_default();
-    let settings: Value = serde_json::from_slice(&settings).unwrap_or_default();
-    let repository = settings["gitHubUrl"].as_str().and_then(repository_at);
-    let Some((repository, id)) = repository.zip(settings["agentId"].as_u64()) else {
-        return output(1, "", "Its settings make no sense.\n");
-    };
-    match github.unregister(&repository, token, id).await {
-        Ok(()) => {
-            let forgotten = forget();
-            output(
-                forgotten.code.unwrap_or(1),
-                "\n√ Runner removed successfully\n",
-                "",
-            )
-        }
-        Err(status) => {
-            let name = match status {
-                404 => "NotFound",
-                401 => "Unauthorized",
-                403 => "Forbidden",
-                _ => "ServiceUnavailable",
-            };
-            let why = format!(
-                "Http response code: {name} from 'DELETE \
-                 https://api.github.com/repos/{repository}/actions/runners/{id}' (Request Id: \
-                 pretend)\nFailed: Removing runner from the server\nResponse status code does \
-                 not indicate success: {status}.\n"
-            );
-            output(1, "", &why)
-        }
-    }
 }
 
 /// Configures the pretend runner without asking anyone, as `config.sh` does.
@@ -407,52 +352,6 @@ mod tests {
         let mut env = machine.inputs();
         env.set("ACTIONS_RUNNER_INPUT_REPLACE", "true");
         assert!(machine.run(CONFIGURE, &[], env).await.success());
-        assert_eq!(machine.github.runner_names(&machine.app), ["web"]);
-    }
-
-    #[tokio::test]
-    async fn run_61_run_62_the_pretend_runner_takes_its_registration_back_as_the_real_one_does() {
-        let machine = machine();
-        machine.unpack().await;
-        let remove = async |token: Option<String>| {
-            let mut env = Environment::new();
-            if let Some(token) = token {
-                env.set("ACTIONS_RUNNER_INPUT_TOKEN", token);
-            }
-            machine.run(CONFIGURE, &["remove"], env).await
-        };
-        let token = || Some(machine.github.make_removal_token(&machine.app));
-        // It has nothing to go by, and does not say that it failed.
-        let nothing = remove(token()).await;
-        assert!(nothing.success());
-        assert!(
-            nothing
-                .stdout
-                .starts_with(b"Cannot connect to server, because config files")
-        );
-
-        machine.run(CONFIGURE, &[], machine.inputs()).await;
-        let registration = machine.github.make_registration_token(&machine.app);
-        for wrong in [None, Some(registration)] {
-            assert!(!remove(wrong).await.success());
-            assert!(machine.is_configured());
-        }
-        assert_eq!(machine.github.runner_names(&machine.app), ["web"]);
-        assert!(remove(token()).await.success());
-        assert!(!machine.is_configured());
-        assert!(machine.github.runner_names(&machine.app).is_empty());
-
-        // GitHub has forgotten it, and another machine has one with its name.
-        machine.run(CONFIGURE, &[], machine.inputs()).await;
-        assert!(machine.github.lose_runner(&machine.app, "web"));
-        machine.github.add_runner(&machine.app, "web", &[]).unwrap();
-        let unknown = remove(token()).await;
-        assert!(!unknown.success() && machine.is_configured());
-        let why = String::from_utf8(unknown.stderr).unwrap();
-        assert!(
-            why.starts_with("Http response code: NotFound from 'DELETE "),
-            "{why}"
-        );
         assert_eq!(machine.github.runner_names(&machine.app), ["web"]);
     }
 

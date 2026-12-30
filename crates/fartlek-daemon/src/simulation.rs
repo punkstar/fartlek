@@ -259,7 +259,9 @@ impl SimulationService for Service {
             .map_err(|problem| problem.status("change what the fake GitHub does"))?;
         match fault {
             None => self.github.recover(call),
-            Some(fault) if request.always => self.github.fault_always(call, fault),
+            Some(fault) if request.always || fault == Fault::Hold => {
+                self.github.fault_always(call, fault)
+            }
             Some(fault) => self.github.fault_next(call, fault),
         }
         Ok(Response::new(api::SetGithubFaultResponse {}))
@@ -359,6 +361,8 @@ fn fault(request: &api::SetGithubFaultRequest) -> Result<(Call, Option<Fault>), 
         api::GithubFault::NeedSingleSignOn => Some(Fault::NeedSingleSignOn),
         api::GithubFault::BadToken => Some(Fault::BadToken),
         api::GithubFault::Hide => Some(Fault::Hide),
+        api::GithubFault::Hold => Some(Fault::Hold),
+        api::GithubFault::Unprocessable => Some(Fault::Unprocessable),
         api::GithubFault::RateLimit => Some(Fault::RateLimit(Duration::from_secs(3600))),
     };
     Ok((call, fault))

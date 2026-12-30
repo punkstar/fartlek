@@ -99,7 +99,7 @@ impl Store {
     }
 
     /// Deletes a runner's record, and what goes with it. The history of its jobs stays, and none of
-    /// them runs any more (RUN-60, RUN-83). It is no failure if there is no such runner.
+    /// them runs any more (RUN-94, RUN-83). It is no failure if there is no such runner.
     pub async fn remove_runner(&self, name: &RunnerName, now: SystemTime) -> Result<()> {
         let name = name.clone();
         self.write("delete a runner in Fartlek's database", move |t| {
@@ -514,7 +514,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn run_60_a_record_goes_with_all_that_is_its_own_and_the_history_stays() {
+    async fn run_94_a_record_goes_with_all_that_is_its_own_and_the_history_stays() {
         let dir = TempDir::new().unwrap();
         let store = store_with_account(&dir).await;
         let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
@@ -553,7 +553,7 @@ mod tests {
 
     /// What was recorded before a runner could be repaired or removed.
     #[tokio::test]
-    async fn run_67_dmn_71_a_refused_runner_from_before_is_not_on_github() {
+    async fn run_95_dmn_71_a_refused_runner_from_before_is_not_on_github() {
         let dir = TempDir::new().unwrap();
         let before = &crate::schema::MIGRATIONS[..5];
         let store = Store::open_with(dir.path(), before).await.unwrap();

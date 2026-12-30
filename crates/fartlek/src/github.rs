@@ -133,6 +133,8 @@ async fn fake(output: &Output, client: &Client, what: &str) -> Result<GitHub, Fa
 /// Turns a call to GitHub that failed into a failure of the command.
 pub fn failure(what: &str, error: &Error) -> Failure {
     let exit = match error {
+        // It is not about who asks.
+        Error::Refused { status: 422, .. } => Exit::CommandFailed,
         Error::BadToken
         | Error::NeedsSingleSignOn { .. }
         | Error::LacksPermission { .. }

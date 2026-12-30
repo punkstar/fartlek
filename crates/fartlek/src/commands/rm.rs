@@ -1,29 +1,29 @@
 //! `fartlek rm <name…>`
 //!
 //! The daemon cannot ask GitHub anything (D-007), so this is where a runner's two sides are looked
-//! at, first the daemon's and then GitHub's. `specs/runners/lifecycle.tla` has the same as
-//! `ClientLook`, `ClientApiDelete` and `ReqRemove`.
+//! at, first the daemon's and then GitHub's, and where its registration is removed (D-013). The model
+//! of the lifecycle, in `specs/runners/`, has the same as `ClientLook`, `ClientApiDelete` and
+//! `ReqRemove`.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use clap::Args;
-use fartlek_api::daemon::v1::Reason;
+use fartlek_api::daemon::v1::{OperationState, Reason};
 use fartlek_api::runners::v1::remove_runner_request::Registration;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::{
-    CheckRemovalRequest, HeldRegistration, LeaveOnGithub, NotOnGithub, RemoveRunnerRequest, Secret,
+    CheckRemovalRequest, LeaveOnGithub, NotOnGithub, RemoveRunnerRequest, StopRunnerRequest,
 };
-use fartlek_core::runner::{Held, Way};
-use fartlek_core::{Repository, Target};
-use fartlek_github::Error;
+use fartlek_github::Listed;
 
 use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
 use crate::github::{self, Connection};
-use crate::operation::{Batch, LeftOnGithub, WaitArgs};
+use crate::operation::{self, Batch, LeftOnGithub, WaitArgs};
 use crate::output::{Output, ResultArgs};
+use crate::registration;
 use crate::runners::{self, Entry};
 
 /// How long the daemon gets to look at a runner, or to begin to remove it. It may first have to end
@@ -93,8 +93,9 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RmArgs) -> Resul
         // Said before anything can keep this from being said (RUN-63).
         for left in &left {
             output.warn(&format!(
-                "`{}` may stay registered with {} on GitHub. To remove it there too, open {}.",
-                left.runner, left.target, left.url
+                "`{}` may stay registered with {} on GitHub. To remove it there too, open {} and \
+                 look for the runner with the label `{}`.",
+                left.runner, left.target, left.url, left.mark
             ));
         }
     }
@@ -110,10 +111,10 @@ fn removing(name: &str) -> String {
 /// What was seen of a runner, first here and then on GitHub: the model's `look`.
 struct Look {
     runner: Entry,
-    held: Held,
-    /// The number of the runner that GitHub lists by this name. `None` if it lists none, and if
-    /// there was no reason to ask.
-    listed: Option<u64>,
+    /// Whether GitHub may have a registration of it, as far as the daemon knows.
+    on_github: bool,
+    /// What GitHub lists by its name. `None` if that is nothing, and if there was no reason to ask.
+    listed: Option<Listed>,
 }
 
 struct Remover<'a> {
@@ -136,30 +137,17 @@ impl Remover<'_> {
         let checked = checked.map_err(|_| daemon::no_answer(&what, PATIENCE))?;
         let checked = checked.map_err(|status| daemon::failure(&what, &status))?;
         let checked = checked.into_inner();
-        let held = match checked.registration() {
-            HeldRegistration::Here => Held::Here,
-            HeldRegistration::Missing => Held::Missing,
-            HeldRegistration::Nothing => Held::Nothing,
-            HeldRegistration::Unspecified => {
-                return Err(Failure {
-                    exit: Exit::CommandFailed,
-                    what,
-                    why: "the daemon says something about its registration that this program does \
-                          not know"
-                        .to_owned(),
-                    next: "Install the version of Fartlek that the daemon has.".to_owned(),
-                });
-            }
-        };
-        let runner = Entry::new(checked.runner.unwrap_or_default(), SystemTime::now());
         let mut look = Look {
-            runner,
-            held,
+            runner: Entry::new(checked.runner.unwrap_or_default(), SystemTime::now()),
+            on_github: checked.on_github,
             listed: None,
         };
-        if !self.args.local && held != Held::Nothing {
-            let listed = self.find_on_github(&look).await;
-            look.listed = listed.map_err(|failure| or_local(failure, name))?;
+        if !self.args.local && look.on_github {
+            let listed = async {
+                let registration = look.registration()?;
+                registration.find(self.github(&what).await?, &what).await
+            };
+            look.listed = listed.await.map_err(|failure| or_local(failure, name))?;
         }
         Ok(look)
     }
@@ -169,149 +157,182 @@ impl Remover<'_> {
         self.github.get_or_try_init(connect).await
     }
 
-    async fn find_on_github(&self, look: &Look) -> Result<Option<u64>, Failure> {
-        let name = &look.runner.name;
-        let what = removing(name);
-        let repository = look.repository()?;
-        let connection = self.github(&what).await?;
-        let known = connection.github.runners(&repository).await;
-        let known = known.map_err(|error| connection.failure(&what, &error))?;
-        // GitHub does not tell capital letters apart.
-        let mut known = known.iter();
-        let known = known.find(|known| known.name.eq_ignore_ascii_case(name));
-        Ok(known.map(|known| known.id))
-    }
-
-    /// Deals with GitHub's side and starts the removal here. Looks again first if a person took time
-    /// to answer, and whenever the runner turns out to have been registered again (RUN-68).
+    /// Removes the runner's registration from GitHub, and then has the daemon remove the rest
+    /// (RUN-95). Looks again first if a person took time to answer, and whenever the runner turns
+    /// out to have been registered again (RUN-68).
     async fn remove(&self, mut look: Look, look_first: bool) -> Result<u64, Failure> {
         let name = look.runner.name.clone();
         let what = removing(&name);
         let mut look_again = look_first;
+        // Whether there is no way back any more (RUN-97).
+        let mut passed = false;
+        let or_again = |failure, passed| match passed {
+            true => or_finish(failure, &name),
+            false => failure,
+        };
         for _ in 0..LOOKS {
             if look_again {
-                look = self.look(&name).await?;
+                let looked = self.look(&name).await;
+                look = looked.map_err(|failure| or_again(failure, passed))?;
             }
             look_again = true;
-            let registration = match self.args.local {
-                true => Registration::LeaveOnGithub(LeaveOnGithub {}),
-                false => {
-                    let registration = self.settle_on_github(&look).await;
-                    registration.map_err(|failure| or_local(failure, &name))?
-                }
-            };
+            if let Some(Listed::Own(id)) = look.listed {
+                let forgotten = self.forget(&look, id).await;
+                forgotten.map_err(|failure| or_again(failure, passed))?;
+                passed = true;
+            }
             let request = RemoveRunnerRequest {
                 name: name.clone(),
                 registrations: look.runner.registrations,
                 now: self.args.now,
-                registration: Some(registration),
+                registration: Some(match self.args.local {
+                    true => Registration::LeaveOnGithub(LeaveOnGithub {}),
+                    false => Registration::NotOnGithub(NotOnGithub {}),
+                }),
             };
             let mut daemon = RunnersServiceClient::new(self.client.channel.clone());
             let started = tokio::time::timeout(PATIENCE, daemon.remove_runner(request)).await;
-            match started.map_err(|_| daemon::no_answer(&what, PATIENCE))? {
-                Ok(started) => return Ok(started.into_inner().operation_id),
+            let started =
+                started.map_err(|_| or_again(daemon::no_answer(&what, PATIENCE), passed))?;
+            match started {
+                Ok(started) => {
+                    look.warn_of_another(self.output);
+                    return Ok(started.into_inner().operation_id);
+                }
                 Err(status) if daemon::reason(&status) == Some(Reason::RunnerChanged) => {
                     let again = "The runner was registered again meanwhile. Looking again.";
                     self.output.detail(again);
                 }
-                Err(status) => return Err(daemon::failure(&what, &status)),
+                Err(status) => return Err(or_again(daemon::failure(&what, &status), passed)),
             }
         }
-        Err(Failure {
+        let failure = Failure {
             exit: Exit::CommandFailed,
             what,
             why: "it is being registered with GitHub again and again".to_owned(),
             next: "Find out who does that, then run the command again.".to_owned(),
+        };
+        Err(or_again(failure, passed))
+    }
+
+    /// Has GitHub forget the runner's registration: the model's `ClientApiDelete`. A runner that runs
+    /// a job is stopped first (RUN-94).
+    async fn forget(&self, look: &Look, id: u64) -> Result<(), Failure> {
+        let name = &look.runner.name;
+        let what = removing(name);
+        let connection = self.github(&what).await?;
+        let registration = look.registration()?;
+        let stops = look.runner.job.is_some();
+        if stops {
+            self.stop(name).await?;
+        }
+        self.output.detail("Removing its registration from GitHub.");
+        let forgotten = registration.remove(connection, &what, id).await;
+        forgotten.map_err(|mut failure| {
+            if stops {
+                failure.next += &format!(
+                    " The runner was stopped, and its job cancelled. To start it again, run \
+                     `fartlek start {name}`."
+                );
+            }
+            or_local(failure, name)
         })
     }
 
-    /// Does what only the client can about a runner's registration.
-    async fn settle_on_github(&self, look: &Look) -> Result<Registration, Failure> {
-        let what = removing(&look.runner.name);
-        let not_there = Registration::NotOnGithub(NotOnGithub {});
-        let way = look.held.way(look.listed.is_some());
-        let (Way::GetToken | Way::ForgetFirst, Some(id)) = (way, look.listed) else {
-            return Ok(not_there);
+    /// Stops a runner at once, and returns when it has stopped.
+    async fn stop(&self, name: &str) -> Result<(), Failure> {
+        let what = removing(name);
+        let request = StopRunnerRequest {
+            name: name.to_owned(),
+            now: true,
+            ..Default::default()
         };
-        let repository = look.repository()?;
-        let connection = self.github(&what).await?;
-        let failed = |error| Err(connection.failure(&what, &error));
-        if way == Way::GetToken {
-            return match connection.github.removal_token(&repository).await {
-                Ok(token) => Ok(Registration::RemovalToken(Secret {
-                    value: token.expose().to_owned(),
-                })),
-                Err(error) => failed(error),
-            };
-        }
-        match connection.github.forget_runner(&repository, id).await {
-            Ok(()) => Ok(not_there),
-            // It may have done so already, when its first answer was lost.
-            Err(Error::NotFound { .. }) if self.find_on_github(look).await?.is_none() => {
-                Ok(not_there)
-            }
-            Err(error) => failed(error),
+        let mut daemon = RunnersServiceClient::new(self.client.channel.clone());
+        let started = tokio::time::timeout(PATIENCE, daemon.stop_runner(request)).await;
+        let started = started.map_err(|_| daemon::no_answer(&what, PATIENCE))?;
+        let started = started.map_err(|status| daemon::failure(&what, &status))?;
+        let id = started.into_inner().operation_id;
+        let ended = operation::follow(self.output, self.client, id).await?;
+        match ended.state() {
+            OperationState::Succeeded => Ok(()),
+            _ => Err(daemon::failure_from(ended.error.unwrap_or_default())),
         }
     }
 }
 
 impl Look {
-    fn repository(&self) -> Result<Repository, Failure> {
-        match Target::parse(&self.runner.target) {
-            Ok(Target::Repository(repository)) => Ok(repository),
-            _ => Err(Failure {
-                exit: Exit::CommandFailed,
-                what: removing(&self.runner.name),
-                why: format!(
-                    "`{}` is no repository, and this version of Fartlek takes runners off GitHub \
-                     only for repositories",
-                    self.runner.target
-                ),
-                next: "Remove it on GitHub's website first.".to_owned(),
-            }),
-        }
+    fn registration(&self) -> Result<registration::Registration, Failure> {
+        let what = removing(&self.runner.name);
+        let next = "Remove it on GitHub's website first.";
+        registration::Registration::of(&self.runner, &what, next)
     }
 
     /// What there is to agree to.
     fn change(&self, local: bool) -> Change {
-        let target = &self.runner.target;
+        let Entry { name, target, .. } = &self.runner;
         let mut steps = vec![];
         if let Some(job) = &self.runner.job {
             steps.push(format!("cancel the job `{job}`, which it is running"));
         }
-        steps.push(match self.held {
-            Held::Nothing => "leave GitHub alone, which has no registration of it".to_owned(),
-            _ if local => format!("leave it registered with {target} on GitHub, if it still is"),
-            _ if self.listed.is_none() => {
-                format!("leave GitHub alone, which does not list it for {target} any more")
+        steps.push(match self.listed {
+            _ if !self.on_github => {
+                "leave GitHub alone, which has no registration of it".to_owned()
             }
-            _ => format!("remove its registration with {target} from GitHub"),
+            _ if local => format!("leave it registered with {target} on GitHub, if it still is"),
+            None => format!("leave GitHub alone, which does not list it for {target} any more"),
+            Some(Listed::Own(_)) => format!("remove its registration with {target} from GitHub"),
+            Some(Listed::Another) => format!(
+                "leave alone the runner that GitHub lists as `{name}` for {target}, which \
+                 something else registered"
+            ),
         });
         steps.push(
             "delete its service, its log, and its directory with all that its jobs left there"
                 .to_owned(),
         );
         Change {
-            what: removing(&self.runner.name),
+            what: removing(name),
             steps,
+        }
+    }
+
+    /// Says that somebody else's runner is on GitHub and stays there (RUN-96).
+    fn warn_of_another(&self, output: &Output) {
+        let Entry {
+            name, target, mark, ..
+        } = &self.runner;
+        if self.listed == Some(Listed::Another) {
+            output.warn(&format!(
+                "GitHub still lists a runner called `{name}` for {target}. It was left alone, \
+                 because it does not have the label `{mark}`, and so something else registered it. \
+                 If it is to go too, remove it at {}.",
+                registration::page(&self.runner)
+            ));
         }
     }
 
     /// What `--local` leaves behind.
     fn left_on_github(&self) -> Option<LeftOnGithub> {
-        let target = &self.runner.target;
-        let page = match self.runner.target_kind {
-            "organisation" => {
-                format!("https://github.com/organizations/{target}/settings/actions/runners")
-            }
-            _ => format!("https://github.com/{target}/settings/actions/runners"),
-        };
-        (self.held != Held::Nothing).then(|| LeftOnGithub {
+        self.on_github.then(|| LeftOnGithub {
             runner: self.runner.name.clone(),
-            target: target.clone(),
-            url: page,
+            target: self.runner.target.clone(),
+            url: registration::page(&self.runner),
+            mark: self.runner.mark.clone(),
         })
     }
+}
+
+/// Says how to finish a removal that got as far as GitHub (RUN-97).
+fn or_finish(mut failure: Failure, name: &str) -> Failure {
+    // Somebody else has finished it.
+    if failure.exit == Exit::NoSuchThing {
+        return failure;
+    }
+    failure.next += &format!(
+        " Its registration is removed from GitHub already, so it gets no more jobs. To remove the \
+         rest, run `fartlek rm {name}` again."
+    );
+    failure
 }
 
 /// Adds the way out that needs nothing of GitHub.

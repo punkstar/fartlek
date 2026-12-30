@@ -4,11 +4,12 @@ use std::time::{Duration, Instant};
 
 use fartlek_core::Repository;
 use fartlek_core::package::{MachineKind, RunnerVersion};
+use fartlek_core::runner::{Mark, RunnerName};
 use fartlek_github::fake::{
     Call, FakeGitHub, Fault, NotRegistered, PRETEND_LOGIN, PRETEND_REPOSITORIES, PRETEND_TOKEN,
     PRETEND_VERSION,
 };
-use fartlek_github::{Error, GitHub, Limits, Releases, Result};
+use fartlek_github::{Error, GitHub, Limits, Listed, Releases, Result};
 use insta::assert_snapshot;
 use tempfile::TempDir;
 use tokio::net::UnixListener;
@@ -64,6 +65,10 @@ fn repository(name: &str) -> Repository {
 
 fn app() -> Repository {
     repository("pretend-person/app")
+}
+
+fn mini() -> RunnerName {
+    RunnerName::parse("mini").expect("a name")
 }
 
 fn version() -> RunnerVersion {
@@ -189,7 +194,12 @@ mod calls {
         fake.rename_repository(&app(), new.clone());
         assert_eq!(github.check(&app()).await, Ok(new));
         // A runner registered under the old name can still be removed.
-        assert!(github.removal_token(&app()).await.is_ok());
+        assert!(
+            github
+                .registration(&app(), &mini(), &Mark::new(1))
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
@@ -222,7 +232,6 @@ mod calls {
         github.repositories().await.unwrap();
         github.check(&app()).await.unwrap();
         github.registration_token(&app()).await.unwrap();
-        github.removal_token(&app()).await.unwrap();
         github.set_labels(&app(), runner, &[]).await.unwrap();
         github.forget_runner(&app(), runner).await.unwrap();
         let releases = served.releases();
@@ -316,16 +325,16 @@ mod calls {
         let Served { github, .. } = &served();
         let first = github.registration_token(&app()).await.unwrap();
         let second = github.registration_token(&app()).await.unwrap();
-        let removal = github.removal_token(&app()).await.unwrap();
         assert_ne!(first.expose(), second.expose());
-        assert!(removal.expose().contains("removal"));
+        // There is no other kind.
+        let calls = Call::ALL.into_iter().map(Call::name);
+        assert_eq!(calls.filter(|call| call.contains("token")).count(), 1);
     }
 
     #[tokio::test]
     async fn gh_7_no_token_shows_itself() {
         let Served { fake, github, .. } = &served();
         let mut shown = format!("{:?}", github.registration_token(&app()).await);
-        shown += &format!("{:?}", github.removal_token(&app()).await);
         for fault in [
             Fault::Refuse,
             Fault::LackScope,
@@ -367,10 +376,65 @@ mod calls {
         let id = fake.add_runner(&app(), "mini", &[]).unwrap();
         assert_eq!(github.forget_runner(&app(), id).await, Ok(()));
         assert_eq!(github.runners(&app()).await, Ok(Vec::new()));
-        let gone = github.forget_runner(&app(), id).await;
-        let runner = Some(id);
-        let target = app();
-        assert_eq!(gone, Err(Error::NotFound { target, runner }));
+    }
+
+    /// GitHub did it and its answer was lost, or somebody else was quicker.
+    #[tokio::test]
+    async fn gh_25_a_runner_that_github_does_not_have_any_more_counts_as_forgotten() {
+        let Served { fake, github, .. } = &served();
+        let id = fake.add_runner(&app(), "mini", &[]).unwrap();
+        fake.fault_next(Call::ForgetRunner, Fault::BreakOff);
+        assert_eq!(github.forget_runner(&app(), id).await, Ok(()));
+        assert_eq!(fake.runner_names(&app()), Vec::<String>::new());
+        assert_eq!(github.forget_runner(&app(), id).await, Ok(()));
+
+        // GitHub says that it does not have one that it goes on listing.
+        let id = fake.add_runner(&app(), "mini", &[]).unwrap();
+        fake.fault_next(Call::ForgetRunner, Fault::Hide);
+        let refused = github.forget_runner(&app(), id).await;
+        let (target, runner) = (app(), Some(id));
+        assert_eq!(refused, Err(Error::NotFound { target, runner }));
+        // Nor is it believed when it does not show the runners at all.
+        fake.fault_next(Call::ForgetRunner, Fault::Hide);
+        fake.fault_next(Call::Runners, Fault::Hide);
+        github.forget_runner(&app(), id).await.unwrap_err();
+        assert_eq!(fake.runner_names(&app()), ["mini"]);
+    }
+
+    #[tokio::test]
+    async fn gh_24_run_96_a_registration_is_known_by_its_name_and_its_mark() {
+        let Served { fake, github, .. } = &served();
+        let mark = Mark::new(7);
+        let find = async || github.registration(&app(), &mini(), &mark).await.unwrap();
+        assert_eq!(find().await, None);
+        // It is not found by its mark alone either.
+        fake.add_runner(&app(), "other", &[mark.as_str()]).unwrap();
+        assert_eq!(find().await, None);
+        for labels in [&[][..], &["ios", Mark::new(8).as_str()]] {
+            fake.add_runner(&app(), "mini", labels).unwrap();
+            assert_eq!(find().await, Some(Listed::Another), "{labels:?}");
+            assert!(fake.lose_runner(&app(), "mini"));
+        }
+        let labels = ["ios", mark.as_str()];
+        let id = fake.add_runner(&app(), "mini", &labels).unwrap();
+        assert_eq!(find().await, Some(Listed::Own(id)));
+        // Somebody took the mark off on GitHub's website.
+        github.set_labels(&app(), id, &[]).await.unwrap();
+        assert_eq!(find().await, Some(Listed::Another));
+    }
+
+    #[tokio::test]
+    async fn run_94_github_can_refuse_to_forget_a_runner() {
+        let Served { fake, github, .. } = &served();
+        let id = fake.add_runner(&app(), "mini", &[]).unwrap();
+        fake.fault_next(Call::ForgetRunner, Fault::Unprocessable);
+        let refused = github.forget_runner(&app(), id).await;
+        assert!(matches!(refused, Err(Error::Refused { status: 422, .. })));
+        assert_eq!(fake.runner_names(&app()), ["mini"]);
+        // It is not asked again by itself.
+        let asked = fake.asked().into_iter();
+        let forget = asked.filter(|asked| asked.call == Call::ForgetRunner);
+        assert_eq!(forget.count(), 1);
     }
 
     #[tokio::test]
@@ -443,7 +507,10 @@ mod refusals {
 
     #[tokio::test]
     async fn gh_34_a_runner_that_is_not_there_or_not_shown() {
-        let forgotten = served().github.forget_runner(&app(), 7).await;
+        let Served { fake, github, .. } = &served();
+        let id = fake.add_runner(&app(), "mini", &[]).unwrap();
+        fake.fault_next(Call::ForgetRunner, Fault::Hide);
+        let forgotten = github.forget_runner(&app(), id).await;
         assert_snapshot!(message("remove the runner `mini`", forgotten));
     }
 

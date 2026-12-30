@@ -169,6 +169,10 @@ impl Error {
                 minutes => format!("Try again in {minutes} minutes."),
             },
             Self::RateLimited { wait: None } => "Try again in a few minutes.".to_owned(),
+            // GitHub understood the call and knows who asks.
+            Self::Refused { status: 422, .. } => {
+                "This is not about the token. Try again in a few minutes.".to_owned()
+            }
             Self::Refused {
                 target: Some(_), ..
             } => format!("Check that the token may do this. {ADMINISTRATOR}"),

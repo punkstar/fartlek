@@ -235,6 +235,13 @@ enum GithubFault {
 
   // There were too many calls. GitHub asks to be left alone for an hour.
   GITHUB_FAULT_RATE_LIMIT = 8;
+
+  // GitHub understands the call and will not do it: status 422.
+  GITHUB_FAULT_UNPROCESSABLE = 9;
+
+  // The call waits until something else is said about it, so that a test can do something meanwhile.
+  // It happens every time, whatever `always` says.
+  GITHUB_FAULT_HOLD = 10;
 }
 
 message SetGithubFaultResponse {}

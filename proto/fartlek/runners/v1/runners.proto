@@ -65,20 +65,23 @@ service RunnersService {
 
   // Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
   //
-  // The daemon cannot ask GitHub anything, so whoever wants to remove a runner does this first,
-  // then asks GitHub whether it lists the runner, deals with what it lists as `registration` says,
-  // and then calls RemoveRunner. In this order, no registration is left on GitHub unnoticed.
+  // The daemon cannot ask GitHub anything, and is never given a token to remove a runner. So whoever
+  // wants to remove one does this first. Then it looks for the runner's registration on GitHub, by
+  // the runner's name and its `mark`, and removes it there through GitHub's API. Then it calls
+  // RemoveRunner. In this order, no registration is left on GitHub unnoticed. A runner that GitHub
+  // lists by the name without the mark belongs to something else, and is left alone.
+  //
+  // If the runner runs a job, it is to be stopped with StopRunner before its registration is removed.
   //
   // Fails as RemoveRunner would now, except with REASON_RUNNER_CHANGED.
   rpc CheckRemoval(CheckRemovalRequest) returns (CheckRemovalResponse);
 
-  // Starts the operation that removes a runner from this machine: it stops it, deals with its
-  // registration, and deletes its service, its files, its log and its record. The history of its
-  // jobs stays.
+  // Starts the operation that removes a runner from this machine: it stops it, and deletes its
+  // service, its files, its log and its record. The history of its jobs stays. GitHub hears nothing
+  // of it.
   //
-  // Until the registration is dealt with, nothing is deleted. If the operation fails before that,
-  // the runner is as it was. After that it is RUNNER_STATE_REMOVING until it is gone, and calling
-  // this again goes on where the last operation stopped.
+  // Once this has answered, nothing leads back: the runner is RUNNER_STATE_REMOVING until it is gone.
+  // If the operation fails, calling this again goes on where it stopped.
   //
   // With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
   //
@@ -216,29 +219,23 @@ message CheckRemovalRequest {
 }
 
 message CheckRemovalResponse {
+  // It said what this machine had of a registration, when that could be handed back from here.
+  reserved 2;
+  reserved "registration";
+
   // The runner. Its `registrations` belong into RemoveRunnerRequest.
   Runner runner = 1;
 
-  HeldRegistration registration = 2;
-}
-
-// What this machine has of a runner's registration with GitHub.
-enum HeldRegistration {
-  HELD_REGISTRATION_UNSPECIFIED = 0;
-
-  // All of it. If GitHub lists the runner, RemoveRunner needs a removal token.
-  HELD_REGISTRATION_HERE = 1;
-
-  // Not enough to take it back. If GitHub lists a runner with this name, it has to be deleted there
-  // before RemoveRunner is called.
-  HELD_REGISTRATION_MISSING = 2;
-
-  // There is none, or a removal has dealt with it already. GitHub need not be asked. A runner that
-  // it lists by this name belongs to another machine.
-  HELD_REGISTRATION_NOTHING = 3;
+  // Whether GitHub may have a registration that this runner made. If not, because it never began to
+  // register or an earlier removal has seen to that, GitHub need not be asked.
+  bool on_github = 3;
 }
 
 message RemoveRunnerRequest {
+  // A token for GitHub's own script, which a job could have changed.
+  reserved 4;
+  reserved "removal_token";
+
   string name = 1;
 
   // The runner's `registrations`, as CheckRemoval gave them.
@@ -247,13 +244,9 @@ message RemoveRunnerRequest {
   // Whether to remove it although it runs a job, which is cancelled.
   bool now = 3;
 
-  // What becomes of its registration with GitHub.
+  // What became of its registration with GitHub. One of them has to be set.
   oneof registration {
-    // The runner takes it back with this, from GitHub, for the runner's target, and requested just
-    // now. It is used for this operation alone.
-    Secret removal_token = 4;
-
-    // GitHub does not list the runner any more, or never did. The caller has made sure of that.
+    // GitHub does not have it. The caller has removed it, or has seen that it is gone.
     NotOnGithub not_on_github = 5;
 
     // It stays on GitHub, if it is there, and the person was told so.

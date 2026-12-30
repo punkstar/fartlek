@@ -31,7 +31,7 @@ pub use draining::{DRAIN_LIMIT, drain_limit, drain_timed_out};
 pub use environment::{LISTED_IN, environment, service_environment};
 pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, Lost, News, Output};
 pub use mark::Mark;
-pub use removing::{Held, Mode, Refused as RemovalRefused, Way};
+pub use removing::{Mode, Refused as RemovalRefused};
 pub use state::{Blocked, Failed, Rec, State, WayOut};
 
 /// Far more than a real one has. It keeps a request that makes no sense out of the store.
@@ -292,8 +292,8 @@ pub struct Runner {
     /// How many times it has been registered with GitHub. A request to remove it says which
     /// registration it means by this number (RUN-68). It only grows.
     pub registrations: u32,
-    /// Whether GitHub may have a registration that this runner made. One that GitHub refused has
-    /// made none, and a runner that GitHub lists by its name is another machine's then.
+    /// Whether GitHub may have a registration that this runner made. That is so from the moment it
+    /// begins to register until its removal begins with somebody saying that GitHub has none.
     pub on_github: bool,
     /// What was made of its output since it was last started.
     pub output: Output,
@@ -345,14 +345,6 @@ impl Runner {
 
     /// Puts it in a state. One that is in it already has been since it was before.
     pub fn enter(&mut self, state: State, now: SystemTime) {
-        match state {
-            State::Failed {
-                reason: Failed::RegistrationInterrupted,
-                ..
-            } => self.on_github = true,
-            State::Removing => self.on_github = false,
-            _ => {}
-        }
         if self.state != state {
             self.state = state;
             self.since = whole_milliseconds(now);

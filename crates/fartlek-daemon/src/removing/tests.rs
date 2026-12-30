@@ -4,15 +4,17 @@
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::time::Duration;
 
-use fartlek_core::operation::{OperationState, StepState};
-use fartlek_core::runner::{Blocked, Failed, Run, Way};
+use fartlek_core::operation::{OperationState, Reason};
+use fartlek_core::runner::{Blocked, Failed, Run, State};
 use fartlek_github::fake::{Call as GitHubCall, Fault};
-use fartlek_platform::User;
-use fartlek_platform::fake::{FakePlatform, When as At};
+use fartlek_github::{GitHub, Listed};
+use fartlek_platform::fake::{Call, FakePlatform, When as At};
+use fartlek_platform::{Output, User};
 
 use super::*;
-use crate::adding::tests::{Daemon, Machine, app, files_in, machine, nick, web};
+use crate::adding::tests::{Daemon, Machine, app, machine, nick, web};
 use crate::hub::Change;
 use crate::listening::tests::{busy, heard, line, started};
 use crate::programs::{DELETE_ALL, FIND, LOCAL_REGISTRATION};
@@ -41,6 +43,17 @@ impl Machine {
         files.all(|file| self.runner_dir().join(file).exists())
     }
 
+    /// What GitHub lists under the runner's name, as a client sees it.
+    pub async fn listed(&self, runner: &Runner) -> Option<Listed> {
+        let (client, app) = (self.client(), app());
+        let listed = client.registration(&app, runner.name(), runner.mark());
+        listed.await.unwrap()
+    }
+
+    pub fn client(&self) -> GitHub {
+        GitHub::fake(&self.dir.path().join("github.sock")).unwrap()
+    }
+
     /// The model's `RemovedIsGone`.
     fn assert_gone(&self, daemon: &Daemon, how: &str) {
         assert_eq!(daemon.operations.hub().runners(), [], "{how}");
@@ -57,44 +70,33 @@ impl Daemon {
         self.operations.hub().runner("web").is_some()
     }
 
-    pub async fn look_at_removal(&self, now: bool) -> Result<(Arc<Runner>, Held), Problem> {
+    pub async fn look_at_removal(&self, now: bool) -> Result<Arc<Runner>, Problem> {
         self.remover.check(&self.operations, "web", now).await
     }
 
-    async fn ask(
-        &self,
-        registrations: u32,
-        now: bool,
-        mode: Option<Mode>,
-        token: Option<String>,
-    ) -> Result<u64, Problem> {
+    async fn ask(&self, registrations: u32, now: bool, mode: Mode) -> Result<u64, Problem> {
         let removal = Removal {
             registrations,
             now,
             mode,
-            token: token.map(|token| Secret::new(token).unwrap()),
         };
         self.remover
             .start(&self.operations, "web", removal, nick())
             .await
     }
 
-    /// Does what a client does, once. GitHub answers it whatever is wrong with the runner's own
-    /// calls.
+    /// Does what a client does, once.
     async fn try_to_remove(&self, machine: &Machine, now: bool) -> Result<Operation, Problem> {
-        let (runner, held) = self.look_at_removal(now).await?;
-        let (mode, token) = match held.way(machine.is_on_github()) {
-            Way::GetToken => {
-                let token = machine.github.make_removal_token(&app());
-                (Mode::Token, Some(token))
+        let runner = self.look_at_removal(now).await?;
+        if runner.on_github
+            && let Some(Listed::Own(id)) = machine.listed(&runner).await
+        {
+            if runner.state().job().is_some() {
+                self.stop_now().await;
             }
-            Way::ForgetFirst => {
-                assert!(machine.github.lose_runner(&app(), "web"));
-                (Mode::Confirmed, None)
-            }
-            Way::Nothing => (Mode::Confirmed, None),
-        };
-        let id = self.ask(runner.registrations, now, Some(mode), token).await;
+            machine.client().forget_runner(&app(), id).await.unwrap();
+        }
+        let id = self.ask(runner.registrations, now, Mode::Confirmed).await;
         Ok(self.end(id?).await)
     }
 
@@ -115,7 +117,7 @@ fn failed(reason: Failed) -> State {
 }
 
 #[tokio::test]
-async fn run_60_run_61_a_runner_is_taken_off_github_and_then_off_the_machine() {
+async fn run_94_run_95_a_runner_is_taken_off_github_and_then_off_the_machine() {
     let (machine, daemon) = machine_with_runner(Run::Running).await;
     let before = machine.fake.ran().len();
     let mut changes = daemon.operations.hub().subscribe().changes;
@@ -123,7 +125,7 @@ async fn run_60_run_61_a_runner_is_taken_off_github_and_then_off_the_machine() {
     let ended = daemon.remove(&machine).await;
 
     assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
-    assert_eq!(steps(&ended), [STOP, DEREG, DEREG2, DIR, RECORD]);
+    assert_eq!(steps(&ended), [STOP, DIR, RECORD]);
     machine.assert_gone(&daemon, "removed");
     assert!(!machine.is_on_github());
     let mut states = vec![];
@@ -138,24 +140,19 @@ async fn run_60_run_61_a_runner_is_taken_off_github_and_then_off_the_machine() {
         }
     }
     states.dedup();
-    assert_eq!(states, ["starting", "removing", "gone"]);
+    assert_eq!(states, ["removing", "gone"]);
     let stored = daemon.remover.runners.store().runners().await.unwrap();
     assert_eq!(stored, []);
-    // Everything ran as the account, and in the runner's directory.
+    // Everything ran as the account and in the runner's directory. None of it came from there, where
+    // a job could have changed it, and none of it was given anything to know.
     for ran in &machine.fake.ran()[before..] {
         assert_eq!(
             (&*ran.user, &ran.working_dir),
             ("ci", &machine.runner_dir())
         );
+        assert!(!ran.program.starts_with(machine.runner_dir()), "{ran:?}");
+        assert_eq!(ran.env, ["HOME", "LOGNAME", "PATH", "USER"]);
     }
-    let mut script = machine.fake.ran().into_iter();
-    let script = script.rfind(|ran| ran.program.ends_with(CONFIGURE));
-    let script = script.unwrap();
-    assert_eq!(script.args, ["remove"]);
-    let inputs = script.env.iter().filter(|name| name.contains("INPUT"));
-    let inputs: Vec<_> = inputs.collect();
-    let expected = ["TOKEN", "UNATTENDED"].map(|name| format!("ACTIONS_RUNNER_INPUT_{name}"));
-    assert_eq!(inputs, expected.iter().collect::<Vec<_>>());
 
     // Its name is free, and nothing of it is left in the next one.
     let again = daemon.add_and_wait(&machine, false).await;
@@ -196,157 +193,94 @@ async fn run_66_a_runner_is_removed_from_every_state_that_it_can_be_in() {
             let ended = daemon.try_to_remove(&machine, true).await.unwrap();
             assert_eq!(ended.state, OperationState::Succeeded, "{how}: {ended:?}");
             machine.assert_gone(&daemon, &how);
-            // One that is being removed was dealt with. What GitHub lists is another machine's.
-            let is_ours = state != State::Removing;
-            assert_eq!(machine.is_on_github(), on_github && !is_ours, "{how}");
+            assert!(!machine.is_on_github(), "{how}");
         }
     }
 }
 
-/// GitHub answers the client, and then not the runner's own script.
+/// GitHub's half is over when this begins. Whatever goes wrong now, the runner is not one that
+/// could be used again, and says so.
 #[tokio::test]
-async fn run_63_run_69_without_github_nothing_is_deleted_and_the_runner_goes_on() {
-    for run in [Run::Running, Run::Stopped] {
-        let (machine, daemon) = machine_with_runner(run).await;
-        let before = (daemon.runner(), files_in(&machine.runner_dir()));
-        machine
-            .github
-            .fault_next(GitHubCall::UnregisterRunner, Fault::Fail);
-        let ended = daemon.remove(&machine).await;
-        let failure = ended.failure.clone().unwrap();
-        assert_eq!(ended.failed_step.as_deref(), Some(DEREG));
-        assert!(failure.why.contains("503"), "{failure:?}");
-        for command in ["`fartlek rm web`", "`fartlek rm web --local`"] {
-            assert!(failure.next.contains(command), "{failure:?}");
-        }
-        assert!(machine.is_on_github());
-        assert_eq!(files_in(&machine.runner_dir()), before.1);
-        // It was only stopped. Whoever looks after the runners starts it again.
-        assert!(!machine.runs().await);
-        daemon.look().await;
-        assert_eq!(machine.runs().await, run == Run::Running);
-        let after = daemon.runner();
-        assert_eq!(after.settings, before.0.settings);
-        assert_eq!(after.state(), before.0.state());
-
-        // Once GitHub is back, the same command works.
-        let ended = daemon.remove(&machine).await;
-        assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
-        machine.assert_gone(&daemon, "GitHub is back");
-        assert!(!machine.is_on_github());
-    }
-}
-
-/// The same for one that was listening, whose record would say so for ever.
-#[tokio::test]
-async fn run_69_a_runner_that_was_idle_is_started_again_when_its_removal_gives_up() {
-    let mut web = heard().await;
-    assert_eq!(web.hear(line("Listening for Jobs")).await, State::Idle);
-    let fail = Fault::Fail;
-    web.machine
-        .github
-        .fault_next(GitHubCall::UnregisterRunner, fail);
-    let ended = web.daemon.remove(&web.machine).await;
-    assert_eq!(ended.state, OperationState::Failed);
-    assert_eq!(*web.daemon.runner().state(), State::Starting);
-    web.daemon.look().await;
-    assert!(web.machine.runs().await);
-}
-
-#[tokio::test]
-async fn run_63_a_local_removal_needs_nothing_of_github_and_says_what_stays_there() {
+async fn run_97_once_its_removal_is_accepted_a_runner_is_removing_until_it_is_gone() {
     let (machine, daemon) = machine_with_runner(Run::Running).await;
-    let fail = Fault::Fail;
-    machine
-        .github
-        .fault_always(GitHubCall::UnregisterRunner, fail);
-    let id = daemon.ask(1, false, Some(Mode::Local), None).await.unwrap();
+    machine.fake.fail_always(Call::RemoveDirectory);
+    let ended = daemon.remove(&machine).await;
+    assert_eq!(ended.failed_step.as_deref(), Some(DIR));
+    let next = ended.failure.unwrap().next;
+    assert!(next.contains("`fartlek rm web`"), "{next}");
+    assert_eq!(*daemon.runner().state(), State::Removing);
+    assert_eq!(daemon.runner().way_out().command, "fartlek rm web");
+    for change in [Asked::Start, Asked::Stop(after_job(Duration::ZERO))] {
+        let refused = daemon.change(change).await;
+        assert!(matches!(refused, Err(Problem::NotReady { .. })));
+    }
+    daemon.look().await;
+    assert_eq!(machine.fake.service(&web()), None);
+
+    // GitHub was seen to, and need not be asked again. What it has by now is somebody else's.
+    assert!(!daemon.look_at_removal(false).await.unwrap().on_github);
+    machine.github.add_runner(&app(), "web", &[]).unwrap();
+    machine.fake.recover(Call::RemoveDirectory);
+    let ended = daemon.remove(&machine).await;
+    assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+    machine.assert_gone(&daemon, "the second time");
+    assert!(machine.is_on_github(), "that one is not ours");
+}
+
+#[tokio::test]
+async fn run_63_a_local_removal_leaves_the_registration_which_can_still_be_found() {
+    let (machine, daemon) = machine_with_runner(Run::Running).await;
+    let runner = daemon.runner();
+    machine.fake.fail_next(Call::RemoveDirectory);
+    let id = daemon.ask(1, false, Mode::Local).await.unwrap();
+    let ended = daemon.end(id).await;
+    assert_eq!(ended.failed_step.as_deref(), Some(DIR), "{ended:?}");
+    // Whoever goes on without `--local` finds that GitHub still has it.
+    assert!(daemon.look_at_removal(false).await.unwrap().on_github);
+
+    let id = daemon.ask(1, false, Mode::Local).await.unwrap();
     let ended = daemon.end(id).await;
     assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
-    assert_eq!(steps(&ended), [STOP, DEREG, DIR, RECORD]);
-    let title = &ended.steps[1].title;
-    assert_eq!(title, "Leave GitHub's registration with pretend-person/app");
+    assert_eq!(steps(&ended), [STOP, DIR, RECORD]);
     machine.assert_gone(&daemon, "local");
-    assert!(machine.is_on_github());
+    assert!(matches!(
+        machine.listed(&runner).await,
+        Some(Listed::Own(_))
+    ));
 }
 
-/// GitHub forgets the runner after the client has looked, or it did long ago and lists another
-/// machine's runner with the same name.
+/// GitHub forgot the runner, and perhaps lists another machine's by the same name since. The model's
+/// `ForeignUntouched` without RUN-96.
 #[tokio::test]
-async fn run_62_a_runner_that_github_does_not_know_any_more_is_removed_all_the_same() {
+async fn run_62_run_96_a_runner_that_github_does_not_know_any_more_is_removed_all_the_same() {
     for another in [false, true] {
         let (machine, daemon) = machine_with_runner(Run::Stopped).await;
-        let (_, held) = daemon.look_at_removal(false).await.unwrap();
-        assert_eq!(held, Held::Here);
         machine.github.lose_runner(&app(), "web");
         if another {
-            machine.github.add_runner(&app(), "web", &[]).unwrap();
+            machine
+                .github
+                .add_runner(&app(), "web", &["xcode"])
+                .unwrap();
         }
-        let token = machine.github.make_removal_token(&app());
-        let id = daemon.ask(1, false, Some(Mode::Token), Some(token)).await;
-        let ended = daemon.end(id.unwrap()).await;
+        let ended = daemon.remove(&machine).await;
         assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
         machine.assert_gone(&daemon, "forgotten");
         assert_eq!(machine.is_on_github(), another, "that one is not ours");
     }
 }
 
-/// The model's `NoSilentOrphan` without RUN-67. GitHub's script says that it succeeded when it had
-/// nothing to go by, and then the registration would be left there with nobody told.
+/// A name that another machine's runner has. This one never got it.
 #[tokio::test]
-async fn run_67_a_registration_that_the_script_cannot_take_back_is_not_left_behind_silently() {
-    for file in LOCAL_REGISTRATION {
-        let (machine, daemon) = machine_with_runner(Run::Stopped).await;
-        let (_, held) = daemon.look_at_removal(false).await.unwrap();
-        assert_eq!(held, Held::Here);
-        // After the client looked.
-        fs::remove_file(machine.runner_dir().join(file)).unwrap();
-        let token = Some(machine.github.make_removal_token(&app()));
-        let id = daemon.ask(1, false, Some(Mode::Token), token).await;
-        let ended = daemon.end(id.unwrap()).await;
-        assert_eq!(ended.failed_step.as_deref(), Some(DEREG), "{ended:?}");
-        assert!(machine.runner_dir().exists() && machine.is_on_github());
-        assert_eq!(machine.times(CONFIGURE), 1, "only to register");
-
-        // It looks again, and then GitHub is asked to forget it first.
-        let (_, held) = daemon.look_at_removal(false).await.unwrap();
-        assert_eq!(held, Held::Missing);
-        let ended = daemon.remove(&machine).await;
-        assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
-        assert!(!machine.is_on_github());
-        machine.assert_gone(&daemon, file);
-    }
-}
-
-/// The files can also go between the daemon's own look and the script's.
-#[tokio::test]
-async fn run_67_the_script_is_not_believed_when_it_had_nothing_to_go_by() {
-    let (machine, daemon) = machine_with_runner(Run::Stopped).await;
-    machine.fake.add_script(CONFIGURE, |_, _| async {
-        Output {
-            code: Some(0),
-            stdout: format!("{NOTHING_TO_REMOVE} Skipping removing runner from the server.\n")
-                .into(),
-            stderr: vec![],
-        }
-    });
-    let ended = daemon.remove(&machine).await;
-    assert_eq!(ended.failed_step.as_deref(), Some(DEREG), "{ended:?}");
-    assert!(machine.runner_dir().exists());
-    assert_eq!(*daemon.runner().state(), State::Stopped);
-}
-
-/// A name that another machine's runner has. This one never got it, so GitHub's runner is not
-/// this one, and is left alone.
-#[tokio::test]
-async fn run_67_another_machine_s_runner_is_not_taken_for_one_that_was_refused() {
+async fn run_96_another_machine_s_runner_is_not_taken_for_one_that_was_refused() {
     let machine = machine().await;
     machine.github.add_runner(&app(), "web", &[]).unwrap();
     let daemon = machine.daemon().await;
     daemon.add_and_wait(&machine, false).await;
     assert_eq!(daemon.failed().0, Failed::RegistrationRefused);
-    let (_, held) = daemon.look_at_removal(false).await.unwrap();
-    assert_eq!(held, Held::Nothing);
+    // GitHub is asked, because its answer to the registration could have been lost.
+    let runner = daemon.look_at_removal(false).await.unwrap();
+    assert!(runner.on_github);
+    assert_eq!(machine.listed(&runner).await, Some(Listed::Another));
     let ended = daemon.remove(&machine).await;
     assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
     machine.assert_gone(&daemon, "refused");
@@ -360,9 +294,8 @@ async fn run_68_a_removal_that_means_an_earlier_registration_is_refused() {
     let mut runner = daemon.runner();
     runner.registrations += 1;
     daemon.put(runner).await;
-    for mode in [Mode::Confirmed, Mode::Local, Mode::Token] {
-        let token = (mode == Mode::Token).then(|| machine.github.make_removal_token(&app()));
-        let refused = daemon.ask(1, true, Some(mode), token).await;
+    for mode in WAYS {
+        let refused = daemon.ask(1, true, mode).await;
         assert!(matches!(refused, Err(Problem::RunnerChanged)), "{mode:?}");
     }
     assert!(machine.has_registration() && machine.is_on_github());
@@ -379,7 +312,7 @@ async fn run_65_a_runner_that_runs_a_job_is_removed_only_with_now() {
     web.print(line("Listening for Jobs") + &started("a"));
     let refused = web.daemon.look_at_removal(false).await;
     assert!(matches!(refused, Err(Problem::RunnerBusy { .. })));
-    let asked = web.daemon.ask(1, false, Some(Mode::Local), None).await;
+    let asked = web.daemon.ask(1, false, Mode::Local).await;
     assert!(matches!(asked, Err(Problem::RunnerBusy { .. })));
     assert!(web.machine.runs().await);
     assert_eq!(*web.daemon.runner().state(), busy("a"));
@@ -393,28 +326,29 @@ async fn run_65_a_runner_that_runs_a_job_is_removed_only_with_now() {
     assert!(jobs[0].1.is_some(), "{jobs:?}");
 }
 
-/// It begins between the request and the moment at which the runner is stopped.
+/// It begins between the client's look and the request.
 #[tokio::test]
-async fn run_52_run_65_a_job_that_comes_before_the_runner_is_stopped_is_not_cancelled() {
+async fn run_52_run_65_a_job_that_comes_before_the_removal_is_accepted_is_not_cancelled() {
     let mut web = heard().await;
     assert_eq!(web.hear(line("Listening for Jobs")).await, State::Idle);
+    web.daemon.look_at_removal(false).await.unwrap();
     web.print(started("a"));
-    let removing = Removing {
-        name: RunnerName::parse("web").unwrap(),
-        files: web.daemon.remover.files(web.daemon.runner().name()),
-        log: web.machine.log_dir(),
-        remover: web.daemon.remover.clone(),
-        request: Request {
-            name: "web".to_owned(),
-            target: app().to_string(),
-            mode: StoredMode::Local,
-            now: false,
-        },
-    };
-    let failure = removing.run(STOP, None).await.unwrap_err();
-    assert_eq!(failure.reason, Reason::RunnerBusy);
+    let refused = web.daemon.ask(1, false, Mode::Confirmed).await;
+    assert!(matches!(refused, Err(Problem::RunnerBusy { .. })));
     assert!(web.machine.runs().await);
     assert_eq!(*web.daemon.runner().state(), busy("a"));
+}
+
+/// Whoever asks for it at once need not have stopped it, and then the daemon does.
+#[tokio::test]
+async fn run_65_run_94_a_job_that_is_cancelled_by_the_removal_ends_in_the_history() {
+    let mut web = heard().await;
+    web.hear(line("Listening for Jobs") + &started("a")).await;
+    let id = web.daemon.ask(1, true, Mode::Local).await.unwrap();
+    assert_eq!(web.daemon.end(id).await.state, OperationState::Succeeded);
+    web.machine.assert_gone(&web.daemon, "with now");
+    let jobs = web.jobs().await;
+    assert!(jobs.len() == 1 && jobs[0].1.is_some(), "{jobs:?}");
 }
 
 #[tokio::test]
@@ -437,87 +371,86 @@ async fn run_65_now_takes_the_place_of_a_stop_that_waits() {
     web.machine.assert_gone(&web.daemon, "in place of a stop");
 }
 
-/// The model's `RemovedIsGone` without RUN-45: the runner would be started again in the middle.
+/// The model's `RemovedIsGone`: the runner is not started again in the middle.
 #[tokio::test]
-async fn run_45_nobody_starts_a_runner_while_it_is_being_removed() {
+async fn run_45_run_97_nobody_starts_a_runner_while_it_is_being_removed() {
     let (machine, daemon) = machine_with_runner(Run::Running).await;
-    let slow = Fault::Slow(Duration::from_secs(1));
-    machine
-        .github
-        .fault_next(GitHubCall::UnregisterRunner, slow);
-    let token = Some(machine.github.make_removal_token(&app()));
-    let id = daemon.ask(1, false, Some(Mode::Token), token).await;
-    let id = id.unwrap();
+    let (go_on, wait) = tokio::sync::watch::channel(false);
+    machine.fake.add_program(FIND, move |_, command| {
+        let mut wait = wait.clone();
+        async move {
+            wait.wait_for(|go_on| *go_on).await.unwrap();
+            let find = std::process::Command::new(FIND)
+                .current_dir(&command.working_dir)
+                .args(&command.args)
+                .status();
+            Output {
+                code: find.unwrap().code(),
+                stdout: vec![],
+                stderr: vec![],
+            }
+        }
+    });
+    let id = daemon.ask(1, false, Mode::Local).await.unwrap();
     while machine.runs().await {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     for _ in 0..3 {
         daemon.look().await;
         assert!(!machine.runs().await);
+        assert_eq!(*daemon.runner().state(), State::Removing);
     }
+    go_on.send(true).unwrap();
     assert_eq!(daemon.end(id).await.state, OperationState::Succeeded);
     machine.assert_gone(&daemon, "looked at meanwhile");
 }
 
-/// The ways to ask for a removal, with what each leaves on GitHub.
-const WAYS: [Mode; 3] = [Mode::Token, Mode::Confirmed, Mode::Local];
+/// The ways to ask for a removal.
+const WAYS: [Mode; 2] = [Mode::Confirmed, Mode::Local];
 
 /// Gets a runner to the point at which this is what a client asks for.
-fn prepare(machine: &Machine, mode: Mode) -> Option<String> {
-    match mode {
-        Mode::Token => Some(machine.github.make_removal_token(&app())),
-        Mode::Confirmed => {
-            machine.github.lose_runner(&app(), "web");
-            None
-        }
-        Mode::Local => None,
+fn prepare(machine: &Machine, mode: Mode) {
+    if mode == Mode::Confirmed {
+        assert!(machine.github.lose_runner(&app(), "web"));
     }
 }
 
 /// What has to hold whenever a removal has ended early, and that a person who keeps trying succeeds
-/// from there: the model's `Gone`. Returns whether the first try had passed the point of no return.
+/// from there: the model's `Gone`. Returns whether the first try had been accepted.
 async fn check_rest(machine: &Machine, daemon: &Daemon, mode: Mode, how: &str) -> bool {
     let free = daemon
         .operations
         .claims()
         .check_free(&subject(&RunnerName::parse("web").unwrap()));
     assert!(free.is_ok(), "{how}");
-    let mut passed = true;
-    if daemon.is_there() {
+    let was_there = daemon.is_there();
+    let mut accepted = true;
+    if was_there {
         let runner = daemon.runner();
-        passed = *runner.state() == State::Removing;
+        accepted = *runner.state() == State::Removing;
         let how = format!("{how}: {runner:?}");
-        if !passed {
-            // RUN-69: nothing is lost. The script itself deletes the registration here, together
-            // with the one on GitHub, and then dies before anybody hears of it.
+        if !accepted {
+            // RUN-97: nothing on this machine has changed.
             assert_eq!(runner.settings.run, Run::Running, "{how}");
-            assert!(machine.runner_dir().join(CONFIGURE).exists(), "{how}");
+            assert!(machine.has_registration(), "{how}");
             assert!(machine.log_dir().exists(), "{how}");
-            if machine.is_on_github() {
-                assert!(machine.has_registration(), "{how}");
-            }
-            daemon.look().await;
             assert!(machine.runs().await, "{how}");
-        } else {
-            assert_eq!(machine.fake.service(&web()), None, "{how}");
         }
+        // It goes on without `--local`, also if the first try was with it.
         let ended = daemon.remove(machine).await;
         assert_eq!(ended.state, OperationState::Succeeded, "{how}: {ended:?}");
     }
     machine.assert_gone(daemon, how);
-    // NoSilentOrphan. A client that finds it interrupted before the registration is dealt with
-    // takes it off GitHub, also if the first try was to leave it there.
-    assert!(
-        !machine.is_on_github() || mode == Mode::Local && passed,
-        "{how}"
-    );
-    passed
+    // NoSilentOrphan: it is there only if it was to be left there.
+    let left = mode == Mode::Local && !was_there;
+    assert_eq!(machine.is_on_github(), left, "{how}");
+    accepted
 }
 
 /// Fails each call that a removal makes of the operating system, one at a time, before and after it
 /// took effect.
 #[tokio::test]
-async fn run_44_run_66_run_69_whichever_call_fails_the_next_removal_goes_on_from_there() {
+async fn run_44_run_66_run_97_whichever_call_fails_the_next_removal_goes_on_from_there() {
     for (mode, when) in WAYS
         .into_iter()
         .flat_map(|way| [(way, At::Before), (way, At::After)])
@@ -526,10 +459,9 @@ async fn run_44_run_66_run_69_whichever_call_fails_the_next_removal_goes_on_from
         for calls in 0.. {
             let how = format!("{mode:?}, {when:?} call {calls}");
             let (machine, daemon) = machine_with_runner(Run::Running).await;
-            let token = prepare(&machine, mode);
+            prepare(&machine, mode);
             machine.fake.fail_after_calls(calls, when);
-            let id = daemon.ask(1, false, Some(mode), token).await;
-            let worked = match id {
+            let worked = match daemon.ask(1, false, mode).await {
                 Ok(id) => {
                     let ended = daemon.end(id).await;
                     ended.state == OperationState::Succeeded
@@ -554,23 +486,22 @@ async fn run_44_run_66_run_69_whichever_call_fails_the_next_removal_goes_on_from
     }
 }
 
-/// Kills the daemon at each of those calls: the model's `Crash` and `Restart`. Without DMN-43 a
-/// removal that lost its token would wait for ever, and `Gone` would fail.
+/// Kills the daemon at each of those calls: the model's `Crash` and `Restart`. A removal needs
+/// nothing that is lost with the daemon, so the next one always finishes it.
 #[tokio::test]
-async fn run_66_run_69_dmn_42_dmn_43_wherever_the_daemon_dies_the_runner_can_be_removed() {
+async fn run_66_run_97_dmn_42_wherever_the_daemon_dies_the_next_one_removes_the_runner() {
     for (mode, when) in WAYS
         .into_iter()
         .flat_map(|way| [(way, At::Before), (way, At::After)])
     {
         let mut went_on = 0;
-        let mut gave_up = 0;
-        // The first few are made before anything is recorded.
+        // The first two are made before anything is recorded.
         for calls in 2.. {
             let how = format!("{mode:?}, {when:?} call {calls}");
             let (machine, daemon) = machine_with_runner(Run::Running).await;
-            let token = prepare(&machine, mode);
+            prepare(&machine, mode);
             let reached = machine.fake.hang_after_calls(calls, when);
-            let id = daemon.ask(1, false, Some(mode), token).await.unwrap();
+            let id = daemon.ask(1, false, mode).await.unwrap();
             tokio::select! {
                 _ = reached => {}
                 ended = daemon.end(id) => {
@@ -578,25 +509,15 @@ async fn run_66_run_69_dmn_42_dmn_43_wherever_the_daemon_dies_the_runner_can_be_
                     break;
                 }
             }
+            assert_eq!(*daemon.runner().state(), State::Removing, "{how}");
             daemon.die().await;
 
             let daemon = machine.daemon().await;
             let ended = daemon.end(id).await;
-            if ended.state == OperationState::Succeeded {
-                machine.assert_gone(&daemon, &how);
-                went_on += 1;
-            } else {
-                let failure = ended.failure.unwrap();
-                assert_eq!(failure.reason, Reason::SecretLost, "{how}");
-                assert!(failure.next.contains("`fartlek rm web`"), "{failure:?}");
-                let dereg = &ended.steps[1];
-                assert_ne!(dereg.state, StepState::Done, "{how}");
-                gave_up += 1;
-            }
+            assert_eq!(ended.state, OperationState::Succeeded, "{how}: {ended:?}");
             check_rest(&machine, &daemon, mode, &how).await;
+            went_on += 1;
         }
-        // Only a token is lost with the daemon.
-        assert_eq!(gave_up > 0, mode == Mode::Token, "{mode:?}");
         assert!(went_on >= 3, "{mode:?}: only {went_on}");
     }
 }
@@ -607,13 +528,11 @@ async fn run_44_a_step_that_took_effect_does_nothing_the_second_time() {
     let (machine, daemon) = machine_with_runner(Run::Running).await;
     let request = Request {
         name: "web".to_owned(),
-        target: app().to_string(),
         mode: StoredMode::Confirmed,
-        now: false,
     };
     let name = RunnerName::parse("web").unwrap();
     let removing = daemon.remover.removing(name, request);
-    for step in [STOP, DEREG, DEREG2, DIR, RECORD] {
+    for step in [STOP, DIR, RECORD] {
         for _ in 0..2 {
             removing.run(step, None).await.unwrap();
         }
@@ -714,12 +633,11 @@ async fn run_64_run_66_root_does_not_delete_what_the_account_cannot() {
 
     // Whatever GitHub lists by its name by now is not this runner.
     machine.github.add_runner(&app(), "web", &[]).unwrap();
-    let (_, held) = daemon.look_at_removal(false).await.unwrap();
-    assert_eq!(held, Held::Nothing);
+    assert!(!daemon.look_at_removal(false).await.unwrap().on_github);
     fs::remove_dir_all(&theirs).unwrap();
     real_find(&machine, None);
-    let ended = daemon.end(daemon.ask(1, false, None, None).await.unwrap());
-    assert_eq!(ended.await.state, OperationState::Succeeded);
+    let ended = daemon.remove(&machine).await;
+    assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
     machine.assert_gone(&daemon, "put right");
     assert!(machine.is_on_github());
 }
@@ -759,8 +677,7 @@ async fn run_64_acc_10_acc_12_acc_13_nothing_is_begun_that_the_account_cannot_fi
         let expected = |problem| matches!(problem, Problem::UserGone(_) | Problem::Refused(_));
         assert!(expected(refused.unwrap_err()));
         for mode in WAYS {
-            let token = prepare(&machine, mode);
-            let refused = daemon.ask(1, true, Some(mode), token).await;
+            let refused = daemon.ask(1, true, mode).await;
             assert!(expected(refused.unwrap_err()), "{mode:?}");
         }
         assert!(machine.runs().await && machine.has_registration());
@@ -785,49 +702,11 @@ fn change_ci(machine: &FakePlatform, change: fn(&mut User)) {
     machine.put_user(ci);
 }
 
-/// Plants a token and looks for it everywhere, as the test for registering does.
-#[tokio::test]
-async fn run_61_dmn_35_the_removal_token_reaches_the_script_and_nothing_else() {
-    let (machine, daemon) = machine_with_runner(Run::Stopped).await;
-    let given = Arc::new(std::sync::Mutex::new(None));
-    let saw = given.clone();
-    machine.fake.add_script(CONFIGURE, move |_, command| {
-        let token = command.env.get("ACTIONS_RUNNER_INPUT_TOKEN");
-        let token = token.unwrap().to_owned();
-        *saw.lock().unwrap() = Some(token.clone());
-        async move {
-            Output {
-                code: Some(1),
-                stdout: token.clone().into(),
-                stderr: format!("bad token {token}\nGitHub refused '{token}'.").into(),
-            }
-        }
-    });
-    let token = machine.github.make_removal_token(&app());
-    let id = daemon.ask(1, false, Some(Mode::Token), Some(token.clone()));
-    let ended = daemon.end(id.await.unwrap()).await;
-    assert_eq!(given.lock().unwrap().as_ref(), Some(&token));
-    let why = &ended.failure.as_ref().unwrap().why;
-    assert!(why.ends_with("GitHub refused '[secret]'"), "{why}");
-    let subscription = daemon.operations.hub().subscribe();
-    let seen = format!(
-        "{ended:?} {:?} {:?} {:?}",
-        subscription.operations,
-        subscription.runners,
-        machine.fake.ran()
-    );
-    assert!(!seen.contains(&token), "{seen}");
-    for (path, content) in files_in(machine.dir.path()) {
-        let found = content.windows(token.len()).any(|w| w == token.as_bytes());
-        assert!(!found, "it is in {path:?}");
-    }
-}
-
 /// The names of the steps and the modes are the model's.
 #[test]
-fn run_60_the_steps_are_the_ones_in_the_model() {
+fn run_94_the_steps_are_the_ones_in_the_model() {
     let model = include_str!("../../../../specs/runners/lifecycle.tla");
-    for step in [STOP, DEREG, DEREG2, DIR, RECORD] {
+    for step in [STOP, DIR, RECORD] {
         assert!(model.contains(&format!("\"{step}\"")), "{step}");
     }
     let modes = model.lines().find(|line| line.starts_with("Modes =="));
