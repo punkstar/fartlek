@@ -910,8 +910,8 @@ On the Mac mini, with an existing account and the default storage root:
   today.
 
 ### F-072 Tests the tracks left thin
-- **Goal:** Five things that the tracks tested too little, or by luck, are tested.
-- **Rules:** CLI-31, CLI-42, CLI-54, DMN-23, DMN-50, RUN-70.
+- **Goal:** Six things that the tracks tested too little, or by luck, are tested.
+- **Rules:** CLI-31, CLI-42, CLI-54, DMN-23, DMN-50, RUN-70, STO-26.
 - **Depends on:** F-051, F-056, F-057. **Verify:** anywhere.
 - **Done when:** the completion test's snapshot lists every option that takes a value,
   with the kind of name it completes or that it completes none, so that a new option
@@ -925,7 +925,12 @@ On the Mac mini, with an existing account and the default storage root:
   `expect_lines` beside it, join the pieces of a line that was logged in two because its
   runner was interrupted in the middle of it, which RUN-70 allows, and the test passes
   300 times in a row with 8 at once on a loaded machine (F-029 saw it fail 29 times in
-  300).
+  300); no test in `unplugged.rs` acts on a runner while the daemon may still be putting
+  it in order after its storage went: each waits until the daemon is done with the
+  runner, through one helper, and
+  `sto_26_what_goes_wrong_with_leave_data_says_so_with_the_same_option`, which failed in
+  CI on 2026-12-30 because its `rm` was refused for that reason (DMN-41, RUN-45), passes
+  300 times in a row with 8 at once on a loaded machine.
 
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
