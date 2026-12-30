@@ -132,6 +132,11 @@ pub struct NamesArgs {
 }
 
 impl NamesArgs {
+    /// For a command that takes something else among the names too, and so reads them by itself.
+    pub fn new(names: Vec<String>, all: bool) -> Self {
+        Self { names, all }
+    }
+
     /// Their names, each once.
     pub fn pick(&self, all: &[Entry]) -> Result<Vec<String>, Failure> {
         let picked = if self.all {

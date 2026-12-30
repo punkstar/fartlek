@@ -66,6 +66,38 @@ exit code 0
 }
 --- standard error: nothing
 
+$ fartlek label --all --clear
+exit code 0
+--- standard output
+This machine has no runners, so there is nothing to do.
+--- standard error: nothing
+
+$ fartlek label --all --clear --dry-run
+exit code 0
+--- standard output
+There is nothing to do.
+--- standard error: nothing
+
+$ fartlek env --all
+exit code 0
+--- standard output
+This machine has no runners yet. Add one with `fartlek add <owner>/<repository>`.
+--- standard error: nothing
+
+$ fartlek env --all A=1
+exit code 0
+--- standard output
+This machine has no runners, so there is nothing to do.
+--- standard error: nothing
+
+$ fartlek env --all A=1 --json
+exit code 0
+--- standard output
+{
+  "runners": []
+}
+--- standard error: nothing
+
 $ fartlek rm
 exit code 2
 --- standard output: nothing

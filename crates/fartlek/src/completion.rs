@@ -20,7 +20,7 @@ use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_core::Target;
 use fartlek_core::account::AccountName;
-use fartlek_core::runner::RunnerName;
+use fartlek_core::runner::{PoolName, RunnerName};
 
 use crate::{Cli, daemon};
 
@@ -83,6 +83,7 @@ fn socket_in(words: &[OsString]) -> Option<PathBuf> {
 /// What only the daemon knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Names {
+    /// And pools, because a pool's name stands for its runners wherever a runner's name goes (CLI-30).
     Runners,
     Accounts,
     /// The ones that runners on this machine are registered with.
@@ -171,10 +172,12 @@ async fn ask(socket: &Path, names: Names) -> Option<BTreeSet<String>> {
             .filter(|target| Target::parse(target).is_ok())
             .collect()
     } else {
-        let runners = runners.map(|runner| runner.name);
-        runners
-            .filter(|name| RunnerName::parse(name).is_ok())
-            .collect()
+        let names = runners.flat_map(|runner| {
+            let name = Some(runner.name).filter(|name| RunnerName::parse(name).is_ok());
+            let pool = Some(runner.pool).filter(|pool| PoolName::parse(pool).is_ok());
+            name.into_iter().chain(pool)
+        });
+        names.collect()
     })
 }
 

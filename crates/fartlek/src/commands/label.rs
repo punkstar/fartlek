@@ -22,15 +22,14 @@ use crate::github::{self, Connection};
 use crate::operation::{all_done, tally};
 use crate::output::{Output, ResultArgs};
 use crate::registration::Registration;
-use crate::runners::{self, Entry};
+use crate::runners::{self, Entry, NOBODY, NamesArgs};
 use crate::table::printable;
 
 #[derive(Args)]
 #[command(group = ArgGroup::new("change").args(["labels", "clear"]).required(true))]
 pub struct LabelArgs {
-    /// The runners whose labels to set.
-    #[arg(required = true, value_name = "NAME")]
-    names: Vec<String>,
+    #[command(flatten)]
+    names: NamesArgs,
 
     /// The labels, in place of the ones that were chosen before. The ones that GitHub's runner adds
     /// by itself stay.
@@ -54,18 +53,27 @@ struct Labelled {
     runners: Vec<Entry>,
 }
 
+/// What it does, as long as nobody knows whose names were given.
+const WHAT: &str = "set the labels of runners";
+
 pub async fn run(output: &Output, socket: Option<&Path>, args: &LabelArgs) -> Result<(), Failure> {
-    let what = match &args.names[..] {
-        [name] => labelling(name),
-        names => format!("set the labels of {} runners", names.len()),
-    };
     let wanted = Settings::new(args.labels.iter().map(String::as_str), [], Run::Stopped);
-    let wanted = wanted.map_err(|invalid| Failure::invalid(&what, invalid))?;
+    let wanted = wanted.map_err(|invalid| Failure::invalid(WHAT, invalid))?;
 
     let client = daemon::connect(output, socket).await?;
     let all = runners::list(&client).await?;
-    let names = runners::all_named(&all, &args.names)?;
-    let names: Vec<_> = names.iter().map(|runner| runner.name.clone()).collect();
+    let names = args.names.pick(&all)?;
+    if names.is_empty() {
+        if args.dry_run.dry_run {
+            return show_changes(output, &args.result, &[]);
+        }
+        let nobody = Labelled { runners: vec![] };
+        return output.outcome(&args.result, &nobody, NOBODY);
+    }
+    let what = match &names[..] {
+        [name] => labelling(name),
+        names => format!("set the labels of {} runners", names.len()),
+    };
     // Nothing happens to one if another cannot be done (CLI-15).
     for name in &names {
         record(&client, runners::named(&all, name)?, &wanted, true).await?;

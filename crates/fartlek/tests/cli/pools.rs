@@ -254,6 +254,84 @@ async fn cli_30_a_pool_s_name_and_all_stand_for_runners_wherever_a_name_does() {
     does(&["add", APP, "--name", "web", "--stopped"]);
 }
 
+/// The same for the two that change a runner's settings.
+#[tokio::test]
+async fn cli_30_run_3_label_and_env_take_a_pool_s_name_and_all() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add_pool(&daemon, "2");
+    let api = daemon.run(&["add", APP, "--name", "api", "--stopped"]);
+    assert_eq!(api.code, 0, "{api}");
+    // What each runner has, in the order `api`, `web-1`, `web-2`.
+    let have = |field: &str| {
+        let shown = json(&daemon.run(&["status", "--all", "--json"]))["runners"].take();
+        let runners = shown.as_array().expect("a list").iter();
+        runners.map(|r| r[field].clone()).collect::<Vec<_>>()
+    };
+    let does = |args: &[&str]| {
+        let shown = daemon.run(args);
+        assert_eq!(shown.code, 0, "{shown}");
+        format!("{shown}\n")
+    };
+    let mut story = does(&["label", "web", "--labels", "gpu", "--dry-run"]);
+    assert_eq!(have("labels"), [json!([]), json!([]), json!([])]);
+    // One that is named twice is one runner.
+    story += &does(&["label", "web-2", "web", "--labels", "gpu"]);
+    assert_eq!(have("labels"), [json!([]), json!(["gpu"]), json!(["gpu"])]);
+    let known = daemon.github().runners(&app()).await.expect("the runners");
+    for runner in known {
+        let has = runner.labels.iter().any(|label| label.name == "gpu");
+        assert_eq!(has, runner.name != "api", "{}", runner.name);
+    }
+    does(&["label", "--all", "--labels", "m4"]);
+    assert_eq!(have("labels"), vec![json!(["m4"]); 3]);
+
+    story += &does(&["env", "web", "A=1", "--dry-run"]);
+    assert_eq!(have("env"), vec![json!({}); 3]);
+    story += &does(&["env", "web", "A=1"]);
+    let one = json!({ "A": "1" });
+    assert_eq!(have("env"), [json!({}), one.clone(), one]);
+    does(&["env", "--all", "B=2", "--unset", "A"]);
+    assert_eq!(have("env"), vec![json!({ "B": "2" }); 3]);
+    story += &does(&["env", "--all"]);
+    for args in [
+        &["env", "--all", "web", "C=3"][..],
+        &["env", "C=3"],
+        &["env"],
+        &["label", "--all", "web", "--clear"],
+        &["label", "--clear"],
+    ] {
+        let shown = daemon.run(args);
+        assert_eq!(shown.code, 2, "{shown}");
+        story += &format!("{shown}\n");
+    }
+    assert_eq!(daemon.run(&["env", "wbe", "C=3"]).code, 6);
+    assert_eq!(have("env"), vec![json!({ "B": "2" }); 3]);
+    assert_snapshot!("label_and_env", story);
+}
+
+/// Something is being done to one runner of the pool. `label` looks at every runner first, so it does
+/// nothing to any. `env` changes the others.
+#[tokio::test]
+async fn cli_30_cli_15_label_and_env_of_a_pool_with_a_busy_runner() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let add = ["add", APP, "--name", "web", "--count", "2"];
+    assert_eq!(daemon.run(&add).code, 0);
+    let state = || json(&daemon.run(&["status", "web-1", "--json"]))["runners"][0]["state"].take();
+    wait_until("idle", async || state() == "idle").await;
+    daemon.tell("web-1", Order::StartJob("build".into())).await;
+    wait_until("busy", async || state() == "busy").await;
+    // It waits for the job, and nothing else can change the runner meanwhile (DMN-45).
+    assert_eq!(daemon.run(&["stop", "web-1", "--no-wait"]).code, 0);
+    let label = daemon.run(&["label", "web", "--labels", "gpu"]);
+    assert_eq!(label.code, 1, "{label}");
+    let env = daemon.run(&["env", "web", "A=1"]);
+    assert_eq!(env.code, 5, "{env}");
+    let shown = json(&daemon.run(&["status", "web", "--json"]))["runners"].take();
+    let has = [0, 1].map(|at| (&shown[at]["labels"], &shown[at]["env"]));
+    let (none, nothing, one) = (json!([]), json!({}), json!({ "A": "1" }));
+    assert_eq!(has, [(&none, &nothing), (&none, &one)]);
+}
+
 /// What CLI-55 begins with: everything goes, here and on GitHub.
 #[tokio::test]
 async fn cli_30_cli_55_rm_all_removes_every_runner_and_can_be_run_again() {
@@ -277,6 +355,11 @@ async fn cli_30_cli_55_rm_all_removes_every_runner_and_can_be_run_again() {
         &["status", "--all"],
         &["logs", "--all"],
         &["logs", "--all", "--json"],
+        &["label", "--all", "--clear"],
+        &["label", "--all", "--clear", "--dry-run"],
+        &["env", "--all"],
+        &["env", "--all", "A=1"],
+        &["env", "--all", "A=1", "--json"],
     ] {
         let shown = daemon.run(args);
         assert_eq!(shown.code, 0, "{shown}");

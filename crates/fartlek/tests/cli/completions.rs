@@ -86,14 +86,23 @@ fn cli_31_names_are_the_ones_that_the_daemon_has_at_that_moment() {
     assert_eq!(names("fartlek stop w"), ["web", "web-2"]);
     // Each of several, also after a flag.
     assert_eq!(names("fartlek restart web --now a"), ["api"]);
-    assert_eq!(names("fartlek logs a"), ["api"]);
-    assert_eq!(names("fartlek env a"), ["api"]);
+    let pool = daemon.run(&["add", APP, "--name", "ios", "--count", "2", "--stopped"]);
+    assert_eq!(pool.code, 0, "{pool}");
+    // Wherever a runner's name goes, a pool's does too (CLI-30).
+    for command in [
+        "start", "stop", "restart", "rm", "repair", "status", "label", "env", "logs", "jobs",
+    ] {
+        assert_eq!(names(&format!("fartlek {command} a")), ["api"]);
+        let ios = names(&format!("fartlek {command} i"));
+        assert_eq!(ios, ["ios", "ios-1", "ios-2"], "{command}");
+    }
     assert_eq!(names("fartlek add p"), [APP]);
     assert_eq!(names("fartlek add x/y --account c"), ["ci"]);
     assert_eq!(names("fartlek account rm ''"), ["ci"]);
     assert_eq!(names("fartlek setup --account c"), ["ci"]);
     assert_eq!(names("fartlek setup --runner p"), [APP]);
     // Something new has no name yet.
+    assert_eq!(names("fartlek add x/y --name i"), <[&str; 0]>::default());
     assert_eq!(names("fartlek account create ''"), <[&str; 0]>::default());
 
     let removed = daemon.run(&["rm", "web", "--yes"]);
@@ -103,7 +112,7 @@ fn cli_31_names_are_the_ones_that_the_daemon_has_at_that_moment() {
     let other = SimulatedDaemon::start_with_runners();
     let socket = other.socket();
     let line = format!("fartlek --socket {} stop i", socket.display());
-    assert_eq!(names(&line), ["ios-app-1", "ios-app-2"]);
+    assert_eq!(names(&line), ["ios-app", "ios-app-1", "ios-app-2"]);
 }
 
 /// Asks as the script for a shell does.
@@ -122,7 +131,8 @@ fn cli_31_zsh_and_fish_get_the_same_names() {
     for shell in ["zsh", "fish"] {
         let shown = ask(shell, &daemon.socket(), &["fartlek", "stop", "i"]);
         assert_eq!((shown.code, &*shown.stderr), (0, ""), "{shown}");
-        assert_eq!(shown.stdout.trim_end(), "ios-app-1\nios-app-2", "{shell}");
+        let names: Vec<_> = shown.stdout.lines().collect();
+        assert_eq!(names, ["ios-app", "ios-app-1", "ios-app-2"], "{shell}");
     }
 }
 
