@@ -3,11 +3,13 @@
 //! A command that starts one flattens [`WaitArgs`] and [`ResultArgs`] into its arguments and
 //! ends with [`run`].
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use clap::Args;
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::{Operation, OperationState, Reason, Step, WatchOperationRequest};
+use fartlek_core::runner::AT_ONCE;
 use serde::Serialize;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tonic::Status;
@@ -85,10 +87,40 @@ where
     batch.see_through(output, client, wait, result, None).await
 }
 
+/// The same for operations that are each given a token, which is asked for just before it is used
+/// (GH-23). The daemon works on no more than [`AT_ONCE`] at a time (RUN-92), so no more than that are
+/// started before one has ended, and no token waits for its turn. With `--no-wait` they all start.
+pub async fn run_each_with_token<S>(
+    output: &Output,
+    client: &Client,
+    wait: &WaitArgs,
+    result: &ResultArgs,
+    verb: &str,
+    starts: impl Iterator<Item = S>,
+) -> Result<(), Failure>
+where
+    S: Future<Output = Result<u64, Failure>>,
+{
+    let mut batch = Batch::new(verb)?;
+    for start in starts {
+        if !wait.no_wait && batch.ids.len() >= AT_ONCE {
+            let followed = batch.follow_first(output, client).await;
+            followed.map_err(|failure| match failure.exit {
+                Exit::Interrupted => stopped_before_all(verb),
+                _ => failure,
+            })?;
+        }
+        batch.start_one(start).await?;
+    }
+    batch.see_through(output, client, wait, result, None).await
+}
+
 /// Operations that were started together.
 pub struct Batch<'a> {
     verb: &'a str,
-    ids: Vec<u64>,
+    /// The ones that were not followed to their end yet.
+    ids: VecDeque<u64>,
+    ended: Vec<Operation>,
     failures: Vec<Failure>,
     interrupt: Interrupt,
 }
@@ -110,47 +142,73 @@ impl<'a> Batch<'a> {
     where
         S: Future<Output = Result<u64, Failure>>,
     {
-        let mut interrupt = Interrupt::listen()?;
-        let (mut ids, mut failures) = (vec![], vec![]);
+        let mut this = Self::new(verb)?;
         for start in starts {
-            let started = tokio::select! {
-                biased;
-                _ = interrupt.0.recv() => return Err(stopped_starting(verb)),
-                started = start => started,
-            };
-            match started {
-                Ok(id) => ids.push(id),
-                Err(failure) => failures.push(failure),
-            }
+            this.start_one(start).await?;
         }
+        Ok(this)
+    }
+
+    fn new(verb: &'a str) -> Result<Self, Failure> {
         Ok(Self {
             verb,
-            ids,
-            failures,
-            interrupt,
+            ids: VecDeque::new(),
+            ended: vec![],
+            failures: vec![],
+            interrupt: Interrupt::listen()?,
         })
     }
 
+    /// Starts one more. That it cannot be started is no reason not to go on with the others.
+    async fn start_one(
+        &mut self,
+        start: impl Future<Output = Result<u64, Failure>>,
+    ) -> Result<(), Failure> {
+        let started = tokio::select! {
+            biased;
+            _ = self.interrupt.0.recv() => return Err(stopped_starting(self.verb)),
+            started = start => started,
+        };
+        match started {
+            Ok(id) => self.ids.push_back(id),
+            Err(failure) => self.failures.push(failure),
+        }
+        Ok(())
+    }
+
+    /// Follows the one that started first to its end.
+    async fn follow_first(&mut self, output: &Output, client: &Client) -> Result<(), Failure> {
+        if let Some(id) = self.ids.pop_front() {
+            let ended = follow_until(output, client, id, &mut self.interrupt).await?;
+            self.ended.push(ended);
+        }
+        Ok(())
+    }
+
     pub fn has_started(&self) -> bool {
-        !self.ids.is_empty()
+        !self.ids.is_empty() || !self.ended.is_empty()
     }
 
     /// The second half. `left_on_github` is only for a command that can leave something there.
     pub async fn see_through(
-        self,
+        mut self,
         output: &Output,
         client: &Client,
         wait: &WaitArgs,
         result: &ResultArgs,
         left_on_github: Option<Vec<LeftOnGithub>>,
     ) -> Result<(), Failure> {
+        let count = self.ids.len() + self.ended.len() + self.failures.len();
+        while !wait.no_wait && !self.ids.is_empty() {
+            self.follow_first(output, client).await?;
+        }
         let Self {
             verb,
             ids,
+            ended,
             mut failures,
-            mut interrupt,
+            ..
         } = self;
-        let count = ids.len() + failures.len();
         if wait.no_wait {
             let operations = ids.iter().map(|id| Started { operation: *id }).collect();
             let lines: Vec<_> = ids.iter().map(u64::to_string).collect();
@@ -163,8 +221,7 @@ impl<'a> Batch<'a> {
             }
         } else {
             let mut operations = vec![];
-            for id in ids {
-                let ended = follow_until(output, client, id, &mut interrupt).await?;
+            for ended in ended {
                 operations.push(Ended::from(&ended));
                 if ended.state() != OperationState::Succeeded {
                     failures.push(daemon::failure_from(ended.error.unwrap_or_default()));
@@ -303,6 +360,18 @@ fn stopped_starting(verb: &str) -> Failure {
         next: "What had started by then goes on. Run `fartlek ls` to see how the runners are, and \
                the command again to finish."
             .to_owned(),
+    }
+}
+
+fn stopped_before_all(verb: &str) -> Failure {
+    Failure {
+        exit: Exit::Interrupted,
+        what: format!("{verb} all of them"),
+        why: "you interrupted it".to_owned(),
+        next:
+            "The ones that had started go on, and the others were not begun. Run `fartlek ls` to \
+               see which there are."
+                .to_owned(),
     }
 }
 

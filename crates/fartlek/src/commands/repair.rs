@@ -89,7 +89,8 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> R
         .iter()
         .map(|(runner, registration)| repairer.start(runner, registration));
     let (wait, result) = (&args.wait, &args.result);
-    let ended = operation::run_each(output, &client, wait, result, "repair", starts).await;
+    let ended =
+        operation::run_each_with_token(output, &client, wait, result, "repair", starts).await;
     let warned = runners::warn_of_blocked(output, &client, &names).await;
     ended.and(warned)
 }

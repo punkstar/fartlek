@@ -18,6 +18,7 @@ mod logs;
 mod operations;
 mod organisations;
 mod output;
+mod pools;
 mod reconciling;
 mod removing;
 mod repairing;
