@@ -396,8 +396,9 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 
 ### S-3 Desktop session
 - [The spike](spikes/S-3-desktop-session.md). **Verify:** Mac mini.
-- **Blocks:** nothing in the MVP. Run it before M2 finishes, because it may change the
-  account model.
+- **Blocks:** nothing in the MVP, but its place is right after C-1: Nick needs UI tests of
+  Mac apps soon, and those need a desktop. Its findings turn the `gui` outline into a spec
+  (P-2), and that decides when M6 is built.
 
 ### P-2 Specs amended from the spikes
 - **Goal:** Each spike's findings turned into spec changes.
@@ -675,7 +676,8 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** on the Mac mini, a runner added to a scratch repository with
   `fartlek add` runs a real workflow, is still there after a restart, and is gone from
   the machine and from GitHub after `fartlek rm`. What happened, including everything
-  that went wrong, is written to `specs/evidence/C-1.md`.
+  that went wrong, is written to `specs/evidence/C-1.md`. One of the jobs runs a UI test in
+  the iOS simulator, which S-1 left open.
 
 ---
 
