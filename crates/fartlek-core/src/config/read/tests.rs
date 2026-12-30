@@ -108,7 +108,7 @@ fn cfg_1_the_version_is_required_and_a_newer_one_is_not_judged() {
 fn cfg_2_a_runner_has_exactly_one_target() {
     assert_wrong(&with("org = \"acme\""), "org", "both a `repo` and an `org`");
     let neither = with("").replace("repo = \"acme/web\"\n", "");
-    assert_wrong(&neither, "", "neither a `repo` nor an `org`");
+    assert_wrong(&neither, "[[runners]]", "neither a `repo` nor an `org`");
     let org = with("").replace("repo = \"acme/web\"", "org = \"acme/web\"");
     assert_wrong(&org, "\"acme/web\"", "does not name an organisation");
     let repo = with("").replace("acme/web", "acme");
@@ -163,9 +163,9 @@ fn cfg_4_the_account_can_be_left_out_if_there_is_only_one() {
     let file = File::read(&with("")).unwrap();
     assert_eq!(file.runners[0].identity.account().as_str(), "ci");
     let two = with("[accounts.other]\nkind = \"managed\"");
-    assert_wrong(&two, "", "does not say which account");
+    assert_wrong(&two, "[[runners]]", "does not say which account");
     let none = with("").replace("[accounts.ci]\nkind = \"managed\"\n", "");
-    assert_wrong(&none, "", "does not say which account");
+    assert_wrong(&none, "[[runners]]", "does not say which account");
     // An account that only the machine has can be named.
     let file = File::read(&with("account = \"old\"")).unwrap();
     assert_eq!(file.runners[0].identity.account().as_str(), "old");
@@ -250,7 +250,11 @@ fn cfg_6_a_value_that_cannot_be_is_pointed_at() {
     assert!(wrong(&long)[0].1.contains("which is too long"), "{long}");
     for (text, about, says) in [
         ("storage = 1", "storage", "`[storage]` is a number"),
-        ("storage = {}", "", "does not say where the storage root is"),
+        (
+            "storage = {}",
+            "storage",
+            "does not say where the storage root is",
+        ),
         ("storage.root = \"data\"", "\"data\"", "is not a whole path"),
         ("accounts = []", "accounts", "`[accounts]` is a list"),
         ("accounts.ci = 1", "ci", "an account is a number"),
@@ -259,7 +263,7 @@ fn cfg_6_a_value_that_cannot_be_is_pointed_at() {
             "CI",
             "cannot be an account's name",
         ),
-        ("accounts.ci = {}", "", "does not say of which kind"),
+        ("accounts.ci = {}", "ci", "does not say of which kind"),
         (
             "accounts.ci.kind = \"own\"",
             "\"own\"",
@@ -267,7 +271,7 @@ fn cfg_6_a_value_that_cannot_be_is_pointed_at() {
         ),
         (
             "accounts.ci.kind = \"existing\"",
-            "",
+            "ci",
             "does not say which user",
         ),
         (
@@ -313,8 +317,11 @@ fn cfg_6_all_that_is_wrong_is_found_at_once_in_the_order_of_the_file() {
         "version = 1\nstorage = 3\n[[runners]]\nnaem = \"web\"\nrepo = \"acme\"\ncount = 0\n";
     let found = wrong(text);
     let at: Vec<_> = found.iter().map(|(at, _)| at.as_str()).collect();
-    // No name and no account come first, because nothing in the file stands for them.
-    assert_eq!(at, ["storage", "", "", "naem", "\"acme\""]);
+    // What is missing is where the runner starts.
+    assert_eq!(
+        at,
+        ["storage", "[[runners]]", "[[runners]]", "naem", "\"acme\""]
+    );
 }
 
 #[test]

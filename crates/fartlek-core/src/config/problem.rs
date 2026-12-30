@@ -7,8 +7,8 @@ use crate::{Invalid, looks_like_token};
 /// Something in a file that cannot be used.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
-    /// Where the offending text is, in bytes. It is empty if there is something missing, and never goes
-    /// over the end of a line.
+    /// Where the offending text is, in bytes. It is empty if nothing in the file stands for what is
+    /// missing, and never goes over the end of a line.
     pub at: Range<usize>,
     /// What is wrong, as a sentence without its full stop.
     pub why: String,
