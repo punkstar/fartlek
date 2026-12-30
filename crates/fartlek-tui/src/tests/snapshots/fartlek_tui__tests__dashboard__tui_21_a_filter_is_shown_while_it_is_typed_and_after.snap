@@ -29,7 +29,7 @@ expression: "both(|screen|\n{\n    screen.connect(machine()); screen.press(\"/\"
 │ /acme app   3 of 5                                                             │
 │ Enter keep · Esc show all                                                      │
 └────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹JOB›  bold ‹FOR›
  4  reversed ‹  ›  yellow+reversed ‹▲›  reversed ‹ ›  yellow+reversed ‹blocked›  reversed ‹      ›  bold+reversed ‹mac-app›  reversed ‹    acme/mac-app  needs a desktop session        6m     ›
@@ -82,7 +82,7 @@ expression: "both(|screen|\n{\n    screen.connect(machine()); screen.press(\"/\"
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ /acme app   3 of 5                                                                           Enter keep · Esc show all │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
  4  reversed ‹  ›  yellow+reversed ‹▲›  reversed ‹ ›  yellow+reversed ‹blocked›  reversed ‹      ›  bold+reversed ‹mac-app›  reversed ‹    acme/mac-app  desktop    needs a desktop session                                     6m     ›

@@ -236,7 +236,7 @@ fn tui_12_only_work_in_progress_moves() {
 
 #[test]
 fn dmn_4_a_pretend_machine_is_called_one() {
-    let mut screen = Screen::new(80, 24);
+    let mut screen = Screen::new(120, 40);
     screen.tell(reached(simulated()));
     assert!(screen.text().contains("a pretend machine"));
     assert!(!screen.text().contains("mini.local"));

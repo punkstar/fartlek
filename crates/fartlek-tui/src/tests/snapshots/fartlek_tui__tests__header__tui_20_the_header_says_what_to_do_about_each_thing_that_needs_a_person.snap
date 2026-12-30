@@ -4,7 +4,7 @@ expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]);\n    sc
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                           daemon ▲ · storage ▲ · github ▲ │
+│ fartlek  daemon ▲ other version · storage ▲ not there · github ▲ not signed in │
 │ ▲ daemon: Run `sudo fartlek daemon install` to bring the daemon up to date.    │
 │ ▲ storage: Connect the volume with the runners' files. The runners then start… │
 │ ▲ github: Sign in with `gh auth login`, pipe a token into `fartlek auth login… │
@@ -29,7 +29,7 @@ expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]);\n    sc
 │ 1 runner                                                                       │
 │ a add · Space select · / filter · o order · j down · k up · ? help · q quit    │
 └────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›
+ 1  bold ‹ fartlek›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›
  2  yellow ‹▲ daemon: ›  bold ‹sudo fartlek daemon install`›
  3  yellow ‹▲ storage: ›
  4  yellow ‹▲ github: ›  bold ‹gh auth login`›  bold ‹fartlek auth login…›
@@ -82,7 +82,7 @@ expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]);\n    sc
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ 1 runner                                   a add · Space select · / filter · o order · j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›
  2  yellow ‹▲ daemon: ›  bold ‹sudo fartlek daemon install`›
  3  yellow ‹▲ storage: ›
  4  yellow ‹▲ github: ›  bold ‹gh auth login`›  bold ‹fartlek auth login --with-token`›  bold ‹FARTLEK_G…›

@@ -29,7 +29,7 @@ expression: screen.frame()
 │ /app: 3 of 5 · 1 busy · 1 needs you                                            │
 │ a add · Space select · / filter · o order · j down · k up · ? help · q quit    │
 └────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹JOB›  bold ‹FOR›
  4  reversed ‹  ›  yellow+reversed ‹▲›  reversed ‹ ›  yellow+reversed ‹blocked›  reversed ‹      ›  bold+reversed ‹mac-app›  reversed ‹    acme/mac-app  needs a desktop session        6m     ›

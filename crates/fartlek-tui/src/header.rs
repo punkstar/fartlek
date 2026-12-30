@@ -129,23 +129,23 @@ pub fn draw(host: &str, machine: &Machine, now: SystemTime, area: Rect, frame: &
     let host = if simulated { "a pretend machine" } else { host };
     let parts = parts(machine);
     let width = usize::from(area.width);
-    // Fewer words, until there is room for the machine's name as well.
-    let begin = " fartlek · ";
-    let least = begin.width() + host.width() + 2;
+    let begin = " fartlek";
+    // Fewer words, until they fit. That depends on the window alone and not on the machine's name, which
+    // gets what is left.
     let mut right = Line::default();
-    for words in [Words::All, Words::Unwell, Words::None] {
+    for words in [Words::All, Words::Unwell, Words::Daemon] {
         right = health(&parts, now, words);
-        if least + right.width() <= width {
+        if begin.width() + words.room_for_name() + right.width() <= width {
             break;
         }
     }
-    let room = width.saturating_sub(begin.width() + 2 + right.width());
-    let left = Line::from(vec![
-        Span::raw(" "),
-        Span::styled("fartlek", theme::STRONG),
-        Span::styled(format!(" · {}", shorten(host, room)), theme::QUIET),
-    ]);
-    frame.set_line(area.x, area.y, &left, area.width);
+    let left = width.saturating_sub(begin.width() + right.width());
+    frame.set_string(area.x, area.y, begin, theme::STRONG);
+    if left >= LEAST_FOR_NAME {
+        let host = shorten(host, left - BESIDE_NAME);
+        let x = area.x + begin.width() as u16;
+        frame.set_string(x, area.y, format!(" · {host}"), theme::QUIET);
+    }
     let x = width.saturating_sub(right.width()) as u16;
     frame.set_line(area.x + x, area.y, &right, area.width - x);
 
@@ -158,13 +158,39 @@ pub fn draw(host: &str, machine: &Machine, now: SystemTime, area: Rect, frame: &
     }
 }
 
-/// Which parts have a word beside their symbol. What to do about one that needs a person is said below
-/// in any case.
+/// How much of the line is around the machine's name: ` · ` before it, and two spaces after.
+const BESIDE_NAME: usize = 5;
+
+/// With less than this, a name would be too short to be recognised, and is left out.
+const LEAST_FOR_NAME: usize = BESIDE_NAME + 4;
+
+/// Which parts have a word beside their symbol, from the most to the fewest. What to do about one that
+/// needs a person is said below in any case. The last of these fits in the narrowest window there is.
 #[derive(Clone, Copy)]
 enum Words {
     All,
+    /// The ones that need a person, or that are being worked on.
     Unwell,
-    None,
+    /// The daemon alone, if it is not well. Without it nothing else is known.
+    Daemon,
+}
+
+impl Words {
+    /// That all is well is worth less than which machine this is, and anything else is worth more.
+    fn room_for_name(self) -> usize {
+        match self {
+            Self::All => BESIDE_NAME + 10,
+            Self::Unwell | Self::Daemon => 1,
+        }
+    }
+
+    fn has(self, part: &Part) -> bool {
+        match self {
+            Self::All => true,
+            Self::Unwell => matches!(part.health, Health::NeedsSomeone(_) | Health::Working),
+            Self::Daemon => part.name == "daemon" && Self::Unwell.has(part),
+        }
+    }
 }
 
 fn health(parts: &[Part], now: SystemTime, words: Words) -> Line<'static> {
@@ -176,12 +202,7 @@ fn health(parts: &[Part], now: SystemTime, words: Words) -> Line<'static> {
         let (symbol, style) = part.health.look(now);
         line.push_span(Span::raw(format!("{} ", part.name)));
         line.push_span(Span::styled(symbol, style));
-        let has_word = match words {
-            Words::All => true,
-            Words::Unwell => !matches!(part.health, Health::Good),
-            Words::None => false,
-        };
-        if has_word {
+        if words.has(part) {
             line.push_span(Span::raw(format!(" {}", part.word)));
         }
     }

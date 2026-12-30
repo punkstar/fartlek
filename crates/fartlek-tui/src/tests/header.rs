@@ -102,3 +102,92 @@ fn tui_4_a_click_finds_the_runner_also_below_a_higher_header() {
     screen.press("space");
     assert!(screen.text().contains("✓ ● idle         bee"));
 }
+
+const LONG: &str = "build-machine-in-the-cupboard.example.org";
+
+/// What happened, and what the first line has to say about it in the narrowest window.
+fn unwell() -> [(&'static str, Vec<Message>); 3] {
+    let old = Message::Reached {
+        info: Box::default(),
+        update: Some("Bring it up to date.".to_owned()),
+    };
+    [
+        (
+            "daemon ▲ not reached",
+            vec![Message::Unreachable(trouble())],
+        ),
+        ("daemon ⠋ connecting", vec![Message::Lost]),
+        (
+            "daemon ▲ other version",
+            vec![old, Message::SignIn(SignIn::Missing(trouble()))],
+        ),
+    ]
+}
+
+/// The daemon's symbol and its word are there as long as anything is.
+#[test]
+fn tui_7_tui_20_what_is_wrong_with_the_daemon_is_said_at_every_width_and_for_every_name() {
+    for host in ["m", "runnervmee2he", LONG] {
+        for (says, messages) in unwell() {
+            for width in 60..140 {
+                let mut screen = Screen::on(host, width, 15, true);
+                for message in messages.clone() {
+                    screen.tell(message);
+                }
+                screen.hear(Said::Storage(gone(MarkerState::Another)));
+                if says.contains("version") {
+                    screen.list(vec![]);
+                }
+                let top = top(&screen);
+                assert!(top.contains(says), "{host} at {width}:\n{top}");
+                assert!(top.starts_with(" fartlek "), "{top}");
+            }
+        }
+    }
+}
+
+/// Tests that wait for a word in the first line of the real program count on this.
+#[test]
+fn tui_20_the_name_of_the_machine_changes_nothing_but_itself() {
+    let right = |host: &str, width| {
+        let mut screen = Screen::on(host, width, 15, true);
+        screen.connect(vec![]);
+        let top = top(&screen);
+        top[top.find("daemon").unwrap()..].to_owned()
+    };
+    for width in 60..140 {
+        let short = right("m", width);
+        for host in ["", "runnervmee2he", LONG] {
+            assert_eq!(right(host, width), short, "{host} at {width}");
+        }
+    }
+}
+
+/// From the widest to the narrowest: which words go first.
+#[test]
+fn tui_20_a_long_name_and_less_room() {
+    let mut page = String::new();
+    for width in [130, 100, 80, 70, 60] {
+        page += &format!("{width} columns\n");
+        let mut show = |name: &str, happen: &dyn Fn(&mut Screen)| {
+            let mut screen = Screen::on(LONG, width, 15, true);
+            screen.connect(vec![]);
+            happen(&mut screen);
+            let text = screen.text();
+            page += &format!("{name}\n{}\n", text.lines().next().unwrap_or_default());
+        };
+        show("all is well", &|_| {});
+        show("no daemon", &|screen| {
+            screen.tell(Message::Unreachable(trouble()));
+        });
+        show("everything needs someone", &|screen| {
+            screen.tell(unwell()[2].1[0].clone());
+            screen.hear(Said::Storage(gone(MarkerState::Missing)));
+            screen.list(vec![]);
+            screen.hear(Said::Storage(gone(MarkerState::Missing)));
+            screen.tell(Message::SignIn(SignIn::Missing(trouble())));
+        });
+        page.push('\n');
+    }
+    assert_snapshot!(page);
+}

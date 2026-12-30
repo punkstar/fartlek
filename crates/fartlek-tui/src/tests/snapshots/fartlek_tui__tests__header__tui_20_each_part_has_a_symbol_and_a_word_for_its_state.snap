@@ -28,19 +28,19 @@ all is well
  fartlek · mini.local       daemon ● · storage ● · github ●
 
 everything is asked
- fartlek · mini.local       daemon ⠋ · storage ? · github ⠋
+ fartlek  daemon ⠋ connecting · storage ? · github ⠋ asking
 
 fell behind
- fartlek · mini.local       daemon ⠋ · storage ● · github ●
+ fartlek        daemon ⠋ catching up · storage ● · github ●
 
 the daemon went away
- fartlek · mini.local       daemon ⠋ · storage ? · github ?
+ fartlek · min…  daemon ⠋ connecting · storage ? · github ?
 
 no daemon
- fartlek · mini.local       daemon ▲ · storage ? · github ?
+ fartlek        daemon ▲ not reached · storage ? · github ?
 
 another storage root
- fartlek · mini.local       daemon ● · storage ▲ · github ●
+ fartlek · mini…  daemon ● · storage ▲ not there · github ●
  ▲ storage: Run `fartlek storage status` to see what is wr…
 
 GitHub does not answer

@@ -29,7 +29,7 @@ expression: "both(|screen| { screen.connect(machine()); screen.press(\"j space s
 │ 5 runners · 2 selected · 1 busy · 1 needs you                                  │
 │ a add · Space select · / filter · o order · j down · k up · ? help · q quit    │
 └────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹JOB›  bold ‹FOR›
  4  yellow ‹▲›  yellow ‹blocked›  bold ‹mac-app›
@@ -84,7 +84,7 @@ expression: "both(|screen| { screen.connect(machine()); screen.press(\"j space s
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ 5 runners · 2 selected · 1 busy · 1 needs you     a add · Space select · / filter · o order · j down · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
  4  yellow ‹▲›  yellow ‹blocked›  bold ‹mac-app›

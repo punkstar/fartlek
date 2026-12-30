@@ -60,9 +60,14 @@ impl Screen {
     }
 
     pub fn with_color(width: u16, height: u16, color: bool) -> Self {
+        Self::on("mini.local", width, height, color)
+    }
+
+    /// On a machine with this name. No test shows the name of the one it runs on.
+    pub fn on(host: &str, width: u16, height: u16, color: bool) -> Self {
         let (size, now) = (Size::new(width, height), start());
         Self {
-            app: App::new("mini.local".to_owned(), color, size, now),
+            app: App::new(host.to_owned(), color, size, now),
             size,
             now,
         }
