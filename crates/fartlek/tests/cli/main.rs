@@ -14,6 +14,7 @@ mod jobs;
 mod logs;
 mod operations;
 mod output;
+mod reconciling;
 mod removing;
 mod repairing;
 mod runners;

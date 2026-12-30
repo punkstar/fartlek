@@ -17,7 +17,7 @@ use tonic::{Code, Status};
 use crate::adding::{create, end, error, request, runner};
 use crate::harness::{SimulatedDaemon, fartlek};
 
-const LISTENING: &str = "Listening for Jobs";
+pub const LISTENING: &str = "Listening for Jobs";
 
 async fn start(daemon: &SimulatedDaemon, name: &str) -> Result<u64, Status> {
     let mut client = RunnersServiceClient::new(daemon.connect().await);
@@ -63,13 +63,13 @@ pub async fn wait_until(what: &str, is_so: impl AsyncFn() -> bool) {
 }
 
 /// Waits until the daemon has heard that the runner is in this state.
-async fn wait_for_state(daemon: &SimulatedDaemon, state: RunnerState) {
+pub async fn wait_for_state(daemon: &SimulatedDaemon, state: RunnerState) {
     let is_so = async || status(daemon).await.state() == state;
     wait_until(state.as_str_name(), is_so).await;
 }
 
 /// Waits until the runner has said this so many times.
-async fn wait_for(daemon: &SimulatedDaemon, text: &str, times: usize) {
+pub async fn wait_for(daemon: &SimulatedDaemon, text: &str, times: usize) {
     let said = async || daemon.runner_log("web").matches(text).count() >= times;
     wait_until(text, said).await;
 }
