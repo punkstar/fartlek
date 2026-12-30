@@ -526,6 +526,7 @@ On the Mac mini, with an existing account and the default storage root:
   RUN-47, RUN-74 to RUN-77 and ACC-5 say what was already built. ACC-45 is new work, for
   F-032a. D-014 and DMN-13 answer the question F-021a asked, and F-024 builds them. No
   rule was withdrawn.
+- **PR:** #49
 
 ### F-023 Tests named for what P-8 wrote down
 - **Goal:** Every rule P-8 numbered has a test that names it, and every sentence P-8 made
