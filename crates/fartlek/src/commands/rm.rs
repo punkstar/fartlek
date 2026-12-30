@@ -323,6 +323,10 @@ impl Look {
 
 /// Says how to finish a removal that got as far as GitHub (RUN-97).
 fn or_finish(mut failure: Failure, name: &str) -> Failure {
+    // Somebody else has finished it.
+    if failure.exit == Exit::NoSuchThing {
+        return failure;
+    }
     failure.next += &format!(
         " Its registration is removed from GitHub already, so it gets no more jobs. To remove the \
          rest, run `fartlek rm {name}` again."
