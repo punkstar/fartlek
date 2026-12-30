@@ -2,6 +2,7 @@
 
 pub mod account;
 mod duration;
+pub mod finding;
 mod invalid;
 mod name;
 pub mod operation;

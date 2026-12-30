@@ -13,6 +13,7 @@ use fartlek_platform::OperatingSystem;
 use tonic::{Request, Response, Status};
 
 use crate::access::Caller;
+use crate::findings::{self, Findings};
 use crate::follow::{Messages, Tell, follow};
 use crate::hub::{Change, Hub};
 use crate::problem::Problem;
@@ -24,6 +25,7 @@ pub struct Api {
     pub started_at: SystemTime,
     pub processor_cores: u32,
     pub hub: Hub,
+    pub findings: Findings,
 }
 
 #[tonic::async_trait]
@@ -85,6 +87,14 @@ impl DaemonService for Api {
                 | Change::AccountDeleted(_) => Tell::Nothing,
             },
         )))
+    }
+
+    async fn list_findings(
+        &self,
+        _request: Request<api::ListFindingsRequest>,
+    ) -> Result<Response<api::ListFindingsResponse>, Status> {
+        let report = self.findings.look().await;
+        Ok(Response::new(findings::to_api(report)))
     }
 
     type WatchStream = Messages<api::WatchResponse>;

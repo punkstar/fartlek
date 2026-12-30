@@ -27,6 +27,7 @@ mod api;
 mod draining;
 mod error;
 mod files;
+mod findings;
 mod follow;
 mod given;
 mod history;
@@ -61,6 +62,7 @@ use accounts::{Accounts, Adoption};
 use adding::Adder;
 use api::Api;
 use files::Lock;
+use findings::Findings;
 use hub::Hub;
 use managed::ManagedAccounts;
 use operations::Operations;
@@ -334,6 +336,7 @@ impl Daemon {
                 simulated,
                 started_at,
                 processor_cores,
+                findings: Findings::new(accounts.users(), operations.hub().clone()),
                 hub: operations.hub().clone(),
             }))
             .add_service(AccountsServiceServer::new(accounts::Service {

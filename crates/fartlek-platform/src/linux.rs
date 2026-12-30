@@ -84,6 +84,10 @@ impl Accounts for Linux {
         not_implemented("look up users")
     }
 
+    async fn administrators(&self) -> Result<Vec<User>> {
+        not_implemented("look up users")
+    }
+
     async fn control_group(&self) -> Result<Group> {
         not_implemented("look up groups")
     }

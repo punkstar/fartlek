@@ -256,6 +256,7 @@ pub enum Call {
     Cores,
     User,
     UserById,
+    Administrators,
     ControlGroup,
     EnsureUser,
     DeleteUser,
@@ -869,6 +870,14 @@ impl Accounts for FakePlatform {
     async fn user_by_id(&self, uid: u32) -> Result<Option<User>> {
         self.make_on(Call::UserById, |machine| {
             Ok(machine.users.values().find(|user| user.uid == uid).cloned())
+        })
+        .await
+    }
+
+    async fn administrators(&self) -> Result<Vec<User>> {
+        self.make_on(Call::Administrators, |machine| {
+            let users = machine.users.values();
+            Ok(users.filter(|user| user.administrator).cloned().collect())
         })
         .await
     }

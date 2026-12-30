@@ -37,6 +37,7 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.layout.paths());
     assert_not_implemented(platform.accounts.user("ci").await);
     assert_not_implemented(platform.accounts.user_by_id(501).await);
+    assert_not_implemented(platform.accounts.administrators().await);
     assert_not_implemented(platform.accounts.control_group().await);
     let ci = ManagedUser {
         name: "_fartlek-ci".to_owned(),
@@ -111,6 +112,12 @@ async fn macos_track_acc_10_acc_11_acc_12_acc_13_users_and_their_groups_are_read
     assert_eq!(me.uid.to_string(), id("-u").trim());
     assert_eq!(me.administrator, administrator);
     assert_eq!(me.in_control_group, administrator);
+
+    let administrators = accounts.administrators().await.unwrap();
+    assert!(administrators.iter().all(|user| user.administrator));
+    assert!(administrators.contains(&root));
+    assert_eq!(administrators.contains(&me), administrator);
+    assert!(!administrators.contains(&ordinary));
 }
 
 /// GH-3: a token is never saved in a plain file on macOS, so until F-011b nothing saves one.

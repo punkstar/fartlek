@@ -352,23 +352,38 @@ pub fn check_user(
     Ok(())
 }
 
+/// More than an account's user should be allowed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Excess {
+    /// Goes on after the user's name.
+    pub who: &'static str,
+    /// What its jobs can therefore do. Completes "so …".
+    pub so: &'static str,
+}
+
+/// Which rights a user has that make an account of it useless for keeping jobs apart from the rest
+/// of the machine (ACC-11, ACC-12, ACC-43).
+pub fn excess_rights(rights: Rights) -> Option<Excess> {
+    if rights.in_control_group {
+        Some(Excess {
+            who: "who may use Fartlek's daemon",
+            so: "they can control it and every runner",
+        })
+    } else if rights.administrator || rights.root {
+        Some(Excess {
+            who: "who is an administrator",
+            so: "they can change anything on this machine",
+        })
+    } else {
+        None
+    }
+}
+
 /// The warning that goes with a list of runners whose jobs run as someone with too many
 /// rights (ACC-11). It says so too of a user who got into the control group only after it
 /// became an account (ACC-12).
 pub fn warn_of_rights(user: &str, rights: Rights, runners: &[&str]) -> Option<String> {
-    let (who, so) = if rights.in_control_group {
-        (
-            "who may use Fartlek's daemon",
-            "they can control it and every runner",
-        )
-    } else if rights.administrator || rights.root {
-        (
-            "who is an administrator",
-            "they can change anything on this machine",
-        )
-    } else {
-        return None;
-    };
+    let Excess { who, so } = excess_rights(rights)?;
     (!runners.is_empty()).then(|| {
         format!(
             "Jobs of {} run as `{user}`, {who}, so {so}. It is safer to remove these runners \

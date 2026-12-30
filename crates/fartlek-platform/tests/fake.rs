@@ -82,6 +82,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::Cores => platform.hardware.cores().map(drop),
         Call::User => platform.accounts.user("ci").await.map(drop),
         Call::UserById => platform.accounts.user_by_id(0).await.map(drop),
+        Call::Administrators => platform.accounts.administrators().await.map(drop),
         Call::ControlGroup => platform.accounts.control_group().await.map(drop),
         Call::EnsureUser => {
             let new = managed(dir, "_fartlek-new");
@@ -134,12 +135,13 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 23] = [
+const EVERY_CALL: [Call; 24] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
     Call::User,
     Call::UserById,
+    Call::Administrators,
     Call::ControlGroup,
     Call::EnsureUser,
     Call::DeleteUser,
@@ -229,6 +231,9 @@ async fn users_are_found_by_name_and_by_id() {
     assert_eq!(accounts.user("ci").await.unwrap(), Some(ci.clone()));
     assert_eq!(accounts.user_by_id(ci.uid).await.unwrap(), Some(ci));
     assert_eq!(accounts.user_by_id(501).await.unwrap(), Some(boss));
+    let names = |users: Vec<User>| users.into_iter().map(|user| user.name).collect::<Vec<_>>();
+    let administrators = accounts.administrators().await.unwrap();
+    assert_eq!(names(administrators), ["boss", "root"]);
     assert!(accounts.user("root").await.unwrap().unwrap().is_root());
     assert_ne!(fake.add_user("other").uid, fake.add_user("another").uid);
 

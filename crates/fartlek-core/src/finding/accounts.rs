@@ -1,0 +1,298 @@
+//! What weakens the separation that accounts are for (ACC-43 to ACC-46).
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use super::{About, Finding, Home, Mode, Report, Unchecked};
+use crate::account::{Account, AccountName, Rights, UserName, excess_rights};
+use crate::name::some_of;
+use crate::runner::{Runner, State};
+
+/// Others may list what is in a directory.
+const EVERYONE_CAN_READ: u32 = 0o004;
+
+/// What there is to know about accounts.
+#[derive(Clone, Debug, Default)]
+pub struct Facts<'a> {
+    pub accounts: Vec<(&'a Account, UserFound)>,
+    pub runners: Vec<&'a Runner>,
+    /// The homes of the machine's administrators, root's included. `None` if the system did not say
+    /// who they are.
+    pub administrators_homes: Option<Vec<Home>>,
+}
+
+/// What the operating system says now about an account's user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UserFound {
+    /// It did not say.
+    Unknown,
+    /// There is none. That blocks the account's runners, and is no finding (ACC-13).
+    Missing,
+    Present {
+        uid: u32,
+        rights: Rights,
+    },
+}
+
+/// Judges all of it. The findings are in the order of the rules.
+pub fn judge(facts: &Facts<'_>) -> Report {
+    let mut report = Report::default();
+    for (account, found) in &facts.accounts {
+        match found {
+            UserFound::Present { rights, .. } => {
+                let runners = facts.runners_of(account);
+                report
+                    .findings
+                    .extend(rights_of(account, *rights, &runners));
+            }
+            UserFound::Unknown => report.unchecked.push(Unchecked {
+                rules: vec!["ACC-43", "ACC-45", "ACC-46"],
+                about: vec![About::Account(account.name.clone())],
+                why: format!(
+                    "The operating system did not say who the user `{}` is.",
+                    account.user
+                ),
+            }),
+            UserFound::Missing => {}
+        }
+    }
+    match &facts.administrators_homes {
+        Some(homes) => homes.iter().for_each(|home| open_home(home, &mut report)),
+        None => report.unchecked.push(Unchecked {
+            rules: vec!["ACC-43"],
+            about: vec![],
+            why: "The operating system did not say who its administrators are.".to_owned(),
+        }),
+    }
+    let accounts = || facts.accounts.iter();
+    let shared = accounts().filter_map(|(account, _)| shared(account, &facts.runners_of(account)));
+    report.findings.extend(shared);
+    for (account, found) in accounts() {
+        if let UserFound::Present { uid, .. } = found {
+            let runners = facts.runners_of(account).into_iter();
+            let strange =
+                runners.filter_map(|runner| strange_directory(runner, &account.user, *uid));
+            report.findings.extend(strange);
+        }
+    }
+    report.findings.extend(facts.same_ids());
+    report
+}
+
+impl<'a> Facts<'a> {
+    fn runners_of(&self, account: &Account) -> Vec<&'a Runner> {
+        let runners = self.runners.iter().copied();
+        runners
+            .filter(|runner| *runner.identity().account() == account.name)
+            .collect()
+    }
+
+    /// ACC-46.
+    fn same_ids(&self) -> Vec<Finding> {
+        let mut by_id: BTreeMap<u32, Vec<&Account>> = BTreeMap::new();
+        for (account, found) in &self.accounts {
+            if let UserFound::Present { uid, .. } = found {
+                by_id.entry(*uid).or_default().push(account);
+            }
+        }
+        let same = by_id.into_iter().filter(|(_, accounts)| accounts.len() > 1);
+        same.map(|(uid, accounts)| self.same_id(uid, &accounts))
+            .collect()
+    }
+
+    fn same_id(&self, uid: u32, accounts: &[&Account]) -> Finding {
+        let names: Vec<_> = accounts.iter().map(|a| a.name.as_str()).collect();
+        // Deleting a managed account deletes its user and ends all that runs under its id, and the
+        // other account's jobs do too. So it is the one to keep, if there is another.
+        let others = accounts.iter().rev();
+        let spare = others.clone().find(|account| account.managed().is_none());
+        let spare = spare.or(others.clone().next());
+        let (next, command) = spare.map_or_else(Default::default, |spare| self.give_up(spare));
+        Finding {
+            rule: "ACC-46",
+            about: accounts
+                .iter()
+                .map(|a| About::Account(a.name.clone()))
+                .collect(),
+            what: format!(
+                "The accounts {} stand for users that have the same id, which is {uid}.",
+                some_of(&names)
+            ),
+            why: "To the operating system they are one user, so nothing keeps the runners of one \
+                  apart from those of the other."
+                .to_owned(),
+            next,
+            command,
+        }
+    }
+
+    /// How a person gets rid of an account.
+    fn give_up(&self, account: &Account) -> (String, Option<String>) {
+        let name = &account.name;
+        let remove = format!("fartlek account rm {name}");
+        let runners = self.runners_of(account);
+        if runners.is_empty() {
+            let next =
+                format!("Remove the account `{name}`, which no runner uses, with `{remove}`.");
+            return (next, Some(remove));
+        }
+        let runners: Vec<_> = runners
+            .iter()
+            .map(|runner| runner.name().as_str())
+            .collect();
+        let next = format!(
+            "Remove the runners of `{name}` with `fartlek rm {}`, and then the account with \
+             `{remove}`. Add the runners again with an account of their own, which `fartlek account \
+             create <name>` makes.",
+            runners.join(" ")
+        );
+        (next, None)
+    }
+}
+
+/// An account, and then its runners.
+fn account_and_runners(account: &AccountName, runners: &[&Runner]) -> Vec<About> {
+    let runners = runners
+        .iter()
+        .map(|runner| About::Runner(runner.name().clone()));
+    [About::Account(account.clone())]
+        .into_iter()
+        .chain(runners)
+        .collect()
+}
+
+/// ACC-43: a runner's account that may do too much.
+fn rights_of(account: &Account, rights: Rights, runners: &[&Runner]) -> Option<Finding> {
+    let excess = excess_rights(rights)?;
+    let names: Vec<_> = runners
+        .iter()
+        .map(|runner| runner.name().as_str())
+        .collect();
+    (!runners.is_empty()).then(|| Finding {
+        rule: "ACC-43",
+        about: account_and_runners(&account.name, runners),
+        what: format!(
+            "Jobs of {} run as `{}`, {}.",
+            some_of(&names),
+            account.user,
+            excess.who
+        ),
+        why: format!("So {}, and no account keeps anything from them.", excess.so),
+        next: format!(
+            "Remove these runners with `fartlek rm {}`, and add them again with another account. \
+             `fartlek account create <name>` makes one.",
+            names.join(" ")
+        ),
+        command: None,
+    })
+}
+
+/// ACC-43: an administrator's home that every user can read.
+fn open_home(home: &Home, report: &mut Report) {
+    let Home { user, path, mode } = home;
+    let about = vec![About::User(user.clone())];
+    match mode {
+        Mode::Is(mode) if mode & EVERYONE_CAN_READ != 0 => {
+            let command = format!("chmod o-rwx {}", quoted(path));
+            report.findings.push(Finding {
+                rule: "ACC-43",
+                about,
+                what: format!(
+                    "Every user of this machine can read the home of `{user}`, who is an \
+                     administrator. It is {path:?}."
+                ),
+                why: "So can every job, whichever account it runs as.".to_owned(),
+                next: format!("As `{user}`, run `{command}`, which closes it to everybody else."),
+                command: Some(command),
+            });
+        }
+        Mode::Is(_) | Mode::Absent => {}
+        Mode::Unknown(why) => report.unchecked.push(Unchecked {
+            rules: vec!["ACC-43"],
+            about,
+            why: format!("Nobody knows who can read the home of `{user}`, because {why}."),
+        }),
+    }
+}
+
+/// A path as a shell takes it for one word.
+fn quoted(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+    match path.chars().all(plain) {
+        true => path.into_owned(),
+        false => format!("'{}'", path.replace('\'', r"'\''")),
+    }
+}
+
+/// ACC-44: runners for different targets that share an account.
+fn shared(account: &Account, runners: &[&Runner]) -> Option<Finding> {
+    let mut targets: Vec<String> = vec![];
+    for runner in runners {
+        let target = runner.identity().target().to_string();
+        if !targets.iter().any(|known| same_target(known, &target)) {
+            targets.push(target);
+        }
+    }
+    (targets.len() > 1).then(|| Finding {
+        rule: "ACC-44",
+        about: account_and_runners(&account.name, runners),
+        what: format!(
+            "The account `{}` is shared by runners for {} targets: {}.",
+            account.name,
+            targets.len(),
+            some_of(&targets.iter().map(String::as_str).collect::<Vec<_>>())
+        ),
+        why: "Runners that share an account are not kept apart at all. A job for one target can \
+              read and change what belongs to the runners of the others, and can get hold of the \
+              token that one of them is registered with."
+            .to_owned(),
+        next:
+            "Give each target an account of its own. `fartlek account create <name>` makes one. To \
+               move a runner there, remove it with `fartlek rm <name>`, then run `fartlek add \
+               <target> --account <account>`."
+                .to_owned(),
+        command: None,
+    })
+}
+
+/// GitHub does not tell capital letters apart. A repository's name has a `/` and an organisation's
+/// has none, so the two are never the same.
+fn same_target(one: &str, other: &str) -> bool {
+    one.eq_ignore_ascii_case(other)
+}
+
+/// ACC-45: a runner whose directory was given to somebody else than who runs it now.
+fn strange_directory(runner: &Runner, user: &UserName, uid: u32) -> Option<Finding> {
+    // Its directory is being made or deleted.
+    if let State::Installing | State::Registering | State::Removing = runner.state() {
+        return None;
+    }
+    let given_to = runner.uid.filter(|given_to| *given_to != uid)?;
+    let name = runner.name();
+    let command = format!("fartlek repair {name}");
+    // Only a runner that has failed can be repaired, and this one is bound to fail.
+    let when = match runner.state() {
+        State::Failed { .. } => "",
+        _ => " That works once the runner has failed, which it does soon after it is started.",
+    };
+    Some(Finding {
+        rule: "ACC-45",
+        about: vec![
+            About::Runner(name.clone()),
+            About::Account(runner.identity().account().clone()),
+        ],
+        what: format!(
+            "The directory of the runner `{name}` belongs to the user id {given_to}, and its jobs \
+             run as `{user}`, whose id is {uid}."
+        ),
+        why: "The runner cannot enter its own directory, so it keeps dying. This happens when a \
+              user is deleted and made again."
+            .to_owned(),
+        next: format!("Run `{command}`, which makes the directory anew.{when}"),
+        command: Some(command),
+    })
+}
+
+#[cfg(test)]
+mod tests;

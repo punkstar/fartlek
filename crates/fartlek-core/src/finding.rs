@@ -1,0 +1,77 @@
+//! What is wrong with a machine, as `fartlek doctor` tells it (CLI-53).
+//!
+//! The daemon gathers facts, and the functions here judge them. Each part of Fartlek has its own: the
+//! ones about accounts are in [`accounts`]. What a rule needs and nobody could find out is no reason
+//! to say that all is well, so it is reported too, as [`Unchecked`].
+
+use std::path::PathBuf;
+
+use crate::account::AccountName;
+use crate::runner::RunnerName;
+
+pub mod accounts;
+
+/// Something that needs a person's attention. Nothing about it is stored: it is there for as long as
+/// the machine is like this.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    /// The rule that it comes from, such as `ACC-44`.
+    pub rule: &'static str,
+    /// What it is about, the most important first.
+    pub about: Vec<About>,
+    /// What is wrong, in one sentence.
+    pub what: String,
+    /// Why that matters. Whole sentences.
+    pub why: String,
+    /// What to do. Whole sentences, which name every command that is needed (CLI-10).
+    pub next: String,
+    /// The command alone, if it is one command and nothing has to be filled in.
+    pub command: Option<String>,
+}
+
+/// One thing that a finding is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum About {
+    Account(AccountName),
+    Runner(RunnerName),
+    /// A user of the operating system, by the system's name. It need not be an account's.
+    User(String),
+}
+
+/// Something that could not be found out. Until it is, that there is no finding means nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unchecked {
+    /// The rules that could not be checked.
+    pub rules: Vec<&'static str>,
+    /// What they could not be checked for. Empty if that is the whole machine.
+    pub about: Vec<About>,
+    /// One whole sentence.
+    pub why: String,
+}
+
+/// What came of looking at a machine, or at a part of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub findings: Vec<Finding>,
+    pub unchecked: Vec<Unchecked>,
+}
+
+/// Who may do what with a directory, as far as it could be found out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The permission bits.
+    Is(u32),
+    /// There is no such directory.
+    Absent,
+    /// Why nobody knows, to complete "because …".
+    Unknown(String),
+}
+
+/// A user's home.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    /// The system's name for the user.
+    pub user: String,
+    pub path: PathBuf,
+    pub mode: Mode,
+}

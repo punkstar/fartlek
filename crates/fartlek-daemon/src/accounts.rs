@@ -65,6 +65,11 @@ impl Accounts {
         }
     }
 
+    /// The operating system's users.
+    pub fn users(&self) -> Arc<dyn fartlek_platform::Accounts> {
+        self.users.clone()
+    }
+
     /// Records an existing user as an account, if it may be one (ACC-26).
     pub async fn adopt(&self, adoption: Adoption) -> Result<KnownAccount, Problem> {
         let Adoption {
