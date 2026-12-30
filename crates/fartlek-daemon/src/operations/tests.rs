@@ -73,9 +73,9 @@ async fn finished(operations: &Operations, id: u64) -> Operation {
     let now = subscription.operations.iter().find(|now| now.id == id);
     let mut now = now.unwrap().clone();
     while !now.state.is_finished() {
-        let Change::Operation(changed) = subscription.changes.recv().await.unwrap();
-        if changed.id == id {
-            now = changed;
+        match subscription.changes.recv().await.unwrap() {
+            Change::Operation(changed) if changed.id == id => now = changed,
+            _ => {}
         }
     }
     Operation::clone(&now)
@@ -165,4 +165,42 @@ async fn once_the_daemon_is_stopping_nothing_starts() {
     let go = Arc::new(Semaphore::new(1));
     let refused = operations.start(work("", &go), None, nick()).await;
     assert!(matches!(refused, Err(Problem::Stopping)), "{refused:?}");
+}
+
+#[tokio::test]
+async fn dmn_44_an_operation_is_gone_7_days_after_it_finished() {
+    let dir = TempDir::new().unwrap();
+    let operations = open(&dir, &kinds()).await;
+    let go = Arc::new(Semaphore::new(1));
+    let id = operations.start(work("", &go), None, nick()).await;
+    let id = id.unwrap();
+    let finished_at = finished(&operations, id).await.finished_at.unwrap();
+    let kept = |operations: &Operations| operations.hub().subscribe().operations.len();
+    let second = Duration::from_secs(1);
+
+    // While the daemon runs, its clients are told.
+    let mut subscription = operations.hub().subscribe();
+    operations.delete_old(finished_at + KEPT_FOR - second).await;
+    assert_eq!(kept(&operations), 1);
+    operations.delete_old(finished_at + KEPT_FOR + second).await;
+    assert_eq!(kept(&operations), 0);
+    let change = subscription.changes.recv().await.unwrap();
+    assert!(matches!(change, Change::OperationDeleted(deleted) if deleted == id));
+
+    // One that got old while no daemon ran is not there when the next one starts.
+    let mut old = finished_operation(finished_at - KEPT_FOR - second);
+    old.id = id + 1;
+    operations.0.store.save_operation(&old).await.unwrap();
+    operations.stop().await;
+    drop(operations);
+    let operations = open(&dir, &kinds()).await;
+    assert_eq!(kept(&operations), 0);
+    operations.stop().await;
+}
+
+fn finished_operation(at: SystemTime) -> Operation {
+    let plan = work("", &Arc::new(Semaphore::new(1))).plan();
+    let mut operation = Operation::start(1, plan, nick(), at);
+    operation.step_done(at);
+    operation
 }

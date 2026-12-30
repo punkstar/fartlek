@@ -2,13 +2,19 @@
 
 use std::fs::{self, Permissions};
 use std::io;
+use std::os::fd::AsFd;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt, lchown};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{UnixListener, UnixStream};
 use tokio_stream::wrappers::UnixListenerStream;
 use tokio_stream::{Stream, StreamExt};
+use tonic::transport::server::Connected;
 
 use crate::Error;
 
@@ -87,14 +93,88 @@ async fn remove_stale(path: &Path) -> Result<(), Error> {
 }
 
 /// The connections made to the socket, for as long as the daemon asks for them.
-pub fn connections(listener: UnixListener) -> impl Stream<Item = io::Result<UnixStream>> {
+pub fn connections(listener: UnixListener) -> impl Stream<Item = io::Result<Connection>> {
     UnixListenerStream::new(listener).then(|connection| async {
         if let Err(error) = &connection {
             tracing::warn!(%error, "Could not accept a connection. Trying again.");
             tokio::time::sleep(ACCEPT_AGAIN_AFTER).await;
         }
-        connection
+        connection.map(Connection)
     })
+}
+
+/// One client's connection. It is a `UnixStream` that the daemon can also close from outside.
+pub struct Connection(pub UnixStream);
+
+/// The other end of a connection. Every request that comes through it carries one.
+#[derive(Clone)]
+pub struct Peer {
+    /// Read from the socket when the connection was made. `None` if that failed.
+    pub uid: Option<u32>,
+    /// The same socket. `None` if the process has too many files open.
+    socket: Option<Arc<std::os::unix::net::UnixStream>>,
+}
+
+impl Peer {
+    /// Closes the connection, whatever is still under way in it.
+    pub fn hang_up(&self) {
+        if let Some(socket) = &self.socket {
+            // It fails only if the connection is closed already.
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+impl Connected for Connection {
+    type ConnectInfo = Peer;
+
+    fn connect_info(&self) -> Peer {
+        let socket = self.0.as_fd().try_clone_to_owned();
+        Peer {
+            uid: self.0.peer_cred().ok().map(|peer| peer.uid()),
+            socket: socket.ok().map(|socket| Arc::new(socket.into())),
+        }
+    }
+}
+
+impl AsyncRead for Connection {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_read(cx, buffer)
+    }
+}
+
+impl AsyncWrite for Connection {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write(cx, bytes)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        parts: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write_vectored(cx, parts)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.0.is_write_vectored()
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_shutdown(cx)
+    }
 }
 
 #[cfg(test)]

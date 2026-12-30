@@ -7,8 +7,9 @@ use std::task::{Context, Poll};
 
 use fartlek_platform::Accounts;
 use tonic::Status;
-use tonic::transport::server::UdsConnectInfo;
 use tower::{Layer, Service};
+
+use crate::socket::Peer;
 
 /// The person or program that made a call. Every call that is served carries one, in its
 /// request's extensions.
@@ -102,11 +103,7 @@ where
         let clone = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, clone);
         let gate = self.gate.clone();
-        let uid = request
-            .extensions()
-            .get::<UdsConnectInfo>()
-            .and_then(|connection| connection.peer_cred)
-            .map(|peer| peer.uid());
+        let uid = request.extensions().get::<Peer>().and_then(|peer| peer.uid);
         Box::pin(async move {
             match gate.admit(uid).await {
                 Some(caller) => {
@@ -123,6 +120,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::socket::Connection;
     use fartlek_platform::fake::{Call, FakePlatform};
     use std::convert::Infallible;
     use tokio::net::UnixStream;
@@ -187,7 +185,7 @@ mod tests {
     }
 
     /// What a handler sees: the caller's name, or `None` if it was never reached.
-    async fn call_through(gate: Gate, peer: Option<&UnixStream>) -> (http::HeaderMap, Vec<Caller>) {
+    async fn call_through(gate: Gate, peer: Option<UnixStream>) -> (http::HeaderMap, Vec<Caller>) {
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let handler = {
             let seen = seen.clone();
@@ -201,7 +199,9 @@ mod tests {
         // A caller can send any header it likes. None of them says who it is.
         request.headers_mut().insert("uid", 0.into());
         if let Some(peer) = peer {
-            request.extensions_mut().insert(peer.connect_info());
+            request
+                .extensions_mut()
+                .insert(Connection(peer).connect_info());
         }
         let response = gate.layer(handler).call(request).await.unwrap();
         let seen = seen.lock().unwrap().clone();
@@ -214,7 +214,7 @@ mod tests {
         fake.add_person_running_this();
         let (client, _server) = UnixStream::pair().unwrap();
 
-        let (_, seen) = call_through(gate, Some(&client)).await;
+        let (_, seen) = call_through(gate, Some(client)).await;
 
         let me = fartlek_platform::ProcessIds::current().uid;
         let expected = fake.platform().accounts.user_by_id(me).await.unwrap();

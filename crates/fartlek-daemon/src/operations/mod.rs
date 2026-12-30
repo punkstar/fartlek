@@ -27,6 +27,9 @@ use crate::problem::Problem;
 /// How long the daemon waits before it tries again to store a record: at first, and at most.
 const STORE_AGAIN_AFTER: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(30));
 
+/// How often the daemon looks for operations that were kept long enough.
+const DELETE_EVERY: Duration = Duration::from_secs(60 * 60);
+
 /// Every operation of this daemon. Clones are the same ones.
 #[derive(Clone)]
 pub struct Operations(Arc<Inner>);
@@ -99,7 +102,27 @@ impl Operations {
         for job in jobs {
             tokio::spawn(this.clone().carry_out(job, alive.clone()));
         }
+        tokio::spawn(this.clone().keep_deleting(alive));
         Ok(this)
+    }
+
+    /// Deletes what finished more than 7 days ago (DMN-44), for as long as the daemon runs.
+    async fn keep_deleting(self, _alive: mpsc::Sender<()>) {
+        let wait = || self.unless_stopping(tokio::time::sleep(DELETE_EVERY));
+        while wait().await.is_some() {
+            self.delete_old(SystemTime::now()).await;
+        }
+    }
+
+    async fn delete_old(&self, now: SystemTime) {
+        let store = &self.0.store;
+        match store
+            .delete_operations_finished_before(now - KEPT_FOR)
+            .await
+        {
+            Ok(deleted) => self.0.hub.delete(&deleted),
+            Err(error) => tracing::error!("{error} Trying again in an hour."),
+        }
     }
 
     pub fn hub(&self) -> &Hub {

@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::{
     Error, GetInfoRequest, Operation, OperationState, Reason, Secret, StepState,
-    WatchOperationRequest, WatchOperationResponse,
+    WatchOperationRequest, WatchOperationResponse, WatchRequest, WatchResponse,
+    watch_response::Event,
 };
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
 use fartlek_api::simulation::v1::{Hold, Moment, StartPretendOperationRequest};
@@ -81,6 +82,12 @@ impl Daemon {
             .into_inner()
     }
 
+    async fn watch_all(&self) -> Streaming<WatchResponse> {
+        let mut client = DaemonServiceClient::new(self.channel.clone());
+        let stream = client.watch(WatchRequest {}).await;
+        stream.expect("a stream").into_inner()
+    }
+
     /// Every answer about an operation, to its end.
     async fn follow(&self, id: u64) -> Vec<Operation> {
         let mut stream = self.watch(id).await;
@@ -145,6 +152,12 @@ async fn held(dir: &TempDir, name: &str) {
 
 fn reason(status: &Status) -> Reason {
     Error::from_status(status).expect("a reason").reason()
+}
+
+async fn next_event(stream: &mut Streaming<WatchResponse>) -> Event {
+    let answer = tokio::time::timeout(Duration::from_secs(20), stream.message()).await;
+    let answer = answer.expect("nothing came").expect("no error");
+    answer.expect("more").event.expect("one that is known")
 }
 
 /// Kills the daemon while an operation holds, starts another and returns how it ended.
@@ -474,4 +487,100 @@ async fn a_daemon_that_stops_ends_what_is_watched_and_the_next_one_goes_on() {
     );
     let result = Daemon::start(&dir).await.result(id).await;
     assert_eq!(result.state(), OperationState::Succeeded);
+}
+
+#[tokio::test]
+async fn dmn_50_watching_gives_how_things_are_and_then_every_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(&dir).await;
+    let finished = daemon.pretend(pretend("a")).await.unwrap();
+    let finished = daemon.result(finished).await;
+    let request = StartPretendOperationRequest {
+        hold: hold("register", Moment::Before),
+        ..pretend("b")
+    };
+    let holding = daemon.pretend(request).await.unwrap();
+    held(&dir, "b").await;
+
+    let mut stream = daemon.watch_all().await;
+
+    assert_eq!(next_event(&mut stream).await, Event::Operation(finished));
+    let Event::Operation(now) = next_event(&mut stream).await else {
+        panic!("the operation in progress is missing");
+    };
+    assert_eq!((now.id, now.state()), (holding, OperationState::Running));
+    let complete = next_event(&mut stream).await;
+    assert!(matches!(complete, Event::SnapshotComplete(_)));
+
+    let new = daemon.pretend(pretend("c")).await.unwrap();
+    let expected = daemon.follow(new).await.pop().unwrap();
+    let mut changes = 0;
+    loop {
+        let Event::Operation(now) = next_event(&mut stream).await else {
+            panic!("only operations change here");
+        };
+        assert_eq!(now.id, new);
+        changes += 1;
+        if now.state() != OperationState::Running {
+            assert_eq!(now, expected);
+            break;
+        }
+    }
+    assert_eq!(changes, 5, "one for its start and one for each step");
+}
+
+/// A client that asks to watch and then does not read. It stays connected: only the stream
+/// is not read.
+#[tokio::test]
+async fn dmn_51_a_client_that_stops_reading_is_disconnected_and_nobody_else_notices() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(&dir).await;
+    let socket = dir.path().join("daemon.sock");
+    let slow = tonic::transport::Endpoint::from_shared(format!("unix://{}", socket.display()))
+        .unwrap()
+        // Little fits on the way, so that it falls behind sooner.
+        .initial_stream_window_size(1024)
+        .connect()
+        .await
+        .unwrap();
+    let mut slow = DaemonServiceClient::new(slow);
+    let mut unread = slow.watch(WatchRequest {}).await.unwrap().into_inner();
+    let mut quick = daemon.watch_all().await;
+    let log = || fs::read_to_string(dir.path().join("log")).unwrap();
+
+    let given_up = Instant::now() + Duration::from_secs(90);
+    let mut last = 0;
+    while !log().contains("Disconnected a client that stopped reading.") {
+        assert!(Instant::now() < given_up, "it is still connected");
+        let asked = Instant::now();
+        for name in ["a", "b", "c", "d"] {
+            last = daemon.pretend(pretend(name)).await.unwrap();
+        }
+        assert!(asked.elapsed() < Duration::from_secs(5), "it held us up");
+        // The one that reads sees everything.
+        let mut ended = 0;
+        while ended < 4 {
+            if let Event::Operation(now) = next_event(&mut quick).await
+                && now.state() == OperationState::Succeeded
+            {
+                ended += 1;
+            }
+        }
+    }
+
+    // What was on its way still arrives, and then the connection is gone.
+    let end = loop {
+        match unread.message().await {
+            Ok(message) => assert!(message.is_some(), "it ended as if all were well"),
+            Err(end) => break end,
+        }
+    };
+    assert_ne!(end.code(), Code::Ok);
+    // It can connect again and gets how things are now.
+    let mut again = slow.watch(WatchRequest {}).await.unwrap().into_inner();
+    let mut newest = 0;
+    while let Event::Operation(now) = next_event(&mut again).await {
+        newest = now.id;
+    }
+    assert_eq!(newest, last);
 }
