@@ -10,7 +10,7 @@ use fartlek_api::runners::v1::{
 };
 use fartlek_core::finding::accounts::warn_of_sharing;
 use fartlek_core::runner::{self, RunnerName, Settings, default_name};
-use fartlek_core::{Repository, Target, looks_like_token};
+use fartlek_core::{Target, looks_like_token};
 
 use crate::accounts;
 use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
@@ -81,7 +81,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     // Everything that can be wrong with the command line comes first. GitHub is asked for a token
     // only when it will be used (GH-23).
     let target = Target::parse(&args.target).map_err(|invalid| Failure::invalid(&what, invalid))?;
-    let Target::Repository(repository) = target else {
+    if let Target::Organisation(_) = target {
         return Err(Failure {
             exit: Exit::CommandFailed,
             what,
@@ -92,7 +92,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             ),
             next: "Name one of its repositories, as `owner/name`.".to_owned(),
         });
-    };
+    }
     let settings = settings(&what, args)?;
     let name = args.name.as_deref().map(RunnerName::parse).transpose();
     let name = name.map_err(|invalid| Failure::invalid(&what, invalid))?;
@@ -112,16 +112,15 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
 
     let connection = github::connect(output, Some(&client), &what).await?;
     let failed = |error| connection.failure(&what, &error);
-    let checked = connection.github.check(&repository).await;
+    let checked = connection.github.check(&target).await;
     // From here on it is the one that GitHub named, which may be another.
-    let repository = checked.map_err(failed)?;
+    let target = checked.map_err(failed)?;
     let name = match name {
         Some(name) => name,
         None => {
             if !args.replace {
-                taken.extend(names_on_github(&connection, &what, &repository).await?);
+                taken.extend(names_on_github(&connection, &what, &target).await?);
             }
-            let target = Target::Repository(repository.clone());
             default_name(&target, taken.iter().map(String::as_str))
         }
     };
@@ -129,23 +128,23 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let sharing: Vec<_> = sharing
         .map(|runner| (&*runner.name, &*runner.target))
         .collect();
-    if let Some(warning) = warn_of_sharing(&account, &repository.to_string(), &sharing) {
+    if let Some(warning) = warn_of_sharing(&account, &target.to_string(), &sharing) {
         output.warn(&warning);
     }
     // Somebody loses the runner whose name is taken over, so that is asked about (CLI-20).
     if args.replace || args.dry_run.dry_run {
-        let on_github = names_on_github(&connection, &what, &repository).await?;
+        let on_github = names_on_github(&connection, &what, &target).await?;
         let mut on_github = on_github.iter();
         let taken = on_github.any(|taken| taken.eq_ignore_ascii_case(name.as_str()));
         if taken && !args.replace {
             return Err(Failure {
                 exit: Exit::CommandFailed,
                 what,
-                why: format!("GitHub already has a runner called `{name}` for {repository}"),
+                why: format!("GitHub already has a runner called `{name}` for {target}"),
                 next: "Choose another name, or take this one over with `--replace`.".to_owned(),
             });
         }
-        let changes = [change(name.as_str(), &repository, taken, !args.stopped)];
+        let changes = [change(name.as_str(), &target, taken, !args.stopped)];
         if args.dry_run.dry_run {
             return show_changes(output, &args.result, &changes);
         }
@@ -153,14 +152,14 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             confirm_changes(output, &args.ask, &what, &changes)?;
         }
     }
-    let token = connection.github.registration_token(&repository).await;
+    let token = connection.github.registration_token(&target).await;
     let token = token.map_err(failed)?;
     let request = CreateRunnerRequest {
         identity: Some(RunnerIdentity {
             name: name.to_string(),
             target: Some(ApiTarget {
-                host: repository.host().name().to_owned(),
-                kind: Some(Kind::Repository(repository.to_string())),
+                host: target.host().name().to_owned(),
+                kind: Some(Kind::Repository(target.to_string())),
             }),
             account,
             ..Default::default()
@@ -181,14 +180,14 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
 }
 
 /// What there is to agree to.
-fn change(name: &str, repository: &Repository, taken: bool, start: bool) -> Change {
+fn change(name: &str, target: &Target, taken: bool, start: bool) -> Change {
     let mut steps = vec!["install GitHub's runner on this machine".to_owned()];
     steps.push(match taken {
         true => format!(
-            "register it with {repository}, in place of the runner that GitHub has by this name, \
+            "register it with {target}, in place of the runner that GitHub has by this name, \
              which stops working"
         ),
-        false => format!("register it with {repository}"),
+        false => format!("register it with {target}"),
     });
     if start {
         steps.push("start it".to_owned());
@@ -272,13 +271,13 @@ async fn account(
     }
 }
 
-/// The names that runners of this repository have on other machines, or had here.
+/// The names that runners of this target have on other machines, or had here.
 async fn names_on_github(
     connection: &Connection,
     what: &str,
-    repository: &Repository,
+    target: &Target,
 ) -> Result<Vec<String>, Failure> {
-    let runners = connection.github.runners(repository).await;
+    let runners = connection.github.runners(target).await;
     let runners = runners.map_err(|error| connection.failure(what, &error))?;
     Ok(runners.into_iter().map(|runner| runner.name).collect())
 }

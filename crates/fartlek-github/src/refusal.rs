@@ -1,9 +1,9 @@
-//! Reading GitHub's refusals (GH-30, GH-32 to GH-34). GitHub says little in the answer itself
+//! Reading GitHub's refusals (GH-30 to GH-34). GitHub says little in the answer itself
 //! and more in its headers.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use fartlek_core::{Repository, Secret};
+use fartlek_core::{Secret, Target};
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
@@ -24,7 +24,7 @@ const LONGEST_SAID: usize = 200;
 /// What a call was about.
 #[derive(Clone, Debug, Default)]
 pub struct About {
-    pub target: Option<Repository>,
+    pub target: Option<Target>,
     pub runner: Option<u64>,
 }
 
@@ -60,10 +60,11 @@ pub fn read(
             let runner = about.runner;
             return Error::NotFound { target, runner };
         }
-        Some(target) if forbidden && lacks_repo_scope(headers) => {
-            return Error::LacksRepoScope { target };
+        Some(target) if forbidden && lacks_scope(headers, &target) => {
+            return Error::LacksScope { target };
         }
-        Some(target) if forbidden && says("admin rights") => {
+        // The second is what it says of an organisation.
+        Some(target) if forbidden && (says("admin rights") || says("org admin")) => {
             return Error::NotAdministrator { target };
         }
         _ => {}
@@ -108,11 +109,19 @@ fn single_sign_on(headers: &HeaderMap) -> Option<Option<String>> {
     Some(link.map(String::from))
 }
 
-fn lacks_repo_scope(headers: &HeaderMap) -> bool {
+fn lacks_scope(headers: &HeaderMap, target: &Target) -> bool {
     text(headers, TOKEN_SCOPES).is_some_and(|scopes| {
         let mut scopes = scopes.split(',').map(str::trim);
-        !scopes.any(|scope| scope == "repo")
+        !scopes.any(|scope| scope == needed_scope(target))
     })
+}
+
+/// The scope that a classic token needs to manage the runners of a target.
+pub const fn needed_scope(target: &Target) -> &'static str {
+    match target {
+        Target::Repository(_) => "repo",
+        Target::Organisation(_) => "admin:org",
+    }
 }
 
 /// The permissions that the call accepts, as GitHub's settings show them. If GitHub offers a
@@ -121,16 +130,22 @@ fn permissions(headers: &HeaderMap, about: &About) -> Vec<String> {
     let accepted = text(headers, ACCEPTED_PERMISSIONS).unwrap_or_default();
     let choice = accepted.split(';').next().unwrap_or_default();
     let named: Vec<_> = choice.split(',').filter_map(permission).collect();
-    if named.is_empty() && about.target.is_some() {
-        // Every call about a repository's runners needs this one.
-        return permission("administration=write").into_iter().collect();
+    if !named.is_empty() {
+        return named;
     }
-    named
+    // Every call about the runners of one needs this.
+    let needed = about.target.as_ref().and_then(|target| match target {
+        Target::Repository(_) => permission("administration=write"),
+        Target::Organisation(_) => permission("organization_self_hosted_runners=write"),
+    });
+    needed.into_iter().collect()
 }
 
 /// Turns `administration=write` into `“Administration” (read and write)`.
 fn permission(accepted: &str) -> Option<String> {
     let (name, level) = accepted.trim().split_once('=')?;
+    // The settings show those of organisations in a list of their own.
+    let name = name.strip_prefix("organization_").unwrap_or(name);
     let words = name.replace('_', " ");
     let mut letters = words.chars();
     let first = letters.next()?.to_ascii_uppercase();
@@ -140,11 +155,12 @@ fn permission(accepted: &str) -> Option<String> {
     // Listing runners needs only to read, but nobody lists them without managing them too. A
     // person told to allow reading would be back here at the next call.
     let level = match (name, level) {
-        ("administration", _) | (_, "write") => "read and write",
+        ("administration" | "self_hosted_runners", _) | (_, "write") => "read and write",
         (_, "read") => "read-only",
         _ => return None,
     };
-    Some(format!("“{first}{}” ({level})", letters.as_str()))
+    let rest = letters.as_str().replace("elf hosted", "elf-hosted");
+    Some(format!("“{first}{rest}” ({level})"))
 }
 
 /// GitHub's own words, on one line and without the token.
@@ -186,8 +202,12 @@ mod tests {
     }
 
     fn forbidden(pairs: &[(&'static str, &str)], message: &str) -> Error {
+        forbidden_at("acme/app", pairs, message)
+    }
+
+    fn forbidden_at(target: &str, pairs: &[(&'static str, &str)], message: &str) -> Error {
         let about = About {
-            target: Some(Repository::parse("acme/app").unwrap()),
+            target: Some(Target::parse(target).unwrap()),
             runner: None,
         };
         let body = serde_json::json!({ "message": message }).to_string();
@@ -222,6 +242,34 @@ mod tests {
         for nonsense in ["", "=", "administration", "A[=read", "x=admin"] {
             assert_eq!(missing(nonsense), [administration], "{nonsense:?}");
         }
+    }
+
+    #[test]
+    fn gh_31_an_organisation_has_a_permission_and_a_scope_of_its_own() {
+        let runners = "“Self-hosted runners” (read and write)";
+        for accepted in [
+            "organization_self_hosted_runners=read",
+            "organization_self_hosted_runners=write",
+            "",
+        ] {
+            let pairs = [(ACCEPTED_PERMISSIONS, accepted)];
+            let words = "Resource not accessible by personal access token";
+            let Error::LacksPermission { permissions, .. } = forbidden_at("acme", &pairs, words)
+            else {
+                panic!("{accepted:?}");
+            };
+            assert_eq!(permissions, [runners], "{accepted:?}");
+        }
+        let words = "You must be an org admin.";
+        let target = Target::parse("acme").unwrap();
+        for scopes in ["", "repo, read:org, gist"] {
+            let refused = forbidden_at("acme", &[(TOKEN_SCOPES, scopes)], words);
+            let target = target.clone();
+            assert_eq!(refused, Error::LacksScope { target }, "{scopes:?}");
+        }
+        // Somebody whose token could do it, and who is no owner.
+        let refused = forbidden_at("acme", &[(TOKEN_SCOPES, "repo, admin:org")], words);
+        assert_eq!(refused, Error::NotAdministrator { target });
     }
 
     #[test]

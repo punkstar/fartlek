@@ -2,9 +2,9 @@
 
 use std::time::{Duration, Instant};
 
-use fartlek_core::Repository;
 use fartlek_core::package::{MachineKind, RunnerVersion};
 use fartlek_core::runner::{Mark, RunnerName};
+use fartlek_core::{Repository, Target};
 use fartlek_github::fake::{
     Call, FakeGitHub, Fault, NotRegistered, PRETEND_LOGIN, PRETEND_REPOSITORIES, PRETEND_TOKEN,
     PRETEND_VERSION,
@@ -63,8 +63,17 @@ fn repository(name: &str) -> Repository {
     Repository::parse(name).expect("a repository")
 }
 
-fn app() -> Repository {
-    repository("pretend-person/app")
+fn target(name: &str) -> Target {
+    Target::parse(name).expect("a target")
+}
+
+fn app() -> Target {
+    target("pretend-person/app")
+}
+
+/// An organisation that the pretend person owns.
+fn org() -> Target {
+    target("pretend-org")
 }
 
 fn mini() -> RunnerName {
@@ -136,13 +145,20 @@ mod fake {
     #[tokio::test]
     async fn gh_40_a_runner_registers_with_a_token_for_its_repository() {
         let fake = FakeGitHub::default();
-        let [app, website] = ["pretend-person/app", "pretend-org/website"]
-            .map(|name| Repository::parse(name).unwrap());
+        let [app, website, org] =
+            ["pretend-person/app", "pretend-org/website", "pretend-org"].map(target);
         let token = fake.make_registration_token(&app);
         let register =
             async |to, token: &str, replace| fake.register(to, token, "app", &[], replace).await;
 
-        for (to, token) in [(&website, &*token), (&app, "made-up")] {
+        // An organisation's repository is something else than the organisation.
+        let its_owner_s = fake.make_registration_token(&org);
+        for (to, token) in [
+            (&website, &*token),
+            (&app, "made-up"),
+            (&website, &its_owner_s),
+            (&org, &token),
+        ] {
             let refused = register(to, token, false).await;
             assert_eq!(refused, Err(NotRegistered::Refused(404)));
         }
@@ -155,6 +171,8 @@ mod fake {
         assert_eq!(broken, Err(NotRegistered::Refused(503)));
         assert_eq!(fake.runner_names(&app), ["app"]);
         assert!(fake.runner_names(&website).is_empty());
+        assert!(register(&org, &its_owner_s, false).await.is_ok());
+        assert_eq!(fake.runner_names(&org), ["app"]);
     }
 
     #[tokio::test]
@@ -187,12 +205,13 @@ mod calls {
     #[tokio::test]
     async fn gh_11_a_target_that_can_be_managed_is_given_back_in_github_s_spelling() {
         let Served { fake, github, .. } = &served();
-        let typed = repository("Pretend-Person/APP");
+        let typed = target("Pretend-Person/APP");
         assert_eq!(github.check(&typed).await, Ok(app()));
+        assert_eq!(github.check(&target("Pretend-ORG")).await, Ok(org()));
 
         let new = repository("pretend-org/app");
-        fake.rename_repository(&app(), new.clone());
-        assert_eq!(github.check(&app()).await, Ok(new));
+        fake.rename_repository(&repository("pretend-person/app"), new.clone());
+        assert_eq!(github.check(&app()).await, Ok(new.into()));
         // A runner registered under the old name can still be removed.
         assert!(
             github
@@ -205,35 +224,48 @@ mod calls {
     #[tokio::test]
     async fn gh_11_a_target_that_cannot_be_managed_is_refused_before_anything_is_asked_for() {
         let served = served();
-        let library = repository("someone-else/library");
-        let target = library.clone();
-        let refused = served.github.check(&library).await;
-        assert_eq!(refused, Err(Error::NotAdministrator { target }));
-
+        for name in ["someone-else/library", "other-org"] {
+            let refused = served.github.check(&target(name)).await;
+            let target = target(name);
+            assert_eq!(refused, Err(Error::NotAdministrator { target }));
+        }
         // The person may, but the token may not.
-        served.fake.fault_next(Call::Runners, Fault::Refuse);
-        let refused = served.github.check(&app()).await;
-        assert!(matches!(refused, Err(Error::LacksPermission { .. })));
+        for (target, runners) in [(app(), Call::Runners), (org(), Call::OrganisationRunners)] {
+            for fault in [Fault::Refuse, Fault::LackScope] {
+                served.fake.fault_next(runners, fault);
+                let refused = served.github.check(&target).await.unwrap_err();
+                let lacks = match fault {
+                    Fault::Refuse => matches!(refused, Error::LacksPermission { .. }),
+                    _ => matches!(refused, Error::LacksScope { .. }),
+                };
+                assert!(lacks, "{refused:?}");
+            }
+        }
+        // GitHub showed the organisation, and then says that there is nothing.
+        served
+            .fake
+            .fault_next(Call::OrganisationRunners, Fault::Hide);
+        let refused = served.github.check(&org()).await;
+        assert_eq!(refused, Err(Error::NotAdministrator { target: org() }));
 
-        let asked = served.fake.asked();
-        assert!(
-            asked
-                .iter()
-                .all(|asked| asked.call != Call::RegistrationToken)
-        );
+        let asked = served.fake.asked().into_iter();
+        let mut asked = asked.map(|asked| asked.call.name());
+        assert!(!asked.any(|call| call.contains("token")));
     }
 
     #[tokio::test]
     async fn gh_20_every_call_says_which_api_and_which_program() {
         let served = served();
         let github = &served.github;
-        let runner = served.fake.add_runner(&app(), "mini", &[]).unwrap();
         github.who_am_i().await.unwrap();
         github.repositories().await.unwrap();
-        github.check(&app()).await.unwrap();
-        github.registration_token(&app()).await.unwrap();
-        github.set_labels(&app(), runner, &[]).await.unwrap();
-        github.forget_runner(&app(), runner).await.unwrap();
+        for target in [app(), org()] {
+            let runner = served.fake.add_runner(&target, "mini", &[]).unwrap();
+            github.check(&target).await.unwrap();
+            github.registration_token(&target).await.unwrap();
+            github.set_labels(&target, runner, &[]).await.unwrap();
+            github.forget_runner(&target, runner).await.unwrap();
+        }
         let releases = served.releases();
         releases.newest().await.unwrap();
         releases.of(version()).await.unwrap();
@@ -328,7 +360,8 @@ mod calls {
         assert_ne!(first.expose(), second.expose());
         // There is no other kind.
         let calls = Call::ALL.into_iter().map(Call::name);
-        assert_eq!(calls.filter(|call| call.contains("token")).count(), 1);
+        let mut calls = calls.filter(|call| call.contains("token"));
+        assert!(calls.all(|call| call.ends_with("/registration-token")));
     }
 
     #[tokio::test]
@@ -423,6 +456,35 @@ mod calls {
         assert_eq!(find().await, Some(Listed::Another));
     }
 
+    /// All that is done with a repository's runners works for an organisation's, and the runners of its
+    /// repositories are others.
+    #[tokio::test]
+    async fn gh_10_gh_24_gh_25_an_organisation_s_runners_are_managed_as_a_repository_s() {
+        let Served { fake, github, .. } = &served();
+        let website = target("pretend-org/website");
+        let mark = Mark::new(7);
+        fake.add_runner(&website, "mini", &[mark.as_str()]).unwrap();
+        let find = async || github.registration(&org(), &mini(), &mark).await.unwrap();
+        assert_eq!(find().await, None);
+        let theirs = fake.add_runner(&org(), "mini", &[]).unwrap();
+        assert_eq!(find().await, Some(Listed::Another));
+        github
+            .set_labels(&org(), theirs, &[mark.to_string()])
+            .await
+            .unwrap();
+        assert_eq!(find().await, Some(Listed::Own(theirs)));
+
+        fake.fault_next(Call::OrganisationForgetRunner, Fault::BreakOff);
+        assert_eq!(github.forget_runner(&org(), theirs).await, Ok(()));
+        assert_eq!(github.runners(&org()).await, Ok(vec![]));
+        assert_eq!(github.forget_runner(&org(), theirs).await, Ok(()));
+        assert_eq!(fake.runner_names(&website), ["mini"]);
+        // A token for one does not come from a call about the other.
+        github.registration_token(&org()).await.unwrap();
+        let calls = fake.asked().into_iter().map(|asked| asked.call.name());
+        assert!(calls.into_iter().all(|call| call.contains("/orgs/{org}")));
+    }
+
     #[tokio::test]
     async fn run_94_github_can_refuse_to_forget_a_runner() {
         let Served { fake, github, .. } = &served();
@@ -484,7 +546,7 @@ mod refusals {
     #[tokio::test]
     async fn gh_32_someone_who_is_not_an_administrator() {
         const WHAT: &str = "add a runner to someone-else/library";
-        let library = repository("someone-else/library");
+        let library = target("someone-else/library");
         let Served { github, .. } = &served();
         let checked = message(WHAT, github.check(&library).await);
         assert_snapshot!(checked);
@@ -500,9 +562,36 @@ mod refusals {
 
     #[tokio::test]
     async fn gh_34_a_repository_that_is_not_there_or_not_shown() {
-        let missing = repository("pretend-person/ap");
+        let missing = target("pretend-person/ap");
         let checked = served().github.check(&missing).await;
         assert_snapshot!(message("add a runner to pretend-person/ap", checked));
+    }
+
+    /// Whatever GitHub refuses for an organisation, the message says who can manage its runners.
+    #[tokio::test]
+    async fn gh_31_gh_34_what_is_said_about_an_organisation() {
+        let Served { fake, github, .. } = &served();
+        let mut said = vec![];
+        let mut tell = |how: &str, name: &str, checked: Result<Target>| {
+            let message = message(&format!("add a runner to {name}"), checked);
+            assert!(message.contains("needs an owner of the organisation"));
+            said.push(format!("# {how}\n{message}\n"));
+        };
+        for (how, fault) in [
+            ("A classic token without the scope", Fault::LackScope),
+            ("A fine-grained token without the permission", Fault::Refuse),
+            ("Its runners are not shown", Fault::Hide),
+        ] {
+            fake.fault_next(Call::OrganisationRunners, fault);
+            tell(how, "pretend-org", github.check(&org()).await);
+        }
+        let checked = github.check(&target("other-org")).await;
+        tell("Not an owner", "other-org", checked);
+        for name in ["absent-org", PRETEND_LOGIN] {
+            let checked = github.check(&target(name)).await;
+            tell("Not there, or a person", name, checked);
+        }
+        assert_snapshot!(said.join("\n"));
     }
 
     #[tokio::test]

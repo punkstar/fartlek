@@ -76,7 +76,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> R
     let mut changes = vec![];
     for (runner, registration) in &repairs {
         let connection = &repairer.connection;
-        let checked = connection.github.check(&registration.repository).await;
+        let checked = connection.github.check(&registration.target).await;
         checked.map_err(|error| connection.failure(&repairing(&runner.name), &error))?;
         let listed = repairer.look(runner, registration).await?;
         changes.push(change(runner, listed));
@@ -211,7 +211,7 @@ impl Repairer<'_> {
     ) -> Result<u64, Failure> {
         let what = repairing(name);
         let github = &self.connection.github;
-        let token = github.registration_token(&registration.repository).await;
+        let token = github.registration_token(&registration.target).await;
         let token = token.map_err(|error| self.connection.failure(&what, &error))?;
         let request = RepairRunnerRequest {
             name: name.to_owned(),

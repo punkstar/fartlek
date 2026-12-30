@@ -12,7 +12,7 @@ use fartlek_api::runners::v1::{
     CreateRunnerRequest, FailedReason, GetRunnerRequest, Run, Runner, RunnerIdentity,
     RunnerSettings, RunnerState, Secret, Target,
 };
-use fartlek_core::Repository;
+use fartlek_core::Target as Named;
 use fartlek_core::runner::Mark;
 use tonic::{Code, Status};
 
@@ -21,8 +21,8 @@ use crate::harness::SimulatedDaemon;
 /// What GitHub's runner asks when it registers.
 const REGISTER: &str = "POST /actions/runner-registration";
 
-pub fn app() -> Repository {
-    Repository::parse("pretend-person/app").expect("a repository")
+pub fn app() -> Named {
+    Named::parse("pretend-person/app").expect("a repository")
 }
 
 /// A request that works.

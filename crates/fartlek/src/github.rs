@@ -138,7 +138,7 @@ pub fn failure(what: &str, error: &Error) -> Failure {
         Error::BadToken
         | Error::NeedsSingleSignOn { .. }
         | Error::LacksPermission { .. }
-        | Error::LacksRepoScope { .. }
+        | Error::LacksScope { .. }
         | Error::NotAdministrator { .. }
         | Error::Refused { .. } => Exit::SignIn,
         Error::NotFound { .. } => Exit::NoSuchThing,

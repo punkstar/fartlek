@@ -21,8 +21,8 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, delete, get, post, put};
 use axum::{Json, Router};
-use fartlek_core::Repository;
 use fartlek_core::package::{MachineKind, RunnerVersion, Sha256};
+use fartlek_core::{Organisation, Repository, Target};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
@@ -42,9 +42,16 @@ pub const PRETEND_REPOSITORIES: [(&str, bool); 3] = [
     ("someone-else/library", false),
 ];
 
+/// The organisations there are from the start, and whether [`PRETEND_LOGIN`] owns them.
+pub const PRETEND_ORGANISATIONS: [(&str, bool); 2] = [("pretend-org", true), ("other-org", false)];
+
 /// The link that single sign-on is authorised with.
 pub const PRETEND_SSO_LINK: &str =
     "https://github.com/orgs/pretend-org/sso?authorization_request=pretend";
+
+const NOT_ADMINISTRATOR: &str = "Must have admin rights to Repository.";
+const NOT_OWNER: &str = "You must be an org admin or have the runners and runner groups \
+                         fine-grained permission.";
 
 /// How many calls it remembers for [`FakeGitHub::asked`].
 const REMEMBERED: usize = 1000;
@@ -62,6 +69,11 @@ pub enum Call {
     Runners,
     SetLabels,
     ForgetRunner,
+    Organisation,
+    OrganisationRegistrationToken,
+    OrganisationRunners,
+    OrganisationSetLabels,
+    OrganisationForgetRunner,
     NewestRelease,
     Release,
     Download,
@@ -70,7 +82,7 @@ pub enum Call {
 }
 
 impl Call {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 16] = [
         Self::WhoAmI,
         Self::Repositories,
         Self::Repository,
@@ -78,6 +90,11 @@ impl Call {
         Self::Runners,
         Self::SetLabels,
         Self::ForgetRunner,
+        Self::Organisation,
+        Self::OrganisationRegistrationToken,
+        Self::OrganisationRunners,
+        Self::OrganisationSetLabels,
+        Self::OrganisationForgetRunner,
         Self::NewestRelease,
         Self::Release,
         Self::Download,
@@ -96,6 +113,13 @@ impl Call {
             Self::Runners => "GET /repos/{owner}/{repo}/actions/runners",
             Self::SetLabels => "PUT /repos/{owner}/{repo}/actions/runners/{id}/labels",
             Self::ForgetRunner => "DELETE /repos/{owner}/{repo}/actions/runners/{id}",
+            Self::Organisation => "GET /orgs/{org}",
+            Self::OrganisationRegistrationToken => {
+                "POST /orgs/{org}/actions/runners/registration-token"
+            }
+            Self::OrganisationRunners => "GET /orgs/{org}/actions/runners",
+            Self::OrganisationSetLabels => "PUT /orgs/{org}/actions/runners/{id}/labels",
+            Self::OrganisationForgetRunner => "DELETE /orgs/{org}/actions/runners/{id}",
             Self::NewestRelease => "GET /repos/actions/runner/releases/latest",
             Self::Release => "GET /repos/actions/runner/releases/tags/{tag}",
             Self::Download => "GET /actions/runner/releases/download/{tag}/{name}",
@@ -108,6 +132,17 @@ impl Call {
         !matches!(self, Self::RegisterRunner)
     }
 
+    const fn is_about_an_organisation(self) -> bool {
+        matches!(
+            self,
+            Self::Organisation
+                | Self::OrganisationRegistrationToken
+                | Self::OrganisationRunners
+                | Self::OrganisationSetLabels
+                | Self::OrganisationForgetRunner
+        )
+    }
+
     /// Whether only someone who is signed in may make it.
     pub const fn needs_token(self) -> bool {
         self.is_fartleks() && !matches!(self, Self::NewestRelease | Self::Release | Self::Download)
@@ -116,12 +151,17 @@ impl Call {
     /// What GitHub says that a fine-grained token needs for it.
     const fn accepted_permissions(self) -> &'static str {
         match self {
-            Self::WhoAmI => "",
+            // Anyone may see that there is an organisation.
+            Self::WhoAmI | Self::Organisation => "",
             Self::Repositories | Self::Repository => "metadata=read",
             Self::Runners => "administration=read",
             Self::RegistrationToken | Self::SetLabels | Self::ForgetRunner => {
                 "administration=write"
             }
+            Self::OrganisationRunners => "organization_self_hosted_runners=read",
+            Self::OrganisationRegistrationToken
+            | Self::OrganisationSetLabels
+            | Self::OrganisationForgetRunner => "organization_self_hosted_runners=write",
             Self::NewestRelease | Self::Release | Self::Download => "contents=read",
             // It takes a registration token, which has no permissions.
             Self::RegisterRunner => "",
@@ -186,13 +226,13 @@ pub struct FakeGitHub {
 struct World {
     faults: HashMap<Call, Planned>,
     asked: VecDeque<Asked>,
-    repositories: Vec<Known>,
+    targets: Vec<Known>,
     /// Old names, with the new ones.
-    renamed: Vec<(Repository, Repository)>,
+    renamed: Vec<(Target, Target)>,
     /// Oldest first.
     releases: Vec<PretendRelease>,
-    /// Which repository each registration token is for.
-    registration_tokens: HashMap<String, Repository>,
+    /// What each registration token is for.
+    registration_tokens: HashMap<String, Target>,
     /// How many runners and tokens it has made. Each gets the next number.
     made: u64,
 }
@@ -268,7 +308,8 @@ struct Planned {
 }
 
 struct Known {
-    repository: Repository,
+    target: Target,
+    /// Whether the pretend person may manage its runners.
     administrator: bool,
     runners: Vec<KnownRunner>,
 }
@@ -289,6 +330,11 @@ impl Default for FakeGitHub {
             // They are all names, and a test looks each of them up.
             if let Ok(repository) = Repository::parse(name) {
                 fake.add_repository(repository, administrator);
+            }
+        }
+        for (name, owner) in PRETEND_ORGANISATIONS {
+            if let Ok(organisation) = Organisation::parse(name) {
+                fake.add_target(organisation.into(), owner);
             }
         }
         if let Some(version) = RunnerVersion::parse(PRETEND_VERSION) {
@@ -328,8 +374,12 @@ impl FakeGitHub {
 
     /// Adds a repository that the pretend person can see.
     pub fn add_repository(&self, repository: Repository, administrator: bool) {
-        self.world().repositories.push(Known {
-            repository,
+        self.add_target(repository.into(), administrator);
+    }
+
+    fn add_target(&self, target: Target, administrator: bool) {
+        self.world().targets.push(Known {
+            target,
             administrator,
             runners: Vec::new(),
         });
@@ -337,16 +387,17 @@ impl FakeGitHub {
 
     /// Gives a repository another name. The old one leads to the new one.
     pub fn rename_repository(&self, old: &Repository, new: Repository) {
+        let (old, new) = (Target::from(old.clone()), Target::from(new));
         let mut world = self.world();
-        if let Some(known) = world.known(old) {
-            known.repository = new.clone();
-            world.renamed.push((old.clone(), new));
+        if let Some(known) = world.known(&old) {
+            known.target = new.clone();
+            world.renamed.push((old, new));
         }
     }
 
     /// Adds a runner, as if one had registered itself, and gives back its id. `None` if there
-    /// is no such repository.
-    pub fn add_runner(&self, to: &Repository, name: &str, labels: &[&str]) -> Option<u64> {
+    /// is no such target.
+    pub fn add_runner(&self, to: &Target, name: &str, labels: &[&str]) -> Option<u64> {
         let mut world = self.world();
         let id = world.next_number();
         world.known(to)?.runners.push(KnownRunner {
@@ -358,10 +409,10 @@ impl FakeGitHub {
     }
 
     /// Registers a runner, as GitHub's runner does when it is configured. The token has to be a
-    /// registration token for this very repository.
+    /// registration token for this very target.
     pub async fn register(
         &self,
-        to: &Repository,
+        to: &Target,
         token: &str,
         name: &str,
         labels: &[&str],
@@ -402,7 +453,7 @@ impl FakeGitHub {
 
     /// Makes GitHub forget a runner by itself, as it does with one that was not connected for long.
     /// Returns whether it had one with this name.
-    pub fn lose_runner(&self, of: &Repository, name: &str) -> bool {
+    pub fn lose_runner(&self, of: &Target, name: &str) -> bool {
         let mut world = self.world();
         let Some(known) = world.known(of) else {
             return false;
@@ -412,8 +463,8 @@ impl FakeGitHub {
         known.runners.len() < before
     }
 
-    /// The names of the runners that a repository has.
-    pub fn runner_names(&self, of: &Repository) -> Vec<String> {
+    /// The names of the runners that a target has.
+    pub fn runner_names(&self, of: &Target) -> Vec<String> {
         let mut world = self.world();
         let runners = world.known(of).map(|known| &known.runners);
         let names = runners.into_iter().flatten();
@@ -421,7 +472,7 @@ impl FakeGitHub {
     }
 
     /// Makes a registration token, as if somebody had asked for one.
-    pub fn make_registration_token(&self, to: &Repository) -> String {
+    pub fn make_registration_token(&self, to: &Target) -> String {
         self.world().registration_token(to)
     }
 
@@ -449,27 +500,44 @@ impl FakeGitHub {
         let on = |call, answer: MethodRouter<Self>| {
             answer.layer(from_fn_with_state((self.clone(), call), before))
         };
-        let runners = "/repos/{owner}/{repo}/actions/runners";
+        // Both kinds of target have the same calls, and the same answers.
+        let runners = |of: &str, calls: [Call; 4]| {
+            let runners = format!("{of}/actions/runners");
+            let [token, list, labels, forget] = calls;
+            Router::new()
+                .route(
+                    &format!("{runners}/registration-token"),
+                    on(token, post(registration_token)),
+                )
+                .route(&runners, on(list, get(list_runners)))
+                .route(
+                    &format!("{runners}/{{id}}/labels"),
+                    on(labels, put(set_labels)),
+                )
+                .route(
+                    &format!("{runners}/{{id}}"),
+                    on(forget, delete(forget_runner)),
+                )
+        };
+        let of_repositories = [
+            Call::RegistrationToken,
+            Call::Runners,
+            Call::SetLabels,
+            Call::ForgetRunner,
+        ];
+        let of_organisations = [
+            Call::OrganisationRegistrationToken,
+            Call::OrganisationRunners,
+            Call::OrganisationSetLabels,
+            Call::OrganisationForgetRunner,
+        ];
         Router::new()
             .route("/user", on(Call::WhoAmI, get(who_am_i)))
             .route("/user/repos", on(Call::Repositories, get(repositories)))
-            .route(
-                "/repos/{owner}/{repo}",
-                on(Call::Repository, get(repository)),
-            )
-            .route(
-                &format!("{runners}/registration-token"),
-                on(Call::RegistrationToken, post(registration_token)),
-            )
-            .route(runners, on(Call::Runners, get(list_runners)))
-            .route(
-                &format!("{runners}/{{id}}/labels"),
-                on(Call::SetLabels, put(set_labels)),
-            )
-            .route(
-                &format!("{runners}/{{id}}"),
-                on(Call::ForgetRunner, delete(forget_runner)),
-            )
+            .route("/repos/{owner}/{repo}", on(Call::Repository, get(target)))
+            .route("/orgs/{org}", on(Call::Organisation, get(target)))
+            .merge(runners("/repos/{owner}/{repo}", of_repositories))
+            .merge(runners("/orgs/{org}", of_organisations))
             .route(
                 "/repos/actions/runner/releases/latest",
                 on(Call::NewestRelease, get(newest_release)),
@@ -526,17 +594,20 @@ impl FakeGitHub {
         world.asked.push_back(asked);
     }
 
-    /// Finds the repository for a call that only its administrators may make.
+    /// Finds the target for a call that only its administrators may make, or its owners.
     fn administer<T>(
         &self,
-        Place { owner, repo, .. }: &Place,
+        place: &Place,
         uri: &Uri,
         then: impl FnOnce(&mut World, usize) -> T,
     ) -> Result<T, Response> {
         let mut world = self.world();
-        let index = world.find(owner, repo, uri)?;
-        if !world.repositories[index].administrator {
-            let message = "Must have admin rights to Repository.";
+        let index = world.find(place, uri)?;
+        if !world.targets[index].administrator {
+            let message = match world.targets[index].target {
+                Target::Repository(_) => NOT_ADMINISTRATOR,
+                Target::Organisation(_) => NOT_OWNER,
+            };
             return Err(refusal(StatusCode::FORBIDDEN, message));
         }
         Ok(then(&mut world, index))
@@ -553,15 +624,15 @@ impl World {
         self.made
     }
 
-    fn registration_token(&mut self, to: &Repository) -> String {
+    fn registration_token(&mut self, to: &Target) -> String {
         let token = format!("pretend-registration-token-{}", self.next_number());
         self.registration_tokens.insert(token.clone(), to.clone());
         token
     }
 
-    fn known(&mut self, repository: &Repository) -> Option<&mut Known> {
-        let mut known = self.repositories.iter_mut();
-        known.find(|known| known.repository == *repository)
+    fn known(&mut self, target: &Target) -> Option<&mut Known> {
+        let mut known = self.targets.iter_mut();
+        known.find(|known| known.target == *target)
     }
 
     fn release(&self, tag: &str) -> Result<&PretendRelease, Response> {
@@ -570,14 +641,17 @@ impl World {
         release.ok_or_else(not_found)
     }
 
-    /// Where a repository is in the list. The error is GitHub's answer when it is not there,
+    /// Where a target is in the list. The error is GitHub's answer when it is not there,
     /// or is there under another name. Like GitHub, it ignores case.
-    fn find(&self, owner: &str, repo: &str, uri: &Uri) -> Result<usize, Response> {
-        let asked = format!("{owner}/{repo}");
-        let is_asked =
-            |repository: &Repository| repository.to_string().eq_ignore_ascii_case(&asked);
-        let mut known = self.repositories.iter();
-        if let Some(index) = known.position(|known| is_asked(&known.repository)) {
+    fn find(&self, place: &Place, uri: &Uri) -> Result<usize, Response> {
+        // Only a repository's has a `/`.
+        let asked = match place {
+            Place { org: Some(org), .. } => org.clone(),
+            Place { owner, repo, .. } => format!("{owner}/{repo}"),
+        };
+        let is_asked = |target: &Target| target.to_string().eq_ignore_ascii_case(&asked);
+        let mut known = self.targets.iter();
+        if let Some(index) = known.position(|known| is_asked(&known.target)) {
             return Ok(index);
         }
         let mut renamed = self.renamed.iter();
@@ -633,8 +707,16 @@ fn faulty(call: Call, fault: Fault) -> Response {
             (header, refusal(StatusCode::FORBIDDEN, message)).into_response()
         }
         Fault::LackScope => {
-            let message = "Must have admin rights to Repository.";
-            let header = [(TOKEN_SCOPES, "gist, public_repo")];
+            let message = match call.is_about_an_organisation() {
+                true => NOT_OWNER,
+                false => NOT_ADMINISTRATOR,
+            };
+            // What the `gh` tool asks for is no more than this.
+            let scopes = match call.is_about_an_organisation() {
+                true => "gist, read:org, repo",
+                false => "gist, public_repo",
+            };
+            let header = [(TOKEN_SCOPES, scopes)];
             (header, refusal(StatusCode::FORBIDDEN, message)).into_response()
         }
         Fault::NeedSingleSignOn => {
@@ -665,10 +747,14 @@ fn not_found() -> Response {
     refusal(StatusCode::NOT_FOUND, "Not Found")
 }
 
-/// The parts of a path. A call without a runner's id has 0.
+/// The parts of a path: an organisation, or an owner and a repository. A call without a runner's id
+/// has 0.
 #[derive(Deserialize)]
 struct Place {
+    org: Option<String>,
+    #[serde(default)]
     owner: String,
+    #[serde(default)]
     repo: String,
     #[serde(default)]
     id: u64,
@@ -720,19 +806,22 @@ async fn repositories(
     uri: Uri,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let all: Vec<_> = fake.world().repositories.iter().map(Known::json).collect();
+    let world = fake.world();
+    let repositories = world.targets.iter();
+    let repositories = repositories.filter(|known| matches!(known.target, Target::Repository(_)));
+    let all: Vec<_> = repositories.map(Known::json).collect();
     let (link, items) = page.of(&all, &uri, &headers);
     (link, Json(items))
 }
 
-async fn repository(
+async fn target(
     State(fake): State<FakeGitHub>,
     Path(place): Path<Place>,
     uri: Uri,
 ) -> Result<Json<Value>, Response> {
     let world = fake.world();
-    let index = world.find(&place.owner, &place.repo, &uri)?;
-    Ok(Json(world.repositories[index].json()))
+    let index = world.find(&place, &uri)?;
+    Ok(Json(world.targets[index].json()))
 }
 
 /// No two tokens are the same, so a test can see that none is used twice.
@@ -742,7 +831,7 @@ async fn registration_token(
     uri: Uri,
 ) -> Result<impl IntoResponse, Response> {
     let token = fake.administer(&place, &uri, |world, index| {
-        let to = world.repositories[index].repository.clone();
+        let to = world.targets[index].target.clone();
         world.registration_token(&to)
     })?;
     let answer = json!({ "token": token, "expires_at": "2099-01-01T00:00:00Z" });
@@ -764,7 +853,7 @@ async fn list_runners(
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, Response> {
     let all: Vec<_> = fake.administer(&place, &uri, |world, index| {
-        let runners = &world.repositories[index].runners;
+        let runners = &world.targets[index].runners;
         let wanted = |runner: &&KnownRunner| match &named.name {
             Some(name) => runner.name == *name,
             None => true,
@@ -792,7 +881,7 @@ async fn set_labels(
     Json(Labels { labels }): Json<Labels>,
 ) -> Result<Json<Value>, Response> {
     let labels = fake.administer(&place, &uri, |world, index| {
-        let mut runners = world.repositories[index].runners.iter_mut();
+        let mut runners = world.targets[index].runners.iter_mut();
         let runner = runners.find(|runner| runner.id == place.id)?;
         runner.labels = labels;
         Some(runner.labels())
@@ -809,7 +898,7 @@ async fn forget_runner(
     uri: Uri,
 ) -> Result<StatusCode, Response> {
     let forgotten = fake.administer(&place, &uri, |world, index| {
-        let runners = &mut world.repositories[index].runners;
+        let runners = &mut world.targets[index].runners;
         let before = runners.len();
         runners.retain(|runner| runner.id != place.id);
         runners.len() < before
@@ -847,10 +936,16 @@ async fn download(
 
 impl Known {
     fn json(&self) -> Value {
-        json!({
-            "full_name": self.repository.to_string(),
-            "permissions": { "admin": self.administrator, "push": true, "pull": true },
-        })
+        match &self.target {
+            Target::Repository(repository) => json!({
+                "full_name": repository.to_string(),
+                "permissions": { "admin": self.administrator, "push": true, "pull": true },
+            }),
+            // It does not say who may do what.
+            Target::Organisation(organisation) => {
+                json!({ "login": organisation.login(), "type": "Organization" })
+            }
+        }
     }
 }
 

@@ -3,10 +3,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use fartlek_api::daemon::v1 as api;
+use fartlek_core::Target;
 use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
 use fartlek_core::operation::{OperationState, StepState, Subject};
 use fartlek_core::runner::{Identity, Settings};
-use fartlek_core::{Repository, Target};
 use fartlek_github::Releases;
 use fartlek_github::fake::{self as github, FakeGitHub, Fault};
 use fartlek_platform::fake::{FakePlatform, When};
@@ -67,8 +67,8 @@ pub async fn machine() -> Machine {
     }
 }
 
-pub fn app() -> Repository {
-    Repository::parse("pretend-person/app").unwrap()
+pub fn app() -> Target {
+    Target::parse("pretend-person/app").unwrap()
 }
 
 pub fn nick() -> RequestedBy {
@@ -85,7 +85,7 @@ fn runner(run: Run) -> Runner {
 fn runner_called(name: &str, run: Run) -> Runner {
     let identity = Identity::new(
         RunnerName::parse(name).unwrap(),
-        Target::Repository(app()),
+        app(),
         AccountName::parse("ci").unwrap(),
         None,
         None,

@@ -1,7 +1,7 @@
 //! A runner's registration with GitHub, which only a client can look at and remove (D-013).
 
+use fartlek_core::Target;
 use fartlek_core::runner::{Mark, RunnerName};
-use fartlek_core::{Repository, Target};
 use fartlek_github::Listed;
 
 use crate::failure::{Exit, Failure};
@@ -10,7 +10,7 @@ use crate::runners::Entry;
 
 /// The runner's registration, as it can be asked about.
 pub struct Registration {
-    pub repository: Repository,
+    pub target: Target,
     name: RunnerName,
     mark: Mark,
 }
@@ -24,7 +24,7 @@ impl Registration {
             why,
             next: next.to_owned(),
         };
-        let Ok(Target::Repository(repository)) = Target::parse(&runner.target) else {
+        let Ok(target @ Target::Repository(_)) = Target::parse(&runner.target) else {
             let why = format!(
                 "`{}` is no repository, and this version of Fartlek manages runners on GitHub only \
                  for repositories",
@@ -39,11 +39,7 @@ impl Registration {
                 "Install the version of Fartlek that the daemon has.",
             )
         })?;
-        Ok(Self {
-            repository,
-            name,
-            mark,
-        })
+        Ok(Self { target, name, mark })
     }
 
     /// Asks GitHub what it lists under the runner's name (RUN-96).
@@ -53,7 +49,7 @@ impl Registration {
         what: &str,
     ) -> Result<Option<Listed>, Failure> {
         let github = &connection.github;
-        let listed = github.registration(&self.repository, &self.name, &self.mark);
+        let listed = github.registration(&self.target, &self.name, &self.mark);
         listed
             .await
             .map_err(|error| connection.failure(what, &error))
@@ -66,7 +62,7 @@ impl Registration {
         what: &str,
         id: u64,
     ) -> Result<(), Failure> {
-        let forgotten = connection.github.forget_runner(&self.repository, id).await;
+        let forgotten = connection.github.forget_runner(&self.target, id).await;
         forgotten.map_err(|error| connection.failure(what, &error))
     }
 }

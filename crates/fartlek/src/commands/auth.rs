@@ -215,8 +215,8 @@ async fn check(connection: &github::Connection, targets: BTreeSet<String>) -> Ve
         let unknown = |why: &str, next: &str| (None, Some(why.to_owned()), next.to_owned());
         let (can_manage_runners, why, next) = match (Target::parse(&target), &no_answer) {
             (_, Some(failure)) => unknown(&failure.why, &failure.next),
-            (Ok(Target::Repository(repository)), None) => {
-                match connection.github.check(&repository).await {
+            (Ok(target @ Target::Repository(_)), None) => {
+                match connection.github.check(&target).await {
                     Ok(_) => (Some(true), None, String::new()),
                     Err(error) => {
                         let failure = connection.failure("check it", &error);
