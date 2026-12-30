@@ -224,6 +224,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - A database newer than the code is refused. A copy is taken before each migration and
     three are kept.
   - No other crate can open the database; the dependency graph shows it.
+- **PR:** #8
 
 ### F-007 Operations and events
 - **Goal:** The machinery for long-running work and for live updates, proven with a

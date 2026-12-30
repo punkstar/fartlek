@@ -4,7 +4,7 @@ use std::env;
 use std::path::Path;
 use std::process::Command;
 
-use crate::{proto, workspace_root};
+use crate::{graph, proto, workspace_root};
 
 /// The pinned toolchain: `rust-version` in the workspace's `Cargo.toml`.
 const PINNED_RUST: &str = env!("CARGO_PKG_RUST_VERSION");
@@ -16,7 +16,7 @@ struct Step {
 
 enum Run {
     Cargo(&'static [&'static str]),
-    Proto(fn(&Path) -> Result<(), String>),
+    Own(fn(&Path) -> Result<(), String>),
 }
 
 const STEPS: &[Step] = &[
@@ -25,16 +25,20 @@ const STEPS: &[Step] = &[
         run: Run::Cargo(&["fmt", "--all", "--check"]),
     },
     Step {
+        name: "store boundary",
+        run: Run::Own(graph::check_store_boundary),
+    },
+    Step {
         name: "generated code",
-        run: Run::Proto(proto::check_generated),
+        run: Run::Own(proto::check_generated),
     },
     Step {
         name: "API lint",
-        run: Run::Proto(proto::check_lint),
+        run: Run::Own(proto::check_lint),
     },
     Step {
         name: "API compatibility",
-        run: Run::Proto(proto::check_compatible),
+        run: Run::Own(proto::check_compatible),
     },
     Step {
         name: "lints",
@@ -70,7 +74,7 @@ pub fn run() -> Result<(), String> {
         println!("==> {}", step.name);
         let cargo_args = match step.run {
             Run::Cargo(args) => args,
-            Run::Proto(check) => {
+            Run::Own(check) => {
                 check(workspace_root())?;
                 continue;
             }
