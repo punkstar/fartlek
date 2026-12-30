@@ -5,7 +5,7 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use fartlek_core::runner::{Blocked, Failed, JobResult, Run, Runner, State};
+use fartlek_core::runner::{Blocked, Failed, JobResult, Run, State};
 use fartlek_platform::fake::When as At;
 use fartlek_platform::{ServiceName, ServiceSpec};
 
@@ -413,7 +413,7 @@ async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     use std::process::Command;
 
     use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
-    use fartlek_core::runner::{Identity, Mark};
+    use fartlek_core::runner::{Identity, Mark, Runner};
     use fartlek_platform::{ServiceState, native};
     use fartlek_store::Store;
 
