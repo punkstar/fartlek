@@ -477,6 +477,21 @@ async fn acc_24_nothing_is_ended_once_the_user_is_gone() {
     assert_eq!(machine.times(KILL), 0);
 }
 
+/// Nor does it take the mark to be taken for the account's user here. The user stays, and all that it
+/// runs is ended.
+#[tokio::test]
+async fn acc_21_acc_24_what_a_user_without_the_mark_runs_is_ended() {
+    let (machine, daemon) = machine_with_account().await;
+    let mut users = machine.fake.users().into_iter();
+    let user = users.find(|user| user.name == USER).unwrap();
+    machine.fake.remove_user(USER);
+    machine.fake.put_user(user.clone());
+    assert_eq!(machine.fake.made_user(USER), None);
+    daemon.succeeds(How::Delete).await;
+    assert_eq!(machine.times(KILL), 1);
+    assert!(machine.fake.users().contains(&user));
+}
+
 /// Its runners' directories and its home belong to the id that it had.
 #[tokio::test]
 async fn acc_13_acc_25_an_account_whose_user_has_gone_gets_it_back() {
