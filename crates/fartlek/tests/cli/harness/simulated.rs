@@ -247,7 +247,8 @@ impl SimulatedDaemon {
         set.await.expect("a condition set");
     }
 
-    /// Unplugs the volume that its storage root is on, or plugs it in again.
+    /// Unplugs the volume that its storage root is on, or plugs it in again. The daemon may not be done
+    /// with every runner when this returns, so wait for the state that the test needs.
     pub fn plug(&self, to: &str) {
         let shown = self.run(&["pretend-volume", to]);
         assert_eq!(shown.code, 0, "{shown}");

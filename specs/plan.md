@@ -943,6 +943,7 @@ On the Mac mini, with an existing account and the default storage root:
   the 300 ms that completion gives it (CLI-31), no longer depends on how fast the daemon
   answers: it tells an answer from no answer in time, and passes 300 times in a row with
   8 at once on a loaded machine.
+- **PR:** #119
 
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
