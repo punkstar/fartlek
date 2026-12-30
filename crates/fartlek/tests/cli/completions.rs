@@ -5,6 +5,7 @@
 use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use crate::harness::{ScriptedDaemon, Shown, SimulatedDaemon, fartlek};
 
@@ -56,6 +57,25 @@ fn offered(socket: &Path, words: &str) -> Vec<String> {
     offered.map(str::to_owned).collect()
 }
 
+/// How long the program gives the daemon to say its names. After that it offers none, and does not say
+/// why (CLI-31).
+const PATIENCE: Duration = Duration::from_millis(300);
+
+/// Asks until it is certain that the daemon has answered. On a busy machine it may be too late, and then
+/// there are no names, whatever the daemon has. If there are none and all of it took less than the
+/// daemon is given, the daemon has none.
+fn answered(ask: impl Fn() -> Vec<String>) -> Vec<String> {
+    let given_up = Instant::now() + Duration::from_secs(60);
+    loop {
+        let asked = Instant::now();
+        let names = ask();
+        if !names.is_empty() || asked.elapsed() < PATIENCE {
+            return names;
+        }
+        assert!(Instant::now() < given_up, "it never answered in time");
+    }
+}
+
 /// The same without the flags.
 fn names(socket: &Path, words: &str) -> Vec<String> {
     let mut names = offered(socket, words);
@@ -76,7 +96,7 @@ fn cli_31_commands_flags_and_values_are_completed() {
 #[test]
 fn cli_31_names_are_the_ones_that_the_daemon_has_at_that_moment() {
     let daemon = SimulatedDaemon::start_with_account();
-    let names = |words: &str| names(&daemon.socket(), words);
+    let names = |words: &str| answered(|| names(&daemon.socket(), words));
     assert_eq!(names("fartlek stop ''"), <[&str; 0]>::default());
     for name in ["web", "web-2", "api"] {
         let added = daemon.run(&["add", APP, "--name", name, "--stopped"]);
@@ -129,9 +149,11 @@ fn ask(shell: &str, socket: &Path, words: &[&str]) -> Shown {
 fn cli_31_zsh_and_fish_get_the_same_names() {
     let daemon = SimulatedDaemon::start_with_runners();
     for shell in ["zsh", "fish"] {
-        let shown = ask(shell, &daemon.socket(), &["fartlek", "stop", "i"]);
-        assert_eq!((shown.code, &*shown.stderr), (0, ""), "{shown}");
-        let names: Vec<_> = shown.stdout.lines().collect();
+        let names = answered(|| {
+            let shown = ask(shell, &daemon.socket(), &["fartlek", "stop", "i"]);
+            assert_eq!((shown.code, &*shown.stderr), (0, ""), "{shown}");
+            shown.stdout.lines().map(str::to_owned).collect()
+        });
         assert_eq!(names, ["ios-app", "ios-app-1", "ios-app-2"], "{shell}");
     }
 }

@@ -172,10 +172,15 @@ fn run_31_a_signal_reaches_the_listener_behind_the_shells() {
 }
 
 /// What the runner prints when it stops has to be all there.
+///
+/// The script starts no program once it has said that it listens. While bash starts one or waits for
+/// one, there are moments when it forgets a SIGINT, or sends it to itself for ever, whatever its trap
+/// says. It says `no` after the trap has ended, and is asked again only after that.
 #[test]
 fn run_31_the_shim_waits_for_a_runner_that_does_not_want_to_stop() {
-    let script = "#!/bin/bash\ntrap 'echo no' INT\necho Listening\n\
-                  while [ ! -e enough ]; do sleep 0.05; done\nexit 3\n";
+    let script = "#!/bin/bash\ntrap 'asked=yes' INT\necho Listening\n\
+                  while [ ! -e enough ]; do\n\
+                  if [ -n \"$asked\" ]; then asked=; echo no; fi\ndone\nexit 3\n";
     let mut service = service(script);
     let mut shim = service.start();
     service.wait_for("Listening");
