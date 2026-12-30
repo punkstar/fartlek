@@ -323,6 +323,9 @@ pub struct Runner {
     /// The id of the user that its directory was given to, which outlives the user (RUN-98). `None`
     /// if it never had a directory.
     pub uid: Option<u32>,
+    /// How often the storage root had gone when its service was last made. If it has gone since, the
+    /// process has lost what it had open (STO-24).
+    pub storage_losses: u32,
     /// What was made of its output since it was last started.
     pub output: Output,
     /// Since when nobody has known whether it runs a job.
@@ -348,6 +351,7 @@ impl Runner {
             registrations,
             on_github: registrations > 0,
             uid: None,
+            storage_losses: 0,
             output: Output::default(),
             unsure_since: None,
         }

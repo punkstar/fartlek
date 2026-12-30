@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use fartlek_core::operation::{Operation, OperationState};
-use fartlek_core::runner::{Failed, JobResult, Lost, Run, Runner, State};
+use fartlek_core::runner::{EnvName, Failed, JobResult, Lost, Run, Runner, State};
 use fartlek_platform::fake::{Call, When as At};
 use fartlek_platform::{RESTART_DELAY, RunAs};
 
@@ -67,6 +67,7 @@ fn succeeded(ended: &Operation) {
 fn rest(mut runner: Runner) -> Runner {
     runner.enter(State::Stopped, SystemTime::UNIX_EPOCH);
     runner.output = Default::default();
+    runner.storage_losses = 0;
     runner
 }
 
@@ -418,29 +419,163 @@ async fn run_41_run_47_waiting_for_storage_runs_no_program() {
     assert_eq!(ran.len(), 0, "{ran:?}");
 }
 
-/// P-12 says that a process that was running when the storage went is always stopped, also if the storage
-/// is back sooner. That is so once somebody has looked for its runner meanwhile. If the storage is back
-/// before that, the process goes on, even if it was seen that the storage was gone.
+impl Machine {
+    /// Has every service that is made from now on have this value, so that it can be told from an
+    /// earlier one.
+    async fn mark_next_service(&self, daemon: &Daemon, value: &str) {
+        let mut runner = daemon.runner();
+        let name = EnvName::parse("A").unwrap();
+        runner.settings.env.insert(name, value.to_owned());
+        daemon.put(runner).await;
+    }
+
+    fn service_mark(&self) -> String {
+        let service = self.fake.service(&web()).unwrap();
+        service.env.get("A").unwrap().to_owned()
+    }
+}
+
+/// What it had open is gone, so it cannot go on, wherever the daemon was when the storage came back.
 #[tokio::test]
-async fn sto_24_a_process_goes_on_if_the_storage_is_back_before_its_runner_is_looked_at() {
-    for seen in [false, true] {
-        let web_ = busy_runner().await;
-        let (machine, daemon) = (&web_.machine, &web_.daemon);
+async fn sto_24_a_process_that_ran_when_the_storage_went_is_stopped_also_if_it_is_back_first() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Next {
+        TheSameDaemon,
+        /// It stops after it has seen that the storage was gone.
+        AnotherDaemon,
+        /// The one before had not seen that, and it saw it when it started.
+        ADaemonThatSawIt,
+    }
+    for next in [
+        Next::TheSameDaemon,
+        Next::AnotherDaemon,
+        Next::ADaemonThatSawIt,
+    ] {
+        let Heard {
+            machine,
+            mut daemon,
+            writer,
+        } = busy_runner().await;
+        machine.mark_next_service(&daemon, "2").await;
         machine.unplug();
-        if seen {
+        if next != Next::ADaemonThatSawIt {
             daemon.storage.check().await.unwrap_err();
+        } else {
+            daemon.die().await;
+            daemon = machine.daemon().await;
         }
+        if next == Next::AnotherDaemon {
+            daemon.die().await;
+            machine.plug_in();
+            daemon = machine.daemon().await;
+        } else {
+            machine.plug_in();
+            daemon.storage.check().await.unwrap();
+        }
+        assert_eq!(state(&daemon), busy("a"), "nobody has looked: {next:?}");
+        assert_eq!(machine.service_mark(), "1");
+        let mut changes = daemon.operations.hub().subscribe().changes;
+
+        daemon.look().await;
+        assert_eq!(machine.service_mark(), "2", "{next:?}");
+        assert!(machine.runs().await);
+        assert_eq!(state(&daemon), State::Starting);
+        let mut states = vec![];
+        while let Ok(change) = changes.try_recv() {
+            if let crate::hub::Change::Runner(runner) = change {
+                states.push(runner.state().clone());
+            }
+        }
+        states.dedup();
+        assert_eq!(states, [WAITS, State::Starting], "{next:?}");
+
+        // Whatever was started after the storage came back is left alone, by the next daemon too.
+        machine.mark_next_service(&daemon, "3").await;
+        daemon.look().await;
+        daemon.die().await;
+        let daemon = machine.daemon().await;
+        daemon.look().await;
+        assert_eq!(machine.service_mark(), "2", "{next:?}");
+        let web = Heard {
+            machine,
+            daemon,
+            writer,
+        };
+        assert_eq!(web.jobs().await, lost("a"));
+    }
+}
+
+/// The spec says so: nothing told the daemon.
+#[tokio::test]
+async fn sto_24_an_absence_that_nobody_has_seen_changes_nothing() {
+    let web = busy_runner().await;
+    web.machine.mark_next_service(&web.daemon, "2").await;
+    web.machine.unplug();
+    web.machine.plug_in();
+    web.daemon.storage.check().await.unwrap();
+    web.daemon.look().await;
+    assert_eq!(web.daemon.runner().state(), &busy("a"));
+    assert_eq!(web.machine.service_mark(), "1");
+}
+
+/// The service manager fails in the middle, and the next look goes on from there.
+#[tokio::test]
+async fn sto_24_a_process_that_could_not_be_stopped_is_stopped_at_the_next_look() {
+    let web = busy_runner().await;
+    let (machine, daemon) = (&web.machine, &web.daemon);
+    machine.mark_next_service(daemon, "2").await;
+    machine.unplug();
+    daemon.storage.check().await.unwrap_err();
+    machine.plug_in();
+    machine.fake.fail_always(Call::RemoveService);
+    daemon.look().await;
+    assert_eq!(state(daemon), WAITS);
+    assert_eq!(machine.service_mark(), "1");
+    machine.fake.recover(Call::RemoveService);
+    daemon.look().await;
+    assert_eq!(state(daemon), State::Starting);
+    assert_eq!(machine.service_mark(), "2");
+}
+
+/// A person is quicker than the look.
+#[tokio::test]
+async fn sto_24_nobody_starts_or_waits_for_a_process_that_has_lost_its_files() {
+    let wait = after_job(Duration::from_secs(3600));
+    for (change, expected) in [
+        (Change::Start, State::Starting),
+        (Change::Stop(wait), State::Stopped),
+        (Change::Restart(wait), State::Starting),
+    ] {
+        let web = busy_runner().await;
+        let (machine, daemon) = (&web.machine, &web.daemon);
+        machine.mark_next_service(daemon, "2").await;
+        machine.unplug();
+        daemon.storage.check().await.unwrap_err();
         machine.plug_in();
         daemon.storage.check().await.unwrap();
-        for _ in 0..2 {
-            daemon.look().await;
+        succeeded(&daemon.change_and_wait(change).await);
+        assert_eq!(state(daemon), expected, "{change:?}");
+        assert_eq!(web.jobs().await, lost("a"));
+        match expected {
+            State::Stopped => assert_eq!(machine.fake.service(&self::web()), None),
+            _ => assert_eq!(machine.service_mark(), "2"),
         }
-        assert_eq!(state(daemon), busy("a"), "seen: {seen}");
-        assert!(machine.runs().await);
-        let supervisor = machine.fake.platform().supervisor;
-        let status = supervisor.inspect(&web()).await.unwrap().unwrap();
-        assert_eq!(status.runs, 1, "it is the same process");
     }
+}
+
+/// It misses its registration because its files had gone, and they are back.
+#[tokio::test]
+async fn sto_24_run_42_what_a_process_said_without_its_files_does_not_count() {
+    let mut web = heard().await;
+    web.machine.unplug();
+    web.daemon.storage.check().await.unwrap_err();
+    web.machine.plug_in();
+    web.hear("An error occurred: Not configured. Run config.(sh/cmd) to configure the runner.\n")
+        .await;
+    assert!(web.machine.fake.kill_service(&self::web()));
+    web.daemon.look().await;
+    assert_eq!(web.daemon.runner().state(), &State::Starting);
+    assert!(web.machine.runs().await);
 }
 
 /// P-12 says that a runner shows `blocked` before its service has stopped. One that is being restarted

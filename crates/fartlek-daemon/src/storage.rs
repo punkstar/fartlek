@@ -57,11 +57,22 @@ struct Inner {
     /// Held by whoever looks, so that nobody takes in what is older than what another has seen.
     looking: tokio::sync::Mutex<Option<Reading>>,
     volumes: Arc<dyn Volumes>,
+    store: Store,
+    losses: Mutex<Losses>,
     /// Whom to tell when it is not what it was.
     hub: OnceLock<Hub>,
     /// Held to be read by whatever begins to put something into the storage root, until there is a
     /// record that says so, and to be written by whoever chooses another one (STO-14).
     using: Arc<RwLock<()>>,
+}
+
+/// How often the storage root has gone. A process that ran at such a moment has lost what it had open,
+/// also once the storage root is back (STO-24).
+#[derive(Clone, Copy, Debug)]
+struct Losses {
+    count: u32,
+    /// Whether the store has that too, for the next daemon.
+    is_stored: bool,
 }
 
 impl Storage {
@@ -85,6 +96,11 @@ impl Storage {
             now: Mutex::new(Arc::new(Found::nothing(record))),
             looking: tokio::sync::Mutex::default(),
             volumes: volumes.clone(),
+            store: store.clone(),
+            losses: Mutex::new(Losses {
+                count: store.storage_losses().await?,
+                is_stored: true,
+            }),
             hub: OnceLock::new(),
             using: Arc::default(),
         }));

@@ -29,6 +29,24 @@ impl Store {
         .await
     }
 
+    /// How often the storage root has gone (STO-24).
+    pub async fn storage_losses(&self) -> Result<u32> {
+        self.read("read the storage root in Fartlek's database", |t| {
+            let losses = t.query_row("SELECT losses FROM storage", [], |row| row.get(0));
+            Ok(losses.optional()?.unwrap_or(0))
+        })
+        .await
+    }
+
+    /// Keeps how often it has gone, also when another takes its place.
+    pub async fn save_storage_losses(&self, losses: u32) -> Result<()> {
+        self.write("record the storage root in Fartlek's database", move |t| {
+            t.execute("UPDATE storage SET losses = ?1", [losses])?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Keeps another storage root in place of the one there is. `None` only asks whether that could be
     /// done. That needs that no runner and no managed account is recorded, also half made ones,
     /// and none can be meanwhile (STO-14).
@@ -84,7 +102,8 @@ fn find(t: &Transaction<'_>) -> rusqlite::Result<Option<StorageRecord>> {
 
 fn save(t: &Transaction<'_>, storage: &StorageRecord) -> rusqlite::Result<()> {
     t.execute(
-        "INSERT OR REPLACE INTO storage (one, id, path, volume) VALUES (1, ?1, ?2, ?3)",
+        "INSERT INTO storage (one, id, path, volume) VALUES (1, ?1, ?2, ?3)
+         ON CONFLICT (one) DO UPDATE SET id = ?1, path = ?2, volume = ?3",
         params![
             storage.id.as_str(),
             storage.root.path().to_string_lossy(),
@@ -120,5 +139,21 @@ mod tests {
         drop(store);
         let store = Store::open(dir.path()).await.unwrap();
         assert_eq!(store.storage().await, Ok(Some(first)));
+    }
+
+    #[tokio::test]
+    async fn sto_24_how_often_the_storage_went_survives_the_daemon_and_another_storage_root() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        assert_eq!(store.storage_losses().await, Ok(0));
+        store.add_storage(&record(1, "/first")).await.unwrap();
+        store.save_storage_losses(3).await.unwrap();
+        let other = record(2, "/second");
+        let changed = store.change_storage(Some(&other)).await;
+        assert_eq!(changed, Ok(StorageChanged::Changed));
+        drop(store);
+        let store = Store::open(dir.path()).await.unwrap();
+        assert_eq!(store.storage().await, Ok(Some(other)));
+        assert_eq!(store.storage_losses().await, Ok(3));
     }
 }
