@@ -15,7 +15,7 @@ use rustix::process::Signal;
 use tonic::{Code, Status};
 
 use crate::adding::{create, end, error, request, runner};
-use crate::harness::SimulatedDaemon;
+use crate::harness::{SimulatedDaemon, give_order};
 
 pub const LISTENING: &str = "Listening for Jobs";
 
@@ -169,8 +169,10 @@ async fn dmn_6_dmn_8_run_81_a_runner_goes_on_without_the_daemon_and_the_next_one
         daemon.end(signal);
 
         // It still does what it is told, which only a process that runs can.
-        let order = dir.path().join("state/data/runners/web/.pretend-order");
-        std::fs::write(&order, "start-job between").unwrap();
+        let runner = dir.path().join("state/data/runners/web");
+        let job = fartlek_core::pretend::Order::StartJob("between".to_owned());
+        give_order(&runner, &job);
+        let order = runner.join(".pretend-order");
         wait_until("running the job", async || !order.exists()).await;
 
         let daemon = SimulatedDaemon::start_in(dir.path());

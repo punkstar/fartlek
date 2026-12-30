@@ -13,7 +13,7 @@ use rustix::process::Signal;
 use tonic::{Code, Status, Streaming};
 
 use crate::adding::error;
-use crate::harness::SimulatedDaemon;
+use crate::harness::{SimulatedDaemon, give_order};
 use crate::running::{add_web, wait_until};
 
 /// The files of a log are this large at most.
@@ -208,8 +208,13 @@ async fn run_70_dmn_6_what_a_runner_prints_while_no_daemon_runs_is_kept() {
     assert!(stream.message().await.is_err());
 
     // Enough for more than one file.
-    let order = dir.path().join("state/data/runners/web/.pretend-order");
-    fs::write(&order, "print-lines 100000 130").unwrap();
+    let runner = dir.path().join("state/data/runners/web");
+    let lines = fartlek_core::pretend::Order::PrintLines {
+        count: 100_000,
+        length: 130,
+    };
+    give_order(&runner, &lines);
+    let order = runner.join(".pretend-order");
     wait_until("printing", async || !order.exists()).await;
 
     let daemon = SimulatedDaemon::start_in(dir.path());
