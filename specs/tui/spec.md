@@ -36,7 +36,8 @@ admin screen.
   grows.
   It opens only when standard input and standard output are both a terminal and `TERM`
   is not `dumb`; otherwise `fartlek` prints help. `--color always` wins over `NO_COLOR`,
-  as in the CLI (CLI-3).
+  as in the CLI (CLI-3). A key that is pressed in the same moment as the window changes
+  its size is acted on like any other.
 - **TUI-8** It restores the terminal exactly as it found it when it exits, including when
   it crashes.
 
@@ -103,7 +104,8 @@ keys.
   them. `space` also goes on to the next runner. `Esc` drops the filter, and then the
   selection. Nothing is done to a selected runner that the filter hides.
 - **TUI-24** With no runners, the dashboard is not an empty table. It says what Fartlek
-  is in a sentence and offers `a` to add the first runner.
+  is in a sentence and offers `a` to add the first runner. For a machine that has not been
+  set up it names `fartlek setup`.
 - **TUI-25** With no daemon, the dashboard says so and shows the command that installs or
   starts it, and connects by itself once the daemon is there. It looks again every second,
   and the words for each case are the CLI's (CLI-13, CLI-14).
@@ -116,7 +118,10 @@ Opened with `enter`. Three tabs: Overview, Jobs, Logs.
   or failed runner, the reason and the one thing to do next.
   For a runner that needs a person, why and what to do stand at the top; for the others
   the way out stands below the rest. The target's page on GitHub is a line of its own.
-  Extra environment variables are listed by name only, as in `status`.
+  Extra environment variables are listed by name only, as in `status`. A runner of whose
+  output a part was missed has `status`'s line about it, and is `busy` with no job named
+  (RUN-99); a question about such a runner speaks of what it is doing, not of a job by
+  name.
 - **TUI-31** Jobs lists the runner's history, newest first, with result and duration,
   and a small chart of durations over time.
   The chart has a bar for each job that ended, the newest at the right, as many as fit.
@@ -148,34 +153,60 @@ Opened with `a`. A short guided flow.
 
 - **TUI-40** Step one picks a target: a list of the person's repositories and
   organisations, filtered as they type, most recently pushed first. A target not in the
-  list can be typed in full.
+  list can be typed in full. Organisations stand before the repositories, as in
+  `fartlek setup`, because GitHub does not say when one was last pushed to. A repository
+  that the person cannot manage is not in the list. An organisation that is somebody
+  else's is refused when it is chosen.
 - **TUI-41** Step two sets name, account, labels and count, each with a sensible default
-  already filled in. `enter` on the last field adds the runner.
+  already filled in. `enter` on the last field adds the runner. With several accounts the
+  one that this target's runners have is filled in, or else one without runners, or else
+  the first. `fartlek add` asks there (ACC-4); here the person sees it before anything
+  happens. More than 4 runners are added one after the other from the client (RUN-92),
+  so the form says to keep Fartlek open until the last has begun.
 - **TUI-42** Progress is shown as the same live checklist the CLI shows, and the flow
-  returns to the dashboard with the new runner selected.
+  returns to the dashboard with the new runner selected. It returns as soon as all is
+  well, and stays after a failure until that is dismissed. Selected means the current row.
+  A filter on the dashboard is dropped, so that the row is not hidden.
 - **TUI-43** Anything that would stop the add (no sign-in, no permission on the target,
   no account, storage unavailable) is said before the person fills in the form, not
-  after.
+  after. It is looked at all the time: the page goes on by itself once it is put right, and
+  what was typed is still there.
 
 ### Actions
 
 - **TUI-50** `s` starts or stops, `r` restarts, `d` removes, `L` edits labels. Stopping
-  and removing a busy runner offer "after this job" and "now".
+  and removing a busy runner offer "after this job" and "now". So does restarting
+  (RUN-54). "Now" is a capital `N`, because a small `n` answers no. `s` on several runners
+  stops the ones that run, and starts them all only if none does; a runner that has
+  failed counts as not running. Removing "after this job" stops the runner after its job
+  and then removes it. The second half needs Fartlek to stay open, because only a client
+  can ask GitHub (RUN-95), and the question says so. For several runners whose labels
+  differ the line begins empty, and what is typed takes the place of what each has.
 - **TUI-51** Removing asks for confirmation and names what will be removed, including the
-  registration on GitHub.
+  registration on GitHub. The runner is looked at once more after the yes, as `fartlek rm`
+  does: if a job has begun since, a removal without "now" is refused.
 - **TUI-52** An action's result appears where the action was taken. A failure stays on
-  screen until dismissed and says what to do next.
+  screen until dismissed and says what to do next. The dashboard shows the results for all
+  runners, and a runner's view those for its own. What worked is said for 5 seconds. `Esc`
+  dismisses a failure before it goes back. An action goes on when its view closes. If the
+  daemon goes away, an operation that has begun is picked up again when the daemon is
+  back. The same key twice does nothing the second time, and says so. Labels that were
+  recorded but that GitHub did not get are a failure here, where `fartlek label` warns,
+  because a warning would go away by itself.
 
 ### Doctor
 
 - **TUI-60** `D` opens the same checks `fartlek doctor` runs, shown as a list with each
-  finding's state and fix.
+  finding's state and fix. The dashboard's count of what needs a person includes the
+  machine's findings and says that `D` shows them, so that a dashboard that looks well
+  never hides one.
 
 ### Help and the palette
 
 - **TUI-70** `?` shows every key for the current screen and the global ones.
 - **TUI-71** `:` or Ctrl-P opens a command palette: type a few letters of any action or
-  runner name and run it.
+  runner name and run it. Its actions are the ones that have keys, and `repair`, which
+  has none.
 
 ## Keys everywhere
 
@@ -197,6 +228,8 @@ between tabs and fields. `Esc` goes back. `q` quits. Numbers `1` to `9` jump to 
   The snapshots are driven by the daemon's own API messages, made by the test so that
   times are fixed. Other tests run the real program in a real terminal against a
   simulated daemon. No test waits for text that depends on the machine's name.
-- **TUI-81** Every key in this spec has a test that presses it and checks what changed.
+- **TUI-81** Every key in this spec has a test that presses it and checks what changed. No
+  test that drives a terminal waits longer than a minute for anything: it fails, and says
+  what it was waiting for.
 - **TUI-82** The demos in the README are recorded by script against simulation mode, so
   they are regenerated, not re-performed, when the interface changes.
