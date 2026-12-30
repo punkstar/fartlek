@@ -823,7 +823,7 @@ On the Mac mini, with an existing account and the default storage root:
   its rule and its fix; a client and an installed daemon of different versions are a
   finding that names `sudo fartlek daemon install` (D-014); after the removal steps in CLI-55, `doctor` reports that nothing
   of Fartlek's is left.
-- **PR:** #86
+- **PR:** #86, #91
 
 ### F-056 Setup
 - **Rules:** CLI-54.

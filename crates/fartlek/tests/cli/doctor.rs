@@ -170,16 +170,26 @@ fn dmn_61_gh_6_another_version_and_no_token_are_found() {
     assert_eq!(json(&same)["login"], Value::Null);
 }
 
-/// This is the real machine, on which nobody installed anything, and a person without a token. Where
-/// Fartlek's files go on Linux is not known yet, so nothing can be looked for there.
-#[cfg(target_os = "macos")]
+/// This is the real machine. Neither macOS nor Linux says yet where Fartlek's files go there, so there
+/// is nowhere to look for a daemon, and `doctor` stops with that. Once macOS has a layout, this is no
+/// longer so there, and what `doctor` says then has to be proven in its place.
 #[test]
-fn cli_53_gh_6_a_machine_without_fartlek_is_looked_at_all_the_same() {
+fn cli_1_cli_10_where_no_layout_is_known_doctor_says_so_and_what_to_do() {
     let home = tempfile::tempdir().unwrap();
-    let shown = fartlek(&["doctor", "--json"]).home(home.path()).run();
-    assert_eq!(shown.code, 5, "{shown}");
-    assert_eq!(rules(&shown), ["DMN-2", "GH-6"], "{shown}");
-    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+    for more in [&[][..], &["--json"]] {
+        let command = fartlek(&[&["doctor"], more].concat());
+        let shown = command.home(home.path()).run();
+        assert_eq!((shown.code, &*shown.stdout), (1, ""), "{shown}");
+        for part in [
+            "error: Could not look at the daemon,",
+            "because Fartlek cannot say where its files go on ",
+            "that part is not implemented.",
+            "`--simulate --dir <directory>`",
+        ] {
+            assert!(shown.stderr.contains(part), "{part}: {shown}");
+        }
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+    }
 }
 
 /// What a person sees who has a token for github.com, or one that is no good.
