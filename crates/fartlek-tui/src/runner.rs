@@ -1,0 +1,126 @@
+//! A runner, as a row of the dashboard shows it.
+
+use std::time::{Duration, SystemTime};
+
+use fartlek_api::runners::v1::target::Kind;
+use fartlek_api::runners::v1::{BlockedReason, FailedReason, Runner, RunnerState};
+use ratatui::style::Style;
+
+use crate::theme;
+
+/// What stands where there is nothing to say.
+pub const NOTHING: &str = "—";
+
+pub struct Row {
+    pub name: String,
+    /// The name that it was made from together with others. Empty if it was made alone.
+    pub pool: String,
+    pub target: String,
+    pub account: String,
+    pub state: RunnerState,
+    /// The job it runs, or why it does not run. Empty if there is nothing to say.
+    pub job: String,
+    pub since: Option<SystemTime>,
+}
+
+impl Row {
+    pub fn new(runner: &Runner) -> Self {
+        let identity = runner.identity.clone().unwrap_or_default();
+        let status = runner.status.clone().unwrap_or_default();
+        let state = status.state();
+        let job = match state {
+            RunnerState::Blocked => blocked(status.blocked_reason()).to_owned(),
+            RunnerState::Failed => failed(status.failed_reason()).to_owned(),
+            _ => status.job,
+        };
+        let since = status.since;
+        Self {
+            name: identity.name,
+            pool: identity.pool,
+            // As `fartlek ls` has it.
+            target: match identity.target.and_then(|target| target.kind) {
+                Some(Kind::Repository(repository)) => repository,
+                Some(Kind::Organisation(organisation)) => format!("{organisation} (org)"),
+                None => "unknown".to_owned(),
+            },
+            account: identity.account,
+            state,
+            job,
+            since: since.and_then(|since| SystemTime::try_from(since).ok()),
+        }
+    }
+
+    /// The state's name in the specs.
+    pub fn word(&self) -> String {
+        let name = self.state.as_str_name();
+        match name.strip_prefix("RUNNER_STATE_") {
+            Some("UNSPECIFIED") | None => "unknown".to_owned(),
+            Some(name) => name.to_lowercase(),
+        }
+    }
+
+    /// The state's symbol and colour (TUI-10).
+    pub fn look(&self, now: SystemTime) -> (&'static str, Style) {
+        match self.state {
+            RunnerState::Idle => (theme::GOOD_SYMBOL, theme::GOOD),
+            RunnerState::Busy => ("◆", theme::WORKING),
+            RunnerState::Starting
+            | RunnerState::Installing
+            | RunnerState::Registering
+            | RunnerState::Draining
+            | RunnerState::Removing => (theme::spinner(now), theme::WORKING),
+            RunnerState::Stopped => ("○", theme::QUIET),
+            RunnerState::Blocked => (theme::NEEDS_SOMEONE_SYMBOL, theme::NEEDS_SOMEONE),
+            RunnerState::Failed => (theme::BROKEN_SYMBOL, theme::BROKEN),
+            // Only a newer daemon knows it.
+            RunnerState::Unspecified => ("?", Style::new()),
+        }
+    }
+
+    /// Whether its symbol moves (TUI-12).
+    pub fn is_in_progress(&self) -> bool {
+        matches!(
+            self.state,
+            RunnerState::Starting
+                | RunnerState::Installing
+                | RunnerState::Registering
+                | RunnerState::Draining
+                | RunnerState::Removing
+        )
+    }
+
+    pub fn has_a_job(&self) -> bool {
+        matches!(self.state, RunnerState::Busy | RunnerState::Draining)
+    }
+
+    /// Whether it waits for a person to do something.
+    pub fn needs_someone(&self) -> bool {
+        matches!(self.state, RunnerState::Blocked | RunnerState::Failed)
+    }
+
+    /// How long it has been in its state.
+    pub fn in_state_for(&self, now: SystemTime) -> Option<Duration> {
+        // A clock that was put back is no reason to say nothing.
+        Some(now.duration_since(self.since?).unwrap_or_default())
+    }
+}
+
+fn blocked(reason: BlockedReason) -> &'static str {
+    match reason {
+        BlockedReason::StorageUnavailable => "needs its storage back",
+        BlockedReason::AccountMissing => "needs its user, who is gone",
+        BlockedReason::SessionRequired => "needs a desktop session",
+        BlockedReason::Unspecified => "",
+    }
+}
+
+fn failed(reason: FailedReason) -> &'static str {
+    match reason {
+        FailedReason::InstallationFailed => "could not be installed",
+        FailedReason::RegistrationRefused => "GitHub did not register it",
+        FailedReason::RegistrationInterrupted => "registering was interrupted",
+        FailedReason::RegistrationLost => "lost its registration",
+        FailedReason::KeepsDying => "keeps dying",
+        FailedReason::Unspecified => "",
+    }
+}

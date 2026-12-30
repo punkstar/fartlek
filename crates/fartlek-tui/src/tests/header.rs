@@ -1,0 +1,193 @@
+use fartlek_api::daemon::v1::GetInfoResponse;
+use fartlek_api::daemon::v1::watch_response::Event as Said;
+use fartlek_api::storage::v1::{MarkerState, Storage};
+use insta::assert_snapshot;
+
+use crate::testing::{Screen, both, named, reached, storage};
+use crate::{Message, SignIn, Trouble};
+
+fn gone(marker: MarkerState) -> Storage {
+    Storage {
+        marker: marker.into(),
+        unavailable_why: "it is not there".to_owned(),
+        unavailable_next: "Bring it back.".to_owned(),
+        ..storage()
+    }
+}
+
+fn trouble() -> Trouble {
+    Trouble {
+        what: "ask GitHub who you are".to_owned(),
+        why: "no GitHub token was found".to_owned(),
+        next: "Sign in with `gh auth login`, pipe a token into `fartlek auth login --with-token`, \
+               or put one in `FARTLEK_GITHUB_TOKEN`."
+            .to_owned(),
+    }
+}
+
+fn top(screen: &Screen) -> String {
+    let text = screen.text();
+    text.lines()
+        .take_while(|line| !line.starts_with('─'))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn tui_20_the_header_says_what_to_do_about_each_thing_that_needs_a_person() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![named("web")]);
+        screen.tell(Message::Reached {
+            info: Box::default(),
+            update: Some(
+                "Run `sudo fartlek daemon install` to bring the daemon up to date.".to_owned(),
+            ),
+        });
+        screen.list(vec![named("web")]);
+        screen.tell(Message::SignIn(SignIn::Missing(trouble())));
+        screen.hear(Said::Storage(gone(MarkerState::Missing)));
+    }));
+}
+
+/// Each state of each part, in a wide window and in the narrowest.
+#[test]
+fn tui_20_each_part_has_a_symbol_and_a_word_for_its_state() {
+    let mut page = String::new();
+    for width in [100, 60] {
+        let mut show = |name: &str, happen: &dyn Fn(&mut Screen)| {
+            let mut screen = Screen::new(width, 24);
+            screen.connect(vec![]);
+            happen(&mut screen);
+            page += &format!("{name}\n{}\n\n", top(&screen));
+        };
+        show("all is well", &|_| {});
+        show("everything is asked", &|screen| {
+            screen.tell(Message::Lost);
+            screen.tell(reached(GetInfoResponse::default()));
+        });
+        show("fell behind", &|screen| screen.tell(Message::FellBehind));
+        show("the daemon went away", &|screen| screen.tell(Message::Lost));
+        show("no daemon", &|screen| {
+            screen.tell(Message::Unreachable(trouble()));
+        });
+        show("another storage root", &|screen| {
+            screen.hear(Said::Storage(gone(MarkerState::Another)));
+        });
+        show("GitHub does not answer", &|screen| {
+            screen.tell(Message::SignIn(SignIn::Unclear(trouble())));
+        });
+    }
+    assert_snapshot!(page);
+}
+
+#[test]
+fn tui_20_what_was_wrong_is_gone_when_it_is_put_right() {
+    let mut screen = Screen::new(100, 24);
+    screen.connect(vec![named("web")]);
+    let before = screen.frame();
+    screen.hear(Said::Storage(gone(MarkerState::Missing)));
+    screen.tell(Message::SignIn(SignIn::Missing(trouble())));
+    assert_ne!(screen.frame(), before);
+    screen.hear(Said::Storage(storage()));
+    screen.tell(Message::SignIn(SignIn::As("octocat".to_owned())));
+    assert_eq!(screen.frame(), before);
+}
+
+#[test]
+fn tui_4_a_click_finds_the_runner_also_below_a_higher_header() {
+    let mut screen = Screen::new(80, 24);
+    screen.connect(vec![named("ant"), named("bee")]);
+    screen.hear(Said::Storage(gone(MarkerState::Missing)));
+    screen.click("bee");
+    screen.press("space");
+    assert!(screen.text().contains("✓ ● idle         bee"));
+}
+
+const LONG: &str = "build-machine-in-the-cupboard.example.org";
+
+/// What happened, and what the first line has to say about it in the narrowest window.
+fn unwell() -> [(&'static str, Vec<Message>); 3] {
+    let old = Message::Reached {
+        info: Box::default(),
+        update: Some("Bring it up to date.".to_owned()),
+    };
+    [
+        (
+            "daemon ▲ not reached",
+            vec![Message::Unreachable(trouble())],
+        ),
+        ("daemon ⠋ connecting", vec![Message::Lost]),
+        (
+            "daemon ▲ other version",
+            vec![old, Message::SignIn(SignIn::Missing(trouble()))],
+        ),
+    ]
+}
+
+/// The daemon's symbol and its word are there as long as anything is.
+#[test]
+fn tui_7_tui_20_what_is_wrong_with_the_daemon_is_said_at_every_width_and_for_every_name() {
+    for host in ["m", "runnervmee2he", LONG] {
+        for (says, messages) in unwell() {
+            for width in 60..140 {
+                let mut screen = Screen::on(host, width, 15, true);
+                for message in messages.clone() {
+                    screen.tell(message);
+                }
+                screen.hear(Said::Storage(gone(MarkerState::Another)));
+                if says.contains("version") {
+                    screen.list(vec![]);
+                }
+                let top = top(&screen);
+                assert!(top.contains(says), "{host} at {width}:\n{top}");
+                assert!(top.starts_with(" fartlek "), "{top}");
+            }
+        }
+    }
+}
+
+/// Tests that wait for a word in the first line of the real program count on this.
+#[test]
+fn tui_20_the_name_of_the_machine_changes_nothing_but_itself() {
+    let right = |host: &str, width| {
+        let mut screen = Screen::on(host, width, 15, true);
+        screen.connect(vec![]);
+        let top = top(&screen);
+        top[top.find("daemon").unwrap()..].to_owned()
+    };
+    for width in 60..140 {
+        let short = right("m", width);
+        for host in ["", "runnervmee2he", LONG] {
+            assert_eq!(right(host, width), short, "{host} at {width}");
+        }
+    }
+}
+
+/// From the widest to the narrowest: which words go first.
+#[test]
+fn tui_20_a_long_name_and_less_room() {
+    let mut page = String::new();
+    for width in [130, 100, 80, 70, 60] {
+        page += &format!("{width} columns\n");
+        let mut show = |name: &str, happen: &dyn Fn(&mut Screen)| {
+            let mut screen = Screen::on(LONG, width, 15, true);
+            screen.connect(vec![]);
+            happen(&mut screen);
+            let text = screen.text();
+            page += &format!("{name}\n{}\n", text.lines().next().unwrap_or_default());
+        };
+        show("all is well", &|_| {});
+        show("no daemon", &|screen| {
+            screen.tell(Message::Unreachable(trouble()));
+        });
+        show("everything needs someone", &|screen| {
+            screen.tell(unwell()[2].1[0].clone());
+            screen.hear(Said::Storage(gone(MarkerState::Missing)));
+            screen.list(vec![]);
+            screen.hear(Said::Storage(gone(MarkerState::Missing)));
+            screen.tell(Message::SignIn(SignIn::Missing(trouble())));
+        });
+        page.push('\n');
+    }
+    assert_snapshot!(page);
+}
