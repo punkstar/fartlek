@@ -55,10 +55,12 @@ A runner is in exactly one state.
 - **RUN-6** `blocked` is never an error. A blocked runner starts by itself as soon as the
   reason clears.
 
-The lifecycle is modelled in TLA+ before the code that implements it is written
-(plan item P-1). The model checks at least: a runner never has two services; a removed
-runner never has a service or a directory; an operation interrupted at any step leaves a
-state from which removal succeeds.
+The lifecycle is modelled in TLA+ in [lifecycle.tla](lifecycle.tla), explained in
+[lifecycle.md](lifecycle.md). The model checks that a runner never has two services; that
+a removed runner has no service, directory or local registration; that a registration is
+left on GitHub only when the person was told so; and that a person who keeps trying to
+remove a runner succeeds, whatever was interrupted. RUN-25, RUN-44, RUN-45 and RUN-67 to
+RUN-69 are here because the model showed they were needed.
 
 ## Installing
 
@@ -90,6 +92,11 @@ state from which removal succeeds.
   shows `failed` with GitHub's reason. Nothing is left registered.
 - **RUN-24** The runner is registered to update itself, as GitHub's runner does by
   default. Fartlek does not manage runner versions after installation in the MVP.
+- **RUN-25** If the daemon dies while a runner is being registered, it cannot know whether
+  GitHub registered it. The runner is marked `failed` with the reason
+  `registration-interrupted` and its directory is kept. `fartlek repair` registers it
+  again and takes the name over. `fartlek rm` removes it, including whatever GitHub holds
+  (RUN-67).
 
 ## Running
 
@@ -125,6 +132,11 @@ state from which removal succeeds.
 - **RUN-43** The daemon touches only services whose label starts with its own prefix and
   only directories under its storage root. It never changes a runner that Fartlek did
   not create.
+- **RUN-44** Every step of an operation looks before it acts: it finds out what is
+  already there and does only what is missing. A step can therefore be run again after
+  the daemon dies, whether or not it took effect the first time.
+- **RUN-45** Reconciling a runner counts as an operation on it (DMN-41). The reconciler
+  never acts on a runner while another operation on it is in progress.
 
 ## Stopping and restarting
 
@@ -155,6 +167,18 @@ state from which removal succeeds.
   inside a directory that a job could write to.
 - **RUN-65** Removing a runner that is busy is refused unless `--now` is given.
 - **RUN-66** Removal can be run again after any failure and picks up where it stopped.
+- **RUN-67** The runner's own removal script can deregister it only while the runner's
+  directory holds its local registration. When it does not, and GitHub still lists the
+  runner, the client removes the registration through GitHub's API, finding it by name,
+  before it asks the daemon to remove the rest.
+- **RUN-68** A runner's record counts its registrations, and `status` reports the count.
+  A removal request says which registration it was based on. If the runner has been
+  registered again since the client looked, the daemon refuses and the client looks
+  again.
+- **RUN-69** Until a removal has dealt with the registration, it changes nothing that
+  cannot be put back: the runner is stopped, and if the removal gives up, the reconciler
+  starts it again. Once the registration is dealt with, the removal cannot go back, and
+  the runner shows `removing` until it is gone.
 
 ## Logs
 

@@ -1,0 +1,48 @@
+name: Model
+
+# Checks the TLA+ models in specs/ whenever one of them changes.
+on:
+  pull_request:
+    paths:
+      - "specs/**/*.tla"
+      - "specs/**/*.cfg"
+      - ".github/workflows/model.yml"
+  push:
+    branches: [main]
+    paths:
+      - "specs/**/*.tla"
+      - "specs/**/*.cfg"
+      - ".github/workflows/model.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TLA_TOOLS_VERSION: v1.7.4
+  TLA_TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+
+jobs:
+  tlc:
+    name: TLC
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Fetch the model checker
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" \
+            "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar"
+          echo "${TLA_TOOLS_SHA256}  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check
+      - name: Check the runner lifecycle
+        working-directory: specs/runners
+        run: |
+          java -XX:+UseParallelGC -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC \
+            -workers auto -metadir "$RUNNER_TEMP/tlc" \
+            -config lifecycle.cfg lifecycle.tla
