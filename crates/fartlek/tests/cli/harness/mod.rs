@@ -356,7 +356,8 @@ fn terminal(width: u16) -> (OwnedFd, OwnedFd) {
     grantpt(&ours).expect("a terminal of ours");
     unlockpt(&ours).expect("an unlocked terminal");
     let name = ptsname(&ours, Vec::new()).expect("the terminal's name");
-    let flags = OFlags::RDWR | OFlags::NOCTTY;
+    // Not for the other programs that a test starts. The terminal would not end before they do.
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
     let theirs = rustix::fs::open(&*name, flags, Mode::empty()).expect("its other side");
     let size = Winsize {
         ws_row: 24,

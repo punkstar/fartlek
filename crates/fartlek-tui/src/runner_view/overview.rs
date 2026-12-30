@@ -10,7 +10,7 @@ use fartlek_core::account::{Rights, warn_of_rights};
 use fartlek_core::{Organisation, Repository, Target, short_duration};
 use ratatui::text::{Line, Span};
 
-use crate::prose::wrapped;
+use crate::prose::{beside, marked, wrapped};
 use crate::runner::{NOTHING, Row};
 use crate::theme;
 
@@ -176,24 +176,6 @@ fn labelled(label: &str, value: Vec<Span<'static>>, width: usize) -> Vec<Line<'s
         false => wrapped(&line.to_string(), room),
     };
     beside(label, LABEL, values)
-}
-
-/// Sentences beside a symbol.
-fn marked(symbol: Span<'static>, text: &str, width: usize) -> Vec<Line<'static>> {
-    beside(symbol, 2, wrapped(text, width.saturating_sub(2)))
-}
-
-/// Puts something before the first of these lines, and as much space before the others.
-fn beside(first: Span<'static>, columns: usize, lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
-    let space = columns.saturating_sub(first.width());
-    let mut before = vec![first, Span::raw(" ".repeat(space))];
-    let mut beside = vec![];
-    for line in lines {
-        let mut spans = std::mem::replace(&mut before, vec![Span::raw(" ".repeat(columns))]);
-        spans.extend(line.spans);
-        beside.push(Line::from(spans));
-    }
-    beside
 }
 
 /// The runner's jobs run as someone with too many rights (ACC-11).

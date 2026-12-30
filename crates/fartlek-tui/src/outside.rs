@@ -1,17 +1,19 @@
 //! What the interface needs from the program it is part of, and following the daemon with it.
 
+use std::cell::RefCell;
 use std::time::Duration;
 
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::watch_response::Event;
 use fartlek_api::daemon::v1::{Error, GetInfoResponse, Reason, WatchRequest};
-use tokio::sync::mpsc::Sender;
+use futures_util::stream::{FuturesUnordered, StreamExt};
+use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 use tokio::sync::watch;
 use tonic::Status;
 use tonic::transport::Channel;
 
 use crate::wishes::{Wishes, serve};
-use crate::{Message, SignIn, Trouble};
+use crate::{Errand, Message, SignIn, Trouble};
 
 /// How long to wait before looking again for a daemon that could not be reached.
 pub const AGAIN: Duration = Duration::from_secs(1);
@@ -32,11 +34,16 @@ pub trait Outside {
     /// goes to the fake one.
     async fn sign_in(&self, daemon: &Reached) -> SignIn;
 
+    /// Asks the daemon for an errand, and returns the number of the operation that it began. This always
+    /// comes to an end, also when the daemon goes away meanwhile.
+    async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<u64, Trouble>;
+
     /// Says what a call that failed means. `what` completes "Could not …".
     fn explain(&self, what: &str, status: &Status) -> Trouble;
 }
 
 /// A daemon that answers, and answers this user.
+#[derive(Clone)]
 pub struct Reached {
     pub info: GetInfoResponse,
     pub channel: Channel,
@@ -56,11 +63,66 @@ enum End {
 
 /// Tells everything the daemon says, for as long as somebody listens. If the daemon is not there, or
 /// goes away, it looks for it until it is (TUI-25). While it is there, it is also asked what is wished for.
-pub async fn follow(outside: &dyn Outside, tell: Sender<Message>, wishes: watch::Receiver<Wishes>) {
+///
+/// Errands do not depend on that. One that has begun is seen through to its end, because half of it may
+/// have happened when the daemon goes away, and only the errand can say which half.
+pub async fn follow(
+    outside: &dyn Outside,
+    tell: Sender<Message>,
+    wishes: watch::Receiver<Wishes>,
+    errands: UnboundedReceiver<Errand>,
+) {
+    let daemon = RefCell::new(None);
+    tokio::select! {
+        () = listen_for_ever(outside, &tell, wishes, &daemon) => {}
+        () = run_errands(outside, &tell, errands, &daemon) => {}
+    }
+}
+
+/// How many errands are on their way at once. The others wait.
+const ERRANDS: usize = 4;
+
+/// Runs errands with the daemon that was reached last, for as long as somebody listens.
+async fn run_errands(
+    outside: &dyn Outside,
+    tell: &Sender<Message>,
+    mut errands: UnboundedReceiver<Errand>,
+    daemon: &RefCell<Option<Reached>>,
+) {
+    let run = async |errand: Errand| {
+        let daemon = daemon.borrow().clone();
+        let answer = match daemon {
+            Some(daemon) => outside.run_errand(&daemon, &errand).await,
+            // Nobody can ask for anything before there was a daemon.
+            None => Err(Trouble::default()),
+        };
+        let errand = errand.number;
+        Message::CameBack { errand, answer }
+    };
+    let mut running = FuturesUnordered::new();
+    loop {
+        tokio::select! {
+            Some(message) = running.next() => if tell.send(message).await.is_err() {
+                return;
+            },
+            Some(errand) = errands.recv(), if running.len() < ERRANDS => running.push(run(errand)),
+            // Nothing is on its way, and nothing more comes.
+            else => std::future::pending().await,
+        }
+    }
+}
+
+async fn listen_for_ever(
+    outside: &dyn Outside,
+    tell: &Sender<Message>,
+    wishes: watch::Receiver<Wishes>,
+    daemon: &RefCell<Option<Reached>>,
+) {
     loop {
         let trouble = match outside.reach().await {
             Err(trouble) => trouble,
             Ok(reached) => {
+                daemon.replace(Some(reached.clone()));
                 let message = Message::Reached {
                     info: Box::new(reached.info.clone()),
                     update: reached.update.clone(),
@@ -69,9 +131,9 @@ pub async fn follow(outside: &dyn Outside, tell: Sender<Message>, wishes: watch:
                     return;
                 }
                 let end = tokio::select! {
-                    end = listen(outside, reached.channel.clone(), &tell) => end,
-                    () = ask_github(outside, &reached, &tell) => return,
-                    () = serve(outside, &reached.channel, &wishes, &tell) => return,
+                    end = listen(outside, reached.channel.clone(), tell) => end,
+                    () = ask_github(outside, &reached, tell) => return,
+                    () = serve(outside, &reached.channel, &wishes, tell) => return,
                 };
                 match end {
                     End::NotWanted => return,

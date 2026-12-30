@@ -22,7 +22,10 @@ use std::time::{Duration, SystemTime};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent};
 use crossterm::event::{KeyEventKind, MouseEventKind};
 use fartlek_api::daemon::v1::watch_response::Event as Said;
-use fartlek_api::daemon::v1::{GetInfoResponse, SnapshotComplete, WatchResponse};
+use fartlek_api::daemon::v1::{
+    Error, GetInfoResponse, Operation, OperationState, Reason, SnapshotComplete, Step, StepState,
+    WatchResponse,
+};
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_api::runners::v1::{Runner, RunnerIdentity, RunnerState, RunnerStatus, Target};
 use fartlek_api::storage::v1::{MarkerState, Storage};
@@ -31,7 +34,7 @@ use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Modifier};
 
 use crate::wishes::Answer;
-use crate::{App, Message, SignIn};
+use crate::{App, Deed, Message, SignIn, Trouble};
 
 /// When every test begins.
 pub fn start() -> SystemTime {
@@ -155,6 +158,24 @@ impl Screen {
         self.tell(Message::Answered { wish, answer });
     }
 
+    /// What the daemon is asked to do since the last time. Tests answer with the numbers from 1 on.
+    pub fn errands(&mut self) -> Vec<(String, Deed)> {
+        let errands = self.app.take_errands().into_iter();
+        errands.map(|errand| (errand.runner, errand.deed)).collect()
+    }
+
+    /// Has the daemon answer an errand with the number of an operation.
+    pub fn begin(&mut self, errand: u64, operation: u64) {
+        let answer = Ok(operation);
+        self.tell(Message::CameBack { errand, answer });
+    }
+
+    /// Has the daemon refuse an errand.
+    pub fn refuse(&mut self, errand: u64, trouble: Trouble) {
+        let answer = Err(trouble);
+        self.tell(Message::CameBack { errand, answer });
+    }
+
     /// Has the daemon answer, say that all is well, and list these runners.
     pub fn connect(&mut self, runners: Vec<Runner>) {
         self.tell(reached(GetInfoResponse::default()));
@@ -205,6 +226,53 @@ pub fn storage() -> Storage {
         marker: MarkerState::Matches.into(),
         ..Default::default()
     }
+}
+
+/// An operation that is at a step.
+pub fn at_step(id: u64, title: &str) -> Said {
+    Said::Operation(Operation {
+        id,
+        state: OperationState::Running.into(),
+        steps: vec![
+            Step {
+                title: "Something before".to_owned(),
+                state: StepState::Done.into(),
+                ..Default::default()
+            },
+            Step {
+                title: title.to_owned(),
+                state: StepState::Running.into(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    })
+}
+
+/// An operation that worked.
+pub fn succeeded(id: u64) -> Said {
+    Said::Operation(Operation {
+        id,
+        state: OperationState::Succeeded.into(),
+        ..Default::default()
+    })
+}
+
+/// An operation that did not.
+pub fn failed(id: u64, trouble: Trouble) -> Said {
+    let Trouble { what, why, next } = trouble;
+    Said::Operation(Operation {
+        id,
+        state: OperationState::Failed.into(),
+        error: Some(Error {
+            reason: Reason::StepFailed.into(),
+            what,
+            why,
+            next,
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
 }
 
 /// A daemon that simulates.

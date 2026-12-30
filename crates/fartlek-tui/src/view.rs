@@ -11,6 +11,7 @@ use ratatui::text::Line;
 
 use crate::keys::{Key, Shown};
 use crate::machine::Machine;
+use crate::orders::{About, Order};
 use crate::wishes::{Answer, Wish, Wishes};
 
 /// What a view can know beside its own state.
@@ -33,6 +34,8 @@ pub enum Next {
     Open(Box<dyn View>),
     /// Leaves this view. The first one stays.
     Back,
+    /// Has something done to runners. A view that was opened to ask about it is left.
+    Do(Order),
 }
 
 /// One screen. The header and the line at the bottom are drawn around it.
@@ -70,6 +73,16 @@ pub trait View {
 
     /// The daemon answered a wish that the view has.
     fn hear(&mut self, _wish: &Wish, _answer: Answer, _cx: Context) {}
+
+    /// Which runners it shows. Below it stands what became of the orders for them.
+    fn about(&self) -> About<'_> {
+        About::Nothing
+    }
+
+    /// Whether it asks about an order. It is left with the answer.
+    fn is_question(&self) -> bool {
+        false
+    }
 
     /// What stands at the bottom, left of the keys.
     fn status(&self, _cx: Context) -> Line<'static> {

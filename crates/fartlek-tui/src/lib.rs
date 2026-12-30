@@ -10,6 +10,7 @@
 //!
 //! `testing.rs` drives an [`App`] with keys and messages and shows the frame as text.
 
+mod acts;
 mod adding;
 mod app;
 mod away;
@@ -20,12 +21,14 @@ mod help;
 mod keys;
 mod list;
 mod machine;
+mod orders;
 mod outside;
 mod prose;
 mod run;
 mod runner;
 mod runner_view;
 mod scroll;
+mod stopping;
 mod table;
 mod terminal;
 #[cfg(test)]
@@ -38,5 +41,6 @@ mod wishes;
 
 pub use app::{App, Message};
 pub use machine::{SignIn, Trouble};
+pub use orders::{Deed, Errand};
 pub use outside::{Outside, Reached};
 pub use run::{Options, run};

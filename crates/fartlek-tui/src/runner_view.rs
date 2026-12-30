@@ -14,8 +14,10 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
+use crate::acts;
 use crate::away;
 use crate::keys::{Binding, Key, Shown, action, shown};
+use crate::orders::About;
 use crate::runner::Row;
 use crate::scroll::{self, Scroll};
 use crate::table::shorten;
@@ -203,11 +205,12 @@ impl View for RunnerView {
 
     fn keys(&self) -> Vec<Shown> {
         // The most important first.
+        let acts = shown(acts::KEYS);
         let [first, then] = match self.tab {
-            Tab::Overview | Tab::Jobs => [shown(TAB_KEYS), shown(scroll::KEYS)],
+            Tab::Overview | Tab::Jobs => [acts, [shown(TAB_KEYS), shown(scroll::KEYS)].concat()],
             // What is typed would not be a tab's number.
             Tab::Logs if self.log.takes_text() => return self.log.keys(),
-            Tab::Logs => [self.log.keys(), shown(TAB_KEYS)],
+            Tab::Logs => [self.log.keys(), [acts, shown(TAB_KEYS)].concat()],
         };
         [first, then].concat()
     }
@@ -225,6 +228,9 @@ impl View for RunnerView {
     fn press(&mut self, key: Key, cx: Context) -> Next {
         if self.takes_text() {
             return self.log.press(key, log_page(cx));
+        }
+        if let Some(what) = action(acts::KEYS, key) {
+            return acts::begin(what, std::slice::from_ref(&self.name), cx);
         }
         if let Some(to) = action(TAB_KEYS, key) {
             self.go(to);
@@ -288,6 +294,10 @@ impl View for RunnerView {
             Wish::Jobs { .. } => self.jobs.hear(answer),
             Wish::Log { .. } => self.log.hear(answer),
         }
+    }
+
+    fn about(&self) -> About<'_> {
+        About::Runner(&self.name)
     }
 
     fn status(&self, cx: Context) -> Line<'static> {

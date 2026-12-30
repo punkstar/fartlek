@@ -1,5 +1,6 @@
 //! What every screen does. What one screen does is in a module of its own.
 
+mod acts;
 mod dashboard;
 mod header;
 mod jobs;

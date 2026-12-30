@@ -80,6 +80,28 @@ pub fn wrapped(text: &str, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
+/// Sentences beside a symbol.
+pub fn marked(symbol: Span<'static>, text: &str, width: usize) -> Vec<Line<'static>> {
+    beside(symbol, 2, wrapped(text, width.saturating_sub(2)))
+}
+
+/// Puts something before the first of these lines, and as much space before the others.
+pub fn beside(
+    first: Span<'static>,
+    columns: usize,
+    lines: Vec<Line<'static>>,
+) -> Vec<Line<'static>> {
+    let space = columns.saturating_sub(first.width());
+    let mut before = vec![first, Span::raw(" ".repeat(space))];
+    let mut beside = vec![];
+    for line in lines {
+        let mut spans = std::mem::replace(&mut before, vec![Span::raw(" ".repeat(columns))]);
+        spans.extend(line.spans);
+        beside.push(Line::from(spans));
+    }
+    beside
+}
+
 fn look(in_command: bool) -> Style {
     if in_command {
         theme::STRONG

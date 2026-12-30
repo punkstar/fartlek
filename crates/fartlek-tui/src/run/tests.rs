@@ -27,6 +27,10 @@ impl Outside for Panics {
         SignIn::As("octocat".to_owned())
     }
 
+    async fn run_errand(&self, _daemon: &Reached, _errand: &Errand) -> Result<u64, Trouble> {
+        Err(Trouble::default())
+    }
+
     fn explain(&self, _what: &str, _status: &Status) -> Trouble {
         Trouble::default()
     }

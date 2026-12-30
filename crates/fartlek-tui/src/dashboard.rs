@@ -10,11 +10,13 @@ use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
+use crate::acts;
 use crate::adding::Adding;
 use crate::away;
 use crate::keys::{Binding, Key, Shown, action, shown};
 use crate::list::{Order, Place, rows};
 use crate::machine::Link;
+use crate::orders::About;
 use crate::prose::count;
 use crate::runner::Row;
 use crate::runner_view::RunnerView;
@@ -168,6 +170,9 @@ const KEYS: &[Binding<Action>] = &[
     },
 ];
 
+/// How many of these come before the ones that do something to a runner.
+const BEFORE_ACTS: usize = 3;
+
 /// How much of the filter the line at the bottom shows, once it is typed.
 const LONGEST_FILTER: usize = 20;
 
@@ -183,10 +188,6 @@ impl Dashboard {
 
     /// What is to be done to several runners is done to these: the ones that are selected and shown, or
     /// else the current one (TUI-23).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing can be done to a runner here yet")
-    )]
     pub fn chosen(&self, cx: Context) -> Vec<String> {
         let shown = self.rows(cx).into_iter().map(|row| row.name);
         let shown: Vec<_> = shown.collect();
@@ -254,7 +255,11 @@ impl View for Dashboard {
     fn keys(&self) -> Vec<Shown> {
         match self.filter.is_typed {
             true => shown(TYPING_KEYS),
-            false => shown(KEYS),
+            false => {
+                let mut keys = shown(KEYS);
+                keys.splice(BEFORE_ACTS..BEFORE_ACTS, shown(acts::KEYS));
+                keys
+            }
         }
     }
 
@@ -276,6 +281,9 @@ impl View for Dashboard {
         }
         if key == Key::of(KeyCode::Esc) && self.back() {
             return Next::Stay;
+        }
+        if let Some(what) = action(acts::KEYS, key) {
+            return acts::begin(what, &self.chosen(cx), cx);
         }
         let Some(action) = action(KEYS, key) else {
             return Next::NotMine;
@@ -326,6 +334,10 @@ impl View for Dashboard {
             let known = &cx.machine.known.runners;
             self.selected.retain(|name| known.contains_key(name));
         }
+    }
+
+    fn about(&self) -> About<'_> {
+        About::Everything
     }
 
     fn status(&self, cx: Context) -> Line<'static> {

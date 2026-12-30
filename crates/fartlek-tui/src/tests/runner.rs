@@ -310,6 +310,8 @@ fn tui_70_every_key_of_a_runner_is_in_its_help() {
         "3",
         "j ↓",
         "k ↑",
+        "s",
+        "r",
         "g Home",
         "G End",
         "?",
