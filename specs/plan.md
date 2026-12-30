@@ -679,7 +679,7 @@ On the Mac mini, with an existing account and the default storage root:
   that went wrong, is written to `specs/evidence/C-1.md`. One of the jobs runs a UI test in
   the iOS simulator, which S-1 left open.
 - **Result so far:** [evidence/C-1.md](evidence/C-1.md). Real jobs run, that UI test
-  included. The restart and the removal are still to come.
+  included, and the runner came back after a restart. The removal is still to come.
 
 ---
 
