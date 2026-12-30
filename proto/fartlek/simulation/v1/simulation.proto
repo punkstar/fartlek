@@ -48,12 +48,15 @@ service SimulationService {
   rpc SetPretendVolumeCondition(SetPretendVolumeConditionRequest) returns (SetPretendVolumeConditionResponse);
 
   // Unplugs a volume of the pretend machine, with everything on it. Nothing is left where it was
-  // mounted. Returns once the daemon has seen that and has stopped the runners that need it. The
-  // volume stays away when the daemon stops, so that the next one starts without it.
+  // mounted. The volume stays away when the daemon stops, so that the next one starts without it.
+  //
+  // Returns once the daemon has seen that and has looked at every runner. A runner that another look
+  // held at that moment is put in order a moment later, so whoever calls this waits for the state
+  // that they need.
   rpc TakePretendVolumeAway(TakePretendVolumeAwayRequest) returns (TakePretendVolumeAwayResponse);
 
-  // Plugs a volume in again that was taken away, where it was. Returns once the daemon has seen that
-  // and has started the runners that waited for it.
+  // Plugs a volume in again that was taken away, where it was. Returns as TakePretendVolumeAway does:
+  // a runner that another look held at that moment is started a moment later.
   rpc BringPretendVolumeBack(BringPretendVolumeBackRequest) returns (BringPretendVolumeBackResponse);
 
   // Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
