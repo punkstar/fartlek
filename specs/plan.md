@@ -456,7 +456,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-007. **Verify:** anywhere; the group checks on macOS.
 - **Done when:** `fartlek account adopt`, `ls` and `rm` work; root, an administrator and
   a member of the control group are each refused as the spec says.
-- **PR:** #21
+- **PR:** #21, part `b` #NNN
 
 ### F-015 Installing and registering
 - **Goal:** `fartlek add` works end to end in simulation.

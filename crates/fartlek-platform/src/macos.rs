@@ -1,5 +1,5 @@
-//! The macOS platform. Only naming the machine and telling who asks are implemented yet: the rest
-//! waits for the spikes in `specs/spikes/`.
+//! The macOS platform. What is not implemented yet says so. It is built in the order that
+//! `specs/plan.md` gives for the macOS track.
 
 use std::path::{Path, PathBuf};
 
@@ -16,6 +16,8 @@ use crate::{
     hardware,
 };
 
+mod accounts;
+
 pub struct MacOs;
 
 fn not_implemented<T>(what: &'static str) -> Result<T> {
@@ -27,7 +29,13 @@ fn not_implemented<T>(what: &'static str) -> Result<T> {
 
 impl Layout for MacOs {
     fn paths(&self) -> Result<Paths> {
-        not_implemented("say where its files go")
+        Ok(Paths {
+            state_dir: "/var/db/fartlek".into(),
+            socket: "/var/run/fartlek/daemon.sock".into(),
+            daemon_log: Some("/var/log/fartlek/daemon.log".into()),
+            // Only root can change it and every directory above it, on every Mac.
+            daemon_program: "/Library/Application Support/Fartlek/fartlek".into(),
+        })
     }
 }
 
@@ -61,20 +69,21 @@ impl Keychain for MacOs {
 
 #[async_trait]
 impl Accounts for MacOs {
-    async fn user(&self, _name: &str) -> Result<Option<User>> {
-        not_implemented("look up users")
+    async fn user(&self, name: &str) -> Result<Option<User>> {
+        let name = name.to_owned();
+        accounts::ask(move || accounts::user(&name)).await
     }
 
-    async fn user_by_id(&self, _uid: u32) -> Result<Option<User>> {
-        not_implemented("look up users")
+    async fn user_by_id(&self, uid: u32) -> Result<Option<User>> {
+        accounts::ask(move || accounts::user_by_id(uid)).await
     }
 
     async fn administrators(&self) -> Result<Vec<User>> {
-        not_implemented("look up users")
+        accounts::ask(accounts::administrators).await
     }
 
     async fn control_group(&self) -> Result<Group> {
-        not_implemented("look up groups")
+        accounts::ask(accounts::control_group).await
     }
 }
 

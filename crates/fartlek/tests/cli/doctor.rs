@@ -170,9 +170,10 @@ fn dmn_61_gh_6_another_version_and_no_token_are_found() {
     assert_eq!(json(&same)["login"], Value::Null);
 }
 
-/// This is the real machine. Neither macOS nor Linux says yet where Fartlek's files go there, so there
-/// is nowhere to look for a daemon, and `doctor` stops with that. Once macOS has a layout, this is no
-/// longer so there, and what `doctor` says then has to be proven in its place.
+/// This is the real machine. Linux does not say yet where Fartlek's files go there, so there is nowhere
+/// to look for a daemon, and `doctor` stops with that. macOS says it. What `doctor` finds on a real Mac
+/// is proven once its daemon can be installed (F-021b).
+#[cfg(target_os = "linux")]
 #[test]
 fn cli_1_cli_10_where_no_layout_is_known_doctor_says_so_and_what_to_do() {
     let home = tempfile::tempdir().unwrap();
