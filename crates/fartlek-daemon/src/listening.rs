@@ -5,6 +5,10 @@
 //! it, so a daemon that starts goes on where the last one stopped: a job that started or ended
 //! while none ran is in the history once.
 //!
+//! Part of what a runner printed can be missing: it was deleted before a daemon read it, or the log
+//! cannot be read. Then nobody knows whether the runner runs a job, and it is taken to run one until
+//! it says what it does (RUN-99).
+//!
 //! A job can write anything into the log, and at any time. So each runner is listened to for a
 //! limited while before it is the next one's turn, and nothing that is in a log is waited for.
 
@@ -14,7 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use fartlek_core::runner::log::{FILES, LARGEST_FILE, Position};
-use fartlek_core::runner::{Hearing, Job, Lost, News, Output, Runner, RunnerName};
+use fartlek_core::runner::{Hearing, Job, Lost, News, Output, Runner, RunnerName, State};
 use fartlek_store::Heard;
 
 use crate::draining::Drains;
@@ -33,7 +37,7 @@ const PARTS: usize = 16;
 /// How often that is done before it is the next runner's turn.
 const TURNS: usize = 16;
 
-/// The same for a runner that has no process any more. It is more than a whole log.
+/// The same if everything has to be heard. It is more than a whole log.
 const TURNS_TO_THE_END: usize = 64;
 const _: () = assert!((TURNS_TO_THE_END * PARTS * AT_ONCE) as u64 > FILES * LARGEST_FILE);
 
@@ -57,6 +61,9 @@ struct Heeding {
     place: Option<Place>,
     /// Whether the log says already that it cannot be listened to.
     complained: bool,
+    /// What the runner did, and since when, before its log could not be read. If it can be read again
+    /// and nothing is missing from it, that is still so. Only this daemon knows it.
+    before: Option<(State, SystemTime)>,
 }
 
 #[derive(Clone)]
@@ -141,11 +148,42 @@ impl Listener {
     }
 
     /// Takes in what a runner has printed. Returns `false` if there is more, which will be heard the
-    /// next time.
+    /// next time, or if nothing can be heard.
     pub async fn listen(&self, name: &RunnerName) -> bool {
+        self.listen_for(name, TURNS).await
+    }
+
+    /// Takes in everything that a runner has printed, however much that is, before something is done
+    /// that a job must not be running for.
+    pub async fn listen_to_the_end(&self, name: &RunnerName) {
+        self.listen_for(name, TURNS_TO_THE_END).await;
+    }
+
+    async fn listen_for(&self, name: &RunnerName, turns: usize) -> bool {
         let ear = self.ear(name);
         let mut heeding = ear.lock().await;
-        self.catch_up(name, &mut heeding, TURNS).await
+        match self.catch_up(name, &mut heeding, turns).await {
+            Ok(all) => all,
+            Err(Deaf::Log(_)) => {
+                self.cannot_hear(name, &mut heeding).await;
+                false
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Takes in that a runner prints what nobody can read, so that it may run a job (RUN-99).
+    async fn cannot_hear(&self, name: &RunnerName, heeding: &mut Heeding) {
+        let runner = self.0.runners.hub().runner(name.as_str());
+        let Some(runner) = runner.filter(|it| it.is_live() && !it.state().is_unsure()) else {
+            return;
+        };
+        let draining = self.0.drains.has(name);
+        let missed = |runner: &mut Runner| runner.missed(SystemTime::now(), draining);
+        match self.0.runners.change(name, missed).await {
+            Ok(()) => heeding.before = Some((runner.state().clone(), runner.since())),
+            Err(error) => complain(name, heeding, &error.into()),
+        }
     }
 
     /// Takes in that a runner has no process any more, after the last that it printed. So its job
@@ -153,11 +191,13 @@ impl Listener {
     pub async fn has_no_process(&self, name: &RunnerName) {
         let ear = self.ear(name);
         let mut heeding = ear.lock().await;
-        self.catch_up(name, &mut heeding, TURNS_TO_THE_END).await;
+        // If that does not work, what is known has to do.
+        let _ = self.catch_up(name, &mut heeding, TURNS_TO_THE_END).await;
         if heeding.place.is_none() {
             // The log cannot be read. Which job it ran is known all the same.
             heeding.place = self.stored_place(name).await.unwrap_or_default();
         }
+        heeding.before = None;
         self.end_job(name, &mut heeding, |_| {}).await;
         if let Some(place) = &mut heeding.place {
             place.hearing.is_stopped();
@@ -169,7 +209,8 @@ impl Listener {
     pub async fn lost(&self, name: &RunnerName) -> Option<Lost> {
         let ear = self.ear(name);
         let mut heeding = ear.lock().await;
-        self.catch_up(name, &mut heeding, TURNS_TO_THE_END).await;
+        // If that does not work, what is known has to do.
+        let _ = self.catch_up(name, &mut heeding, TURNS_TO_THE_END).await;
         heeding.place.as_ref()?.hearing.lost()
     }
 
@@ -178,14 +219,22 @@ impl Listener {
     pub async fn has_died(&self, name: &RunnerName, is_dead: impl AsyncFnOnce() -> bool) {
         let ear = self.ear(name);
         let mut heeding = ear.lock().await;
-        self.catch_up(name, &mut heeding, TURNS_TO_THE_END).await;
+        // If that does not work, what is known has to do.
+        let _ = self.catch_up(name, &mut heeding, TURNS_TO_THE_END).await;
         if is_dead().await {
+            heeding.before = None;
             let died = |runner: &mut Runner| runner.died(SystemTime::now());
             self.end_job(name, &mut heeding, died).await;
         }
     }
 
-    async fn catch_up(&self, name: &RunnerName, heeding: &mut Heeding, turns: usize) -> bool {
+    /// Returns whether that was all.
+    async fn catch_up(
+        &self,
+        name: &RunnerName,
+        heeding: &mut Heeding,
+        turns: usize,
+    ) -> Result<bool, Deaf> {
         let mut all = false;
         for _ in 0..turns {
             match self.listen_once(name, heeding).await {
@@ -196,12 +245,12 @@ impl Listener {
                 }
                 Err(deaf) => {
                     complain(name, heeding, &deaf);
-                    return true;
+                    return Err(deaf);
                 }
             }
         }
         heeding.complained = false;
-        all
+        Ok(all)
     }
 
     /// Reads a limited part of the log, and stores what came of it. Returns whether there is more.
@@ -213,6 +262,7 @@ impl Listener {
             Some(place) => place.clone(),
             None => self.last_place(name).await?,
         };
+        let file_before = place.line.number;
         let reader = self.log(name);
         let read = tokio::task::spawn_blocking(move || read(&reader, place)).await;
         let read = read.map_err(io::Error::other).flatten();
@@ -227,17 +277,34 @@ impl Listener {
         let runner = self.0.runners.hub().runner(name.as_str());
         let is_first = runner.is_some_and(|runner| runner.output == Output::Nothing);
         // Most of what it prints says nothing, and then nothing is stored. A daemon that reads it
-        // again comes to the same.
-        if news.since.is_some() || news.printed && is_first {
+        // again comes to the same. Only it must not find that deleted: this one has not missed it.
+        let is_known = news.since.is_some() || news.missed;
+        if is_known
+            || news.printed && is_first
+            || heeding.before.is_some()
+            || place.line.number != file_before
+        {
             let job = place.hearing.job().cloned();
-            let change = |runner: &mut Runner| match news.since {
-                Some(since) => {
-                    let draining = self.0.drains.has(name);
+            let before = heeding.before.clone();
+            let change = |runner: &mut Runner| {
+                let (now, draining) = (SystemTime::now(), self.0.drains.has(name));
+                if let Some(since) = news.since {
                     runner.does(job.as_ref().map(|job| &*job.name), since, draining);
+                    return;
                 }
-                None => runner.has_printed(),
+                if news.missed {
+                    runner.missed(now, draining);
+                } else if let (Some(before), false) = (before, more) {
+                    runner.missed_nothing(before, draining, now);
+                }
+                if news.printed {
+                    runner.has_printed();
+                }
             };
             self.store(name, change, news.ended, &place).await?;
+            if is_known || !more {
+                heeding.before = None;
+            }
         }
         heeding.place = Some(place);
         Ok(more)
@@ -281,7 +348,10 @@ impl Listener {
         }
         let reader = self.log(name);
         let oldest = tokio::task::spawn_blocking(move || reader.oldest()).await;
-        Ok(Place::new(oldest.map_err(io::Error::other)??, None))
+        let mut place = Place::new(oldest.map_err(io::Error::other)??, None);
+        // A log begins with the first file. If that is gone, reading from there finds what is missing.
+        place.read = Position::beginning_of(1).min(place.read);
+        Ok(place)
     }
 
     /// Where the last daemon stopped, if it had heard anything.
@@ -331,7 +401,7 @@ fn read(reader: &Reader, mut place: Place) -> io::Result<Read> {
             }
             Next::Missed => {
                 jumped = true;
-                place.hearing.missed();
+                place.hearing.missed(&mut news);
                 place.line = place.read;
             }
             Next::Nothing => {
@@ -340,7 +410,7 @@ fn read(reader: &Reader, mut place: Place) -> io::Result<Read> {
                 let end = reader.end()?;
                 if end < place.read {
                     jumped = true;
-                    place.hearing.missed();
+                    place.hearing.missed(&mut news);
                     place.read = end;
                     place.line = end;
                 }

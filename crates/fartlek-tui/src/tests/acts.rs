@@ -36,7 +36,7 @@ fn busy(name: &str) -> Runner {
 fn all(names: &[&str], deed: Deed) -> Vec<(String, Deed)> {
     names
         .iter()
-        .map(|name| ((*name).to_owned(), deed))
+        .map(|name| ((*name).to_owned(), deed.clone()))
         .collect()
 }
 
@@ -319,6 +319,80 @@ fn run_68_tui_51_what_goes_is_looked_at_again_when_the_runner_changed() {
     );
     screen.press("y");
     assert_eq!(screen.errands(), []);
+}
+
+fn labelled(name: &str, labels: &[&str]) -> Runner {
+    let mut runner = named(name);
+    let settings = runner.settings.get_or_insert_default();
+    settings.labels = labels.iter().map(|label| (*label).to_owned()).collect();
+    runner
+}
+
+fn label(labels: &[&str]) -> Deed {
+    Deed::Label(labels.iter().map(|label| (*label).to_owned()).collect())
+}
+
+#[test]
+fn tui_50_labels_are_edited_as_text() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![labelled("web", &["big", "gpu"])]);
+        screen.press("L");
+        screen.type_in(", new");
+    }));
+}
+
+#[test]
+fn tui_50_tui_23_the_labels_of_several_runners_are_set_together() {
+    let mut screen = with(vec![labelled("api", &["big"]), labelled("web", &["gpu"])]);
+    screen.press("space space L");
+    assert_snapshot!(screen.frame());
+    screen.type_in("one two,,");
+    screen.press("enter");
+    let expected = all(&["api", "web"], label(&["one", "two"]));
+    assert_eq!(screen.errands(), expected);
+    // If they have the same, it begins with these.
+    let mut screen = with(vec![labelled("api", &["big"]), labelled("web", &["big"])]);
+    screen.press("space space L enter");
+    assert_eq!(screen.errands(), all(&["api", "web"], label(&["big"])));
+}
+
+#[test]
+fn tui_81_tui_50_every_key_of_the_labels_does_what_it_says() {
+    for open in ["", "enter", "enter 3"] {
+        let mut screen = with(vec![labelled("web", &["big"])]);
+        screen.press(open);
+        let before = screen.frame();
+        // All of these are text, also the ones that do something elsewhere.
+        screen.press("L");
+        screen.type_in("sdq?/");
+        screen.press("esc");
+        assert_eq!(screen.errands(), []);
+        assert_eq!(screen.frame(), before, "{open}");
+
+        screen.press("L backspace backspace backspace");
+        screen.report(crossterm::event::Event::Paste("gpu\n".to_owned()));
+        screen.press("enter");
+        assert_eq!(screen.errands(), all(&["web"], label(&["gpu"])));
+        assert!(screen.text().contains("Labelling web…"));
+        // There is no operation to wait for.
+        screen.finish(1);
+        assert!(screen.text().contains("● Labelled web."));
+    }
+    let mut screen = with(vec![labelled("web", &["big"])]);
+    screen.press("L ctrl-u enter");
+    assert_eq!(screen.errands(), all(&["web"], label(&[])));
+}
+
+#[test]
+fn tui_50_a_label_that_cannot_be_one_is_said_to_be_wrong_at_once() {
+    let mut screen = with(vec![named("web")]);
+    screen.press("L");
+    screen.type_in("fartlek-0123456789abcdef");
+    screen.press("enter");
+    assert_eq!(screen.errands(), []);
+    assert_snapshot!(screen.frame());
+    screen.press("backspace");
+    assert!(!screen.text().contains("cannot be used"));
 }
 
 /// The log of the runner below is still listened to.

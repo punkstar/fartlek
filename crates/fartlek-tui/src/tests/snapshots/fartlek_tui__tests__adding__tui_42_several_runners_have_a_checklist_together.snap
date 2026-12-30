@@ -1,0 +1,47 @@
+---
+source: crates/fartlek-tui/src/tests/adding.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Adding 5 runners for acme/api                                                 │
+│                                                                                │
+│  ✓ api-1                                                                       │
+│  ⠋ api-2                                                                       │
+│    ✓ Unpack the runner                                                         │
+│    ⠋ Register it with GitHub                                                   │
+│    · Check its registration                                                    │
+│    · Start its service                                                         │
+│  · api-3 has not begun yet                                                     │
+│  · api-4 has not begun yet                                                     │
+│  · api-5 has not begun yet                                                     │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ ⠋ Adding 5 runners: 1 of 5 done                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Esc to the dashboard · j down · k up · ? help · q quit                         │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Adding 5 runners for acme/api›
+ 6  green ‹✓›
+ 7  blue ‹⠋›
+ 8  green ‹✓›
+ 9  blue ‹⠋›
+10  dim ‹·›
+11  dim ‹·›
+12  dim ‹· api-3 has not begun yet›
+13  dim ‹· api-4 has not begun yet›
+14  dim ‹· api-5 has not begun yet›
+20  dim ‹─…›
+21  blue ‹⠋›
+22  dim ‹─…›
+24  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

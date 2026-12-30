@@ -202,6 +202,8 @@ pub fn runner_status(
 ) -> Result<(State, SystemTime), Invalid> {
     let given = |text: &str| (!text.is_empty()).then(|| text.to_owned());
     let known = State::from_parts(state, given(reason).as_deref(), given(job), given(why));
+    // The simulation has no words for one that nobody knows enough about (RUN-99).
+    let known = known.filter(|known| !known.is_unsure());
     let known = known.ok_or_else(|| Invalid {
         field: "status",
         why: "it does not say what state the runner is in".to_owned(),
@@ -244,7 +246,7 @@ pub fn runners(now: SystemTime) -> Result<Vec<Runner>, Invalid> {
         Ok(move |mark| Runner::new(identity, mark, settings, state, since, 1))
     };
     let busy = State::Busy {
-        job: "build-and-test / ios".to_owned(),
+        job: Some("build-and-test / ios".to_owned()),
     };
     let lost = State::Failed {
         reason: Failed::RegistrationLost,

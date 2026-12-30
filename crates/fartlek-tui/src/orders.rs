@@ -4,7 +4,7 @@
 //! daemon is away for a while. Each runner of it is on its own way:
 //!
 //! 1. An [`Errand`] asks the daemon, once. Whoever runs errands always comes back with an answer.
-//! 2. The answer is the number of an operation. How that goes on is in what the daemon says by itself, also
+//! 2. The answer is that it is done, or the number of an operation. How that goes on is in what the daemon says by itself, also
 //!    when it was away meanwhile.
 //! 3. If there is more to do to the runner, that is the next errand.
 
@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, SystemTime};
 
 use fartlek_api::daemon::v1::{Operation, OperationState, StepState};
+use fartlek_core::runner::AT_ONCE;
 use ratatui::text::{Line, Span};
 
 use crate::machine::{Link, Machine, Trouble};
@@ -23,7 +24,7 @@ const STAYS: Duration = Duration::from_secs(5);
 
 /// One thing that the daemon can do to a runner. With `now`, a job that it runs is cancelled. Without, its
 /// end is waited for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Deed {
     Start,
     Stop {
@@ -36,6 +37,30 @@ pub enum Deed {
     Remove {
         now: bool,
     },
+    /// Adds it, and starts it.
+    Add(NewRunner),
+    /// Gives it these labels in place of the ones that were chosen before.
+    Label(Vec<String>),
+}
+
+/// What there is to say about a runner that does not exist yet, beside its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewRunner {
+    /// `owner/name` for a repository, or an organisation's name.
+    pub target: String,
+    /// The name that stands for it and others that are made with it.
+    pub pool: Option<String>,
+    pub account: String,
+    pub labels: Vec<String>,
+}
+
+/// What an errand can come back with if all is well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Begun {
+    /// The operation with this number goes on with it.
+    Operation(u64),
+    /// It is done already.
+    Done,
 }
 
 /// Something to ask the daemon for.
@@ -54,6 +79,8 @@ pub enum Act {
     Stop,
     Restart,
     Remove,
+    Label,
+    Add,
 }
 
 impl Act {
@@ -64,6 +91,8 @@ impl Act {
             Self::Stop => "stop",
             Self::Restart => "restart",
             Self::Remove => "remove",
+            Self::Label => "label",
+            Self::Add => "add",
         }
     }
 
@@ -73,6 +102,8 @@ impl Act {
             Self::Stop => "Stopping",
             Self::Restart => "Restarting",
             Self::Remove => "Removing",
+            Self::Label => "Labelling",
+            Self::Add => "Adding",
         }
     }
 
@@ -82,6 +113,8 @@ impl Act {
             Self::Stop => "Stopped",
             Self::Restart => "Restarted",
             Self::Remove => "Removed",
+            Self::Label => "Labelled",
+            Self::Add => "Added",
         }
     }
 }
@@ -99,6 +132,7 @@ pub struct Order {
 pub enum About<'a> {
     Everything,
     Runner(&'a str),
+    Runners(&'a [String]),
     Nothing,
 }
 
@@ -107,6 +141,7 @@ impl About<'_> {
         match self {
             Self::Everything => true,
             Self::Runner(name) => name == runner,
+            Self::Runners(names) => names.iter().any(|name| name == runner),
             Self::Nothing => false,
         }
     }
@@ -138,9 +173,13 @@ struct Work {
     /// What comes after that.
     then: VecDeque<Deed>,
     state: State,
+    /// The last operation that began for it.
+    operation: Option<u64>,
 }
 
 enum State {
+    /// Others are first.
+    Waits,
     /// The errand with this number is on its way.
     Asked(u64),
     /// The daemon is at it.
@@ -176,7 +215,7 @@ impl Work {
 }
 
 impl Deed {
-    fn cannot_wait(self) -> bool {
+    fn cannot_wait(&self) -> bool {
         matches!(
             self,
             Self::Stop { now: true } | Self::Restart { now: true } | Self::Remove { now: true }
@@ -190,7 +229,7 @@ impl Orders {
     pub fn place(&mut self, order: Order, now: SystemTime) {
         self.refused = None;
         let is_in_the_way = |(runner, deeds): &(String, Vec<Deed>)| {
-            let cannot_wait = deeds.first().is_some_and(|deed| deed.cannot_wait());
+            let cannot_wait = deeds.first().is_some_and(Deed::cannot_wait);
             let placed = self.placed.iter().find(|placed| {
                 let mut work = placed.work.iter();
                 work.any(|work| {
@@ -222,7 +261,11 @@ impl Orders {
                 continue;
             };
             work.push(Work {
-                state: ask(&mut self.number, &mut self.errands, &runner, deed),
+                state: match deed {
+                    Deed::Add(_) => State::Waits,
+                    _ => ask(&mut self.number, &mut self.errands, &runner, &deed),
+                },
+                operation: None,
                 runner,
                 deed,
                 then,
@@ -248,14 +291,18 @@ impl Orders {
         work.any(|work| matches!(work.state, State::Asked(_)))
     }
 
-    /// An errand came back, with the number of an operation or with what went wrong.
-    pub fn came_back(&mut self, errand: u64, answer: Result<u64, Trouble>) {
+    /// An errand came back, with what began or with what went wrong.
+    pub fn came_back(&mut self, errand: u64, answer: Result<Begun, Trouble>) {
         let mut work = self.placed.iter_mut().flat_map(|placed| &mut placed.work);
         let of_errand =
             |work: &&mut Work| matches!(work.state, State::Asked(number) if number == errand);
         if let Some(work) = work.find(of_errand) {
+            if let Ok(Begun::Operation(operation)) = answer {
+                work.operation = Some(operation);
+            }
             work.state = match answer {
-                Ok(operation) => State::Followed {
+                Ok(Begun::Done) => State::Done,
+                Ok(Begun::Operation(operation)) => State::Followed {
                     operation,
                     was_away: false,
                 },
@@ -297,7 +344,12 @@ impl Orders {
                         None => State::Done,
                         Some(deed) => {
                             work.deed = deed;
-                            ask(&mut self.number, &mut self.errands, &work.runner, deed)
+                            ask(
+                                &mut self.number,
+                                &mut self.errands,
+                                &work.runner,
+                                &work.deed,
+                            )
                         }
                     },
                     OperationState::Failed => State::Failed(why_failed(known)),
@@ -308,12 +360,54 @@ impl Orders {
                 placed.ended.get_or_insert(now);
             }
         }
+        if machine.knows() {
+            self.add_the_next();
+        }
         let is_old = |since: SystemTime| passed(since, now) >= STAYS;
         self.placed.retain(|placed| {
             let is_well = placed.work.iter().all(|work| work.trouble().is_none());
             !(is_well && placed.ended.is_some_and(is_old))
         });
         self.refused.take_if(|(_, since)| is_old(*since));
+    }
+
+    /// Lets runners be added whose turn it is. The daemon works on so many at once and no more (RUN-92).
+    /// GitHub's token for one is asked for just before it is used, and would wait with it (GH-23).
+    fn add_the_next(&mut self) {
+        let mut work = self.placed.iter_mut().flat_map(|placed| &mut placed.work);
+        let mut at_work = 0;
+        let adds = work
+            .by_ref()
+            .filter(|work| matches!(work.deed, Deed::Add(_)));
+        let mut waiting = vec![];
+        for work in adds {
+            match work.state {
+                State::Waits => waiting.push(work),
+                State::Asked(_) | State::Followed { .. } => at_work += 1,
+                State::Done | State::Failed(_) => {}
+            }
+        }
+        for work in waiting.into_iter().take(AT_ONCE.saturating_sub(at_work)) {
+            work.state = ask(
+                &mut self.number,
+                &mut self.errands,
+                &work.runner,
+                &work.deed,
+            );
+        }
+    }
+
+    /// The last operation that began for a runner of an order.
+    pub fn operation(&self, runner: &str) -> Option<u64> {
+        let work = self.placed.iter().flat_map(|placed| &placed.work);
+        work.filter(|work| work.runner == runner)
+            .find_map(|work| work.operation)
+    }
+
+    /// Whether there is nothing more to say about these runners but that all is well.
+    pub fn is_settled(&self, runners: &[String]) -> bool {
+        let mut work = self.placed.iter().flat_map(|placed| &placed.work);
+        !work.any(|work| runners.contains(&work.runner) && !matches!(work.state, State::Done))
     }
 
     /// Drops the failures that [`lines`](Self::lines) shows. Returns whether there were any.
@@ -414,12 +508,12 @@ impl Orders {
 }
 
 /// Puts an errand on the list.
-fn ask(number: &mut u64, errands: &mut Vec<Errand>, runner: &str, deed: Deed) -> State {
+fn ask(number: &mut u64, errands: &mut Vec<Errand>, runner: &str, deed: &Deed) -> State {
     *number += 1;
     errands.push(Errand {
         number: *number,
         runner: runner.to_owned(),
-        deed,
+        deed: deed.clone(),
     });
     State::Asked(*number)
 }
@@ -545,11 +639,11 @@ mod tests {
         orders.place(stop(&["web"], false), start());
         assert_eq!(orders.take_errands().len(), 1);
         assert!(orders.take_errands().is_empty());
-        orders.came_back(1, Ok(7));
+        orders.came_back(1, Ok(Begun::Operation(7)));
         orders.place(stop(&["web"], true), start());
         orders.came_back(1, Err(Trouble::default()));
         assert!(orders.is_asking());
-        orders.came_back(2, Ok(8));
+        orders.came_back(2, Ok(Begun::Operation(8)));
         assert!(!orders.is_asking());
         assert_eq!(orders.placed.len(), 1);
     }

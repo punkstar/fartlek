@@ -197,7 +197,7 @@ async fn run_66_a_runner_is_removed_from_every_state_that_it_can_be_in() {
         State::Idle,
         busy("a"),
         State::Draining {
-            job: "a".to_owned(),
+            job: Some("a".to_owned()),
         },
         State::Removing,
     ];

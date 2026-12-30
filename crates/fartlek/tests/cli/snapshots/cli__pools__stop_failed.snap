@@ -1,0 +1,47 @@
+---
+source: crates/fartlek/tests/cli/pools.rs
+expression: story
+---
+$ fartlek stop --all --dry-run
+exit code 0
+--- standard output
+This would stop the runner `api`.
+This would stop the runner `web-1`.
+This would stop the runner `web-3`.
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek stop web
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+5          succeeded  stop the runner web-1
+6          succeeded  stop the runner web-3
+
+2 stopped.
+--- standard error
+Operation 5: stop the runner web-1
+  ✓ Wait for its job to end
+  ✓ Stop its service
+Operation 6: stop the runner web-3
+  ✓ Wait for its job to end
+  ✓ Stop its service
+
+$ fartlek stop web-2
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not stop the runner "web-2", because it has failed: GitHub already has a runner called `web-2` for pretend-person/app.
+  To register it again, run `fartlek repair web-2`.
+
+$ fartlek stop --all
+exit code 0
+--- standard output
+None of these runners has to be stopped, because all of them have failed. `fartlek ls` shows how they are.
+--- standard error: nothing
+
+$ fartlek stop --all --dry-run
+exit code 0
+--- standard output
+There is nothing to do.
+--- standard error: nothing

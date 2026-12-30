@@ -35,6 +35,7 @@ tonic.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
 insta.workspace = true
 rcgen.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "pty"] }

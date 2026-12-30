@@ -8,7 +8,7 @@ use super::storage::Answer;
 use super::{About, Finding, Home, Mode, Report, Unchecked};
 use crate::account::{Account, AccountName, Rights, UserName, excess_rights};
 use crate::name::{quoted, some_of};
-use crate::runner::Runner;
+use crate::runner::{Runner, Work};
 
 /// Others may list what is in a directory.
 const EVERYONE_CAN_READ: u32 = 0o004;
@@ -349,16 +349,16 @@ fn strange_directory(runner: &Runner, user: &UserName, uid: u32) -> Option<Findi
     let name = runner.name();
     let repair = format!("fartlek repair {name}");
     // The command has to work as things are now (RUN-49).
-    let (command, next) = match runner.state().job() {
+    let (command, next) = match runner.state().work() {
         None => {
             let next = format!("Run `{repair}`, which makes the directory anew.");
             (repair, next)
         }
-        Some(job) => {
+        Some(Work { why, end, .. }) => {
             let now = format!("{repair} --now");
             let next = format!(
-                "It is running the job `{job}`. Run `{now}`, which cancels the job and makes the \
-                 directory anew. Or wait until the job has ended, and run `{repair}`."
+                "A repair without `--now` is refused, because {why}. To {end} and make the \
+                 directory anew, run `{now}`. Or wait until it runs no job, and run `{repair}`."
             );
             (now, next)
         }

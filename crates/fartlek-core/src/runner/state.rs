@@ -15,10 +15,11 @@ pub enum State {
     Starting,
     /// Listening for jobs.
     Idle,
-    /// Running this job. The name comes from whoever wrote the workflow.
-    Busy { job: String },
-    /// Running this job, and will stop when it ends.
-    Draining { job: String },
+    /// Running this job. The name comes from whoever wrote the workflow. `None` if part of what the
+    /// runner printed was missed, so that nobody knows whether it runs one (RUN-99).
+    Busy { job: Option<String> },
+    /// The same, and it will stop when it runs none.
+    Draining { job: Option<String> },
     /// Meant to be running, but something outside the runner prevents it. This is never an
     /// error: it starts by itself as soon as the reason clears (RUN-6).
     Blocked(Blocked),
@@ -68,6 +69,17 @@ pub enum Rec {
     Removing,
 }
 
+/// What stands in the way of doing something to a runner that is busy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Work {
+    /// Completes "because …".
+    pub why: String,
+    /// When that is over, to complete "Stop it …".
+    pub over: &'static str,
+    /// What `--now` does with it, to complete "To …".
+    pub end: &'static str,
+}
+
 /// How a person gets a runner out of its state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WayOut {
@@ -76,6 +88,9 @@ pub struct WayOut {
     /// The command alone.
     pub command: String,
 }
+
+/// What a person is told first about a runner that nobody knows enough about (RUN-99).
+const MISSED: &str = "Part of what it printed was missed, so it may be running a job.";
 
 impl Blocked {
     pub const ALL: [Self; 3] = [
@@ -163,8 +178,8 @@ impl State {
             "stopped" => Self::Stopped,
             "starting" => Self::Starting,
             "idle" => Self::Idle,
-            "busy" => Self::Busy { job: job? },
-            "draining" => Self::Draining { job: job? },
+            "busy" => Self::Busy { job },
+            "draining" => Self::Draining { job },
             "blocked" => Self::Blocked(Blocked::ALL.into_iter().find(blocked)?),
             "failed" => Self::Failed {
                 reason: Failed::ALL.into_iter().find(failed)?,
@@ -209,11 +224,39 @@ impl State {
         }
     }
 
+    /// The job that it runs. `None` also if nobody knows whether it runs one: see
+    /// [`work`](Self::work).
     pub fn job(&self) -> Option<&str> {
         match self {
-            Self::Busy { job } | Self::Draining { job } => Some(job),
+            Self::Busy { job } | Self::Draining { job } => job.as_deref(),
             _ => None,
         }
+    }
+
+    /// Whether it is taken to run a job, because it does or because it may (RUN-99).
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Self::Busy { .. } | Self::Draining { .. })
+    }
+
+    /// Whether nobody knows if it runs a job (RUN-99).
+    pub fn is_unsure(&self) -> bool {
+        self.is_busy() && self.job().is_none()
+    }
+
+    /// What it is taken to be in the middle of, if anything.
+    pub fn work(&self) -> Option<Work> {
+        self.is_busy().then(|| match self.job() {
+            Some(job) => Work {
+                why: format!("it is running the job `{job}`"),
+                over: "after this job",
+                end: "cancel the job",
+            },
+            None => Work {
+                why: "part of what it printed was missed, so it may be running a job".to_owned(),
+                over: "once it says that it runs no job",
+                end: "end whatever it is doing",
+            },
+        })
     }
 
     /// Where the model has it. A runner whose service is starting or that is blocked is meant
@@ -244,7 +287,22 @@ impl State {
             ),
             Self::Stopped => (String::new(), "start it", "start", ""),
             Self::Starting | Self::Idle => (String::new(), "stop it", "stop", ""),
-            Self::Busy { .. } => (String::new(), "stop it after this job", "stop", ""),
+            Self::Busy { job: Some(_) } => (String::new(), "stop it after this job", "stop", ""),
+            Self::Busy { job: None } => (
+                format!(
+                    "{MISSED} `fartlek stop {name} --now` stops it at once, and ends whatever it \
+                     is doing."
+                ),
+                "stop it once it says that it runs no job",
+                "stop",
+                "",
+            ),
+            Self::Draining { job: None } => (
+                format!("{MISSED} It stops once it says that it runs none."),
+                "end whatever it is doing and stop it at once",
+                "stop",
+                " --now",
+            ),
             Self::Draining { .. } => (
                 "It stops when its job ends.".to_owned(),
                 "cancel the job and stop it at once",
@@ -291,7 +349,7 @@ mod tests {
 
     /// Every state, with every reason it can have.
     fn all() -> Vec<State> {
-        let job = || "build / test".to_owned();
+        let job = || Some("build / test".to_owned());
         let mut all = vec![
             State::Installing,
             State::Registering,
@@ -300,6 +358,8 @@ mod tests {
             State::Idle,
             State::Busy { job: job() },
             State::Draining { job: job() },
+            State::Busy { job: None },
+            State::Draining { job: None },
             State::Removing,
         ];
         all.extend(Blocked::ALL.map(State::Blocked));
@@ -404,7 +464,7 @@ mod tests {
             let again = State::from_parts(state.name(), state.reason(), job, why);
             assert_eq!(again, Some(state));
         }
-        for wrong in ["busy", "blocked", "failed", "asleep"] {
+        for wrong in ["blocked", "failed", "asleep"] {
             assert_eq!(State::from_parts(wrong, None, None, None), None);
         }
     }
