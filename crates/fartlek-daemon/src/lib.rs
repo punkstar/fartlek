@@ -40,6 +40,8 @@ mod pretend_run;
 mod pretend_runner;
 mod problem;
 mod programs;
+mod removing;
+mod runner_files;
 mod runners;
 mod running;
 mod shim;
@@ -60,6 +62,7 @@ use files::Lock;
 use hub::Hub;
 use operations::Operations;
 use packages::Packages;
+use removing::Remover;
 use runners::Runners;
 use running::Services;
 use simulation::Simulation;
@@ -151,6 +154,7 @@ pub struct Daemon {
     accounts: Accounts,
     runners: Runners,
     adder: Adder,
+    remover: Remover,
     services: Services,
     processor_cores: u32,
     packages: Packages,
@@ -215,7 +219,9 @@ impl Daemon {
             services.clone(),
             &storage_root,
         );
+        let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
         let mut kinds = adder.kinds();
+        kinds.extend(remover.kinds());
         kinds.extend(services.kinds());
         kinds.extend(simulation.iter().flat_map(Simulation::kinds));
         // Last, because it starts to work.
@@ -234,6 +240,7 @@ impl Daemon {
             accounts,
             runners,
             adder,
+            remover,
             services,
             processor_cores,
             packages,
@@ -293,6 +300,7 @@ impl Daemon {
             accounts,
             runners,
             adder,
+            remover,
             services,
             processor_cores,
             packages: _,
@@ -323,6 +331,7 @@ impl Daemon {
             .add_service(RunnersServiceServer::new(runners::Service {
                 runners: runners.clone(),
                 adder,
+                remover,
                 services: services.clone(),
                 operations: operations.clone(),
             }))

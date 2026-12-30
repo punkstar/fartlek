@@ -34,8 +34,14 @@ impl Claims {
         })
     }
 
+    /// Says who is changing a thing, if somebody is. It may be over by the time this returns.
+    pub fn check_free(&self, subject: &Subject) -> Result<(), Taken> {
+        let holder = self.held().get(subject).copied();
+        holder.map_or(Ok(()), |holder| Err(Taken(holder)))
+    }
+
     pub fn is_free(&self, subject: &Subject) -> bool {
-        !self.held().contains_key(subject)
+        self.check_free(subject).is_ok()
     }
 
     fn held(&self) -> MutexGuard<'_, HashMap<Subject, Option<u64>>> {
@@ -65,9 +71,11 @@ mod tests {
         let upkeep = claims.take(&subject("b"), None).unwrap();
         let taken = |name| claims.take(&subject(name), Some(8)).err();
         assert_eq!(taken("a"), Some(Taken(Some(7))));
+        assert_eq!(claims.check_free(&subject("a")), Err(Taken(Some(7))));
         assert_eq!(taken("b"), Some(Taken(None)));
 
         drop((a, upkeep));
+        assert_eq!(claims.check_free(&subject("a")), Ok(()));
         assert_eq!(taken("a"), None);
         assert_eq!(taken("b"), None);
     }

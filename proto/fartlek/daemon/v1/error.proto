@@ -98,4 +98,10 @@ enum Reason {
   // While the operation waited, somebody asked for something that cannot wait, such as stopping a
   // runner at once. That happened instead.
   REASON_REPLACED = 20;
+
+  // The runner runs a job, and what was asked for would cancel it. `now` does that.
+  REASON_RUNNER_BUSY = 21;
+
+  // The runner is not what it was when the caller looked. Looking again helps.
+  REASON_RUNNER_CHANGED = 22;
 }

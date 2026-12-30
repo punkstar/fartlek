@@ -54,7 +54,7 @@ impl Daemon {
         self.end(id).await
     }
 
-    async fn look(&self) {
+    pub async fn look(&self) {
         self.services.look(&self.operations).await;
     }
 

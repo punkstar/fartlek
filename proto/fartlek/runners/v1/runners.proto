@@ -55,6 +55,32 @@ service RunnersService {
   // does. One that is stopped is only started.
   rpc RestartRunner(RestartRunnerRequest) returns (RestartRunnerResponse);
 
+  // Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
+  //
+  // The daemon cannot ask GitHub anything, so whoever wants to remove a runner does this first,
+  // then asks GitHub whether it lists the runner, deals with what it lists as `registration` says,
+  // and then calls RemoveRunner. In this order, no registration is left on GitHub unnoticed.
+  //
+  // Fails as RemoveRunner would now, except with REASON_RUNNER_CHANGED.
+  rpc CheckRemoval(CheckRemovalRequest) returns (CheckRemovalResponse);
+
+  // Starts the operation that removes a runner from this machine: it stops it, deals with its
+  // registration, and deletes its service, its files, its log and its record. The history of its
+  // jobs stays.
+  //
+  // Until the registration is dealt with, nothing is deleted. If the operation fails before that,
+  // the runner is as it was. After that it is RUNNER_STATE_REMOVING until it is gone, and calling
+  // this again goes on where the last operation stopped.
+  //
+  // With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
+  //
+  // Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
+  // read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. As only the
+  // account may delete what is in the runner's directory, it fails with REASON_NO_SUCH_USER if the
+  // account's user is gone, and with REASON_USER_IS_ROOT or REASON_USER_CONTROLS_DAEMON if the user
+  // got rights since that no account may have.
+  rpc RemoveRunner(RemoveRunnerRequest) returns (RemoveRunnerResponse);
+
   // What a runner has printed, oldest first. That is in files that are limited in size, so the
   // oldest of it is gone after a while.
   //
@@ -145,6 +171,68 @@ message RestartRunnerRequest {
 }
 
 message RestartRunnerResponse {
+  // To be followed with WatchOperation in fartlek.daemon.v1.
+  uint64 operation_id = 1;
+}
+
+message CheckRemovalRequest {
+  string name = 1;
+
+  // Whether it is to be removed although it runs a job.
+  bool now = 2;
+}
+
+message CheckRemovalResponse {
+  // The runner. Its `registrations` belong into RemoveRunnerRequest.
+  Runner runner = 1;
+
+  HeldRegistration registration = 2;
+}
+
+// What this machine has of a runner's registration with GitHub.
+enum HeldRegistration {
+  HELD_REGISTRATION_UNSPECIFIED = 0;
+
+  // All of it. If GitHub lists the runner, RemoveRunner needs a removal token.
+  HELD_REGISTRATION_HERE = 1;
+
+  // Not enough to take it back. If GitHub lists a runner with this name, it has to be deleted there
+  // before RemoveRunner is called.
+  HELD_REGISTRATION_MISSING = 2;
+
+  // There is none, or a removal has dealt with it already. GitHub need not be asked. A runner that
+  // it lists by this name belongs to another machine.
+  HELD_REGISTRATION_NOTHING = 3;
+}
+
+message RemoveRunnerRequest {
+  string name = 1;
+
+  // The runner's `registrations`, as CheckRemoval gave them.
+  uint32 registrations = 2;
+
+  // Whether to remove it although it runs a job, which is cancelled.
+  bool now = 3;
+
+  // What becomes of its registration with GitHub.
+  oneof registration {
+    // The runner takes it back with this, from GitHub, for the runner's target, and requested just
+    // now. It is used for this operation alone.
+    Secret removal_token = 4;
+
+    // GitHub does not list the runner any more, or never did. The caller has made sure of that.
+    NotOnGithub not_on_github = 5;
+
+    // It stays on GitHub, if it is there, and the person was told so.
+    LeaveOnGithub leave_on_github = 6;
+  }
+}
+
+message NotOnGithub {}
+
+message LeaveOnGithub {}
+
+message RemoveRunnerResponse {
   // To be followed with WatchOperation in fartlek.daemon.v1.
   uint64 operation_id = 1;
 }

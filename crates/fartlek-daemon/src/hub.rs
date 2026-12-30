@@ -50,6 +50,7 @@ pub enum Change {
     OperationDeleted(u64),
     /// It is new, or it is not what it was.
     Runner(Arc<Runner>),
+    RunnerDeleted(RunnerName),
     /// It is new, or it or its user is not what it was.
     Account(Arc<KnownAccount>),
     AccountDeleted(AccountName),
@@ -126,6 +127,14 @@ impl Hub {
         let mut state = self.state();
         state.runners.insert(runner.name().clone(), runner.clone());
         state.announce(&Change::Runner(runner));
+    }
+
+    /// Announces that a runner is gone, after it was deleted from the store.
+    pub fn delete_runner(&self, name: &RunnerName) {
+        let mut state = self.state();
+        if state.runners.remove(name).is_some() {
+            state.announce(&Change::RunnerDeleted(name.clone()));
+        }
     }
 
     /// Announces a new account, after it was stored.

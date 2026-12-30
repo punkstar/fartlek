@@ -115,7 +115,7 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::NoSuchAccount
         | Reason::NoSuchUser => Exit::NoSuchThing,
         // The ones that a flag overrides: for a runner that still runs a job, that is `--now`.
-        Reason::UserIsAdministrator | Reason::TimedOut => Exit::Refused,
+        Reason::UserIsAdministrator | Reason::TimedOut | Reason::RunnerBusy => Exit::Refused,
         Reason::DaemonStopping => Exit::DaemonUnreachable,
         Reason::Unspecified
         | Reason::OperationInProgress
@@ -125,6 +125,7 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::SecretLost
         | Reason::UnknownOperation
         | Reason::Replaced
+        | Reason::RunnerChanged
         | Reason::FellBehind
         | Reason::AccountInUse
         | Reason::UserIsRoot

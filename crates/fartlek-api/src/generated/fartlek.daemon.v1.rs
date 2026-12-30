@@ -82,6 +82,10 @@ pub enum Reason {
     /// While the operation waited, somebody asked for something that cannot wait, such as stopping a
     /// runner at once. That happened instead.
     Replaced = 20,
+    /// The runner runs a job, and what was asked for would cancel it. `now` does that.
+    RunnerBusy = 21,
+    /// The runner is not what it was when the caller looked. Looking again helps.
+    RunnerChanged = 22,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -111,6 +115,8 @@ impl Reason {
             Self::RunnerNotReady => "REASON_RUNNER_NOT_READY",
             Self::TimedOut => "REASON_TIMED_OUT",
             Self::Replaced => "REASON_REPLACED",
+            Self::RunnerBusy => "REASON_RUNNER_BUSY",
+            Self::RunnerChanged => "REASON_RUNNER_CHANGED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -137,6 +143,8 @@ impl Reason {
             "REASON_RUNNER_NOT_READY" => Some(Self::RunnerNotReady),
             "REASON_TIMED_OUT" => Some(Self::TimedOut),
             "REASON_REPLACED" => Some(Self::Replaced),
+            "REASON_RUNNER_BUSY" => Some(Self::RunnerBusy),
+            "REASON_RUNNER_CHANGED" => Some(Self::RunnerChanged),
             _ => None,
         }
     }
@@ -368,7 +376,7 @@ pub struct WatchRequest {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct WatchResponse {
-    #[prost(oneof = "watch_response::Event", tags = "1, 2, 3, 4, 5, 6")]
+    #[prost(oneof = "watch_response::Event", tags = "1, 2, 3, 4, 5, 6, 7")]
     pub event: ::core::option::Option<watch_response::Event>,
 }
 /// Nested message and enum types in `WatchResponse`.
@@ -394,6 +402,9 @@ pub mod watch_response {
         /// The account with this name is gone.
         #[prost(string, tag = "6")]
         DeletedAccount(::prost::alloc::string::String),
+        /// The runner with this name is gone.
+        #[prost(string, tag = "7")]
+        DeletedRunner(::prost::alloc::string::String),
     }
 }
 #[allow(clippy::all)]

@@ -1,9 +1,11 @@
 //! Runners (DMN-73).
 
+use std::time::SystemTime;
+
 use fartlek_core::account::AccountName;
 use fartlek_core::operation::Operation;
 use fartlek_core::runner::{
-    GroupName, Identity, Output, PoolName, Run, Runner, RunnerName, Settings, State,
+    GroupName, Identity, JobResult, Output, PoolName, Run, Runner, RunnerName, Settings, State,
 };
 use fartlek_core::{Host, Organisation, Repository, Target};
 use rusqlite::{Row, Transaction, params};
@@ -52,6 +54,7 @@ impl Store {
             if !insert(t, &runner)? {
                 return Ok(RunnerAdded::NameTaken);
             }
+            update(t, &runner)?;
             insert_settings(t, &runner)?;
             if let Some(operation) = &operation {
                 operations::save(t, operation)?;
@@ -77,6 +80,22 @@ impl Store {
         })
         .await
     }
+
+    /// Deletes a runner's record, and what goes with it. The history of its jobs stays, and none of
+    /// them runs any more (RUN-60, RUN-83). It is no failure if there is no such runner.
+    pub async fn remove_runner(&self, name: &RunnerName, now: SystemTime) -> Result<()> {
+        let name = name.clone();
+        self.write("delete a runner in Fartlek's database", move |t| {
+            t.execute(
+                "UPDATE jobs SET ended_at = max(started_at, ?2), result = ?3
+                 WHERE runner = ?1 AND ended_at IS NULL",
+                params![name.as_str(), milliseconds(now), JobResult::Unknown.name()],
+            )?;
+            t.execute("DELETE FROM runners WHERE name = ?1", [name.as_str()])?;
+            Ok(())
+        })
+        .await
+    }
 }
 
 fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
@@ -87,7 +106,9 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     };
     let state = runner.state();
     let added = t.execute(
-        "INSERT INTO runners VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+        "INSERT INTO runners (name, host, target_kind, target, account, runner_group, pool, run,
+                              state, reason, why, job, since, registrations)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT (name) DO NOTHING",
         params![
             identity.name().as_str(),
@@ -114,7 +135,7 @@ pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let state = runner.state();
     let saved = t.execute(
         "UPDATE runners SET run = ?2, state = ?3, reason = ?4, why = ?5, job = ?6, since = ?7,
-                            registrations = ?8
+                            registrations = ?8, on_github = ?9
          WHERE name = ?1",
         params![
             runner.name().as_str(),
@@ -125,6 +146,7 @@ pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             state.job(),
             milliseconds(runner.since()),
             runner.registrations,
+            runner.on_github,
         ],
     )?;
     // Without a row nothing was read, and so nothing seen.
@@ -154,7 +176,7 @@ fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Runner>> {
     t.prepare(
         "SELECT name, host, target_kind, target, account, runner_group, pool, run, state,
                 reason, why, job, since, registrations,
-                (SELECT seen FROM runner_output WHERE runner = runners.name)
+                (SELECT seen FROM runner_output WHERE runner = runners.name), on_github
          FROM runners ORDER BY name",
     )?
     .query_map([], |row| {
@@ -206,6 +228,7 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
         time(row.get(12)?),
         row.get(13)?,
     );
+    runner.on_github = row.get(15)?;
     if let Some(output) = maybe(14)? {
         runner.output = Output::from_name(&output).ok_or_else(|| unknown(14, &output))?;
     }
@@ -214,15 +237,16 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, SystemTime};
+    use std::time::Duration;
 
     use fartlek_core::account::{Account, AccountKind, UserName};
     use fartlek_core::operation::{Plan, RequestedBy, StepPlan, Subject, SubjectKind};
-    use fartlek_core::runner::{Blocked, Failed};
+    use fartlek_core::runner::log::Position;
+    use fartlek_core::runner::{Blocked, Failed, Job};
     use tempfile::TempDir;
 
     use super::*;
-    use crate::AccountRemoved;
+    use crate::{AccountRemoved, Heard, JobsWanted};
 
     fn runner(name: &str, target: &str, state: State) -> Runner {
         let target = Target::parse(target).unwrap();
@@ -413,6 +437,70 @@ mod tests {
         web.registrations += 1;
         assert_eq!(store.save_runner(&web).await, Ok(true));
         assert_eq!(store.runners().await.unwrap(), [other, web]);
+    }
+
+    #[tokio::test]
+    async fn run_60_a_record_goes_with_all_that_is_its_own_and_the_history_stays() {
+        let dir = TempDir::new().unwrap();
+        let store = store_with_account(&dir).await;
+        let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        let mut web = runner("web", "acme/web", State::Removing);
+        web.on_github = false;
+        let other = runner("other", "acme/web", State::Idle);
+        for runner in [&web, &other] {
+            store.add_runner(runner).await.unwrap();
+        }
+        assert_eq!(store.runners().await.unwrap(), [other.clone(), web.clone()]);
+        // One that was running when somebody made the log unreadable.
+        let running = Job {
+            name: "build".to_owned(),
+            started_at: at(10),
+            ended: None,
+        };
+        let heard = Heard {
+            position: Position::beginning_of(1),
+            job: Some(running),
+        };
+        store.save_heard(&web, vec![], heard).await.unwrap();
+
+        for _ in 0..2 {
+            store.remove_runner(web.name(), at(20)).await.unwrap();
+            assert_eq!(store.runners().await.unwrap(), std::slice::from_ref(&other));
+        }
+        assert_eq!(store.heard(web.name()).await.unwrap(), None);
+        let jobs = store.jobs(JobsWanted::default(), None, 10).await.unwrap();
+        let ended = jobs[0].2.ended.unwrap();
+        assert_eq!((ended.at, ended.result), (at(20), JobResult::Unknown));
+        // Its name is free, and nothing of it is left in another one with the same name.
+        let again = runner("web", "acme/api", State::Installing);
+        assert_eq!(store.add_runner(&again).await, Ok(RunnerAdded::Added));
+        assert_eq!(store.runners().await.unwrap(), [other, again]);
+    }
+
+    /// What was recorded before a runner could be repaired or removed.
+    #[tokio::test]
+    async fn run_67_dmn_71_a_refused_runner_from_before_is_not_on_github() {
+        let dir = TempDir::new().unwrap();
+        let before = &crate::schema::MIGRATIONS[..5];
+        let store = Store::open_with(dir.path(), before).await.unwrap();
+        let failed = |reason| State::Failed {
+            reason,
+            why: "it broke".to_owned(),
+        };
+        let old = [
+            runner("a", "acme/web", State::Idle),
+            runner("b", "acme/web", failed(Failed::RegistrationRefused)),
+            runner("c", "acme/web", failed(Failed::RegistrationInterrupted)),
+        ];
+        let insert = store.write("insert them", move |t| {
+            t.execute("INSERT INTO accounts VALUES ('ci', 'existing', 'ci')", [])?;
+            old.iter().try_for_each(|old| insert(t, old).map(drop))
+        });
+        insert.await.unwrap();
+        drop(store);
+        let runners = self::store(&dir).await.runners().await.unwrap();
+        let on_github: Vec<_> = runners.iter().map(|runner| runner.on_github).collect();
+        assert_eq!(on_github, [true, false, true]);
     }
 
     #[tokio::test]

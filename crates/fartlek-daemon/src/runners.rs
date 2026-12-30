@@ -3,17 +3,18 @@
 //! What makes a runner of a record is in `adding.rs`. A record alone is something that only the
 //! simulation's service and a new pretend machine make.
 
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use fartlek_api::runners::v1 as api;
 use fartlek_api::runners::v1::runners_service_server::RunnersService;
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_core::account::AccountName;
-use fartlek_core::operation::{Operation, RequestedBy};
+use fartlek_core::operation::{Failure, Operation, Reason, RequestedBy};
 use fartlek_core::runner::log::LATEST;
 use fartlek_core::runner::{
-    Blocked, Failed, GroupName, Identity, Job, Output, PoolName, Run, Runner, RunnerName, Settings,
-    State, drain_limit,
+    Blocked, Failed, GroupName, Held, Identity, Job, Mode, Output, PoolName, Run, Runner,
+    RunnerName, Settings, State, drain_limit,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
 use fartlek_store::{Heard, RunnerAdded, Store};
@@ -28,6 +29,7 @@ use crate::hub::Hub;
 use crate::logs::{Wanted, milliseconds, read_log};
 use crate::operations::Operations;
 use crate::problem::Problem;
+use crate::removing::{Removal, Remover};
 use crate::running::{Change, Services, Wait, When};
 
 /// Every runner of this daemon. Clones are the same ones.
@@ -72,6 +74,27 @@ impl Runners {
         });
         // It fails only if it panicked or if the daemon is going away.
         added.await.unwrap_or(Err(Problem::Mistake))
+    }
+
+    /// The runner that an operation is working on.
+    pub fn required(&self, name: &RunnerName) -> Result<Arc<Runner>, Failure> {
+        let runner = self.hub.runner(name.as_str());
+        runner.ok_or_else(|| Failure {
+            reason: Reason::Internal,
+            why: "the runner's record is gone".to_owned(),
+            next: "Add it again with `fartlek add`.".to_owned(),
+        })
+    }
+
+    /// Changes the record of the runner that an operation is working on.
+    pub async fn change_required(
+        &self,
+        name: &RunnerName,
+        change: impl FnOnce(&mut Runner) + Send,
+    ) -> Result<(), Failure> {
+        self.required(name)?;
+        let changed = self.change(name, change).await;
+        changed.map_err(|error| cannot_store(name, &error))
     }
 
     /// Stores a new runner and then announces it, if it can be there.
@@ -135,12 +158,32 @@ impl Runners {
         }
         Ok(())
     }
+
+    /// Deletes a runner's record and then announces that. The caller has a claim on the runner.
+    pub async fn remove(&self, name: &RunnerName) -> Result<(), Failure> {
+        let _changing = self.hub.changing_runner().await;
+        let removed = self.store.remove_runner(name, SystemTime::now()).await;
+        removed.map_err(|error| cannot_store(name, &error))?;
+        self.hub.delete_runner(name);
+        Ok(())
+    }
+}
+
+/// What an operation on a runner fails with when its record cannot be stored.
+fn cannot_store(name: &RunnerName, error: &fartlek_store::Error) -> Failure {
+    tracing::error!(runner = %name, "{error}");
+    Failure {
+        reason: Reason::Internal,
+        why: "the daemon could not use its database".to_owned(),
+        next: "The daemon's log says what went wrong.".to_owned(),
+    }
 }
 
 /// What clients can ask of runners.
 pub struct Service {
     pub runners: Runners,
     pub adder: Adder,
+    pub remover: Remover,
     pub services: Services,
     pub operations: Operations,
 }
@@ -156,7 +199,7 @@ impl Service {
         } = request.into_inner();
         let identity = identity(&who.unwrap_or_default())?;
         let settings = settings(&wanted.unwrap_or_default())?;
-        let token = token(registration_token)?;
+        let token = token("registration_token", registration_token)?;
         let now = SystemTime::now();
         let runner = Runner::new(identity, settings, State::Installing, now, 0);
         self.adder
@@ -189,6 +232,49 @@ impl Service {
         let change = Change::Restart(when(*now, *timeout)?);
         self.services
             .change(&self.operations, name, change, requested_by)
+            .await
+    }
+}
+
+impl Service {
+    async fn check_removal(
+        &self,
+        request: &api::CheckRemovalRequest,
+    ) -> Result<api::CheckRemovalResponse, Problem> {
+        let api::CheckRemovalRequest { name, now } = request;
+        let (runner, held) = self.remover.check(&self.operations, name, *now).await?;
+        let registration = match held {
+            Held::Here => api::HeldRegistration::Here,
+            Held::Missing => api::HeldRegistration::Missing,
+            Held::Nothing => api::HeldRegistration::Nothing,
+        };
+        Ok(api::CheckRemovalResponse {
+            runner: Some(to_api(&runner)),
+            registration: registration.into(),
+        })
+    }
+
+    async fn remove(&self, request: Request<api::RemoveRunnerRequest>) -> Result<u64, Problem> {
+        use api::remove_runner_request::Registration;
+        let requested_by = requested_by(&request)?;
+        let request = request.into_inner();
+        let (mode, token) = match request.registration {
+            None => (None, None),
+            Some(Registration::RemovalToken(secret)) => {
+                let token = token("removal_token", Some(secret))?;
+                (Some(Mode::Token), Some(token))
+            }
+            Some(Registration::NotOnGithub(_)) => (Some(Mode::Confirmed), None),
+            Some(Registration::LeaveOnGithub(_)) => (Some(Mode::Local), None),
+        };
+        let removal = Removal {
+            registrations: request.registrations,
+            now: request.now,
+            mode,
+            token,
+        };
+        self.remover
+            .start(&self.operations, &request.name, removal, requested_by)
             .await
     }
 }
@@ -240,13 +326,13 @@ fn wanted(request: &api::ReadLogRequest) -> Result<Wanted, Invalid> {
     })
 }
 
-/// Checks a registration token. What is wrong with it is not said, because it is a secret.
-fn token(token: Option<api::Secret>) -> Result<Secret, Invalid> {
+/// Checks a token for a runner. What is wrong with it is not said, because it is a secret.
+fn token(field: &'static str, token: Option<api::Secret>) -> Result<Secret, Invalid> {
     let token = token.unwrap_or_default().value;
     let token = parse_token(token.as_bytes()).ok().flatten();
     token.ok_or_else(|| Invalid {
-        field: "registration_token",
-        why: "there is no registration token, or it is not one that GitHub makes".to_owned(),
+        field,
+        why: "there is no token, or it is not one that GitHub makes".to_owned(),
         next: "Ask GitHub for a new one, and send it as it is.".to_owned(),
     })
 }
@@ -316,6 +402,27 @@ impl RunnersService for Service {
         let started = self.restart(request).await;
         let operation_id = started.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::RestartRunnerResponse { operation_id }))
+    }
+
+    async fn check_removal(
+        &self,
+        request: Request<api::CheckRemovalRequest>,
+    ) -> Result<Response<api::CheckRemovalResponse>, Status> {
+        let request = request.into_inner();
+        let what = format!("remove the runner {:?}", request.name);
+        let checked = Service::check_removal(self, &request).await;
+        let answer = checked.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(answer))
+    }
+
+    async fn remove_runner(
+        &self,
+        request: Request<api::RemoveRunnerRequest>,
+    ) -> Result<Response<api::RemoveRunnerResponse>, Status> {
+        let what = format!("remove the runner {:?}", request.get_ref().name);
+        let started = self.remove(request).await;
+        let operation_id = started.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::RemoveRunnerResponse { operation_id }))
     }
 
     type ReadLogStream = Messages<api::ReadLogResponse>;

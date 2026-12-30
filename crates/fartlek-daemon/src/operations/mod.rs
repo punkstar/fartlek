@@ -88,8 +88,10 @@ impl Operations {
             }
             store.save_operation(operation).await?;
             log(operation, "Found an operation that was not finished.");
-            // The store lets only one be in progress on each thing.
-            if let Some(work) = work
+            // One that lost its secret and has nothing to undo is over. Nothing holds on to what it
+            // was changing. Of the others, the store lets only one be in progress on each thing.
+            if !operation.state.is_finished()
+                && let Some(work) = work
                 && let Ok(claim) = claims.take(&operation.subject, Some(operation.id))
             {
                 jobs.push(Job {

@@ -514,6 +514,70 @@ pub struct RestartRunnerResponse {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CheckRemovalRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// Whether it is to be removed although it runs a job.
+    #[prost(bool, tag = "2")]
+    pub now: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CheckRemovalResponse {
+    /// The runner. Its `registrations` belong into RemoveRunnerRequest.
+    #[prost(message, optional, tag = "1")]
+    pub runner: ::core::option::Option<Runner>,
+    #[prost(enumeration = "HeldRegistration", tag = "2")]
+    pub registration: i32,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RemoveRunnerRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// The runner's `registrations`, as CheckRemoval gave them.
+    #[prost(uint32, tag = "2")]
+    pub registrations: u32,
+    /// Whether to remove it although it runs a job, which is cancelled.
+    #[prost(bool, tag = "3")]
+    pub now: bool,
+    /// What becomes of its registration with GitHub.
+    #[prost(oneof = "remove_runner_request::Registration", tags = "4, 5, 6")]
+    pub registration: ::core::option::Option<remove_runner_request::Registration>,
+}
+/// Nested message and enum types in `RemoveRunnerRequest`.
+pub mod remove_runner_request {
+    /// What becomes of its registration with GitHub.
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Registration {
+        /// The runner takes it back with this, from GitHub, for the runner's target, and requested just
+        /// now. It is used for this operation alone.
+        #[prost(message, tag = "4")]
+        RemovalToken(super::Secret),
+        /// GitHub does not list the runner any more, or never did. The caller has made sure of that.
+        #[prost(message, tag = "5")]
+        NotOnGithub(super::NotOnGithub),
+        /// It stays on GitHub, if it is there, and the person was told so.
+        #[prost(message, tag = "6")]
+        LeaveOnGithub(super::LeaveOnGithub),
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NotOnGithub {}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LeaveOnGithub {}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RemoveRunnerResponse {
+    /// To be followed with WatchOperation in fartlek.daemon.v1.
+    #[prost(uint64, tag = "1")]
+    pub operation_id: u64,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReadLogRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
@@ -576,6 +640,45 @@ pub struct ListJobsResponse {
     /// Some of them, and at least one. The next message goes on from there.
     #[prost(message, repeated, tag = "1")]
     pub jobs: ::prost::alloc::vec::Vec<Job>,
+}
+/// What this machine has of a runner's registration with GitHub.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum HeldRegistration {
+    Unspecified = 0,
+    /// All of it. If GitHub lists the runner, RemoveRunner needs a removal token.
+    Here = 1,
+    /// Not enough to take it back. If GitHub lists a runner with this name, it has to be deleted there
+    /// before RemoveRunner is called.
+    Missing = 2,
+    /// There is none, or a removal has dealt with it already. GitHub need not be asked. A runner that
+    /// it lists by this name belongs to another machine.
+    Nothing = 3,
+}
+impl HeldRegistration {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "HELD_REGISTRATION_UNSPECIFIED",
+            Self::Here => "HELD_REGISTRATION_HERE",
+            Self::Missing => "HELD_REGISTRATION_MISSING",
+            Self::Nothing => "HELD_REGISTRATION_NOTHING",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "HELD_REGISTRATION_UNSPECIFIED" => Some(Self::Unspecified),
+            "HELD_REGISTRATION_HERE" => Some(Self::Here),
+            "HELD_REGISTRATION_MISSING" => Some(Self::Missing),
+            "HELD_REGISTRATION_NOTHING" => Some(Self::Nothing),
+            _ => None,
+        }
+    }
 }
 /// Generated client implementations.
 pub mod runners_service_client {
@@ -848,6 +951,80 @@ pub mod runners_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
+        ///
+        /// The daemon cannot ask GitHub anything, so whoever wants to remove a runner does this first,
+        /// then asks GitHub whether it lists the runner, deals with what it lists as `registration` says,
+        /// and then calls RemoveRunner. In this order, no registration is left on GitHub unnoticed.
+        ///
+        /// Fails as RemoveRunner would now, except with REASON_RUNNER_CHANGED.
+        pub async fn check_removal(
+            &mut self,
+            request: impl tonic::IntoRequest<super::CheckRemovalRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckRemovalResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/CheckRemoval",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("fartlek.runners.v1.RunnersService", "CheckRemoval"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Starts the operation that removes a runner from this machine: it stops it, deals with its
+        /// registration, and deletes its service, its files, its log and its record. The history of its
+        /// jobs stays.
+        ///
+        /// Until the registration is dealt with, nothing is deleted. If the operation fails before that,
+        /// the runner is as it was. After that it is RUNNER_STATE_REMOVING until it is gone, and calling
+        /// this again goes on where the last operation stopped.
+        ///
+        /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
+        ///
+        /// Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
+        /// read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. As only the
+        /// account may delete what is in the runner's directory, it fails with REASON_NO_SUCH_USER if the
+        /// account's user is gone, and with REASON_USER_IS_ROOT or REASON_USER_CONTROLS_DAEMON if the user
+        /// got rights since that no account may have.
+        pub async fn remove_runner(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RemoveRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RemoveRunnerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/RemoveRunner",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("fartlek.runners.v1.RunnersService", "RemoveRunner"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// What a runner has printed, oldest first. That is in files that are limited in size, so the
         /// oldest of it is gone after a while.
         ///
@@ -1003,6 +1180,42 @@ pub mod runners_service_server {
             request: tonic::Request<super::RestartRunnerRequest>,
         ) -> std::result::Result<
             tonic::Response<super::RestartRunnerResponse>,
+            tonic::Status,
+        >;
+        /// Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
+        ///
+        /// The daemon cannot ask GitHub anything, so whoever wants to remove a runner does this first,
+        /// then asks GitHub whether it lists the runner, deals with what it lists as `registration` says,
+        /// and then calls RemoveRunner. In this order, no registration is left on GitHub unnoticed.
+        ///
+        /// Fails as RemoveRunner would now, except with REASON_RUNNER_CHANGED.
+        async fn check_removal(
+            &self,
+            request: tonic::Request<super::CheckRemovalRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckRemovalResponse>,
+            tonic::Status,
+        >;
+        /// Starts the operation that removes a runner from this machine: it stops it, deals with its
+        /// registration, and deletes its service, its files, its log and its record. The history of its
+        /// jobs stays.
+        ///
+        /// Until the registration is dealt with, nothing is deleted. If the operation fails before that,
+        /// the runner is as it was. After that it is RUNNER_STATE_REMOVING until it is gone, and calling
+        /// this again goes on where the last operation stopped.
+        ///
+        /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
+        ///
+        /// Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
+        /// read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. As only the
+        /// account may delete what is in the runner's directory, it fails with REASON_NO_SUCH_USER if the
+        /// account's user is gone, and with REASON_USER_IS_ROOT or REASON_USER_CONTROLS_DAEMON if the user
+        /// got rights since that no account may have.
+        async fn remove_runner(
+            &self,
+            request: tonic::Request<super::RemoveRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RemoveRunnerResponse>,
             tonic::Status,
         >;
         /// Server streaming response type for the ReadLog method.
@@ -1376,6 +1589,96 @@ pub mod runners_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RestartRunnerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/CheckRemoval" => {
+                    #[allow(non_camel_case_types)]
+                    struct CheckRemovalSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::UnaryService<super::CheckRemovalRequest>
+                    for CheckRemovalSvc<T> {
+                        type Response = super::CheckRemovalResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::CheckRemovalRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::check_removal(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CheckRemovalSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/RemoveRunner" => {
+                    #[allow(non_camel_case_types)]
+                    struct RemoveRunnerSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::UnaryService<super::RemoveRunnerRequest>
+                    for RemoveRunnerSvc<T> {
+                        type Response = super::RemoveRunnerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RemoveRunnerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::remove_runner(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RemoveRunnerSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
