@@ -377,7 +377,7 @@ impl Capture {
 }
 
 /// Both sides of a new terminal: the one to read from, and the one a program writes to.
-fn terminal(width: u16) -> (OwnedFd, OwnedFd) {
+pub fn terminal(width: u16) -> (OwnedFd, OwnedFd) {
     let ours = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("a terminal");
     grantpt(&ours).expect("a terminal of ours");
     unlockpt(&ours).expect("an unlocked terminal");
