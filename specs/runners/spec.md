@@ -74,8 +74,8 @@ why.
 
 - **RUN-10** Fartlek installs the newest released version of GitHub's runner for this
   machine's operating system and processor. The newest version is looked up at most once
-  an hour, counted from when the daemon started. A runner may instead be pinned to a
-  version.
+  an hour while the daemon runs. A daemon that has just started looks it up anew. A
+  runner may instead be pinned to a version.
 - **RUN-11** A package is used only if its SHA-256 matches the one GitHub published for
   that asset. A mismatch, or no published checksum, is a hard failure: the file is
   deleted and nothing is unpacked. The published checksum is the one in the release's
@@ -83,7 +83,8 @@ why.
 - **RUN-12** A verified package is kept in the storage root's cache and reused by every
   runner on that version. Two runners installing at once download it once.
 - **RUN-13** The cache keeps the two newest versions and deletes the rest. A version that
-  a runner is being installed from is deleted once that is done.
+  is no longer one of the two newest while a runner is being installed from it is
+  deleted once that is done.
 - **RUN-14** A package is unpacked into the runner's directory by a process running as
   the runner's account, never as root. The directory is owned by that account and no
   other account can read it.
@@ -138,7 +139,9 @@ why.
 - **RUN-31** The service runs the shim: `fartlek shim <name>`. The shim starts GitHub's
   runner as its child, passes signals on to it, and exits when it exits, with the same
   code. The shim never runs as root and refuses to start if it is. Asked to stop, it
-  interrupts everything it started, not only GitHub's runner.
+  interrupts its whole process group, not only GitHub's runner. A program that a job
+  started in a session of its own is not reached, and goes on running after the runner
+  has stopped.
 - **RUN-32** A runner that should be running starts at boot, without anyone signing in.
 - **RUN-33** A runner starts with a clean environment built by Fartlek: `HOME`, `USER`,
   `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, a `PATH`, and the runner's `env`. Nothing leaks in
@@ -177,8 +180,13 @@ why.
 - **RUN-45** Reconciling a runner counts as an operation on it (DMN-41). The reconciler
   never acts on a runner while another operation on it is in progress.
 - **RUN-46** A directory among the runners' directories that belongs to no runner is
-  never deleted by the daemon. There may be somebody's work in it. The daemon reports it
-  once in its log, and `fartlek doctor` lists it.
+  never deleted by the daemon. There may be somebody's work in it. Each time the daemon
+  starts, it reports such a directory once in its log if the directory's name could be
+  a runner's. `fartlek doctor` lists every one.
+- **RUN-48** `fartlek add` refuses a name whose directory is already there and belongs to
+  no runner. It says where the directory is, and to move or delete it first. Otherwise
+  the new runner would take the directory over, and removing that runner would delete
+  what was in it.
 - **RUN-47** The reconciler does not look inside a runner's directory. A runner whose
   local registration is gone is started like any other. GitHub's runner then says what
   is missing and ends, and RUN-42 applies.
@@ -189,8 +197,9 @@ why.
   it waits the runner is `draining`. `--now` stops it at once and the job is cancelled.
 - **RUN-51** A drain has a time limit, 6 hours by default. When it passes, the runner is
   left running and the stop is reported as timed out. `--now` is the way to force it.
-  The command that timed out ends with exit code 7. A drain goes on across a restart of
-  the daemon and keeps its limit. It cannot be taken back, only replaced by `--now`
+  A command that was stopping one runner and timed out ends with exit code 7; CLI-15
+  says how a command for several ends. A drain goes on across a restart of the daemon
+  and keeps its limit. It cannot be taken back, only replaced by `--now`
   (DMN-45).
 - **RUN-52** There is no way to tell GitHub to stop sending jobs to a registered runner,
   so a new job can arrive in the instant between one job ending and the runner stopping.
@@ -274,16 +283,17 @@ why.
   request, the runner's name.
 - **RUN-73** The runner's own diagnostic logs stay where the runner writes them. Fartlek
   does not parse them.
-- **RUN-74** A log's directory belongs to root and its files to the runner's account,
-  which writes them. A job can therefore put anything into the logs of its own account's
+- **RUN-74** A log's directory belongs to root. The runner's log files in it belong to
+  the runner's account, which writes them; `service.log` does not. A job can therefore put anything into the logs of its own account's
   runners, and nothing into another account's.
 - **RUN-75** `--since` goes by the time Fartlek received a line, not by a time printed in
   it.
-- **RUN-76** On a terminal and with `--json`, control characters in a line are shown
-  escaped, so that a job cannot take over the terminal of whoever reads its log. Into a
-  pipe the bytes go as they were written.
-- **RUN-77** A follower that reads more slowly than the runner prints is told how much it
-  missed and goes on from there. It is not disconnected.
+- **RUN-76** On a terminal and with `--json`, whatever could take over the terminal of
+  whoever reads a log is shown escaped: control characters, and characters that reverse
+  the order of text. On a terminal a tab stays a tab, and a carriage return at the end
+  of a line is left out. Into a pipe the bytes go as they were written.
+- **RUN-77** A follower that reads more slowly than the runner prints is told that it
+  missed lines, and goes on from there. It is not disconnected.
 
 ## Jobs
 
@@ -333,3 +343,5 @@ why.
   restart such a runner looks busy, and a polite stop waits out its limit. Whether the
   shim can tell that the listener has no job running, as a second signal, is for F-016b
   to find out.
+- Whether the service manager can be made to end every program a runner's service
+  started, one in a session of its own included (RUN-31). Spike S-1.

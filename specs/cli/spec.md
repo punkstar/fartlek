@@ -28,8 +28,9 @@ has to be pleasant for a person and dependable for a script at the same time.
   environment variable, to say which daemon it talks to. The option wins over the
   variable. With neither, it talks to the system's daemon. This is how a client reaches
   a simulated daemon.
-- **CLI-9** A command that follows something, such as `logs --follow` or `follow`, prints
-  one JSON document per line with `--json`, for as long as it follows.
+- **CLI-9** `logs --follow --json` prints one JSON document per line, for as long as it
+  follows. `follow <operation> --json` keeps to CLI-2: it prints one document when the
+  operation has ended, and the steps go to standard error meanwhile.
 
 ### Errors
 
@@ -49,6 +50,10 @@ has to be pleasant for a person and dependable for a script at the same time.
 | 6 | The thing named does not exist |
 | 7 | Refused: it needs confirmation, or `--now`, or another flag the message names |
 
+- **CLI-15** A command given several names ends with exit code 5 when some of them
+  failed, and with 1 when all of them did, whatever code each would have ended with by
+  itself.
+
 - **CLI-13** When the daemon cannot be reached, the message says whether it is not
   installed, not running, or refusing this user, and gives the command for each case.
 - **CLI-14** When the daemon refuses this user, the message depends on the system. On
@@ -59,8 +64,10 @@ has to be pleasant for a person and dependable for a script at the same time.
 ### Asking
 
 - **CLI-20** A command that removes or replaces something shows what it will do and
-  asks first. `--yes` answers for it. That is runners, accounts and the storage root,
-  and a name taken over with `--replace`. Signing in and out do not ask.
+  asks first. `--yes` answers for it. That includes removing a runner, an account or the
+  daemon's service, repairing a runner, taking a name over with `--replace`, installing
+  the daemon in place of another program's, and choosing another storage root. Signing
+  in and out do not ask.
 - **CLI-21** When standard input is not a terminal, a command that would ask does not
   ask. It stops with exit code 7 and says to pass `--yes`.
 - **CLI-22** `--dry-run` is accepted by every command that changes something, and shows
