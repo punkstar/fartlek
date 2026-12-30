@@ -19,6 +19,7 @@ add --group: nothing
 add --labels: nothing
 add --name: nothing
 add target: Targets
+apply --file: nothing
 completions shell: nothing
 daemon install --dir: nothing
 daemon restart --dir: nothing
@@ -38,6 +39,7 @@ label names: Runners
 logs --lines: nothing
 logs --since: nothing
 logs names: Runners
+plan --file: nothing
 repair names: Runners
 restart --timeout: nothing
 restart names: Runners
