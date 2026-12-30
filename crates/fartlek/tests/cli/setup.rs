@@ -280,7 +280,7 @@ fn acc_4_acc_20_an_account_is_created_only_if_there_is_none() {
 fn macos_track_cli_54_a_real_mac_is_set_up_as_far_as_github() {
     let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
     assert!(allowed, "this changes the machine it runs on");
-    assert!(cfg!(target_os = "macos"), "it is only for a Mac");
+    assert_eq!(std::env::consts::OS, "macos");
     assert!(rustix::process::geteuid().is_root(), "run it as root");
     // Without a token, it ends where somebody has to sign in.
     let home = tempfile::tempdir().unwrap();
