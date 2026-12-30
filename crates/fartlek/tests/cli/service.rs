@@ -75,6 +75,16 @@ impl Machine {
     }
 }
 
+/// Prepares a command that is about the real machine, or would be if a check were missing. Root
+/// becomes nobody first, so that no test can ever change it.
+fn without_root(args: &[&str]) -> Fartlek {
+    let command = fartlek(args);
+    match geteuid().is_root() {
+        true => command.uid(65534),
+        false => command,
+    }
+}
+
 fn json(shown: &Shown) -> Value {
     serde_json::from_str(&shown.stdout).expect("one JSON document")
 }
@@ -243,9 +253,9 @@ fn cli_8_this_machine_is_not_changed_while_another_daemon_is_named() {
     let socket = dir.path().join("daemon.sock");
     for name in ["install", "uninstall", "restart"] {
         let refused = [
-            fartlek(&["daemon", name]).socket(&socket).run(),
-            fartlek(&["daemon", name, "--socket", "/a.sock"]).run(),
-            fartlek(&["daemon", name, "--dry-run"])
+            without_root(&["daemon", name]).socket(&socket).run(),
+            without_root(&["daemon", name, "--socket", "/a.sock"]).run(),
+            without_root(&["daemon", name, "--dry-run"])
                 .socket(&socket)
                 .run(),
         ];
@@ -255,26 +265,21 @@ fn cli_8_this_machine_is_not_changed_while_another_daemon_is_named() {
         }
         // Half of what names a pretend machine is not enough, and never means the real one.
         for half in [&["--simulate"][..], &["--dir", "/tmp"]] {
-            let refused = fartlek(&[&["daemon", name], half].concat()).run();
+            let refused = without_root(&[&["daemon", name], half].concat()).run();
             assert_eq!(refused.code, 2, "{refused}");
         }
         let absent = ["--simulate", "--dir", "/nonexistent/fartlek"];
-        let refused = fartlek(&[&["daemon", name], &absent[..]].concat()).run();
+        let refused = without_root(&[&["daemon", name], &absent[..]].concat()).run();
         assert_eq!(refused.code, 1, "{refused}");
         assert!(refused.stderr.contains("not a directory"), "{refused}");
     }
 }
 
-/// On the real machine. As root, this changes something once the real service is written, so root
-/// becomes nobody first.
+/// This is the real machine.
 #[test]
 fn cli_52_without_root_it_prints_the_sudo_command_with_what_was_typed() {
     for name in ["install", "uninstall", "restart"] {
-        let mut command = fartlek(&["daemon", name, "--json"]);
-        if geteuid().is_root() {
-            command = command.uid(65534);
-        }
-        let shown = command.run();
+        let shown = without_root(&["daemon", name, "--json"]).run();
         assert_eq!((shown.code, &*shown.stdout), (1, ""), "{shown}");
         let program = env!("CARGO_BIN_EXE_fartlek");
         let line = format!("Run `sudo {program} daemon {name} --json`.");
