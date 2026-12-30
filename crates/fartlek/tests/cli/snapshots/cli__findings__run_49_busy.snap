@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: refused
+---
+$ fartlek repair web --yes
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not repair the runner "web", because it is running the job `build`.
+  Stop it after this job with `fartlek stop web`, then repair it. To cancel the job and repair it at once, run `fartlek repair web --now`.

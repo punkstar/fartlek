@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use super::*;
 use crate::Target;
-use crate::runner::{Failed, Identity, Mark, Run, RunnerName, Settings};
+use crate::runner::{Failed, Identity, Mark, Run, RunnerName, Settings, State};
 
 const ORDINARY: Rights = Rights {
     root: false,
@@ -217,10 +217,16 @@ fn acc_45_a_runner_whose_directory_belongs_to_another_id_is_found() {
         assert_eq!(about(&finding), ["runner web", "account ci"]);
         assert_eq!(finding.command.as_deref(), Some("fartlek repair web"));
         assert!(finding.what.contains("501") && finding.what.contains("503"));
-        // The command is refused until then (RUN-42).
-        let waits = finding.next.contains("once the runner has failed");
-        assert_eq!(waits, web[0].check_repair().is_err(), "{finding:?}");
+        // It is not refused (RUN-49).
+        assert_eq!(web[0].check_repair(Some(503), false), Ok(()));
     }
+    let job = "build".to_owned();
+    let web = [runner("web", "acme/web", "ci", State::Busy { job })];
+    let finding = only(findings(&[(&ci, user(503))], &web), "ACC-45");
+    let command = finding.command.unwrap();
+    assert_eq!(command, "fartlek repair web --now");
+    assert!(finding.next.contains(&command), "{}", finding.next);
+    assert!(finding.next.contains("`build`"), "{}", finding.next);
     // One that never had a directory, or that has it made or deleted now.
     let mut without = runner("web", "acme/web", "ci", failed);
     without.uid = None;

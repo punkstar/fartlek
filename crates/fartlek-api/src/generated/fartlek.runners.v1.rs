@@ -561,6 +561,12 @@ pub struct RepairRunnerRequest {
     /// that something else registered. Only if the person asked for that.
     #[prost(bool, tag = "4")]
     pub replace: bool,
+    /// Whether it is to be repaired although it runs a job, which is cancelled.
+    #[prost(bool, tag = "5")]
+    pub now: bool,
+    /// Whether it is to run afterwards although its settings say that it should be stopped.
+    #[prost(bool, tag = "6")]
+    pub start: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -999,16 +1005,23 @@ pub mod runners_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
-        /// Starts the operation that registers a runner again that has failed: it deletes all that is in the
+        /// Starts the operation that registers a runner again: it stops it, deletes all that is in the
         /// runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
         /// say that it should run.
+        ///
+        /// The runner has failed, or its directory was given to another user id than its account's user has
+        /// now. If it runs a job, it is to be stopped with StopRunner before its earlier registration is
+        /// removed, and `start` says that it is to run again.
+        ///
+        /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
         ///
         /// The daemon cannot ask GitHub anything, so whoever asks for this first looks for the runner's
         /// earlier registration on GitHub, by its name and its `mark`, and removes it there through GitHub's
         /// API. Otherwise GitHub refuses the new one, because the name is taken.
         ///
-        /// It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if the runner has not failed,
-        /// and otherwise for the same reasons as CreateRunner.
+        /// It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if nothing is wrong with the
+        /// runner, with REASON_RUNNER_BUSY if it runs a job, without `now`, and otherwise for the same
+        /// reasons as CreateRunner.
         pub async fn repair_runner(
             &mut self,
             request: impl tonic::IntoRequest<super::RepairRunnerRequest>,
@@ -1280,16 +1293,23 @@ pub mod runners_service_server {
             tonic::Response<super::SetRunnerEnvResponse>,
             tonic::Status,
         >;
-        /// Starts the operation that registers a runner again that has failed: it deletes all that is in the
+        /// Starts the operation that registers a runner again: it stops it, deletes all that is in the
         /// runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
         /// say that it should run.
+        ///
+        /// The runner has failed, or its directory was given to another user id than its account's user has
+        /// now. If it runs a job, it is to be stopped with StopRunner before its earlier registration is
+        /// removed, and `start` says that it is to run again.
+        ///
+        /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
         ///
         /// The daemon cannot ask GitHub anything, so whoever asks for this first looks for the runner's
         /// earlier registration on GitHub, by its name and its `mark`, and removes it there through GitHub's
         /// API. Otherwise GitHub refuses the new one, because the name is taken.
         ///
-        /// It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if the runner has not failed,
-        /// and otherwise for the same reasons as CreateRunner.
+        /// It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if nothing is wrong with the
+        /// runner, with REASON_RUNNER_BUSY if it runs a job, without `now`, and otherwise for the same
+        /// reasons as CreateRunner.
         async fn repair_runner(
             &self,
             request: tonic::Request<super::RepairRunnerRequest>,

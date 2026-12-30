@@ -22,7 +22,7 @@ use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
 
 use crate::accounts::to_the_end;
-use crate::adding::Adder;
+use crate::adding::{Adder, Repair};
 use crate::api::requested_by;
 use crate::follow::Messages;
 use crate::history;
@@ -318,18 +318,20 @@ impl Service {
         let requested_by = requested_by(&request)?;
         let request = request.into_inner();
         if request.dry_run {
-            self.adder.check_repair(&request.name).await?;
+            let (operations, name) = (&self.operations, &request.name);
+            self.adder
+                .check_repair(operations, name, request.now)
+                .await?;
             return Ok(0);
         }
         let token = token("registration_token", request.registration_token)?;
+        let repair = Repair {
+            replace: request.replace,
+            now: request.now,
+            start: request.start,
+        };
         self.adder
-            .repair(
-                &self.operations,
-                &request.name,
-                request.replace,
-                token,
-                requested_by,
-            )
+            .repair(&self.operations, &request.name, repair, token, requested_by)
             .await
     }
 

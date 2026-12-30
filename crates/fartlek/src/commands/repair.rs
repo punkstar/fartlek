@@ -17,8 +17,9 @@ use crate::output::{Output, ResultArgs};
 use crate::registration::Registration;
 use crate::runners::{self, Entry};
 
-/// How long the daemon gets to say whether a runner can be repaired.
-const PATIENCE: Duration = Duration::from_secs(10);
+/// How long the daemon gets to say whether a runner can be repaired, or to begin with it. It may first
+/// have to end a stop that waits for a job.
+const PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Args)]
 pub struct RepairArgs {
@@ -30,6 +31,10 @@ pub struct RepairArgs {
     /// registered. It asks first.
     #[arg(long)]
     replace: bool,
+
+    /// Also repair a runner that is running a job, and cancel it.
+    #[arg(long)]
+    now: bool,
 
     #[command(flatten)]
     dry_run: DryRunArgs,
@@ -55,16 +60,18 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> R
     // Nobody is asked about something that cannot be done.
     let mut repairs = vec![];
     for name in &names {
-        check(&client, name).await?;
+        check(&client, name, args.now).await?;
         let runner = runners::named(&all, name)?;
         let next = format!("To remove it from this machine, run `fartlek rm {name} --local`.");
         let registration = Registration::of(runner, &repairing(name), &next)?;
         repairs.push((runner, registration));
     }
     let repairer = Repairer {
+        output,
         client: &client,
         connection: github::connect(output, Some(&client), &what).await?,
         replace: args.replace,
+        now: args.now,
     };
     let mut changes = vec![];
     for (runner, registration) in &repairs {
@@ -93,11 +100,12 @@ fn repairing(name: &str) -> String {
 }
 
 /// Has the daemon say whether it would repair a runner now.
-async fn check(client: &Client, name: &str) -> Result<(), Failure> {
+async fn check(client: &Client, name: &str, now: bool) -> Result<(), Failure> {
     let what = repairing(name);
     let request = RepairRunnerRequest {
         name: name.to_owned(),
         dry_run: true,
+        now,
         ..Default::default()
     };
     let mut daemon = RunnersServiceClient::new(client.channel.clone());
@@ -108,10 +116,13 @@ async fn check(client: &Client, name: &str) -> Result<(), Failure> {
 }
 
 struct Repairer<'a> {
+    output: &'a Output,
     client: &'a Client,
     connection: Connection,
     /// Whether the name may be taken from something else.
     replace: bool,
+    /// Whether a job may be cancelled.
+    now: bool,
 }
 
 impl Repairer<'_> {
@@ -152,13 +163,17 @@ impl Repairer<'_> {
         let what = repairing(name);
         // It is all looked at again, because a person may have taken a while to answer. Somebody else
         // may have repaired it, and then its registration is not an earlier one.
-        check(self.client, name).await?;
+        check(self.client, name, self.now).await?;
         let listed = self.look(runner, registration).await?;
         let Some(Listed::Own(id)) = listed else {
-            return self.start_anew(name, registration).await;
+            return self.start_anew(name, registration, false).await;
         };
-        registration.remove(&self.connection, &what, id).await?;
-        let started = self.start_anew(name, registration).await;
+        let stopped = self.stop_job(name).await?;
+        // Its record says by now that it is meant to be stopped.
+        let run_again = stopped && runner.should_run();
+        let forgotten = registration.remove(&self.connection, &what, id).await;
+        forgotten.map_err(|failure| after_stop(failure, name, run_again))?;
+        let started = self.start_anew(name, registration, run_again).await;
         started.map_err(|mut failure| {
             // Somebody else may have removed it meanwhile.
             if failure.exit == Exit::NoSuchThing {
@@ -168,11 +183,32 @@ impl Repairer<'_> {
                 " Its earlier registration is removed from GitHub already. To go on, run `fartlek \
                  repair {name}` again."
             );
-            failure
+            after_stop(failure, name, run_again)
         })
     }
 
-    async fn start_anew(&self, name: &str, registration: &Registration) -> Result<u64, Failure> {
+    /// Stops the runner if it runs a job, because GitHub forgets no runner that does. Returns whether
+    /// it did.
+    async fn stop_job(&self, name: &str) -> Result<bool, Failure> {
+        // The daemon refuses to repair one that runs a job.
+        if !self.now {
+            return Ok(false);
+        }
+        let all = runners::list(self.client).await?;
+        if runners::named(&all, name)?.job.is_none() {
+            return Ok(false);
+        }
+        runners::stop_now(self.output, self.client, &repairing(name), name).await?;
+        Ok(true)
+    }
+
+    /// `run_again` is whether it is to run afterwards, although it was stopped.
+    async fn start_anew(
+        &self,
+        name: &str,
+        registration: &Registration,
+        run_again: bool,
+    ) -> Result<u64, Failure> {
         let what = repairing(name);
         let github = &self.connection.github;
         let token = github.registration_token(&registration.repository).await;
@@ -184,6 +220,8 @@ impl Repairer<'_> {
             }),
             dry_run: false,
             replace: self.replace,
+            now: self.now,
+            start: run_again,
         };
         let mut daemon = RunnersServiceClient::new(self.client.channel.clone());
         let start = async move {
@@ -194,10 +232,24 @@ impl Repairer<'_> {
     }
 }
 
+/// Says what became of a runner that was stopped to be repaired, and then was not repaired.
+fn after_stop(mut failure: Failure, name: &str, run_again: bool) -> Failure {
+    if run_again {
+        failure.next += &format!(
+            " The runner was stopped, and its job cancelled. Once it is repaired, start it with \
+             `fartlek start {name}`."
+        );
+    }
+    failure
+}
+
 /// What there is to agree to.
 fn change(runner: &Entry, listed: Option<Listed>) -> Change {
     let Entry { name, target, .. } = runner;
     let mut steps = vec![];
+    if let Some(job) = &runner.job {
+        steps.push(format!("cancel the job `{job}`, which it is running"));
+    }
     match listed {
         None => {}
         Some(Listed::Own(_)) => steps.push(format!(

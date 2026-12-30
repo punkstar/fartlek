@@ -9,11 +9,11 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use clap::Args;
-use fartlek_api::daemon::v1::{OperationState, Reason};
+use fartlek_api::daemon::v1::Reason;
 use fartlek_api::runners::v1::remove_runner_request::Registration;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::{
-    CheckRemovalRequest, LeaveOnGithub, NotOnGithub, RemoveRunnerRequest, StopRunnerRequest,
+    CheckRemovalRequest, LeaveOnGithub, NotOnGithub, RemoveRunnerRequest,
 };
 use fartlek_github::Listed;
 
@@ -21,7 +21,7 @@ use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
 use crate::github::{self, Connection};
-use crate::operation::{self, Batch, LeftOnGithub, WaitArgs};
+use crate::operation::{Batch, LeftOnGithub, WaitArgs};
 use crate::output::{Output, ResultArgs};
 use crate::registration;
 use crate::runners::{self, Entry};
@@ -224,7 +224,7 @@ impl Remover<'_> {
         let registration = look.registration()?;
         let stops = look.runner.job.is_some();
         if stops {
-            self.stop(name).await?;
+            runners::stop_now(self.output, self.client, &what, name).await?;
         }
         self.output.detail("Removing its registration from GitHub.");
         let forgotten = registration.remove(connection, &what, id).await;
@@ -237,26 +237,6 @@ impl Remover<'_> {
             }
             or_local(failure, name)
         })
-    }
-
-    /// Stops a runner at once, and returns when it has stopped.
-    async fn stop(&self, name: &str) -> Result<(), Failure> {
-        let what = removing(name);
-        let request = StopRunnerRequest {
-            name: name.to_owned(),
-            now: true,
-            ..Default::default()
-        };
-        let mut daemon = RunnersServiceClient::new(self.client.channel.clone());
-        let started = tokio::time::timeout(PATIENCE, daemon.stop_runner(request)).await;
-        let started = started.map_err(|_| daemon::no_answer(&what, PATIENCE))?;
-        let started = started.map_err(|status| daemon::failure(&what, &status))?;
-        let id = started.into_inner().operation_id;
-        let ended = operation::follow(self.output, self.client, id).await?;
-        match ended.state() {
-            OperationState::Succeeded => Ok(()),
-            _ => Err(daemon::failure_from(ended.error.unwrap_or_default())),
-        }
     }
 }
 

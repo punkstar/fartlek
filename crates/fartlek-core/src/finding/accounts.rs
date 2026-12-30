@@ -6,7 +6,7 @@ use std::path::Path;
 use super::{About, Finding, Home, Mode, Report, Unchecked};
 use crate::account::{Account, AccountName, Rights, UserName, excess_rights};
 use crate::name::some_of;
-use crate::runner::{Runner, State};
+use crate::runner::Runner;
 
 /// Others may list what is in a directory.
 const EVERYONE_CAN_READ: u32 = 0o004;
@@ -285,17 +285,23 @@ fn same_target(one: &str, other: &str) -> bool {
 
 /// ACC-45: a runner whose directory was given to somebody else than who runs it now.
 fn strange_directory(runner: &Runner, user: &UserName, uid: u32) -> Option<Finding> {
-    // Its directory is being made or deleted.
-    if let State::Installing | State::Registering | State::Removing = runner.state() {
-        return None;
-    }
-    let given_to = runner.uid.filter(|given_to| *given_to != uid)?;
+    let given_to = runner.stranger(uid)?;
     let name = runner.name();
-    let command = format!("fartlek repair {name}");
-    // Only a runner that has failed can be repaired, and this one is bound to fail.
-    let when = match runner.state() {
-        State::Failed { .. } => "",
-        _ => " That works once the runner has failed, which it does soon after it is started.",
+    let repair = format!("fartlek repair {name}");
+    // The command has to work as things are now (RUN-49).
+    let (command, next) = match runner.state().job() {
+        None => {
+            let next = format!("Run `{repair}`, which makes the directory anew.");
+            (repair, next)
+        }
+        Some(job) => {
+            let now = format!("{repair} --now");
+            let next = format!(
+                "It is running the job `{job}`. Run `{now}`, which cancels the job and makes the \
+                 directory anew. Or wait until the job has ended, and run `{repair}`."
+            );
+            (now, next)
+        }
     };
     Some(Finding {
         rule: "ACC-45",
@@ -310,7 +316,7 @@ fn strange_directory(runner: &Runner, user: &UserName, uid: u32) -> Option<Findi
         why: "The runner cannot enter its own directory, so it keeps dying. This happens when a \
               user is deleted and made again."
             .to_owned(),
-        next: format!("Run `{command}`, which makes the directory anew.{when}"),
+        next,
         command: Some(command),
     })
 }

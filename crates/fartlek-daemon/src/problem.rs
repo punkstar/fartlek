@@ -3,7 +3,7 @@
 use fartlek_api::daemon::v1::{Error, Reason};
 use fartlek_core::Invalid;
 use fartlek_core::account::{AccountName, Refusal, Refused, UserName, in_use};
-use fartlek_core::runner::{RemovalRefused, RunnerName};
+use fartlek_core::runner::{RemovalRefused, RepairRefused, RunnerName};
 use tonic::{Code, Status};
 
 use crate::accounts::Unusable;
@@ -78,6 +78,15 @@ impl From<RemovalRefused> for Problem {
         match refused {
             RemovalRefused::Busy { why, next } => Self::RunnerBusy { why, next },
             RemovalRefused::RegisteredAgain => Self::RunnerChanged,
+        }
+    }
+}
+
+impl From<RepairRefused> for Problem {
+    fn from(refused: RepairRefused) -> Self {
+        match refused {
+            RepairRefused::NotReady { why, next } => Self::NotReady { why, next },
+            RepairRefused::Busy { why, next } => Self::RunnerBusy { why, next },
         }
     }
 }
