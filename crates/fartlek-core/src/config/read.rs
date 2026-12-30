@@ -27,6 +27,11 @@ impl File {
             let at = error.span().unwrap_or(0..0);
             secrets.extend(rest_of_env_line(text, at.start));
             broken.push(line_around(text, at.start));
+            let at = if at.is_empty() {
+                word_before(text, at.start)
+            } else {
+                at
+            };
             let message = error.message().split_once(", expected ");
             let (why, expected) = message.unwrap_or((error.message(), ""));
             reader.problem(
@@ -44,14 +49,16 @@ impl File {
 
         let mut problems = reader.problems;
         if syntax > 0 {
-            // What is missing may be on a line that could not be read, and so may anything else that
-            // seems wrong with that line.
+            // Whatever else seems wrong with a line that could not be read may be right.
             let mut index = 0;
             problems.retain(|problem| {
                 index += 1;
                 let is_broken = |line: &Span| line.contains(&problem.at.start);
-                index <= syntax || !problem.at.is_empty() && !broken.iter().any(is_broken)
+                index <= syntax || !broken.iter().any(is_broken)
             });
+        } else {
+            // Otherwise it may be on such a line.
+            problems.extend(reader.missing);
         }
         let shown = cover(text, &secrets);
         match file {
@@ -67,6 +74,16 @@ fn line_around(text: &str, at: usize) -> Span {
     let start = before.rfind('\n').map_or(0, |end| end + 1);
     let rest = text.get(at..).unwrap_or_default();
     start..at + rest.find('\n').unwrap_or(rest.len()) + 1
+}
+
+/// The word that ends here, for a mistake that is only that something else should follow.
+fn word_before(text: &str, at: usize) -> Span {
+    let line = line_around(text, at);
+    let before = text.get(line.start..at).unwrap_or_default().trim_end();
+    let word = before.rfind(char::is_whitespace);
+    let word = word.map_or(before, |space| before[space..].trim_start());
+    let end = line.start + before.len();
+    end - word.len()..end
 }
 
 /// The values of all variables. They may be something that is not for everyone to see.
@@ -121,6 +138,8 @@ struct Part<'a> {
 #[derive(Default)]
 struct Reader {
     problems: Vec<Problem>,
+    /// The ones that are about something that is not there.
+    missing: Vec<Problem>,
 }
 
 impl Reader {
@@ -128,9 +147,10 @@ impl Reader {
         self.problems.push(Problem::new(at, why, expected));
     }
 
-    /// Something is not there that has to be. It has a place, and no text.
+    /// Something is not there that has to be.
     fn missing(&mut self, part: &Part, why: impl Into<String>, expected: impl Into<String>) {
-        self.problem(part.at.start..part.at.start, why, expected);
+        let missing = Problem::new(part.at.clone(), why, expected);
+        self.missing.push(missing);
     }
 
     fn checked<T>(&mut self, at: Span, parsed: Result<T, Invalid>) -> Option<T> {
@@ -142,7 +162,8 @@ impl Reader {
     fn version(&mut self, table: &DeTable) -> bool {
         let expected = format!("Start the file with `version = {VERSION}`.");
         let Some(version) = table.get("version") else {
-            self.problem(0..0, "the file does not say which version it has", expected);
+            let why = "the file does not say which version it has";
+            self.missing.push(Problem::new(0..0, why, expected));
             return true;
         };
         let at = version.span();
