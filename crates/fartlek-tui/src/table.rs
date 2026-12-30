@@ -8,6 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use crate::list::Order;
 use crate::runner::{NOTHING, Row};
 use crate::theme;
 
@@ -34,19 +35,35 @@ const GIVE_WAY: [(usize, usize); 6] = [
     (NAME, 8),
 ];
 
+/// What a person has done to a row.
+#[derive(Clone, Copy)]
+pub struct Mark {
+    pub current: bool,
+    pub selected: bool,
+}
+
 /// How wide each column is.
 pub struct Table {
     widths: [usize; 6],
+    /// The one that the list goes by.
+    by: usize,
 }
 
 impl Table {
     /// Fits all of these, whether or not there is room to show every one, so that nothing moves when
     /// the list scrolls.
-    pub fn fit(rows: &[Row], width: u16) -> Self {
-        let mut widths = HEADINGS.map(str::len);
+    pub fn fit(rows: &[Row], order: Order, width: u16) -> Self {
+        // Room for the arrow of the order, wherever it is.
+        let mut widths = HEADINGS.map(|heading| heading.len() + 2);
         // The longest there are, so that a runner that changes its state moves nothing.
         widths[STATE] = "registering".len();
         widths[FOR] = "4m 59s".len();
+        let by = match order {
+            Order::Name => NAME,
+            Order::State => STATE,
+            Order::Target => TARGET,
+            Order::Time => FOR,
+        };
         for row in rows {
             for (column, text) in [
                 (NAME, &row.name),
@@ -73,23 +90,20 @@ impl Table {
         }
         // What is left over goes to the jobs, which puts the times at the right edge.
         widths[JOB] += room.saturating_sub(total(&widths));
-        Self { widths }
+        Self { widths, by }
     }
 
     pub fn draw_headings(&self, area: Rect, frame: &mut Buffer) {
-        let cells = HEADINGS.map(|heading| (heading.to_owned(), theme::STRONG));
+        let mut cells = HEADINGS.map(|heading| (heading.to_owned(), theme::STRONG));
+        cells[self.by].0 += " ↓";
         self.draw_cells(&cells, area, frame);
     }
 
-    pub fn draw_row(
-        &self,
-        row: &Row,
-        is_current: bool,
-        now: SystemTime,
-        area: Rect,
-        frame: &mut Buffer,
-    ) {
+    pub fn draw_row(&self, row: &Row, mark: Mark, now: SystemTime, area: Rect, frame: &mut Buffer) {
         let (symbol, style) = row.look(now);
+        if mark.selected {
+            frame.set_string(area.x, area.y, "✓", theme::STRONG);
+        }
         frame.set_string(area.x + 2, area.y, symbol, style);
         let time = row.in_state_for(now).map(short_duration);
         let some = |text: &str| match text {
@@ -105,7 +119,7 @@ impl Table {
             some(&time.unwrap_or_default()),
         ];
         self.draw_cells(&cells, area, frame);
-        if is_current {
+        if mark.current {
             frame.set_style(area, Modifier::REVERSED);
         }
     }

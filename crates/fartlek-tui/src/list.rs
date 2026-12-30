@@ -2,6 +2,8 @@
 
 use std::cmp::Ordering;
 
+use fartlek_api::runners::v1::RunnerState;
+
 use crate::machine::Known;
 use crate::runner::Row;
 
@@ -62,15 +64,73 @@ impl Place {
     }
 }
 
-/// The runners, in order.
-pub fn rows(known: &Known) -> Vec<Row> {
-    let mut rows: Vec<_> = known.runners.values().map(Row::new).collect();
+/// What the list goes by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Order {
+    /// The runners of a pool stand together.
+    #[default]
+    Name,
+    State,
+    Target,
+    /// The one whose state changed last is first.
+    Time,
+}
+
+impl Order {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Name => Self::State,
+            Self::State => Self::Target,
+            Self::Target => Self::Time,
+            Self::Time => Self::Name,
+        }
+    }
+
+    fn compare(self, a: &Row, b: &Row) -> Ordering {
+        let first = match self {
+            Self::Name => Ordering::Equal,
+            Self::State => rank(a).cmp(&rank(b)),
+            Self::Target => natural(&a.target, &b.target),
+            Self::Time => b.since.cmp(&a.since),
+        };
+        first.then_with(|| by_pool(a, b))
+    }
+}
+
+/// The runners that have all of these words somewhere in their row, in order.
+pub fn rows(known: &Known, order: Order, words: &str) -> Vec<Row> {
+    let words: Vec<_> = words.split_whitespace().map(str::to_lowercase).collect();
+    let rows = known.runners.values().map(Row::new);
+    let mut rows: Vec<_> = rows.filter(|row| has_all(row, &words)).collect();
     rows.sort_by(|a, b| {
-        // Whatever waits for a person is at the top (TUI-21).
+        // Whatever waits for a person is at the top, in every order (TUI-21).
         let needs = b.needs_someone().cmp(&a.needs_someone());
-        needs.then_with(|| by_pool(a, b))
+        needs.then_with(|| order.compare(a, b))
     });
     rows
+}
+
+/// The time does not count, because a row would come and go by itself.
+fn has_all(row: &Row, words: &[String]) -> bool {
+    let state = row.word();
+    let texts = [&state, &row.name, &row.target, &row.account, &row.job];
+    let texts = texts.map(|text| text.to_lowercase());
+    let has = |word: &String| texts.iter().any(|text| text.contains(word));
+    words.iter().all(has)
+}
+
+/// Whoever does something comes before whoever does nothing.
+fn rank(row: &Row) -> u8 {
+    match row.state {
+        RunnerState::Blocked | RunnerState::Failed => 0,
+        RunnerState::Busy => 1,
+        RunnerState::Draining => 2,
+        RunnerState::Installing | RunnerState::Registering | RunnerState::Starting => 3,
+        RunnerState::Removing => 4,
+        RunnerState::Idle => 5,
+        RunnerState::Stopped => 6,
+        RunnerState::Unspecified => 7,
+    }
 }
 
 /// Has the runners of a pool stand together, and one that was made alone among the pools.

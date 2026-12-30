@@ -1,26 +1,41 @@
 //! The home screen: every runner of the machine, live.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::adding::Adding;
 use crate::keys::{Binding, Key, Shown, action, shown};
-use crate::list::{Place, rows};
+use crate::list::{Order, Place, rows};
 use crate::machine::{Link, Machine, Trouble};
 use crate::prose::{count, prose};
 use crate::runner::Row;
-use crate::table::Table;
+use crate::table::{Mark, Table, shorten};
 use crate::theme;
 use crate::view::{Context, Next, View, page_in};
 
 #[derive(Default)]
 pub struct Dashboard {
     place: Place,
+    order: Order,
+    filter: Filter,
+    /// Names. A runner that the filter hides stays selected, and nothing is done to it.
+    selected: BTreeSet<String>,
+}
+
+/// What the list is narrowed down to.
+#[derive(Default)]
+struct Filter {
+    /// Empty for everything.
+    words: String,
+    /// Whether it is being typed.
+    is_typed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -30,7 +45,50 @@ enum Action {
     First,
     Last,
     Add,
+    Select,
+    Filter,
+    Order,
 }
+
+/// What keys do while the filter is typed. All others are what is typed.
+#[derive(Clone, Copy)]
+enum Typing {
+    Keep,
+    Drop,
+    Down,
+    Up,
+}
+
+const TYPING_KEYS: &[Binding<Typing>] = &[
+    Binding {
+        on: &[Key::of(KeyCode::Enter)],
+        action: Typing::Keep,
+        shown: "Enter",
+        hint: "Enter keep",
+        help: "go back to the list, and keep it narrowed down",
+    },
+    Binding {
+        on: &[Key::of(KeyCode::Esc)],
+        action: Typing::Drop,
+        shown: "Esc",
+        hint: "Esc show all",
+        help: "show every runner again",
+    },
+    Binding {
+        on: &[Key::of(KeyCode::Down)],
+        action: Typing::Down,
+        shown: "↓",
+        hint: "",
+        help: "go to the next runner",
+    },
+    Binding {
+        on: &[Key::of(KeyCode::Up)],
+        action: Typing::Up,
+        shown: "↑",
+        hint: "",
+        help: "go to the runner before",
+    },
+];
 
 /// The most important first: in a narrow window the last hints go first.
 const KEYS: &[Binding<Action>] = &[
@@ -40,6 +98,27 @@ const KEYS: &[Binding<Action>] = &[
         shown: "a",
         hint: "a add",
         help: "add a runner",
+    },
+    Binding {
+        on: &[Key::char(' ')],
+        action: Action::Select,
+        shown: "Space",
+        hint: "Space select",
+        help: "select the runner, or take it out, and go to the next",
+    },
+    Binding {
+        on: &[Key::char('/')],
+        action: Action::Filter,
+        shown: "/",
+        hint: "/ filter",
+        help: "show only runners with what you type. Esc shows all again",
+    },
+    Binding {
+        on: &[Key::char('o')],
+        action: Action::Order,
+        shown: "o",
+        hint: "o order",
+        help: "order by name, state, target or time",
     },
     Binding {
         on: &[Key::char('j'), Key::of(KeyCode::Down)],
@@ -71,6 +150,9 @@ const KEYS: &[Binding<Action>] = &[
     },
 ];
 
+/// How much of the filter the line at the bottom shows, once it is typed.
+const LONGEST_FILTER: usize = 20;
+
 /// How many runners fit below the headings.
 fn room(cx: Context) -> usize {
     usize::from(cx.body.height.saturating_sub(1))
@@ -78,7 +160,65 @@ fn room(cx: Context) -> usize {
 
 impl Dashboard {
     fn rows(&self, cx: Context) -> Vec<Row> {
-        rows(&cx.machine.known)
+        rows(&cx.machine.known, self.order, &self.filter.words)
+    }
+
+    /// What is to be done to several runners is done to these: the ones that are selected and shown, or
+    /// else the current one (TUI-23).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing can be done to a runner here yet")
+    )]
+    pub fn chosen(&self, cx: Context) -> Vec<String> {
+        let shown = self.rows(cx).into_iter().map(|row| row.name);
+        let shown: Vec<_> = shown.collect();
+        let is_selected = |name: &&String| self.selected.contains(*name);
+        let selected: Vec<_> = shown.iter().filter(is_selected).cloned().collect();
+        if !selected.is_empty() {
+            return selected;
+        }
+        let current = self.place.current().map(str::to_owned);
+        current
+            .into_iter()
+            .filter(|name| shown.contains(name))
+            .collect()
+    }
+
+    fn type_filter(&mut self, key: Key, cx: Context) {
+        let typing = action(TYPING_KEYS, key);
+        match (typing, key.code) {
+            (Some(Typing::Keep), _) => self.filter.is_typed = false,
+            (Some(Typing::Drop), _) => self.filter = Filter::default(),
+            (Some(Typing::Down), _) => self.place.go_by(1, &self.rows(cx)),
+            (Some(Typing::Up), _) => self.place.go_by(-1, &self.rows(cx)),
+            (None, KeyCode::Backspace) => _ = self.filter.words.pop(),
+            (None, KeyCode::Char(letter)) if !key.ctrl => self.filter.words.push(letter),
+            (None, _) => {}
+        }
+    }
+
+    /// Selects the current runner, or takes it out, and goes on to the next.
+    fn select(&mut self, rows: &[Row]) {
+        let current = self.place.current();
+        let Some(name) = current.filter(|name| rows.iter().any(|row| row.name == **name)) else {
+            return;
+        };
+        if !self.selected.remove(name) {
+            self.selected.insert(name.to_owned());
+        }
+        self.place.go_by(1, rows);
+    }
+
+    /// Goes back one step: from the filter, and then from the selection.
+    fn back(&mut self) -> bool {
+        if !self.filter.words.is_empty() {
+            self.filter = Filter::default();
+        } else if !self.selected.is_empty() {
+            self.selected.clear();
+        } else {
+            return false;
+        }
+        true
     }
 }
 
@@ -88,10 +228,31 @@ impl View for Dashboard {
     }
 
     fn keys(&self) -> Vec<Shown> {
-        shown(KEYS)
+        match self.filter.is_typed {
+            true => shown(TYPING_KEYS),
+            false => shown(KEYS),
+        }
+    }
+
+    fn takes_text(&self) -> bool {
+        self.filter.is_typed
+    }
+
+    fn paste(&mut self, text: &str, _cx: Context) {
+        if self.filter.is_typed {
+            let text = text.chars().filter(|c| !c.is_control());
+            self.filter.words.extend(text);
+        }
     }
 
     fn press(&mut self, key: Key, cx: Context) -> Next {
+        if self.filter.is_typed {
+            self.type_filter(key, cx);
+            return Next::Stay;
+        }
+        if key == Key::of(KeyCode::Esc) && self.back() {
+            return Next::Stay;
+        }
         let Some(action) = action(KEYS, key) else {
             return Next::NotMine;
         };
@@ -101,6 +262,9 @@ impl View for Dashboard {
             Action::Up => self.place.go_by(-1, &rows),
             Action::First => self.place.go_to(0, &rows),
             Action::Last => self.place.go_to(usize::MAX, &rows),
+            Action::Select => self.select(&rows),
+            Action::Filter => self.filter.is_typed = true,
+            Action::Order => self.order = self.order.next(),
             Action::Add => return Next::Open(Box::new(Adding)),
         }
         Next::Stay
@@ -123,14 +287,40 @@ impl View for Dashboard {
 
     fn refresh(&mut self, cx: Context) {
         self.place.refresh(&self.rows(cx), room(cx));
+        // While the daemon is away nothing is known, and that does not mean that they are gone.
+        if cx.machine.link == Link::Up {
+            let known = &cx.machine.known.runners;
+            self.selected.retain(|name| known.contains_key(name));
+        }
     }
 
     fn status(&self, cx: Context) -> Line<'static> {
         let all: Vec<_> = cx.machine.known.runners.values().map(Row::new).collect();
+        if self.filter.is_typed {
+            let found = self.rows(cx).len();
+            return Line::from(vec![
+                Span::styled(format!("/{}", self.filter.words), theme::STRONG),
+                // Where the next letter goes.
+                Span::styled(" ", Modifier::REVERSED),
+                Span::raw(format!("  {found} of {}", all.len())),
+            ]);
+        }
         if all.is_empty() {
             return Line::default();
         }
-        let mut status = count(all.len(), "runner");
+        let rows = self.rows(cx);
+        let mut status = match self.filter.words.is_empty() {
+            true => count(all.len(), "runner"),
+            false => {
+                let words = shorten(&self.filter.words, LONGEST_FILTER);
+                format!("/{words}: {} of {}", rows.len(), all.len())
+            }
+        };
+        let selected = |row: &&Row| self.selected.contains(&row.name);
+        let selected = rows.iter().filter(selected).count();
+        if selected > 0 {
+            status += &format!(" · {selected} selected");
+        }
         let busy = all.iter().filter(|row| row.has_a_job()).count();
         if busy > 0 {
             status += &format!(" · {busy} busy");
@@ -167,7 +357,13 @@ impl View for Dashboard {
             return no_runners().render(page, frame);
         }
         let rows = self.rows(cx);
-        let table = Table::fit(&rows, cx.body.width);
+        if rows.is_empty() {
+            let words = &self.filter.words;
+            let text = format!("No runner has “{words}” in its row. Esc shows all of them.");
+            let page_of = Paragraph::new(text).wrap(Wrap { trim: false });
+            return page_of.render(page, frame);
+        }
+        let table = Table::fit(&rows, self.order, cx.body.width);
         let line = |y| Rect {
             y,
             height: 1,
@@ -176,8 +372,11 @@ impl View for Dashboard {
         table.draw_headings(line(cx.body.y), frame);
         let shown = rows.iter().skip(self.place.above()).take(room(cx));
         for (y, row) in (cx.body.y + 1..).zip(shown) {
-            let is_current = self.place.current() == Some(&row.name);
-            table.draw_row(row, is_current, cx.now, line(y), frame);
+            let mark = Mark {
+                current: self.place.current() == Some(&row.name),
+                selected: self.selected.contains(&row.name),
+            };
+            table.draw_row(row, mark, cx.now, line(y), frame);
         }
     }
 }

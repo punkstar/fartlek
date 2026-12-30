@@ -86,6 +86,14 @@ impl Screen {
         }
     }
 
+    /// Types this, letter by letter.
+    pub fn type_in(&mut self, text: &str) {
+        for letter in text.chars() {
+            let key = KeyEvent::new(KeyCode::Char(letter), KeyModifiers::NONE);
+            self.report(Event::Key(key));
+        }
+    }
+
     /// Clicks at the first place where this text is.
     pub fn click(&mut self, text: &str) {
         let frame = self.draw();

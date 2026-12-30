@@ -862,7 +862,7 @@ Built against simulation mode. Can start once F-013 has merged.
 - **Rules:** TUI-10 to TUI-12, TUI-20 to TUI-24.
 - **Depends on:** F-060. **Done when:** every state in the table has a snapshot; the list
   updates live from `Watch`; filtering, ordering and multi-select each have a key test.
-- **PR:** #99
+- **PR:** #99, #100
 
 ### F-062 Runner view: overview and jobs
 - **Rules:** TUI-30, TUI-31. **Depends on:** F-061, F-018.
