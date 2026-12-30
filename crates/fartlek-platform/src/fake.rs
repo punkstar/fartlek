@@ -11,10 +11,10 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder};
+use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::future::Future;
 use std::io::ErrorKind;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use fartlek_core::package::MachineKind;
+use rustix::fs::OFlags;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
@@ -225,6 +226,7 @@ pub enum Call {
     UserById,
     ControlGroup,
     GiveDirectory,
+    GiveFile,
     RemoveDirectory,
     Run,
     CreateService,
@@ -728,6 +730,19 @@ impl Directories for FakePlatform {
         .await
     }
 
+    async fn give_file(&self, path: &Path, user: &str) -> Result<()> {
+        self.make_on(Call::GiveFile, |machine| {
+            machine.require_account(user)?;
+            self.require_inside(path)?;
+            let user = &machine.users[user];
+            give_file(path, user).map_err(|error| Error::Failed {
+                what: format!("give {path:?} to {:?}", user.name),
+                why: error.to_string(),
+            })
+        })
+        .await
+    }
+
     async fn remove_empty(&self, path: &Path) -> Result<bool> {
         self.make_on(Call::RemoveDirectory, |machine| {
             self.require_inside(path)?;
@@ -749,6 +764,26 @@ impl Directories for FakePlatform {
         })
         .await
     }
+}
+
+/// Really gives it away if this process is root, because then services really run as that user.
+fn give_file(path: &Path, user: &User) -> std::io::Result<()> {
+    // Without waiting for the other side of a pipe, if that is what it is.
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let file = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(flags.bits().cast_signed())
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("it is not a file"));
+    }
+    file.set_permissions(Permissions::from_mode(0o600))?;
+    if ProcessIds::current().is_root() {
+        fchown(&file, Some(user.uid), Some(user.gid))?;
+    }
+    Ok(())
 }
 
 impl FakePlatform {

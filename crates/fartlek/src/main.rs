@@ -254,7 +254,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs a runner to its end. What goes wrong ends up in the runner's log.
+/// Runs a runner to its end. The service manager keeps what this prints, beside the runner's log.
 fn shim(output: &Output, name: &str) -> ExitCode {
     match fartlek_daemon::run_shim(name) {
         Ok(code) => code.into(),

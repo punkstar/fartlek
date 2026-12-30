@@ -1,7 +1,7 @@
 //! The fake platform keeps the promises the seam's documentation makes.
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::time::Duration;
 
 use fartlek_core::package::MachineKind;
@@ -71,6 +71,10 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
             let directories = platform.directories;
             directories.give(&dir.path().join("given"), "ci").await
         }
+        Call::GiveFile => {
+            let directories = platform.directories;
+            directories.give_file(&dir.path().join("log"), "ci").await
+        }
         Call::RemoveDirectory => {
             let absent = dir.path().join("absent");
             platform.directories.remove_empty(&absent).await.map(drop)
@@ -91,7 +95,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 15] = [
+const EVERY_CALL: [Call; 16] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
@@ -99,6 +103,7 @@ const EVERY_CALL: [Call; 15] = [
     Call::UserById,
     Call::ControlGroup,
     Call::GiveDirectory,
+    Call::GiveFile,
     Call::RemoveDirectory,
     Call::Run,
     Call::CreateService,
@@ -511,6 +516,42 @@ async fn run_14_a_directory_that_was_given_away_is_closed_to_everybody_else() {
         assert_eq!(directories.remove_empty(&given).await, Ok(true));
     }
     assert_eq!(fake.owner(&given), None);
+}
+
+#[tokio::test]
+async fn run_70_a_file_is_given_away_with_what_is_in_it_and_a_link_is_not_followed() {
+    let (dir, fake) = machine();
+    let ci = fake.add_user("ci");
+    let directories = fake.platform().directories;
+    let path = |name: &str| dir.path().join(name);
+    fs::write(path("kept"), "a line").unwrap();
+    fs::set_permissions(path("kept"), fs::Permissions::from_mode(0o666)).unwrap();
+    for name in ["new", "kept", "kept"] {
+        directories.give_file(&path(name), "ci").await.unwrap();
+        let found = fs::metadata(path(name)).unwrap();
+        assert_eq!(found.mode() & 0o777, 0o600, "{name}");
+        let this = ProcessIds::current();
+        let owner = if this.is_root() { ci.uid } else { this.uid };
+        assert_eq!(found.uid(), owner, "{name}");
+    }
+    assert_eq!(fs::read_to_string(path("kept")).unwrap(), "a line");
+
+    let as_root = directories.give_file(&path("b"), "root").await;
+    assert_eq!(as_root, Err(Error::RunsAsRoot("root".to_owned())));
+    let secret = path("secret");
+    fs::write(&secret, "").unwrap();
+    fs::set_permissions(&secret, fs::Permissions::from_mode(0o644)).unwrap();
+    symlink(&secret, path("link")).unwrap();
+    symlink(path("absent"), path("dangling")).unwrap();
+    fs::create_dir(path("directory")).unwrap();
+    for name in ["link", "dangling", "directory", "no/parent", "../outside"] {
+        let given = directories.give_file(&path(name), "ci").await;
+        assert!(matches!(given, Err(Error::Failed { .. })), "{name}");
+    }
+    let untouched = fs::metadata(&secret).unwrap();
+    assert_eq!(untouched.mode() & 0o777, 0o644);
+    assert_eq!(untouched.uid(), ProcessIds::current().uid);
+    assert!(!path("absent").exists());
 }
 
 #[tokio::test]

@@ -103,7 +103,8 @@ pub struct ServiceSpec {
     /// adding.
     pub env: Environment,
     pub working_dir: PathBuf,
-    /// The file that everything the service prints is added to (RUN-70).
+    /// The file that everything the service itself prints is added to. A runner's service prints
+    /// only what keeps it from writing the runner's log, which it writes itself (RUN-70).
     pub output: PathBuf,
 }
 

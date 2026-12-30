@@ -76,6 +76,10 @@ impl Directories for MacOs {
         not_implemented("give a directory to a user")
     }
 
+    async fn give_file(&self, _path: &Path, _user: &str) -> Result<()> {
+        not_implemented("give a file to a user")
+    }
+
     async fn remove_empty(&self, _path: &Path) -> Result<bool> {
         not_implemented("remove a user's directory")
     }

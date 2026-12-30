@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, spawn};
 use std::time::{Duration, Instant};
 
+use fartlek_core::runner::log::{HEADER, Piece, file_names, read_header};
 use rustix::fs::{Mode, OFlags};
 use rustix::process::{Pid, Signal, kill_process};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
@@ -325,6 +326,27 @@ fn terminal(width: u16) -> (OwnedFd, OwnedFd) {
     };
     tcsetwinsize(&theirs, size).expect("a width");
     (ours, theirs)
+}
+
+/// Everything that is in a runner's log, as the runner printed it.
+pub fn read_log(dir: &Path) -> String {
+    let files = file_names().map(|name| std::fs::read(dir.join(name)).unwrap_or_default());
+    let mut files: Vec<_> = files
+        .filter_map(|file| read_header(&file).map(|number| (number, file)))
+        .collect();
+    files.sort();
+    let mut log = vec![];
+    for (_, file) in files {
+        for line in file[HEADER..].split_inclusive(|c| *c == b'\n') {
+            // One that is being written has no end yet.
+            let piece = line.strip_suffix(b"\n").and_then(Piece::read);
+            if let Some(piece) = piece {
+                log.extend_from_slice(piece.text);
+                log.extend(piece.ends_line.then_some(b'\n'));
+            }
+        }
+    }
+    String::from_utf8_lossy(&log).into_owned()
 }
 
 /// What a command printed, and how it ended.

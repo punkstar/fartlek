@@ -8,10 +8,13 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use fartlek_core::runner::log::file_names;
 use rustix::process::{
     Pid, Signal, geteuid, kill_process, kill_process_group, test_kill_process_group,
 };
 use tempfile::TempDir;
+
+use crate::harness::read_log;
 
 /// Somebody who is not root, for when these tests are.
 const NOBODY: u32 = 65534;
@@ -19,6 +22,7 @@ const NOBODY: u32 = 65534;
 /// A runner's directory with a `run.sh`, and the service that runs the shim in it.
 struct Service {
     dir: TempDir,
+    logs: TempDir,
     command: Command,
 }
 
@@ -27,6 +31,7 @@ fn service(run: &str) -> Service {
     let script = dir.path().join("run.sh");
     fs::write(&script, run).expect("run.sh written");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("run.sh made a program");
+    let logs = tempfile::tempdir().expect("another directory");
     let mut command = Command::new(env!("CARGO_BIN_EXE_fartlek"));
     command
         .args(["shim", "web"])
@@ -34,19 +39,27 @@ fn service(run: &str) -> Service {
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("FARTLEK_RUNNER_ENV", "PATH,HOME")
+        .env("FARTLEK_RUNNER_LOG", logs.path())
         .stdin(Stdio::null());
+    // As on a real machine, the directory stays root's, if these tests are root's.
+    fs::set_permissions(logs.path(), fs::Permissions::from_mode(0o711)).expect("a way through");
+    let files: Vec<_> = file_names().map(|name| logs.path().join(name)).collect();
+    for file in &files {
+        fs::write(file, "").expect("a log");
+    }
     if geteuid().is_root() {
-        chown(dir.path(), Some(NOBODY), Some(NOBODY)).expect("a directory given away");
+        for path in files.iter().map(|file| &**file).chain([dir.path()]) {
+            chown(path, Some(NOBODY), Some(NOBODY)).expect("something given away");
+        }
         command.uid(NOBODY).gid(NOBODY);
     }
-    Service { dir, command }
+    Service { dir, logs, command }
 }
 
 impl Service {
     fn start(&mut self) -> Shim {
-        let log = self.dir.path().join("log");
-        let stdout = fs::File::create(log).expect("a log");
-        let stderr = stdout.try_clone().expect("the log again");
+        let stdout = fs::File::create(self.logs.path().join("service.log")).expect("a file");
+        let stderr = stdout.try_clone().expect("the file again");
         let shim = self
             .command
             .stdout(stdout)
@@ -57,7 +70,12 @@ impl Service {
     }
 
     fn log(&self) -> String {
-        fs::read_to_string(self.dir.path().join("log")).expect("the log")
+        read_log(self.logs.path())
+    }
+
+    /// What the service manager caught.
+    fn caught(&self) -> String {
+        fs::read_to_string(self.logs.path().join("service.log")).expect("the file")
     }
 
     fn wait_for(&self, text: &str) {
@@ -199,8 +217,9 @@ fn run_31_only_a_service_runs_the_shim_and_never_as_root() {
     let mut by_hand = service("#!/bin/sh\necho started\n");
     by_hand.command.env_remove("FARTLEK_RUNNER_ENV");
     assert_eq!(by_hand.start().code(), Some(1));
+    assert_eq!(by_hand.log(), "");
     assert_eq!(
-        by_hand.log(),
+        by_hand.caught(),
         "error: Could not run the runner `web`, because only a runner's service can run this.\n  \
          Start the runner with `fartlek start web`.\n"
     );
@@ -210,7 +229,8 @@ fn run_31_only_a_service_runs_the_shim_and_never_as_root() {
         let mut as_root = service("#!/bin/sh\necho started\n");
         as_root.command.uid(0).gid(0);
         assert_eq!(as_root.start().code(), Some(1));
-        assert!(as_root.log().contains("run as root"), "{}", as_root.log());
+        let caught = as_root.caught();
+        assert!(caught.contains("run as root"), "{caught}");
         assert!(!as_root.log().contains("started"), "{}", as_root.log());
     }
 }
@@ -220,11 +240,76 @@ fn run_31_a_runner_without_its_files_is_said_to_need_repair() {
     let mut service = service("");
     fs::remove_file(service.dir.path().join("run.sh")).unwrap();
     assert_eq!(service.start().code(), Some(1));
-    assert!(
-        service.log().contains("`fartlek repair web`"),
-        "{}",
-        service.log()
+    for said in [service.log(), service.caught()] {
+        assert!(said.contains("`fartlek repair web`"), "{said}");
+    }
+}
+
+/// Nobody waits for the end of what a runner leaves behind, and what it printed is all there.
+#[test]
+fn run_70_all_that_the_runner_printed_is_kept_and_nothing_it_leaves_is_waited_for() {
+    let script = "#!/bin/bash\n(while :; do echo left; sleep 0.01; done) &\n\
+                  for i in $(seq 20000); do echo \"line $i\"; done\necho to stderr >&2\n\
+                  printf 'no end'\nexit 4\n";
+    let mut service = service(script);
+    assert_eq!(service.start().code(), Some(4));
+    let log = service.log();
+    let lines: Vec<_> = log.lines().filter(|line| !line.contains("left")).collect();
+    assert_eq!(lines.len(), 20_002, "{:?}", lines.last());
+    for (number, line) in lines[..20_000].iter().enumerate() {
+        assert_eq!(*line, format!("line {}", number + 1));
+    }
+    assert_eq!(lines[20_000..], ["to stderr", "no end"]);
+    assert_eq!(service.caught(), "");
+}
+
+#[test]
+fn run_70_the_beginning_of_a_line_is_seen_before_its_end() {
+    let script = "#!/bin/bash\nprintf 'half'\n\
+                  while [ ! -e enough ]; do sleep 0.05; done\necho ' and half'\n";
+    let mut service = service(script);
+    let mut shim = service.start();
+    service.wait_for("half");
+    fs::write(service.dir.path().join("enough"), "").unwrap();
+    assert_eq!(shim.code(), Some(0));
+    assert_eq!(service.log(), "half and half\n");
+}
+
+/// A job can write to the log's files, and to nothing else there: it cannot put a link in the place
+/// of one. Whoever is not root owns the directory in these tests, so for them it cannot be shown.
+#[test]
+fn run_70_a_job_can_put_nothing_in_the_place_of_a_log_file() {
+    if !geteuid().is_root() {
+        return;
+    }
+    let mut service = service("");
+    let logs = service.logs.path().to_owned();
+    let script = format!(
+        "#!/bin/sh\ncd {}\nrm -f *.log runner.1.log\nln -s /etc/passwd link\n\
+         mv runner.1.log moved\ntouch new\necho done\n",
+        logs.display()
     );
+    fs::write(service.dir.path().join("run.sh"), script).unwrap();
+    assert_eq!(service.start().code(), Some(0));
+    assert!(service.log().ends_with("done\n"), "{}", service.log());
+    let mut names: Vec<_> = fs::read_dir(logs)
+        .unwrap()
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort_unstable();
+    let expected: Vec<_> = file_names().chain(["service.log".to_owned()]).collect();
+    assert_eq!(names, expected);
+}
+
+#[test]
+fn run_70_a_runner_does_not_run_without_a_log() {
+    let mut service = service("#!/bin/sh\necho started > started\n");
+    fs::remove_file(service.logs.path().join("runner.3.log")).unwrap();
+    assert_eq!(service.start().code(), Some(1));
+    let caught = service.caught();
+    assert!(caught.contains("its log in"), "{caught}");
+    assert!(caught.contains("`fartlek start web`"), "{caught}");
+    assert!(!service.dir.path().join("started").exists());
 }
 
 /// The pretend runner, in the place of GitHub's.

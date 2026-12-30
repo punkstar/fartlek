@@ -18,20 +18,42 @@
 //!
 //! The runner stays in the shim's process group. So if the shim is killed, the service manager
 //! finds what it leaves behind.
+//!
+//! # What becomes of what the runner prints
+//!
+//! The shim reads it through a pipe and writes the runner's log (RUN-70). No daemon is needed for
+//! that, and none can lose anything by stopping.
 
 use std::env;
 use std::ffi::OsString;
-use std::io;
+use std::io::{self, ErrorKind};
+use std::os::fd::OwnedFd;
 use std::os::unix::process::ExitStatusExt;
+use std::path::Path;
 use std::process::{ExitStatus, Stdio};
+use std::time::{Duration, SystemTime};
 
+use fartlek_core::runner::log::LOG_IN;
 use fartlek_core::runner::{LISTED_IN, RunnerName};
 use fartlek_platform::ProcessIds;
 use rustix::process::{Signal, getpgrp, getpid, kill_current_process_group, setpgid};
+use tokio::net::unix::pipe::Receiver;
 use tokio::process::{Child, Command};
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::time::Instant;
 
+use crate::logs::Writer;
 use crate::programs::RUN;
+
+/// How much is read of what the runner prints before it is written down.
+const AT_ONCE: usize = 64 * 1024;
+
+/// How long a line may be without its end before the beginning is written down.
+const PAUSE: Duration = Duration::from_millis(500);
+
+/// More than any system keeps in a pipe. What comes after the runner's end, and after this much, is
+/// from something that it left behind and that does not stop printing.
+const LAST_WORDS: usize = 1024 * 1024;
 
 /// Why the runner was not started.
 #[derive(Debug, PartialEq, Eq)]
@@ -50,6 +72,7 @@ pub fn run(name: &str) -> Result<u8, NotStarted> {
     })?;
     refuse_root(ProcessIds::current())?;
     let env = runner_environment(&name, env::vars_os())?;
+    let mut log = open_log(&name)?;
     let failed = |error: io::Error| NotStarted {
         why: format!("GitHub's runner could not be started: {error}"),
         next: format!(
@@ -60,8 +83,25 @@ pub fn run(name: &str) -> Result<u8, NotStarted> {
         .enable_all()
         .build()
         .map_err(failed)?;
-    let ended = runtime.block_on(run_to_the_end(env));
-    ended.map(exit_code).map_err(failed)
+    let ended = runtime.block_on(run_to_the_end(env, &mut log));
+    ended.map(exit_code).map_err(|error| {
+        let NotStarted { why, next } = failed(error);
+        // What this says itself goes to the service manager, where a person does not look first.
+        let said = format!("Could not run the runner `{name}`, because {why}. {next}\n");
+        log.take(said.as_bytes(), SystemTime::now());
+        NotStarted { why, next }
+    })
+}
+
+/// A runner does not run without a log: nobody could tell what it does.
+fn open_log(name: &RunnerName) -> Result<Writer, NotStarted> {
+    let dir = env::var_os(LOG_IN).unwrap_or_default();
+    Writer::open(Path::new(&dir)).map_err(|error| NotStarted {
+        why: format!("its log in {dir:?} cannot be written: {error}"),
+        next: format!(
+            "Stop it and start it again with `fartlek start {name}`, which puts the log in order."
+        ),
+    })
 }
 
 /// Everything the runner starts has the shim's rights, so those are never root's.
@@ -101,7 +141,10 @@ fn runner_environment(
         .collect())
 }
 
-async fn run_to_the_end(env: Vec<(OsString, OsString)>) -> io::Result<ExitStatus> {
+async fn run_to_the_end(
+    env: Vec<(OsString, OsString)>,
+    log: &mut Writer,
+) -> io::Result<ExitStatus> {
     // Whoever is in its group gets its signals, so it has to be a group of its own. A service
     // manager has seen to that already.
     if getpgrp() != getpid() {
@@ -113,16 +156,37 @@ async fn run_to_the_end(env: Vec<(OsString, OsString)>) -> io::Result<ExitStatus
     let mut hang_up = signal(SignalKind::hangup())?;
     let mut quit = signal(SignalKind::quit())?;
 
-    let program = env::current_dir()?.join(RUN);
-    let mut child = Command::new(program)
-        .env_clear()
-        .envs(env)
-        .stdin(Stdio::null())
-        .spawn()?;
+    let (mut printed, mut child) = start(env)?;
+    let mut buffer = vec![0; AT_ONCE];
     let mut stopping = false;
+    // When the beginning of a line has waited long enough for its end.
+    let mut due = None;
     loop {
+        if log.holds() {
+            due.get_or_insert_with(|| Instant::now() + PAUSE);
+        } else {
+            due = None;
+        }
         tokio::select! {
-            ended = Child::wait(&mut child) => return ended,
+            ended = Child::wait(&mut child) => {
+                let mut left = LAST_WORDS;
+                while left > 0 && let Some(length) = read(&mut printed, &mut buffer) {
+                    log.take(&buffer[..length], SystemTime::now());
+                    left = left.saturating_sub(length);
+                }
+                log.finish(SystemTime::now());
+                return ended;
+            }
+            () = readable(printed.as_ref()) => {
+                if let Some(length) = read(&mut printed, &mut buffer) {
+                    log.take(&buffer[..length], SystemTime::now());
+                }
+                continue;
+            }
+            () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
+                log.pause(SystemTime::now());
+                continue;
+            }
             _ = terminate.recv() => {}
             _ = hang_up.recv() => {}
             _ = quit.recv() => {}
@@ -131,6 +195,44 @@ async fn run_to_the_end(env: Vec<(OsString, OsString)>) -> io::Result<ExitStatus
         }
         stopping = true;
         kill_current_process_group(Signal::INT)?;
+    }
+}
+
+/// Starts the runner. Also returns the end of the pipe that all it prints comes out of, in the order
+/// in which it was printed.
+fn start(env: Vec<(OsString, OsString)>) -> io::Result<(Option<Receiver>, Child)> {
+    let (printed, prints) = io::pipe()?;
+    let program = env::current_dir()?.join(RUN);
+    let child = Command::new(program)
+        .env_clear()
+        .envs(env)
+        .stdin(Stdio::null())
+        .stdout(prints.try_clone()?)
+        .stderr(prints)
+        .spawn()?;
+    let printed = Receiver::from_owned_fd(OwnedFd::from(printed))?;
+    Ok((Some(printed), child))
+}
+
+/// Waits until there is something to read, or for ever if there never will be.
+async fn readable(printed: Option<&Receiver>) {
+    match printed {
+        // If waiting does not work, reading says why.
+        Some(printed) => _ = printed.readable().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Reads what is there. `None` if that is nothing. Once nobody can print any more, `printed` is
+/// `None` too.
+fn read(printed: &mut Option<Receiver>, buffer: &mut [u8]) -> Option<usize> {
+    loop {
+        match printed.as_ref()?.try_read(buffer) {
+            Ok(length) if length > 0 => return Some(length),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => return None,
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Ok(_) | Err(_) => *printed = None,
+        }
     }
 }
 
