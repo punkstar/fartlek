@@ -96,6 +96,8 @@ An existing account is the way to give jobs a desktop session
   user id than its account's user has now, which happens when a user is deleted and made
   again. Such a runner cannot enter its own directory and keeps dying. The finding says
   to run `fartlek repair`, which makes the directory anew.
+- **ACC-46** `fartlek doctor` reports two accounts whose users have come to have the same
+  user id since they were adopted. ACC-5 looks only when an account is adopted.
 
 Runners that share an account trust each other completely. A job on one can read and
 change the other's directory, can interfere with its processes, and can read the token

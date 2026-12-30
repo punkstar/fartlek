@@ -112,29 +112,31 @@ The stack is built in this order. Planning items are part of it.
 30. P-9 P-8 corrected
 31. F-025 What F-023 found, fixed
 32. F-024 The daemon runs an installed copy
-33. F-030a Managed accounts
-34. F-031 A runner's environment
-35. F-032a Account findings in doctor
-36. F-040 The storage root
-37. F-041a Availability
-38. F-042a Storage checks
-39. F-043a Homes on storage
-40. F-050 Organisations
-41. F-051 Pools and parallel work
-42. F-052 Labels
-43. F-053 The file: reading and planning
-44. F-054 The file: applying and exporting
-45. F-055 Doctor
-46. F-056 Setup
-47. F-057 CLI delights
-48. F-060 The shell of the TUI
-49. F-061 Dashboard
-50. F-062 Runner view: overview and jobs
-51. F-063 Runner view: logs
-52. F-064 Actions
-53. F-065 Adding a runner
-54. F-066 Doctor and the palette
-55. F-067 Demos and the README
+33. P-10 Uninstalling and upgrading, after D-014
+34. F-026 Uninstalling and upgrading, put right
+35. F-030a Managed accounts
+36. F-031 A runner's environment
+37. F-032a Account findings in doctor
+38. F-040 The storage root
+39. F-041a Availability
+40. F-042a Storage checks
+41. F-043a Homes on storage
+42. F-050 Organisations
+43. F-051 Pools and parallel work
+44. F-052 Labels
+45. F-053 The file: reading and planning
+46. F-054 The file: applying and exporting
+47. F-055 Doctor
+48. F-056 Setup
+49. F-057 CLI delights
+50. F-060 The shell of the TUI
+51. F-061 Dashboard
+52. F-062 Runner view: overview and jobs
+53. F-063 Runner view: logs
+54. F-064 Actions
+55. F-065 Adding a runner
+56. F-066 Doctor and the palette
+57. F-067 Demos and the README
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
 F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
@@ -583,6 +585,27 @@ On the Mac mini, with an existing account and the default storage root:
   `daemon status` shows the installed copy's path and version beside the client's.
 - **PR:** #53
 
+### P-10 Uninstalling and upgrading, after D-014
+- **Goal:** The rules that D-014 made wrong are right again.
+- **Depends on:** F-024, which found them.
+- **Done when:** DMN-61 names the command that really brings a daemon level with a newer
+  client; a rule says what `daemon uninstall` does while runners have services; the
+  readings F-025 took for CLI-15 and RUN-48 are in the specs.
+- **Result:** DMN-61 corrected, DMN-14 and ACC-46 new. F-026 builds DMN-14 and DMN-61.
+- **PR:** #54
+
+### F-026 Uninstalling and upgrading, put right
+- **Goal:** Nobody is told to run a command that does not help, and nothing of Fartlek's
+  is left running with nothing to look after it.
+- **Rules:** DMN-14, DMN-61.
+- **Depends on:** P-10. **Verify:** anywhere.
+- **Done when:** the warning for a client newer than the daemon names
+  `sudo fartlek daemon install`, and for a daemon newer than the client says to upgrade
+  the client; `daemon uninstall` refuses while a runner has a service, names those
+  runners and the command that stops them, and changes nothing; with every runner
+  stopped it removes the service and the copy and says that the stopped runners are
+  still in the store; `--dry-run` says the same without changing anything.
+
 ### C-1 The first real runner
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Done when:** on the Mac mini, a runner added to a scratch repository with
@@ -607,14 +630,15 @@ On the Mac mini, with an existing account and the default storage root:
   job that prints it; nothing from the daemon's or the caller's environment appears.
 
 ### F-032 Isolation, proven
-- **Rules:** ACC-40 to ACC-45.
+- **Rules:** ACC-40 to ACC-46.
 - **Depends on:** F-030. **Verify:** macOS.
 - **Done when:** on a throwaway Mac, a process running as a runner's account fails to
   read another account's runner directory, the daemon's state and the daemon's socket,
   and fails to use `sudo`; `doctor` reports each weakness in ACC-43 when one is planted;
   `fartlek add` warns, and `doctor` reports, when runners for different targets share an
   account (ACC-44, in part `a`); `doctor` reports a runner whose directory belongs to
-  another user id than its account's user now has (ACC-45, in part `a`).
+  another user id than its account's user now has (ACC-45, in part `a`), and two accounts
+  whose users have the same id (ACC-46, in part `a`).
 
 ### C-2 A real job under a managed account
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -717,7 +741,9 @@ On the Mac mini, with an existing account and the default storage root:
 - **Rules:** the MVP list under "Delights" in [cli/spec.md](cli/spec.md); CLI-31, CLI-42.
 - **Depends on:** F-054. **Verify:** anywhere.
 - **Done when:** each delight has a snapshot test; completion completes live names within
-  half a second.
+  half a second; `fartlek add --dry-run` asks the daemon whether it would accept the
+  runner, so that it reports a name that is taken or a directory that is in the way
+  (RUN-48).
 
 ---
 
