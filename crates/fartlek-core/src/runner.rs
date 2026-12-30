@@ -31,7 +31,7 @@ mod state;
 pub use adding::{default_name, default_pool_name, registration_inputs};
 pub use deaths::Deaths;
 pub use draining::{DRAIN_LIMIT, drain_limit, drain_timed_out};
-pub use environment::{LISTED_IN, environment, service_environment};
+pub use environment::{LISTED_IN, default_path, environment, service_environment};
 pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, Lost, News, Output};
 pub use mark::Mark;
 pub use pool::{AT_ONCE, expand};

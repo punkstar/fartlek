@@ -105,6 +105,20 @@ impl Adder {
         Kinds::from([ADD, REPAIR].map(kind))
     }
 
+    /// Finds out whether a new runner could be added now. It changes nothing.
+    pub async fn check(&self, operations: &Operations, runner: &Runner) -> Result<(), Problem> {
+        self.storage.check().await?;
+        let name = runner.name();
+        let work = self.adding(name.clone(), How::Add, false, false);
+        work.files.user(runner).await?;
+        let free = operations.claims().check_free(&subject(name));
+        free.map_err(|Taken(holder)| Problem::Busy(holder))?;
+        if self.runners.hub().runner(name.as_str()).is_some() {
+            return Err(name.taken().into());
+        }
+        no_directory(name, &work.files.dir)
+    }
+
     /// Records a new runner and starts to add it. Both happen or neither.
     pub async fn start(
         &self,
@@ -128,8 +142,8 @@ impl Adder {
             let _stays = stays;
             let name = runner.name();
             // The directory of a runner that has a record is its own, and then the name is taken.
-            if runners.hub().runner(name.as_str()).is_none() && is_there(&dir)? {
-                return Err(name.directory_taken(&dir).into());
+            if runners.hub().runner(name.as_str()).is_none() {
+                no_directory(name, &dir)?;
             }
             match runners.start_adding(runner.clone(), &operation).await? {
                 RunnerAdded::Added => Ok(()),
@@ -259,6 +273,14 @@ pub struct Repair {
     pub now: bool,
     /// Whether it is to run afterwards, also if it is meant to be stopped now.
     pub start: bool,
+}
+
+/// Refuses a name whose directory is there although no runner has the name (RUN-48).
+fn no_directory(name: &RunnerName, dir: &Path) -> Result<(), Problem> {
+    match is_there(dir)? {
+        true => Err(name.directory_taken(dir).into()),
+        false => Ok(()),
+    }
 }
 
 /// Whether there is anything at the place of a runner's directory or of a home, also a link that leads nowhere. That is all root

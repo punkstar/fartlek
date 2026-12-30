@@ -229,34 +229,70 @@ impl<'a> Batch<'a> {
             }
             let succeeded = |ended: &Ended| ended.error.is_none();
             if operations.iter().any(succeeded) || result.is_json() {
-                output.result(
-                    result,
-                    &Several {
-                        operations,
-                        left_on_github,
-                    },
-                )?;
+                let report = Several {
+                    operations,
+                    left_on_github,
+                };
+                output.page(result, &report, |stream| {
+                    let mut page = report.table().render(stream);
+                    if count > 1 {
+                        let failed = failures.len();
+                        page += &format!("\n{}\n", tally(done(verb), count - failed, failed));
+                    }
+                    page
+                })?;
             }
         }
 
-        let failed = failures.len();
-        match failures.pop() {
-            None => Ok(()),
-            Some(only) if count == 1 => Err(only),
-            Some(last) => {
-                for failure in failures.iter().chain([&last]) {
-                    output.fail(failure);
-                }
-                Err(Failure {
-                    exit: match failed < count {
-                        true => Exit::SomeFailed,
-                        false => Exit::CommandFailed,
-                    },
-                    what: format!("{verb} {failed} of {count} runners"),
-                    why: "of what is said above".to_owned(),
-                    next: "Run `fartlek status <name>` to see how a runner is now.".to_owned(),
-                })
+        all_done(output, verb, count, failures)
+    }
+}
+
+/// What was done to several runners, in one line: `3 added, 1 failed.`
+pub fn tally(done: &str, succeeded: usize, failed: usize) -> String {
+    match failed {
+        0 => format!("{succeeded} {done}."),
+        _ => format!("{succeeded} {done}, {failed} failed."),
+    }
+}
+
+/// `added` for `add`.
+fn done(verb: &str) -> &'static str {
+    match verb {
+        "add" => "added",
+        "start" => "started",
+        "stop" => "stopped",
+        "restart" => "restarted",
+        "remove" => "removed",
+        "repair" => "repaired",
+        _ => "done",
+    }
+}
+
+/// Ends a command that did `verb` to `count` runners, of which these failed (CLI-15).
+pub fn all_done(
+    output: &Output,
+    verb: &str,
+    count: usize,
+    mut failures: Vec<Failure>,
+) -> Result<(), Failure> {
+    let failed = failures.len();
+    match failures.pop() {
+        None => Ok(()),
+        Some(only) if count == 1 => Err(only),
+        Some(last) => {
+            for failure in failures.iter().chain([&last]) {
+                output.fail(failure);
             }
+            Err(Failure {
+                exit: match failed < count {
+                    true => Exit::SomeFailed,
+                    false => Exit::CommandFailed,
+                },
+                what: format!("{verb} {failed} of {count} runners"),
+                why: "of what is said above".to_owned(),
+                next: "Run `fartlek status <name>` to see how a runner is now.".to_owned(),
+            })
         }
     }
 }

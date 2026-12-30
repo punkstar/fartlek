@@ -531,6 +531,11 @@ mod command {
             let start = |names: &[&str]| daemon.run(&[&["start"], names, more].concat());
             let some = start(&["api", "app", "shared"]);
             assert_eq!(some.code, 5, "{some}");
+            if more.contains(&"--no-wait") {
+                // The next one would be refused while this one still starts `app`.
+                let followed = daemon.run(&["follow", some.stdout.trim()]);
+                assert_eq!(followed.code, 0, "{followed}");
+            }
             let all = start(&["api", "shared"]);
             assert_eq!(all.code, 1, "{all}");
         }

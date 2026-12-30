@@ -130,6 +130,7 @@ async fn acc_28_an_existing_account_whose_home_is_elsewhere_gets_a_warning() {
     let about = [("account", "ci"), ("runner", "one"), ("runner", "two")];
     let about = about.map(|(kind, name)| json!({ "kind": kind, "name": name }));
     assert_eq!(found[0]["about"], json!(about));
-    let status = succeeds(&daemon, &["status"]);
-    assert_snapshot!("acc_28_status", named(&daemon, &status));
+    let shown = daemon.run(&["doctor"]);
+    assert_eq!(shown.code, 5, "{shown}");
+    assert_snapshot!("acc_28_doctor", named(&daemon, &shown));
 }

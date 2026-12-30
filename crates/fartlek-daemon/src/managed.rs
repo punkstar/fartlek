@@ -19,9 +19,10 @@ use std::time::Duration;
 
 use fartlek_core::Secret;
 use fartlek_core::account::{
-    Account, AccountKind, AccountName, Managed, ManagedState, UserStatus, check_user,
+    Account, AccountKind, AccountName, Managed, ManagedState, SearchPath, UserStatus, check_user,
 };
 use fartlek_core::operation::{Failure, Operation, Plan, Reason, RequestedBy, StepPlan};
+use fartlek_core::runner::default_path;
 use fartlek_core::storage::if_lost;
 use fartlek_platform::{ManagedUser, Platform, User};
 use fartlek_store::{AccountAdded, AccountRemoved, Store};
@@ -89,7 +90,9 @@ impl ManagedAccounts {
             let restore = move |request: &str| {
                 let request: Request = serde_json::from_str(request).ok()?;
                 let name = AccountName::parse(&request.name).ok()?;
-                Some(Arc::new(this.work(name, how)) as Arc<dyn Work>)
+                // It was checked before it was stored.
+                let path = request.path.and_then(|path| SearchPath::parse(&path).ok());
+                Some(Arc::new(this.work(name, how, path)) as Arc<dyn Work>)
             };
             (kind, Box::new(restore) as _)
         };
@@ -103,6 +106,12 @@ impl ManagedAccounts {
     /// Where the homes are.
     pub fn storage(&self) -> &Storage {
         &self.storage
+    }
+
+    /// The `PATH` that runners start with whose account has none of its own (RUN-34). `None` if the
+    /// system does not say what it is.
+    pub fn default_path(&self) -> Option<&'static str> {
+        self.platform.hardware.kind().ok().map(default_path)
     }
 
     /// Where the home of an account is (ACC-23, STO-3).
@@ -137,16 +146,18 @@ impl ManagedAccounts {
         })
     }
 
-    /// Starts to create an account, or to finish one.
+    /// Starts to create an account, or to finish one. With a `path`, its runners start with that
+    /// `PATH` (ACC-30).
     pub async fn create(
         &self,
         operations: &Operations,
         name: AccountName,
+        path: Option<SearchPath>,
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
         // Until the account is recorded, somebody could choose another storage root.
         let stays = self.storage.stays().await;
-        let work = Arc::new(self.work(name.clone(), How::Create));
+        let work = Arc::new(self.work(name.clone(), How::Create, path));
         let this = self.clone();
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
@@ -198,7 +209,7 @@ impl ManagedAccounts {
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
         let how = if leave_data { How::Leave } else { How::Delete };
-        let work = Arc::new(self.work(name.clone(), how));
+        let work = Arc::new(self.work(name.clone(), how, None));
         let this = self.clone();
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
@@ -257,7 +268,7 @@ impl ManagedAccounts {
         blocks.checked_mul(1024)
     }
 
-    fn work(&self, name: AccountName, how: How) -> Working {
+    fn work(&self, name: AccountName, how: How, path: Option<SearchPath>) -> Working {
         let again = match how {
             How::Create => format!(
                 "To go on where this stopped, run `fartlek account create {name}` again. To delete \
@@ -278,6 +289,7 @@ impl ManagedAccounts {
             managed: self.clone(),
             name,
             how,
+            path,
             again,
         }
     }
@@ -296,6 +308,9 @@ fn refuse(account: &Account, added: AccountAdded) -> Result<(), Problem> {
 #[derive(Serialize, Deserialize)]
 struct Request {
     name: String,
+    /// The `PATH` that a new account is to have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,6 +334,8 @@ struct Working {
     managed: ManagedAccounts,
     name: AccountName,
     how: How,
+    /// The `PATH` that it is to have, if that was said.
+    path: Option<SearchPath>,
     home: PathBuf,
     /// What a person is told to do when a step fails, in whole sentences.
     again: String,
@@ -387,13 +404,12 @@ impl Working {
         Ok(())
     }
 
-    /// The new account is not the one whose runners started with this `PATH` (ACC-30).
-    async fn forget_path(&self) -> Result<(), Failure> {
+    async fn set_path(&self, path: Option<&SearchPath>) -> Result<(), Failure> {
         let ManagedAccounts { store, hub, .. } = &self.managed;
-        let stored = store.set_account_path(&self.name, None).await;
+        let stored = store.set_account_path(&self.name, path).await;
         let why = "the daemon could not change the account's record";
         stored.map_err(|error| self.broken(why, &error))?;
-        hub.set_account_path(&self.name, None);
+        hub.set_account_path(&self.name, path.cloned());
         Ok(())
     }
 
@@ -410,9 +426,13 @@ impl Working {
             // What is left is no account that anybody would want. It goes first.
             self.delete_home().await?;
             self.delete_user().await?;
-            self.forget_path().await?;
+            // The new account is not the one whose runners started with this `PATH` (ACC-30).
+            self.set_path(None).await?;
             self.change(ManagedState::Creating, None, Some(UserStatus::Unknown))
                 .await?;
+        }
+        if self.path.is_some() {
+            self.set_path(self.path.as_ref()).await?;
         }
         let (_, managed) = self.account()?;
         let wanted = ManagedUser {
@@ -621,6 +641,7 @@ impl Work for Working {
         };
         let request = Request {
             name: self.name.to_string(),
+            path: self.path.as_ref().map(ToString::to_string),
         };
         Plan {
             kind,
