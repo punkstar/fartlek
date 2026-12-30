@@ -52,7 +52,10 @@ has to be pleasant for a person and dependable for a script at the same time.
 
 - **CLI-15** A command given several names ends with exit code 5 when some of them
   failed, and with 1 when all of them did, whatever code each would have ended with by
-  itself.
+  itself. That holds once the command has begun to act. A name that does not exist ends
+  it with 6 before anything is done. A command that looks at every runner before it
+  acts, as `rm` and `repair` do, ends with the code of the first that cannot be done,
+  and has then done nothing to any of them.
 
 - **CLI-13** When the daemon cannot be reached, the message says whether it is not
   installed, not running, or refusing this user, and gives the command for each case.

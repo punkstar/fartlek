@@ -63,7 +63,13 @@ covers the process itself, its socket, the rules every API call follows, and the
 - **DMN-13** The daemon's service runs a copy of `fartlek` that `daemon install` makes in
   a place only root can change (D-014). The place comes from `Layout` and is the same
   however Fartlek was installed. Installing again replaces the copy and restarts the
-  daemon. `daemon uninstall` deletes it. Runners' services run the shim from that copy.
+  daemon, also when the program is the same. `daemon uninstall` deletes it. Runners'
+  services run the shim from that copy. The copy is written under another name and
+  given its own name only when it is whole, so that no service ever runs half a program.
+- **DMN-14** `daemon uninstall` refuses while any runner has a service, and names the
+  runners to stop or remove first. A runner's service runs the shim from the installed
+  copy, so once the copy is gone it could not start again, and nothing would be left to
+  look after it. Stopped runners stay in the store, and `uninstall` says so.
 
 ## The socket
 
@@ -139,8 +145,10 @@ operation.
 - **DMN-60** `GetInfo` returns the daemon's version, the API version, the platform,
   whether it is simulated, and when it started.
 - **DMN-61** A client whose version differs from the daemon's still works for everything
-  the two share. The CLI prints one warning line telling the person to run
-  `fartlek daemon restart`. An API change never breaks a client one version older.
+  the two share. The CLI prints one warning line. When the client is the newer one, the
+  line names `sudo fartlek daemon install`, which copies the newer program and restarts
+  the daemon (D-014). When the daemon is the newer one, it says to upgrade the client.
+  An API change never breaks a client one version older.
 
 ## The store
 

@@ -186,7 +186,9 @@ why.
 - **RUN-48** `fartlek add` refuses a name whose directory is already there and belongs to
   no runner. It says where the directory is, and to move or delete it first. Otherwise
   the new runner would take the directory over, and removing that runner would delete
-  what was in it.
+  what was in it. Anything in the directory's place counts: a file, a link, an empty
+  directory. The command ends with exit code 2, as for a name another runner has. A
+  default name is refused in the same way; `add` does not go on to the next number.
 - **RUN-47** The reconciler does not look inside a runner's directory. A runner whose
   local registration is gone is started like any other. GitHub's runner then says what
   is missing and ends, and RUN-42 applies.
