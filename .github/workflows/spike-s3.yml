@@ -1,0 +1,27 @@
+name: Spike S-3
+
+# Only to try the spike's scripts on a Mac that is thrown away. It goes before this is merged.
+on:
+  pull_request:
+    paths:
+      - "specs/spikes/S-3/**"
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: specs/spikes/S-3/spike.sh look
+      - run: echo yes | sudo specs/spikes/S-3/spike.sh run "$USER" unlocked
+      - if: ${{ !cancelled() }}
+        run: echo yes | sudo specs/spikes/S-3/spike.sh two "$USER"
+      - if: ${{ !cancelled() }}
+        run: sudo specs/spikes/S-3/spike.sh watch "$USER" 5
+      - if: ${{ !cancelled() }}
+        run: echo yes | sudo specs/spikes/S-3/spike.sh cleanup "$USER"
