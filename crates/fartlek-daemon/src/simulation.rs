@@ -317,8 +317,10 @@ fn order(order: Option<api::tell_pretend_runner_request::Order>) -> Result<Order
     let invalid = || Invalid {
         field: "order",
         why: "it does not say what the runner is to do".to_owned(),
-        next: "Give an order. A job and a result are one line of text, and a code is at most 255."
-            .to_owned(),
+        next:
+            "Give an order. A job and a result are one line of text, a code is at most 255, and at \
+               most 1000000 lines of 1000 characters are printed at once."
+                .to_owned(),
     };
     let order = match order.ok_or_else(invalid)? {
         Asked::StartJob(name) => Order::StartJob(name),
@@ -326,6 +328,8 @@ fn order(order: Option<api::tell_pretend_runner_request::Order>) -> Result<Order
         Asked::End(code) => Order::End(u8::try_from(code).map_err(|_| invalid())?),
         Asked::RefuseToStop(_) => Order::RefuseToStop,
         Asked::PrintEnvironment(_) => Order::PrintEnvironment,
+        Asked::Print(bytes) => Order::Print(bytes),
+        Asked::PrintLines(api::PrintLines { count, length }) => Order::PrintLines { count, length },
     };
     // What the runner would not understand is refused here.
     Ok(Order::parse(&order.line()).ok_or_else(invalid)?)

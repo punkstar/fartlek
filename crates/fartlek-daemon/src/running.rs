@@ -207,6 +207,11 @@ impl Services {
         self.0.storage_root.join("runners").join(name.as_str())
     }
 
+    /// The runner's log, which may not have begun.
+    pub fn log(&self, name: &RunnerName) -> logs::Reader {
+        logs::Reader::new(logs::directory(&self.0.storage_root, name))
+    }
+
     /// What a runner's service is, right now (RUN-30, RUN-31, RUN-33).
     async fn describe(
         &self,

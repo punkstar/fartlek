@@ -8,6 +8,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use fartlek_core::runner::RunnerName;
 use fartlek_core::runner::log::{HEADER, file_name, file_names, read_header};
@@ -17,8 +18,12 @@ use rustix::fs::OFlags;
 use crate::Error;
 use crate::files::own_directory;
 
+mod reader;
+mod stream;
 mod writer;
 
+pub use reader::Reader;
+pub use stream::{Wanted, read_log};
 pub use writer::Writer;
 
 /// What the service manager catches: what the shim says when it cannot write the log. The
@@ -50,6 +55,12 @@ pub async fn prepare(directories: &dyn Directories, log: &Path, user: &str) -> R
         }
         _ => Ok(()),
     }
+}
+
+/// How a log writes down a moment. One before 1970 is as early as it gets.
+pub fn milliseconds(moment: SystemTime) -> u64 {
+    let since = moment.duration_since(UNIX_EPOCH).unwrap_or_default();
+    u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Opens the file that this number belongs in, whatever is in it now. It is never created here,

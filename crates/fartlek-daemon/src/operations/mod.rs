@@ -318,7 +318,7 @@ impl Operations {
     }
 
     /// `None` if the daemon began to stop first.
-    async fn unless_stopping<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+    pub async fn unless_stopping<T>(&self, work: impl Future<Output = T>) -> Option<T> {
         let mut stopping = self.0.stopping.subscribe();
         tokio::select! {
             biased;

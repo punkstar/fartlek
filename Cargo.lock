@@ -464,6 +464,7 @@ dependencies = [
  "fartlek-github",
  "fartlek-platform",
  "insta",
+ "prost-types",
  "rcgen",
  "rustix",
  "serde",

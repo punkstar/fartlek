@@ -44,7 +44,7 @@ async fn status(daemon: &SimulatedDaemon) -> RunnerStatus {
     web.status.expect("a status")
 }
 
-async fn wait_until(what: &str, is_so: impl AsyncFn() -> bool) {
+pub async fn wait_until(what: &str, is_so: impl AsyncFn() -> bool) {
     let given_up = Instant::now() + Duration::from_secs(30);
     while !is_so().await {
         assert!(Instant::now() < given_up, "it never came to {what:?}");
@@ -59,7 +59,7 @@ async fn wait_for(daemon: &SimulatedDaemon, text: &str, times: usize) {
 }
 
 /// Adds the runner `web`, which starts.
-async fn add_web(daemon: &SimulatedDaemon) {
+pub async fn add_web(daemon: &SimulatedDaemon) {
     let mut request = request(daemon, "web").await;
     let settings = request.settings.as_mut().expect("settings");
     settings.run = Run::Running.into();

@@ -381,6 +381,50 @@ pub struct StopRunnerResponse {
     #[prost(uint64, tag = "1")]
     pub operation_id: u64,
 }
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReadLogRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// Start with the first line that was printed at this time or later. That is the time at which
+    /// Fartlek got the line, and not one that is in it, because not every line has one.
+    #[prost(message, optional, tag = "2")]
+    pub since: ::core::option::Option<::prost_types::Timestamp>,
+    /// Start with the last so many lines, of the ones that `since` leaves. Zero is none of them,
+    /// which makes sense with `follow`.
+    #[prost(uint64, optional, tag = "3")]
+    pub lines: ::core::option::Option<u64>,
+    /// Whether to go on as the log grows.
+    #[prost(bool, tag = "4")]
+    pub follow: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReadLogResponse {
+    /// Whether something is missing before these pieces, because it was deleted before it could be
+    /// sent.
+    #[prost(bool, tag = "1")]
+    pub missed: bool,
+    #[prost(message, repeated, tag = "2")]
+    pub pieces: ::prost::alloc::vec::Vec<LogPiece>,
+}
+/// Something that a runner printed: a line, or a part of one. A line is in several pieces if it is
+/// longer than 8 KiB, or if its beginning was there a while before its end.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LogPiece {
+    /// When Fartlek got it.
+    #[prost(message, optional, tag = "1")]
+    pub time: ::core::option::Option<::prost_types::Timestamp>,
+    /// What the runner printed, byte for byte, without the line feed. It can be anything: escape
+    /// sequences for a terminal, or bytes that are no text. Whoever shows it has to make it safe to
+    /// show.
+    #[prost(bytes = "vec", tag = "2")]
+    pub text: ::prost::alloc::vec::Vec<u8>,
+    /// Whether the line goes on in the next piece.
+    #[prost(bool, tag = "3")]
+    pub continues: bool,
+}
 /// Generated client implementations.
 pub mod runners_service_client {
     #![allow(
@@ -616,6 +660,41 @@ pub mod runners_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// What a runner has printed, oldest first. That is in files that are limited in size, so the
+        /// oldest of it is gone after a while.
+        ///
+        /// The stream ends when everything is sent that was there when it was asked for. With `follow` it
+        /// goes on with what the runner prints from then on, whether or not it is running, and ends when
+        /// the runner is removed. It ends with REASON_DAEMON_STOPPING when the daemon stops.
+        ///
+        /// A client that reads slowly holds up nobody and is not disconnected. If the runner is so far
+        /// ahead that what comes next for the client is deleted, the client is told so with `missed`.
+        ///
+        /// Fails with REASON_NO_SUCH_RUNNER if there is none.
+        pub async fn read_log(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ReadLogRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::ReadLogResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/ReadLog",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("fartlek.runners.v1.RunnersService", "ReadLog"));
+            self.inner.server_streaming(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -689,6 +768,27 @@ pub mod runners_service_server {
             tonic::Response<super::StopRunnerResponse>,
             tonic::Status,
         >;
+        /// Server streaming response type for the ReadLog method.
+        type ReadLogStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::ReadLogResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// What a runner has printed, oldest first. That is in files that are limited in size, so the
+        /// oldest of it is gone after a while.
+        ///
+        /// The stream ends when everything is sent that was there when it was asked for. With `follow` it
+        /// goes on with what the runner prints from then on, whether or not it is running, and ends when
+        /// the runner is removed. It ends with REASON_DAEMON_STOPPING when the daemon stops.
+        ///
+        /// A client that reads slowly holds up nobody and is not disconnected. If the runner is so far
+        /// ahead that what comes next for the client is deleted, the client is told so with `missed`.
+        ///
+        /// Fails with REASON_NO_SUCH_RUNNER if there is none.
+        async fn read_log(
+            &self,
+            request: tonic::Request<super::ReadLogRequest>,
+        ) -> std::result::Result<tonic::Response<Self::ReadLogStream>, tonic::Status>;
     }
     /// The runners on this machine. To follow them as they change, use Watch in
     /// fartlek.daemon.v1.
@@ -989,6 +1089,52 @@ pub mod runners_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/ReadLog" => {
+                    #[allow(non_camel_case_types)]
+                    struct ReadLogSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::ServerStreamingService<super::ReadLogRequest>
+                    for ReadLogSvc<T> {
+                        type Response = super::ReadLogResponse;
+                        type ResponseStream = T::ReadLogStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ReadLogRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::read_log(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ReadLogSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)

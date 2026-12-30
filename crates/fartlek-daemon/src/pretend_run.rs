@@ -124,6 +124,18 @@ async fn listen(script: &Path) -> io::Result<u8> {
                     say(&format!("{}={}", name.display(), value.display()))?;
                 }
             }
+            Some(Order::Print(bytes)) => {
+                let mut stdout = io::stdout();
+                stdout.write_all(bytes).and_then(|()| stdout.flush())?;
+            }
+            Some(Order::PrintLines { count, length }) => {
+                let mut stdout = io::BufWriter::new(io::stdout().lock());
+                for line in 1..=*count {
+                    let line = format!("line {line}");
+                    writeln!(stdout, "{line:.<0$}", *length as usize)?;
+                }
+                stdout.flush()?;
+            }
             Some(Order::End(_)) => {}
             None => say("It does not know that order.")?,
         }

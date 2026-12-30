@@ -83,7 +83,7 @@ pub struct RemovePretendUserResponse {}
 pub struct TellPretendRunnerRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    #[prost(oneof = "tell_pretend_runner_request::Order", tags = "2, 3, 4, 5, 6")]
+    #[prost(oneof = "tell_pretend_runner_request::Order", tags = "2, 3, 4, 5, 6, 7, 8")]
     pub order: ::core::option::Option<tell_pretend_runner_request::Order>,
 }
 /// Nested message and enum types in `TellPretendRunnerRequest`.
@@ -106,6 +106,12 @@ pub mod tell_pretend_runner_request {
         /// Print its environment, as a job could.
         #[prost(message, tag = "6")]
         PrintEnvironment(super::PrintEnvironment),
+        /// Print exactly this, which can be anything. Nothing is added.
+        #[prost(bytes, tag = "7")]
+        Print(::prost::alloc::vec::Vec<u8>),
+        /// Print many lines at once.
+        #[prost(message, tag = "8")]
+        PrintLines(super::PrintLines),
     }
 }
 #[allow(clippy::all)]
@@ -114,6 +120,17 @@ pub struct RefuseToStop {}
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PrintEnvironment {}
+/// They are "line 1", "line 2" and so on.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PrintLines {
+    /// At most 1000000.
+    #[prost(uint32, tag = "1")]
+    pub count: u32,
+    /// Each is filled up with dots to this many characters, at most 1000.
+    #[prost(uint32, tag = "2")]
+    pub length: u32,
+}
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TellPretendRunnerResponse {}

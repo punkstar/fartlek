@@ -34,6 +34,8 @@ pub enum Problem {
     FellBehind,
     Store(fartlek_store::Error),
     Platform(fartlek_platform::Error),
+    /// A runner's log could not be read.
+    Log(std::io::Error),
     /// The daemon is wrong. This never says more, because it cannot know what is safe to say.
     Mistake,
 }
@@ -175,6 +177,15 @@ impl Problem {
                     Reason::Internal,
                     "the operating system did not answer the daemon".to_owned(),
                     "Nothing was changed. The daemon's log says what went wrong.".to_owned(),
+                )
+            }
+            Self::Log(error) => {
+                tracing::error!("Could not {what}: {error}.");
+                (
+                    Code::Internal,
+                    Reason::Internal,
+                    "the daemon could not read the log's files".to_owned(),
+                    "The daemon's log says what went wrong.".to_owned(),
                 )
             }
             Self::Mistake => (

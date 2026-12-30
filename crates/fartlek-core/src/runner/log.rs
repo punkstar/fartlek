@@ -30,8 +30,8 @@ pub const LARGEST_FILE: u64 = 10_000_000;
 /// log has to hold a whole line of any length.
 pub const LONGEST_PIECE: usize = 8 * 1024;
 
-/// The most that one line of a file has, with its line feed. The time is a `u64` at most.
-pub const LONGEST_RECORD: usize = LONGEST_PIECE + 20 + 4;
+/// The most that one line of a file has, with its line feed.
+pub const LONGEST_RECORD: usize = LONGEST_PIECE + 15 + 4;
 
 /// How long the first line of a file is, with its line feed.
 pub const HEADER: usize = MAGIC.len() + DIGITS + 1;
@@ -41,6 +41,10 @@ const DIGITS: usize = 20;
 
 /// Far more files than there can ever be. A number above it was made up.
 const HIGHEST: u64 = u64::MAX / 2;
+
+/// The end of the year 9999, in milliseconds since 1970. A time after it was made up, and cannot be
+/// written down as a date.
+pub const LATEST: u64 = 253_402_300_799_999;
 
 /// Tells the shim in which directory the log is. The runner does not get it.
 pub const LOG_IN: &str = "FARTLEK_RUNNER_LOG";
@@ -104,7 +108,7 @@ impl<'a> Piece<'a> {
             _ => return None,
         };
         let text = words.next()?;
-        (text.len() <= LONGEST_PIECE).then_some(Self {
+        (text.len() <= LONGEST_PIECE && time <= LATEST).then_some(Self {
             time,
             ends_line,
             text,
@@ -268,12 +272,21 @@ mod tests {
             }
         }
         let long = [b"1 F ".to_vec(), vec![b'a'; LONGEST_PIECE + 1]].concat();
-        for wrong in [&b""[..], b"1", b"1 F", b"1 X a", b"+1 F a", b" F a", &long] {
+        for wrong in [
+            &b""[..],
+            b"1",
+            b"1 F",
+            b"1 X a",
+            b"+1 F a",
+            b" F a",
+            b"253402300800000 F a",
+            &long,
+        ] {
             assert_eq!(Piece::read(wrong), None);
         }
         let mut longest = vec![];
         let piece = Piece {
-            time: u64::MAX,
+            time: LATEST,
             ends_line: true,
             text: &long[4..4 + LONGEST_PIECE],
         };

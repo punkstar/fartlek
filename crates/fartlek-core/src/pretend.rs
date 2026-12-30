@@ -18,6 +18,10 @@ pub const LAST_WITH_SECRET: &str = "register";
 const LONGEST_NAME: usize = 64;
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
+/// What a pretend runner prints at once at most. It is more than a log keeps.
+const MOST_LINES: u32 = 1_000_000;
+const LONGEST_LINE: u32 = 1000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PretendRequest {
     pub name: String,
@@ -99,6 +103,10 @@ pub enum Order {
     RefuseToStop,
     /// Print its environment, as a job could.
     PrintEnvironment,
+    /// Print exactly this.
+    Print(Vec<u8>),
+    /// Print `line 1`, `line 2` and so on, each filled up with dots to a length.
+    PrintLines { count: u32, length: u32 },
 }
 
 impl Order {
@@ -110,6 +118,11 @@ impl Order {
             Self::End(code) => format!("end {code}"),
             Self::RefuseToStop => "refuse-to-stop".to_owned(),
             Self::PrintEnvironment => "print-environment".to_owned(),
+            Self::Print(bytes) => {
+                let bytes = bytes.iter().map(|byte| format!("{byte:02x}"));
+                format!("print {}", bytes.collect::<String>())
+            }
+            Self::PrintLines { count, length } => format!("print-lines {count} {length}"),
         }
     }
 
@@ -122,9 +135,25 @@ impl Order {
             "end" => Self::End(rest.parse().ok()?),
             "refuse-to-stop" => Self::RefuseToStop,
             "print-environment" => Self::PrintEnvironment,
+            "print" => Self::Print(from_hex(rest)?),
+            "print-lines" => {
+                let (count, length) = rest.split_once(' ')?;
+                let (count, length) = (count.parse().ok()?, length.parse().ok()?);
+                let sensible = count <= MOST_LINES && length <= LONGEST_LINE;
+                sensible.then_some(Self::PrintLines { count, length })?
+            }
             _ => return None,
         })
     }
+}
+
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    let digit = |c: &u8| char::from(*c).to_digit(16);
+    let byte = |pair: &[u8]| match pair {
+        [high, low] => u8::try_from(digit(high)? * 16 + digit(low)?).ok(),
+        _ => None,
+    };
+    text.as_bytes().chunks(2).map(byte).collect()
 }
 
 /// Finds a call of the fake GitHub by its name. `known` is every call it answers.
@@ -283,10 +312,27 @@ mod tests {
             Order::End(3),
             Order::RefuseToStop,
             Order::PrintEnvironment,
+            Order::Print(b"\x1b[2J\n\xff\0".to_vec()),
+            Order::Print(vec![]),
+            Order::PrintLines {
+                count: 1_000_000,
+                length: 1000,
+            },
         ] {
             assert_eq!(Order::parse(&order.line()), Some(order));
         }
-        for wrong in ["", "start-job", "start-job a\nb", "end 256", "sleep"] {
+        for wrong in [
+            "",
+            "start-job",
+            "start-job a\nb",
+            "end 256",
+            "sleep",
+            "print 1",
+            "print é",
+            "print-lines 1",
+            "print-lines 1000001 1",
+            "print-lines 1 1001",
+        ] {
             assert_eq!(Order::parse(wrong), None, "{wrong:?}");
         }
     }

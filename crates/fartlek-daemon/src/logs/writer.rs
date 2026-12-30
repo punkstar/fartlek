@@ -4,13 +4,13 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use fartlek_core::runner::log::{
     Cutter, FILES, HEADER, LARGEST_FILE, LONGEST_RECORD, Piece, header,
 };
 
-use super::{number_of, open};
+use super::{milliseconds, number_of, open};
 
 /// A log that is being written. There is one writer at a time, because a runner has one service.
 ///
@@ -70,8 +70,7 @@ impl Writer {
         now: SystemTime,
         cut: impl FnOnce(&mut Cutter, &mut dyn FnMut(bool, &[u8])),
     ) {
-        let time = now.duration_since(UNIX_EPOCH).unwrap_or_default();
-        let time = u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+        let time = milliseconds(now);
         let mut result = Ok(());
         let files = &mut self.files;
         cut(&mut self.cutter, &mut |ends_line, text| {
@@ -222,7 +221,7 @@ fn begin(log: &Path, number: u64) -> io::Result<File> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
-    use std::time::Duration;
+    use std::time::{Duration, UNIX_EPOCH};
 
     use fartlek_core::runner::log::{file_name, file_names, read_header};
 

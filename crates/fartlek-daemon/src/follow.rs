@@ -11,7 +11,7 @@ use crate::problem::Problem;
 use crate::socket::Peer;
 
 /// How long a client that is not reading gets to take the reason why its stream ends.
-const LAST_WORD: Duration = Duration::from_secs(5);
+pub const LAST_WORD: Duration = Duration::from_secs(5);
 
 pub type Messages<T> = ReceiverStream<Result<T, Status>>;
 
