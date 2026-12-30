@@ -1,5 +1,6 @@
 use std::ffi::OsStr;
 use std::fs;
+use std::path::PathBuf;
 
 use fartlek_api::daemon::v1 as api;
 use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
@@ -100,19 +101,26 @@ impl Machine {
         let root = self.dir.path().join("data");
         let releases = Releases::fake(&self.dir.path().join("github.sock")).unwrap();
         let kind = platform.hardware.kind().unwrap();
-        let packages = Packages::new(releases, kind, &root);
+        let storage = Storage::open(&store, &*platform.volumes, &root).await;
+        let storage = storage.unwrap();
+        let packages = Packages::new(releases, kind, storage.clone());
         let runners = Runners::new(store.clone(), hub.clone());
-        let managed = ManagedAccounts::new(store.clone(), hub.clone(), platform.clone(), &root);
+        let managed = ManagedAccounts::new(
+            store.clone(),
+            hub.clone(),
+            platform.clone(),
+            storage.clone(),
+        );
         let program = PathBuf::from("/pretend/fartlek");
         let services = Services::new(
             runners.clone(),
             platform.clone(),
             kind,
-            root.clone(),
+            storage.clone(),
             program,
         );
         let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
-        let adder = Adder::new(runners, platform, packages, services.clone(), &root);
+        let adder = Adder::new(runners, platform, packages, services.clone(), storage);
         let mut kinds = adder.kinds();
         kinds.extend(remover.kinds());
         kinds.extend(services.kinds());

@@ -111,6 +111,11 @@ fn dmn_11_dmn_12_files_are_where_the_layout_says_and_private() {
     let mut files = 0;
     for entry in std::fs::read_dir(&state).unwrap() {
         let path = entry.unwrap().path();
+        if path.ends_with("data") {
+            // The storage root (STO-1), which accounts have to get into.
+            assert_eq!(mode(&path), 0o755);
+            continue;
+        }
         assert_eq!(mode(&path), 0o600, "{path:?}");
         files += 1;
     }

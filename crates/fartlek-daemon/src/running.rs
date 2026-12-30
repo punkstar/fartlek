@@ -31,6 +31,7 @@ use crate::logs;
 use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::problem::Problem;
 use crate::runners::Runners;
+use crate::storage::Storage;
 
 mod reconciling;
 
@@ -56,8 +57,7 @@ struct Inner {
     listener: Listener,
     platform: Platform,
     machine: MachineKind,
-    /// Where things are, from the storage root.
-    storage_root: PathBuf,
+    storage: Storage,
     /// This program, which is also the shim.
     program: PathBuf,
     watched: Mutex<HashMap<RunnerName, Watched>>,
@@ -92,15 +92,15 @@ impl Services {
         runners: Runners,
         platform: Platform,
         machine: MachineKind,
-        storage_root: PathBuf,
+        storage: Storage,
         program: PathBuf,
     ) -> Self {
         Self(Arc::new(Inner {
-            listener: Listener::new(runners.clone(), storage_root.clone()),
+            listener: Listener::new(runners.clone(), storage.clone()),
             runners,
             platform,
             machine,
-            storage_root,
+            storage,
             program,
             watched: Mutex::default(),
             said: Mutex::default(),
@@ -337,7 +337,7 @@ impl Services {
 
     /// The runner's own directory.
     pub fn directory(&self, name: &RunnerName) -> PathBuf {
-        self.0.storage_root.join("runners").join(name.as_str())
+        self.0.storage.root().runner(name)
     }
 
     /// What a runner's service is, right now (RUN-30, RUN-31, RUN-33, ACC-30).
@@ -354,7 +354,15 @@ impl Services {
             next: try_again(name),
         };
         let working_dir = self.directory(name);
-        let log = logs::directory(&self.0.storage_root, name);
+        let root = self.0.storage.prepare().map_err(|error| {
+            tracing::error!(runner = %name, "{error}");
+            let (why, next) = error.because();
+            Failure {
+                next: format!("{next} {}", try_again(name)),
+                ..failed(why)
+            }
+        })?;
+        let log = root.log(name);
         let prepared = logs::prepare(&*self.0.platform.directories, &log, &user.name).await;
         prepared.map_err(|error| {
             tracing::error!(runner = %name, "{error}");
@@ -385,7 +393,7 @@ impl Services {
 
     /// A runner's log.
     pub fn log_directory(&self, name: &RunnerName) -> PathBuf {
-        logs::directory(&self.0.storage_root, name)
+        self.0.storage.root().log(name)
     }
 
     /// Looks after the runners now (DMN-7), and goes on for as long as the daemon runs.

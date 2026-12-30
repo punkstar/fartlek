@@ -88,7 +88,7 @@ impl Services {
     /// Says which directories belong to no runner. What is in one may be somebody's work, so it is
     /// left where it is.
     pub(super) async fn report_orphans(&self, operations: &Operations) {
-        let dir = self.0.storage_root.join("runners");
+        let dir = self.0.storage.root().runners();
         let listed = tokio::task::spawn_blocking(move || directories_in(&dir)).await;
         let Ok(Ok(listed)) = listed else {
             // Whatever needs the directory says what is wrong with it.

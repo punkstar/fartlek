@@ -50,6 +50,7 @@ mod running;
 mod shim;
 mod simulation;
 mod socket;
+pub mod storage;
 
 pub use access::Caller;
 pub use error::Error;
@@ -72,6 +73,7 @@ use runners::Runners;
 use running::Services;
 use simulation::Simulation;
 use socket::SocketFile;
+use storage::Storage;
 
 /// How long calls in progress get to finish once the daemon is told to stop.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -204,18 +206,20 @@ impl Daemon {
         let releases = releases.map_err(|error| Error::failed("prepare to ask GitHub", error))?;
         let machine = platform.hardware.kind()?;
         let processor_cores = platform.hardware.cores()?;
-        let packages = Packages::new(releases, machine, &paths.default_storage_root());
+        // Before anything looks for what is in it.
+        let default = paths.default_storage_root();
+        let storage = Storage::open(&store, &*platform.volumes, &default).await?;
+        let packages = Packages::new(releases, machine, storage.clone());
         let (listener, socket) = socket::listen(&paths.socket, control_group.gid).await?;
         let hub = Hub::new(store.accounts().await?, store.runners().await?);
         let runners = Runners::new(store.clone(), hub.clone());
-        let storage_root = paths.default_storage_root();
         let program = std::env::current_exe()
             .map_err(|error| Error::failed("find the program that is running", error))?;
         let services = Services::new(
             runners.clone(),
             platform.clone(),
             machine,
-            storage_root.clone(),
+            storage.clone(),
             program,
         );
         let adder = Adder::new(
@@ -223,11 +227,10 @@ impl Daemon {
             platform.clone(),
             packages.clone(),
             services.clone(),
-            &storage_root,
+            storage.clone(),
         );
         let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
-        let managed =
-            ManagedAccounts::new(store.clone(), hub.clone(), platform.clone(), &storage_root);
+        let managed = ManagedAccounts::new(store.clone(), hub.clone(), platform.clone(), storage);
         let mut kinds = adder.kinds();
         kinds.extend(managed.kinds());
         kinds.extend(remover.kinds());

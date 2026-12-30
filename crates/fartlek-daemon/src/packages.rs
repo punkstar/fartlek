@@ -29,6 +29,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio::time::Instant;
 
 use crate::files::own_directory;
+use crate::storage::{DIR_MODE, Storage};
 
 /// How long the newest version is believed to be the newest (RUN-10).
 const LOOK_UP_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -39,8 +40,6 @@ const LARGEST: u64 = 1024 * 1024 * 1024;
 const SILENCE: Duration = Duration::from_secs(30);
 const LONGEST_DOWNLOAD: Duration = Duration::from_secs(30 * 60);
 
-/// Everyone may read the cache, and only the daemon may change it.
-pub const DIR_MODE: u32 = 0o755;
 const PACKAGE_MODE: u32 = 0o644;
 
 const UNFINISHED: &str = ".download-";
@@ -52,7 +51,7 @@ pub struct Packages(Arc<Inner>);
 struct Inner {
     releases: Releases,
     machine: MachineKind,
-    storage_root: PathBuf,
+    storage: Storage,
     known: AsyncMutex<Known>,
     in_use: Mutex<InUse>,
 }
@@ -111,11 +110,11 @@ impl fmt::Debug for Using {
 impl Packages {
     /// Creates nothing, and deletes what an earlier daemon did not finish. The caller holds the
     /// daemon's lock.
-    pub fn new(releases: Releases, machine: MachineKind, storage_root: &Path) -> Self {
+    pub fn new(releases: Releases, machine: MachineKind, storage: Storage) -> Self {
         let this = Self(Arc::new(Inner {
             releases,
             machine,
-            storage_root: storage_root.to_owned(),
+            storage,
             known: AsyncMutex::default(),
             in_use: Mutex::default(),
         }));
@@ -217,8 +216,8 @@ impl Packages {
                 size,
             });
         }
-        self.create_cache()?;
-        let cache = self.cache();
+        let root = self.0.storage.prepare().map_err(Error::Directory)?;
+        let cache = root.packages();
         let failed_here = || failed("write to", &cache);
         // Deleted when it is dropped, however this ends. Until it was checked, only root can
         // read it.
@@ -261,16 +260,7 @@ impl Packages {
     }
 
     fn cache(&self) -> PathBuf {
-        self.0.storage_root.join("cache/runner")
-    }
-
-    /// The storage root is made here only until F-040 makes it.
-    fn create_cache(&self) -> Result<(), Error> {
-        let root = &self.0.storage_root;
-        for dir in [root, &root.join("cache"), &self.cache()] {
-            own_directory(dir, DIR_MODE).map_err(Error::Directory)?;
-        }
-        Ok(())
+        self.0.storage.root().packages()
     }
 
     fn start_using(&self, version: RunnerVersion) -> (Using, Arc<Turn>) {

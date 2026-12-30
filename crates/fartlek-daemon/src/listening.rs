@@ -10,7 +10,6 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -19,9 +18,10 @@ use fartlek_core::runner::{Hearing, Job, Lost, News, Output, Runner, RunnerName}
 use fartlek_store::Heard;
 
 use crate::draining::Drains;
-use crate::logs::{self, AT_ONCE, Next, Reader, piece};
+use crate::logs::{AT_ONCE, Next, Reader, piece};
 use crate::operations::Operations;
 use crate::runners::Runners;
+use crate::storage::Storage;
 
 /// How often the daemon looks whether a runner has printed more.
 pub const LISTEN_EVERY: Duration = Duration::from_millis(200);
@@ -44,7 +44,7 @@ pub struct Listener(Arc<Inner>);
 struct Inner {
     runners: Runners,
     drains: Drains,
-    storage_root: PathBuf,
+    storage: Storage,
     ears: Mutex<HashMap<RunnerName, Arc<Ear>>>,
 }
 
@@ -88,11 +88,11 @@ impl From<fartlek_store::Error> for Deaf {
 }
 
 impl Listener {
-    pub fn new(runners: Runners, storage_root: PathBuf) -> Self {
+    pub fn new(runners: Runners, storage: Storage) -> Self {
         Self(Arc::new(Inner {
             runners,
             drains: Drains::default(),
-            storage_root,
+            storage,
             ears: Mutex::default(),
         }))
     }
@@ -104,7 +104,7 @@ impl Listener {
 
     /// A runner's log, which may not have begun.
     pub fn log(&self, name: &RunnerName) -> Reader {
-        Reader::new(logs::directory(&self.0.storage_root, name))
+        Reader::new(self.0.storage.root().log(name))
     }
 
     /// Goes on listening for as long as the daemon runs.

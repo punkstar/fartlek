@@ -36,6 +36,21 @@ impl Error {
     }
 }
 
+impl Error {
+    /// The same, to complete "because …", and what to do in whole sentences.
+    pub(crate) fn because(self) -> (String, String) {
+        match self {
+            Self::Failed { what, why, next } => {
+                (format!("the daemon could not {what}: {why}"), next)
+            }
+            error => {
+                let why = error.to_string().trim_end_matches('.').to_owned();
+                (why, "The daemon's log says what went wrong.".to_owned())
+            }
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

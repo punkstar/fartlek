@@ -10,7 +10,7 @@
 //! What happens inside the runner's directory is in `runner_files.rs`.
 
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -22,7 +22,6 @@ use fartlek_store::RunnerAdded;
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::Unusable;
-use crate::files::own_directory;
 use crate::given::LONGEST_WRITING;
 use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::packages::Packages;
@@ -31,6 +30,7 @@ use crate::programs::{CONFIGURE, TAR, TOUCH};
 use crate::runner_files::{MOMENT, Ran, RunnerFiles, last_words};
 use crate::runners::Runners;
 use crate::running::{Services, subject};
+use crate::storage::Storage;
 
 /// They are stored, so they never change.
 const ADD: &str = "add-runner";
@@ -43,9 +43,6 @@ const SERVICE: &str = "add.service";
 
 /// The account's programs write this file once everything is unpacked.
 const UNPACKED: &str = ".fartlek-unpacked";
-
-/// Accounts may pass through to their own runners, and not see whose others there are.
-const RUNNERS_MODE: u32 = 0o711;
 
 /// How long GitHub's runner may take to register. It tries more than once by itself.
 const LONGEST_REGISTERING: Duration = Duration::from_secs(5 * 60);
@@ -62,8 +59,7 @@ pub struct Adder {
     platform: Platform,
     packages: Packages,
     services: Services,
-    /// Where the runners' directories are.
-    dir: PathBuf,
+    storage: Storage,
 }
 
 impl Adder {
@@ -72,14 +68,14 @@ impl Adder {
         platform: Platform,
         packages: Packages,
         services: Services,
-        storage_root: &Path,
+        storage: Storage,
     ) -> Self {
         Self {
             runners,
             platform,
             packages,
             services,
-            dir: storage_root.join("runners"),
+            storage,
         }
     }
 
@@ -115,7 +111,7 @@ impl Adder {
         // Not to leave a runner behind that failed for a reason that was known before.
         work.files.user(&runner).await?;
         let runners = self.runners.clone();
-        let dir = self.dir.join(runner.name().as_str());
+        let dir = work.files.dir.clone();
         // Asked once nothing else can be changing a runner by this name.
         let save = async move |operation: Operation| {
             let name = runner.name();
@@ -223,7 +219,7 @@ impl Adder {
         let files = RunnerFiles {
             runners: self.runners.clone(),
             platform: self.platform.clone(),
-            dir: self.dir.join(name.as_str()),
+            dir: self.storage.root().runner(&name),
             again: format!("To try again, run `fartlek repair {name}`."),
             name: name.clone(),
         };
@@ -322,11 +318,13 @@ impl Adding {
                 ..error.into()
             }
         })?;
-        // The storage root has to be there by now, because the package is in it.
-        own_directory(&self.adder.dir, RUNNERS_MODE).map_err(|error| {
+        self.adder.storage.prepare().map_err(|error| {
             tracing::error!(runner = %self.name, "{error}");
-            self.files
-                .failed(format!("{:?} cannot be used", self.adder.dir))
+            let (why, next) = error.because();
+            Failure {
+                next: format!("{next} {}", self.files.again),
+                ..self.files.failed(why)
+            }
         })?;
         if self.how == How::Repair {
             // Nothing of it is trusted or needed. The script refuses to register where there is a

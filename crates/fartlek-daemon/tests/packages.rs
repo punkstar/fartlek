@@ -9,9 +9,11 @@ use fartlek_core::operation::Failure;
 use fartlek_core::package::{MachineKind, NoChecksum, RunnerVersion};
 use fartlek_daemon::Daemon;
 use fartlek_daemon::packages::{Error, Packages};
+use fartlek_daemon::storage::Storage;
 use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault, PRETEND_VERSION, PretendPackage};
 use fartlek_platform::fake::FakePlatform;
+use fartlek_store::Store;
 use tempfile::TempDir;
 use tokio::net::UnixListener;
 
@@ -23,12 +25,12 @@ struct Machine {
     packages: Packages,
 }
 
-fn machine() -> Machine {
+async fn machine() -> Machine {
     let dir = tempfile::tempdir().expect("a directory");
     let github = FakeGitHub::default();
     let listener = UnixListener::bind(dir.path().join("github.sock")).expect("a GitHub");
     tokio::spawn(github.clone().serve(listener));
-    let packages = packages_in(&dir);
+    let packages = packages_in(&dir).await;
     Machine {
         dir,
         github,
@@ -37,9 +39,20 @@ fn machine() -> Machine {
 }
 
 /// What a daemon has that starts in this directory.
-fn packages_in(dir: &TempDir) -> Packages {
+async fn packages_in(dir: &TempDir) -> Packages {
     let releases = Releases::fake(&dir.path().join("github.sock")).expect("a GitHub");
-    Packages::new(releases, KIND, &dir.path().join("data"))
+    Packages::new(releases, KIND, storage_in(dir.path()).await)
+}
+
+/// The storage root `data` in this directory, which is made if it never was.
+async fn storage_in(dir: &Path) -> Storage {
+    let store = Store::open(dir).await.expect("a store");
+    let volumes = FakePlatform::new(dir)
+        .expect("a machine")
+        .platform()
+        .volumes;
+    let storage = Storage::open(&store, &*volumes, &dir.join("data")).await;
+    storage.expect("a storage root")
 }
 
 impl Machine {
@@ -117,8 +130,8 @@ fn mode(path: &Path) -> u32 {
 
 #[tokio::test]
 async fn run_10_the_newest_version_is_got_for_this_kind_of_machine() {
-    let machine = machine();
-    assert!(!machine.cache().exists(), "it made something too early");
+    let machine = machine().await;
+    assert_eq!(machine.cached(), <[String; 0]>::default());
     let package = machine.packages.get(None).await.unwrap();
     assert_eq!(package.version(), newest());
     let content = fs::read_to_string(package.path()).unwrap();
@@ -128,7 +141,7 @@ async fn run_10_the_newest_version_is_got_for_this_kind_of_machine() {
 
 #[tokio::test]
 async fn run_10_the_newest_version_is_looked_up_at_most_once_an_hour() {
-    let machine = machine();
+    let machine = machine().await;
     let later = async |minutes: u64| {
         // Only for a moment, because a stopped clock would run ahead while it waits for GitHub.
         tokio::time::pause();
@@ -144,14 +157,14 @@ async fn run_10_the_newest_version_is_looked_up_at_most_once_an_hour() {
     assert_eq!(later(2).await, version("3.0.0"));
     assert_eq!(machine.times(Call::NewestRelease), 2);
     // A daemon that has just started does not know when the last one asked.
-    let next = packages_in(&machine.dir);
+    let next = packages_in(&machine.dir).await;
     assert_eq!(next.get(None).await.unwrap().version(), version("3.0.0"));
     assert_eq!(machine.times(Call::NewestRelease), 3);
 }
 
 #[tokio::test]
 async fn run_10_a_runner_can_be_pinned_to_a_version() {
-    let machine = machine();
+    let machine = machine().await;
     machine.github.publish(version("3.0.0"));
     for _ in 0..2 {
         let package = machine.packages.get(Some(newest())).await.unwrap();
@@ -166,7 +179,7 @@ async fn run_10_a_runner_can_be_pinned_to_a_version() {
 
 #[tokio::test]
 async fn run_11_a_package_that_was_tampered_with_is_refused_and_deleted() {
-    let machine = machine();
+    let machine = machine().await;
     machine.edit(|package| package.content[0] ^= 1);
     assert!(matches!(machine.error().await, Error::Mismatch { .. }));
     assert_eq!(machine.cached(), [""; 0]);
@@ -179,7 +192,7 @@ async fn run_11_a_package_that_was_tampered_with_is_refused_and_deleted() {
 
 #[tokio::test]
 async fn run_11_a_package_in_the_cache_is_checked_each_time_it_is_used() {
-    let machine = machine();
+    let machine = machine().await;
     let package = machine.packages.get(None).await.unwrap();
     let path = package.path().to_owned();
     drop(package);
@@ -196,10 +209,10 @@ async fn run_11_without_a_published_checksum_nothing_is_downloaded() {
         Error::NoChecksum { why, .. } => assert_eq!(why, expected),
         other => panic!("{other:?}"),
     };
-    let one = machine();
+    let one = machine().await;
     one.edit_notes(|_| String::new());
     no_checksum(one.error().await, NoChecksum::Missing);
-    let two = machine();
+    let two = machine().await;
     two.edit(|package| package.digest = Some(format!("sha256:{}", "0".repeat(64))));
     no_checksum(two.error().await, NoChecksum::Disagree);
     for machine in [one, two] {
@@ -210,25 +223,25 @@ async fn run_11_without_a_published_checksum_nothing_is_downloaded() {
 
 #[tokio::test]
 async fn run_11_a_cached_package_without_a_published_checksum_is_deleted() {
-    let machine = machine();
+    let machine = machine().await;
     machine.packages.get(None).await.unwrap();
     machine.edit_notes(|_| String::new());
     // Another daemon, which has not asked GitHub yet.
-    let refused = packages_in(&machine.dir).get(None).await;
+    let refused = packages_in(&machine.dir).await.get(None).await;
     assert!(matches!(refused, Err(Error::NoChecksum { .. })));
     assert_eq!(machine.cached(), [""; 0]);
 }
 
 #[tokio::test]
 async fn run_11_the_notes_are_enough_without_a_digest() {
-    let machine = machine();
+    let machine = machine().await;
     machine.edit(|package| package.digest = None);
     machine.packages.get(None).await.unwrap();
 }
 
 #[tokio::test]
 async fn run_12_two_runners_that_install_at_once_download_once() {
-    let machine = machine();
+    let machine = machine().await;
     let slow = Fault::Slow(Duration::from_millis(200));
     machine.github.fault_always(Call::Download, slow);
     let get = || machine.packages.get(None);
@@ -243,7 +256,7 @@ async fn run_12_two_runners_that_install_at_once_download_once() {
 
 #[tokio::test]
 async fn run_12_if_the_one_that_downloads_gives_up_another_goes_on() {
-    let machine = machine();
+    let machine = machine().await;
     let slow = Fault::Slow(Duration::from_secs(5));
     machine.github.fault_next(Call::Download, slow);
     let short = Duration::from_millis(300);
@@ -256,7 +269,7 @@ async fn run_12_if_the_one_that_downloads_gives_up_another_goes_on() {
 
 #[tokio::test]
 async fn run_12_others_can_read_a_package_and_not_change_it() {
-    let machine = machine();
+    let machine = machine().await;
     let package = machine.packages.get(None).await.unwrap();
     assert_eq!(mode(package.path()), 0o644);
     let dirs = package.path().ancestors().skip(1).take(4);
@@ -267,7 +280,7 @@ async fn run_12_others_can_read_a_package_and_not_change_it() {
 
 #[tokio::test]
 async fn run_12_a_download_that_breaks_off_never_looks_like_a_package() {
-    let machine = machine();
+    let machine = machine().await;
     machine.github.fault_always(Call::Download, Fault::BreakOff);
     let getting = tokio::time::timeout(Duration::from_millis(500), machine.packages.get(None));
     assert!(getting.await.is_err(), "it did not try again");
@@ -277,13 +290,13 @@ async fn run_12_a_download_that_breaks_off_never_looks_like_a_package() {
     fs::write(machine.cache().join(".download-abc"), "half").unwrap();
     fs::create_dir(machine.cache().join("2.999.0")).unwrap();
     fs::write(machine.cache().join("notes.txt"), "somebody's").unwrap();
-    packages_in(&machine.dir);
+    packages_in(&machine.dir).await;
     assert_eq!(machine.cached(), ["notes.txt"]);
 }
 
 #[tokio::test]
 async fn run_13_the_two_newest_versions_are_kept() {
-    let machine = machine();
+    let machine = machine().await;
     for text in ["2.999.1", "2.999.10", "2.999.9"] {
         machine.github.publish(version(text));
         machine.packages.get(Some(version(text))).await.unwrap();
@@ -293,7 +306,7 @@ async fn run_13_the_two_newest_versions_are_kept() {
 
 #[tokio::test]
 async fn run_13_a_version_in_use_is_deleted_only_once_it_no_longer_is() {
-    let machine = machine();
+    let machine = machine().await;
     for text in ["2.999.1", "2.999.2"] {
         machine.github.publish(version(text));
         machine.packages.get(Some(version(text))).await.unwrap();
@@ -310,7 +323,7 @@ async fn run_13_a_version_in_use_is_deleted_only_once_it_no_longer_is() {
 
 #[tokio::test]
 async fn run_15_no_credential_is_sent() {
-    let machine = machine();
+    let machine = machine().await;
     machine.packages.get(None).await.unwrap();
     machine.github.publish(version("3.0.0"));
     let pinned = machine.packages.get(Some(version("3.0.0")));
@@ -322,13 +335,13 @@ async fn run_15_no_credential_is_sent() {
 
 #[tokio::test]
 async fn a_package_that_is_larger_than_it_should_be_is_refused() {
-    let machine = machine();
+    let machine = machine().await;
     machine.edit(|package| package.size = 100);
     let long = fartlek_github::Error::Nonsense("is too long");
     assert!(matches!(machine.error().await, Error::GitHub(error) if error == long));
     assert_eq!(machine.cached(), [""; 0]);
 
-    let machine = self::machine();
+    let machine = self::machine().await;
     machine.edit(|package| package.size = 1 << 40);
     assert!(matches!(machine.error().await, Error::TooLarge { .. }));
     assert_eq!(machine.times(Call::Download), 0);
@@ -336,11 +349,11 @@ async fn a_package_that_is_larger_than_it_should_be_is_refused() {
 
 #[tokio::test]
 async fn a_link_in_place_of_the_cache_is_not_followed() {
-    let machine = machine();
+    let machine = machine().await;
     let elsewhere = machine.dir.path().join("elsewhere");
     fs::create_dir(&elsewhere).unwrap();
-    fs::create_dir(machine.dir.path().join("data")).unwrap();
     let link = machine.dir.path().join("data/cache");
+    fs::remove_dir_all(&link).unwrap();
     std::os::unix::fs::symlink(&elsewhere, link).unwrap();
     assert!(matches!(machine.error().await, Error::Directory(_)));
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
@@ -349,7 +362,7 @@ async fn a_link_in_place_of_the_cache_is_not_followed() {
 /// What a person reads after "Could not add the runner, because".
 #[tokio::test]
 async fn every_failure_says_why_and_what_to_do() {
-    let machine = machine();
+    let machine = machine().await;
     machine.edit(|package| package.content[0] ^= 1);
     let Failure { why, next, .. } = machine.error().await.into();
     assert!(why.contains("not the file that GitHub published"), "{why}");
