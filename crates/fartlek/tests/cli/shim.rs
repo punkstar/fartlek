@@ -321,16 +321,13 @@ fn run_70_a_runner_does_not_run_without_a_log() {
     assert!(!service.dir.path().join("started").exists());
 }
 
-/// The same with launchd, once there is a macOS platform: whatever launchd adds stops at the shim. It
+/// The same with launchd: whatever launchd adds stops at the shim. It
 /// makes a service in the system's domain, so it has to be root, and the machine has to be one that is
 /// thrown away. `nobody` is who the runner is, and it has a `PATH` of its account's.
-///
-/// Whoever writes the macOS half of `Supervisor` takes `ignore` away. Until then,
-/// `cargo test -p fartlek -- --ignored macos_track` finds it, and it fails. It has never run.
 #[cfg(target_os = "macos")]
 #[tokio::test]
-#[ignore = "macOS track: services are not implemented on macOS yet"]
-async fn macos_track_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_environment() {
+#[ignore = "changes the machine"]
+async fn destructive_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_environment() {
     use fartlek_core::account::SearchPath;
     use fartlek_core::runner::{Run, Settings, environment, service_environment};
     use fartlek_platform::{Environment, ServiceName, ServiceSpec, native};

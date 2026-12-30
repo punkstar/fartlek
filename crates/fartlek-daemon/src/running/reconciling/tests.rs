@@ -463,16 +463,13 @@ async fn run_40_when_nothing_is_wrong_it_only_looks() {
     }
 }
 
-/// The same with launchd, once there is a macOS platform. It makes services in the system's domain,
+/// The same with launchd. It makes services in the system's domain,
 /// so it has to be root, and the machine has to be one that is thrown away. The runner is a script
 /// that waits, and `nobody` is who it runs as.
-///
-/// Whoever writes the macOS half of `Supervisor` takes `ignore` away. Until then,
-/// `cargo test -p fartlek-daemon -- --ignored macos_track` finds it, and it fails.
 #[cfg(target_os = "macos")]
 #[tokio::test]
-#[ignore = "macOS track: services are not implemented on macOS yet"]
-async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
+#[ignore = "changes the machine"]
+async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
 

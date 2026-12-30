@@ -11,7 +11,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use fartlek_platform::{
-    Command, Environment, Error, MOST_OUTPUT, Output, Platform, Result, RunAs, User, native,
+    Command, Environment, Error, MOST_OUTPUT, Output, Platform, RESTART_DELAY, Result, RunAs,
+    STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User, native,
 };
 use tempfile::TempDir;
 
@@ -291,5 +292,207 @@ async fn destructive_run_14_acc_40_a_directory_is_given_to_an_account_and_to_nob
     assert_eq!(fs::read(&file).unwrap(), b"kept");
     for wrong in [&link, &full] {
         assert!(directories.give_file(wrong, "nobody").await.is_err());
+    }
+}
+
+/// A runner's service, which is taken away however the test ends.
+struct Service {
+    name: ServiceName,
+    dir: TempDir,
+}
+
+impl Service {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.parse().expect("a good name"),
+            dir: place(),
+        }
+    }
+
+    fn label(&self) -> String {
+        format!("tech.nickjones.fartlek.runner.{}", self.name)
+    }
+
+    /// It runs this script, and prints into a file that belongs to root, as `service.log` does.
+    async fn runs(&self, platform: &Platform, script: &str) -> ServiceSpec {
+        let theirs = self.dir.path().join("theirs");
+        let user = nobody(platform).await;
+        let given = platform.directories.give(&theirs, &user);
+        given.await.expect("a directory");
+        let mut env = Environment::new();
+        env.set("GREETING", "two\nlines & <more>");
+        ServiceSpec {
+            name: self.name.clone(),
+            user: "nobody".to_owned(),
+            program: "/bin/sh".into(),
+            args: ["-c", script, "sh", "an argument"].map(Into::into).to_vec(),
+            env,
+            working_dir: theirs,
+            output: self.output(),
+        }
+    }
+
+    fn output(&self) -> std::path::PathBuf {
+        self.dir.path().join("service.log")
+    }
+
+    fn printed(&self) -> String {
+        fs::read_to_string(self.output()).unwrap_or_default()
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        let target = format!("system/{}", self.label());
+        let _ = std::process::Command::new("/bin/launchctl")
+            .args(["bootout", &target])
+            .output();
+        for ending in ["", ".stopped"] {
+            let list = format!("/Library/LaunchDaemons/{}.plist{ending}", self.label());
+            let _ = fs::remove_file(list);
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_run_30_run_32_run_43_a_service_runs_as_its_account_and_starts_at_boot() {
+    let platform = destructive();
+    let services = &platform.supervisor;
+    let service = Service::new("fartlek-test-described");
+    let name = &service.name;
+    let gone = Err(Error::NoSuchService(name.clone()));
+    assert_eq!(services.inspect(name).await, Ok(None));
+    assert_eq!(services.start(name).await, gone);
+    assert_eq!(services.stop(name).await, gone);
+    assert_eq!(services.remove(name).await, gone);
+
+    let script = "id -un; pwd; echo \"$1\"; echo \"$GREETING\"; ps -o pgid= -p $$; echo $$; \
+                  echo out >&2; sleep 300";
+    let spec = service.runs(&platform, script).await;
+    services.create(spec.clone()).await.unwrap();
+    let stopped = ServiceStatus {
+        state: ServiceState::Stopped,
+        runs: 0,
+    };
+    assert_eq!(services.inspect(name).await, Ok(Some(stopped)));
+    let again = services.create(spec.clone()).await;
+    assert_eq!(again, Err(Error::ServiceExists(name.clone())));
+    let at_boot = format!("/Library/LaunchDaemons/{}.plist", service.label());
+    let at_boot = Path::new(&at_boot);
+    assert!(!at_boot.exists());
+
+    services.start(name).await.unwrap();
+    services.start(name).await.unwrap();
+    // A runner's environment is nobody's business, and launchd takes only what is root's alone.
+    let found = fs::metadata(at_boot).unwrap();
+    assert_eq!((found.uid(), found.mode() & 0o7777), (0, 0o600));
+    wait_until("printed", || service.printed().ends_with("out\n")).await;
+    let printed = service.printed();
+    let lines: Vec<_> = printed.lines().map(str::trim).collect();
+    let dir = spec.working_dir.canonicalize().unwrap();
+    let dir = dir.to_str().unwrap();
+    let expected = ["nobody", dir, "an argument", "two", "lines & <more>"];
+    assert_eq!(lines[..5], expected);
+    assert_eq!(lines[5], lines[6], "it leads its process group: {printed}");
+    let running = ServiceStatus {
+        state: ServiceState::Running,
+        runs: 1,
+    };
+    assert_eq!(services.inspect(name).await, Ok(Some(running)));
+    assert_eq!(services.list().await.unwrap(), std::slice::from_ref(name));
+
+    services.stop(name).await.unwrap();
+    assert!(!at_boot.exists() && !is_running(lines[6]));
+    assert_eq!(services.inspect(name).await, Ok(Some(stopped)));
+    services.stop(name).await.unwrap();
+    assert_eq!(services.list().await.unwrap(), std::slice::from_ref(name));
+    services.remove(name).await.unwrap();
+    assert_eq!(services.inspect(name).await, Ok(None));
+    assert_eq!(services.list().await.unwrap(), []);
+
+    for (user, error) in [
+        ("root", Error::RunsAsRoot("root".to_owned())),
+        (
+            "fartlek-no-such-user",
+            Error::NoSuchUser("fartlek-no-such-user".to_owned()),
+        ),
+    ] {
+        let wrong = ServiceSpec {
+            user: user.to_owned(),
+            ..spec.clone()
+        };
+        assert_eq!(services.create(wrong).await, Err(error));
+    }
+    assert_eq!(services.inspect(name).await, Ok(None));
+}
+
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_run_35_a_service_that_dies_is_started_again_and_its_deaths_are_counted() {
+    let platform = destructive();
+    let services = &platform.supervisor;
+    let service = Service::new("fartlek-test-dying");
+    let spec = service.runs(&platform, "/bin/date +%s; exit 0").await;
+    services.create(spec).await.unwrap();
+    services.start(&service.name).await.unwrap();
+    let given_up = Instant::now() + RESTART_DELAY * 6;
+    let status = loop {
+        let status = services.inspect(&service.name).await.unwrap().unwrap();
+        if status.runs >= 3 {
+            break status;
+        }
+        assert!(Instant::now() < given_up, "{status:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    services.remove(&service.name).await.unwrap();
+    let printed = service.printed();
+    let starts: Vec<u64> = printed.lines().map(|line| line.parse().unwrap()).collect();
+    assert!(
+        starts.len() >= 2 && starts.len() <= status.runs as usize + 1,
+        "{printed}"
+    );
+    // The clock that it reads has whole seconds.
+    let least = RESTART_DELAY.as_secs() - 1;
+    assert!(starts.is_sorted_by(|a, b| b - a >= least), "{printed}");
+}
+
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_run_53_a_service_is_asked_and_then_killed_with_what_it_started() {
+    let platform = destructive();
+    let services = &platform.supervisor;
+    let service = Service::new("fartlek-test-stubborn");
+    let polite = "trap 'echo asked; exit 0' TERM; echo ready; while :; do sleep 0.1; done";
+    let stubborn = "trap '' TERM; (while :; do sleep 0.1; done) & echo $$ $!; echo ready; wait";
+    let mut spec = service.runs(&platform, polite).await;
+    services.create(spec.clone()).await.unwrap();
+    services.start(&service.name).await.unwrap();
+    wait_until("ready", || service.printed().contains("ready")).await;
+    let asked = Instant::now();
+    services.remove(&service.name).await.unwrap();
+    assert!(
+        service.printed().ends_with("asked\n"),
+        "{}",
+        service.printed()
+    );
+    assert!(asked.elapsed() < STOP_GRACE);
+
+    fs::remove_file(service.output()).unwrap();
+    spec.args[1] = stubborn.into();
+    services.create(spec).await.unwrap();
+    services.start(&service.name).await.unwrap();
+    wait_until("ready", || service.printed().contains("ready")).await;
+    let printed = service.printed();
+    let processes = printed.lines().next().unwrap().split_whitespace();
+    let processes: Vec<_> = processes.collect();
+    assert!(processes.iter().all(|process| is_running(process)));
+    let asked = Instant::now();
+    services.stop(&service.name).await.unwrap();
+    // launchd counts in whole seconds.
+    assert!(asked.elapsed() + Duration::from_secs(2) >= STOP_GRACE);
+    assert_eq!(processes.len(), 2);
+    for process in processes {
+        wait_until("ended", || !is_running(process)).await;
     }
 }

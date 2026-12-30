@@ -59,4 +59,4 @@ jobs:
       - name: Tests that change the machine
         env:
           CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: "sudo -E FARTLEK_TEST_DESTRUCTIVE=1"
-        run: cargo test -p fartlek-platform --test macos -- --ignored destructive --test-threads=1
+        run: cargo test --workspace -- --ignored destructive --test-threads=1
