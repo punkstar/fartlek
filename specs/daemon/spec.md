@@ -59,10 +59,11 @@ covers the process itself, its socket, the rules every API call follows, and the
   storage root, which is inside the state directory (STO-1).
 - **DMN-11** These paths come from the platform seam's `Layout`. Nothing else in the code
   spells them out.
-- **DMN-12** The state directory is owned by root with mode `0711`. Only root can list it
-  or create anything in it, and every file directly in it, the store included, is
-  readable only by root. Other users can pass through it and nothing more, which is what
-  lets a runner's account reach the default storage root.
+- **DMN-12** The state directory is owned by root with mode `0755`. Only root can create
+  anything in it, and every file directly in it, the store included, is readable only by
+  root. Other users can see the names of what is in it and pass through to the default
+  storage root. GitHub's runner refuses to start unless it can list every directory above
+  its own ([upstream.md](../runners/upstream.md)).
 - **DMN-13** The daemon's service runs a copy of `fartlek` that `daemon install` makes in
   a place only root can change (D-014). The place comes from `Layout` and is the same
   however Fartlek was installed. Installing again replaces the copy and restarts the

@@ -1,6 +1,7 @@
-//! The macOS platform. Only naming the machine and telling who asks are implemented yet: the rest
-//! waits for the spikes in `specs/spikes/`.
+//! The macOS platform. What is not implemented yet says so. It is built in the order that
+//! `specs/plan.md` gives for the macOS track.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -9,12 +10,21 @@ use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::{Access, Volume};
 
+use crate::error::require_absolute;
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
     Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
     ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, Volumes,
     hardware,
 };
+
+mod accounts;
+mod daemon;
+mod directories;
+mod exec;
+mod launchctl;
+mod services;
+mod volumes;
 
 pub struct MacOs;
 
@@ -25,9 +35,30 @@ fn not_implemented<T>(what: &'static str) -> Result<T> {
     })
 }
 
+/// A volume can keep whoever asks waiting for as long as it likes, when it is failing.
+async fn ask_of_volume<T: Send + 'static>(
+    path: &Path,
+    question: fn(&Path) -> io::Result<T>,
+) -> Result<T> {
+    require_absolute(path)?;
+    let asked = path.to_owned();
+    let answer = tokio::task::spawn_blocking(move || question(&asked)).await;
+    let answer = answer.unwrap_or_else(|gone| Err(io::Error::other(gone)));
+    answer.map_err(|error| Error::Failed {
+        what: format!("look at the volume that {path:?} is on"),
+        why: error.to_string(),
+    })
+}
+
 impl Layout for MacOs {
     fn paths(&self) -> Result<Paths> {
-        not_implemented("say where its files go")
+        Ok(Paths {
+            state_dir: "/var/db/fartlek".into(),
+            socket: "/var/run/fartlek/daemon.sock".into(),
+            daemon_log: Some("/var/log/fartlek/daemon.log".into()),
+            // Only root can change it and every directory above it, on every Mac.
+            daemon_program: "/Library/Application Support/Fartlek/fartlek".into(),
+        })
     }
 }
 
@@ -61,20 +92,21 @@ impl Keychain for MacOs {
 
 #[async_trait]
 impl Accounts for MacOs {
-    async fn user(&self, _name: &str) -> Result<Option<User>> {
-        not_implemented("look up users")
+    async fn user(&self, name: &str) -> Result<Option<User>> {
+        let name = name.to_owned();
+        accounts::ask(move || accounts::user(&name)).await
     }
 
-    async fn user_by_id(&self, _uid: u32) -> Result<Option<User>> {
-        not_implemented("look up users")
+    async fn user_by_id(&self, uid: u32) -> Result<Option<User>> {
+        accounts::ask(move || accounts::user_by_id(uid)).await
     }
 
     async fn administrators(&self) -> Result<Vec<User>> {
-        not_implemented("look up users")
+        accounts::ask(accounts::administrators).await
     }
 
     async fn control_group(&self) -> Result<Group> {
-        not_implemented("look up groups")
+        accounts::ask(accounts::control_group).await
     }
 }
 
@@ -99,61 +131,88 @@ impl ManagedUsers for MacOs {
 
 #[async_trait]
 impl Directories for MacOs {
-    async fn give(&self, _path: &Path, _user: &User) -> Result<()> {
-        not_implemented("give a directory to a user")
+    async fn give(&self, path: &Path, user: &User) -> Result<()> {
+        require_absolute(path)?;
+        if user.is_root() {
+            return Err(Error::RunsAsRoot(user.name.clone()));
+        }
+        directories::give(path, user).map_err(|error| Error::Failed {
+            what: format!("give {path:?} to {:?}", user.name),
+            why: error.to_string(),
+        })
     }
 
-    async fn give_file(&self, _path: &Path, _user: &str) -> Result<()> {
-        not_implemented("give a file to a user")
+    async fn give_file(&self, path: &Path, user: &str) -> Result<()> {
+        require_absolute(path)?;
+        let Some(user) = self.user(user).await? else {
+            return Err(Error::NoSuchUser(user.to_owned()));
+        };
+        if user.is_root() {
+            return Err(Error::RunsAsRoot(user.name));
+        }
+        directories::give_file(path, &user).map_err(|error| Error::Failed {
+            what: format!("give {path:?} to {:?}", user.name),
+            why: error.to_string(),
+        })
     }
 
-    async fn remove_empty(&self, _path: &Path) -> Result<bool> {
-        not_implemented("remove a user's directory")
+    async fn remove_empty(&self, path: &Path) -> Result<bool> {
+        require_absolute(path)?;
+        directories::remove_empty(path).map_err(|error| Error::Failed {
+            what: format!("remove {path:?}"),
+            why: error.to_string(),
+        })
     }
 }
 
 #[async_trait]
 impl Exec for MacOs {
-    async fn run(&self, _command: Command) -> Result<Output> {
-        not_implemented("run programs as another user")
+    async fn run(&self, command: Command) -> Result<Output> {
+        exec::run(command).await
     }
 }
 
 #[async_trait]
 impl Supervisor for MacOs {
-    async fn create(&self, _service: ServiceSpec) -> Result<()> {
-        not_implemented("create services")
+    async fn create(&self, service: ServiceSpec) -> Result<()> {
+        service.check()?;
+        match self.user(&service.user).await? {
+            None => return Err(Error::NoSuchUser(service.user)),
+            Some(user) if user.is_root() => return Err(Error::RunsAsRoot(service.user)),
+            Some(_) => {}
+        }
+        services::create(service).await
     }
 
-    async fn start(&self, _name: &ServiceName) -> Result<()> {
-        not_implemented("start services")
+    async fn start(&self, name: &ServiceName) -> Result<()> {
+        services::start(name).await
     }
 
-    async fn stop(&self, _name: &ServiceName) -> Result<()> {
-        not_implemented("stop services")
+    async fn stop(&self, name: &ServiceName) -> Result<()> {
+        services::stop(name).await
     }
 
-    async fn remove(&self, _name: &ServiceName) -> Result<()> {
-        not_implemented("remove services")
+    async fn remove(&self, name: &ServiceName) -> Result<()> {
+        services::remove(name).await
     }
 
-    async fn inspect(&self, _name: &ServiceName) -> Result<Option<ServiceStatus>> {
-        not_implemented("inspect services")
+    async fn inspect(&self, name: &ServiceName) -> Result<Option<ServiceStatus>> {
+        services::inspect(name).await
     }
 
     async fn list(&self) -> Result<Vec<ServiceName>> {
-        not_implemented("list services")
+        services::list()
     }
 }
 
 #[async_trait]
 impl Volumes for MacOs {
-    async fn holding(&self, _path: &Path) -> Result<Option<Volume>> {
-        not_implemented("say which volume a directory is on")
+    async fn holding(&self, path: &Path) -> Result<Option<Volume>> {
+        ask_of_volume(path, volumes::holding).await
     }
 
-    async fn free_space(&self, _path: &Path) -> Result<u64> {
-        not_implemented("say how much space is free")
+    async fn free_space(&self, path: &Path) -> Result<u64> {
+        ask_of_volume(path, volumes::free_space).await
     }
 
     async fn mounts_by_itself(&self, _path: &Path) -> Result<bool> {
@@ -179,27 +238,33 @@ impl DaemonService for MacOs {
         ProcessIds::current().is_root()
     }
 
-    async fn changeable_by_others(&self, _program: &Path) -> Result<Option<PathBuf>> {
-        not_implemented("tell who can change a program")
+    async fn changeable_by_others(&self, program: &Path) -> Result<Option<PathBuf>> {
+        require_absolute(program)?;
+        let found = daemon::changeable_by_others(program).await;
+        found.map_err(|error| Error::Failed {
+            what: format!("find out who can change {program:?}"),
+            why: error.to_string(),
+        })
     }
 
-    async fn install(&self, _program: &Path, _version: &str) -> Result<()> {
-        not_implemented("install the daemon")
+    async fn install(&self, program: &Path, version: &str) -> Result<()> {
+        require_absolute(program)?;
+        daemon::install(&self.paths()?, program, version).await
     }
 
     async fn restart(&self) -> Result<()> {
-        not_implemented("restart the daemon")
+        daemon::restart().await
     }
 
     async fn stop(&self) -> Result<()> {
-        not_implemented("stop the daemon")
+        daemon::stop().await
     }
 
     async fn remove(&self) -> Result<()> {
-        not_implemented("remove the daemon's service")
+        daemon::remove(&self.paths()?).await
     }
 
     async fn inspect(&self) -> Result<Option<DaemonServiceStatus>> {
-        not_implemented("look at the daemon's service")
+        daemon::inspect().await
     }
 }

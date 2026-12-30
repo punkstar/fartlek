@@ -182,7 +182,9 @@ Building the stack showed three things the macOS track has to do that no item ow
   directory or a file that belongs to one: the `Exec` and `Directories` traits. A
   process under a bare id drops every group, takes the system's group for nobody, and
   is refused for the id 0 (RUN-98). `give` goes by the id and group it is handed.
-- **F-016b** also has to: keep `Supervisor::list` cheap, because it is called every 5
+- **F-016b** also has to: end what is left of a runner's process group once launchd has
+  ended its process, because launchd does not (RUN-53); wait until the process is gone,
+  because `launchctl bootout` returns before that; keep `Supervisor::list` cheap, because it is called every 5
   seconds, and have it return only labels of runners; take `ignore` off
   `macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store`; find out
   whether the shim can tell that no job is running when no end line was printed
@@ -384,6 +386,9 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 ### S-1 Services and accounts
 - [The spike](spikes/S-1-services-and-accounts.md). **Verify:** Mac mini.
 - **Blocks:** F-016, F-030.
+- **Result:** [findings](spikes/S-1/findings.md). What a restart does is still open, and is
+  found out in C-1.
+- **PR:** #138
 
 ### S-2 Storage and privacy
 - [The spike](spikes/S-2-storage-and-privacy.md). **Verify:** Mac mini.
@@ -391,8 +396,9 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 
 ### S-3 Desktop session
 - [The spike](spikes/S-3-desktop-session.md). **Verify:** Mac mini.
-- **Blocks:** nothing in the MVP. Run it before M2 finishes, because it may change the
-  account model.
+- **Blocks:** nothing in the MVP, but its place is right after C-1: Nick needs UI tests of
+  Mac apps soon, and those need a desktop. Its findings turn the `gui` outline into a spec
+  (P-2), and that decides when M6 is built.
 
 ### P-2 Specs amended from the spikes
 - **Goal:** Each spike's findings turned into spec changes.
@@ -451,7 +457,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-007. **Verify:** anywhere; the group checks on macOS.
 - **Done when:** `fartlek account adopt`, `ls` and `rm` work; root, an administrator and
   a member of the control group are each refused as the spec says.
-- **PR:** #21
+- **PR:** #21, part `b` #152
 
 ### F-015 Installing and registering
 - **Goal:** `fartlek add` works end to end in simulation.
@@ -461,7 +467,7 @@ On the Mac mini, with an existing account and the default storage root:
   GitHub, the daemon unpacks and configures as the account, and the runner is listed as
   `stopped`; the token appears in no file, log or process list, checked by a test; a
   refused registration leaves nothing behind.
-- **PR:** #22, #23, #24
+- **PR:** #22, #23, #24, part `b` #154, part `c` #159
 
 ### F-016 Services on macOS
 - **Goal:** A registered runner runs as a launchd service, through the shim.
@@ -470,7 +476,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** on a throwaway Mac, a runner's service starts, restarts after its
   process is killed, gives up after repeated deaths, and stops within 30 seconds;
   `fartlek start` and `fartlek stop --now` drive it; the shim refuses to run as root.
-- **PR:** #25, #26, #27, #28
+- **PR:** #25, #26, #27, #28, part `b` #155
 
 ### F-017 Logs
 - **Goal:** Capture, rotate and show a runner's output.
@@ -576,7 +582,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** after `sudo fartlek daemon install` the daemon is running and comes back
   after a restart of the machine; `uninstall` leaves no service behind; runners keep
   running across `daemon restart`; a build can be installed on a Mac with one command.
-- **PR:** #47, #48
+- **PR:** #47, #48, part `b` #156
 
 ### P-8 Clarifications from M1
 - **Goal:** What building M1 showed the specs left open, written down.
@@ -670,7 +676,8 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** on the Mac mini, a runner added to a scratch repository with
   `fartlek add` runs a real workflow, is still there after a restart, and is gone from
   the machine and from GitHub after `fartlek rm`. What happened, including everything
-  that went wrong, is written to `specs/evidence/C-1.md`.
+  that went wrong, is written to `specs/evidence/C-1.md`. One of the jobs runs a UI test in
+  the iOS simulator, which S-1 left open.
 
 ---
 
