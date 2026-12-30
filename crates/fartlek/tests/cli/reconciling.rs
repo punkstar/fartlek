@@ -1,6 +1,7 @@
 //! What a simulated daemon does about a machine that was changed behind its back (RUN-40).
 
 use std::fs;
+use std::path::{Path, PathBuf};
 
 use fartlek_api::runners::v1::RunnerState;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
@@ -57,6 +58,95 @@ async fn dmn_7_run_40_run_43_run_46_a_daemon_that_starts_makes_the_machine_match
     let said = async || daemon.log().contains("A directory belongs to no runner.");
     wait_until("the directory being said", said).await;
     assert!(left.join("work").exists());
+}
+
+/// The daemon has lost its database, and somebody has put work in what was a runner's directory. It
+/// is still there after everything that a person can do with the runner's name.
+#[tokio::test]
+async fn run_46_run_48_what_is_in_a_directory_of_no_runner_outlives_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    daemon.adopt_ci();
+    let add = [
+        "add",
+        "pretend-person/app",
+        "--name",
+        "web",
+        "--stopped",
+        "--replace",
+        "--yes",
+    ];
+    let added = daemon.run(&add);
+    assert_eq!(added.code, 0, "{added}");
+    daemon.kill();
+    let state = dir.path().join("state");
+    for file in ["store.db", "store.db-wal", "store.db-shm"] {
+        // The last two are there only sometimes.
+        let _ = fs::remove_file(state.join(file));
+    }
+    assert!(!state.join("store.db").exists());
+    let runners = state.join("data/runners");
+    let web = runners.join("web");
+    fs::write(web.join("work"), "a week of it").unwrap();
+    fs::create_dir(runners.join("Not a runner")).unwrap();
+    let before = files_in(&runners);
+
+    // Each time the daemon starts, it says so once, and only of the one that could be a runner's.
+    for _ in 0..2 {
+        let daemon = SimulatedDaemon::start_in(dir.path());
+        const SAID: &str = "A directory belongs to no runner.";
+        let once = async || daemon.log().contains(SAID);
+        wait_until("the directory being said", once).await;
+        // This makes it look again, and answers when it has.
+        for _ in 0..2 {
+            daemon.set_user("somebody", false, false).await;
+        }
+        let log = daemon.log();
+        let said: Vec<_> = log.lines().filter(|line| line.contains(SAID)).collect();
+        assert_eq!(said.len(), 1, "{log}");
+        assert!(said[0].contains("data/runners/web"), "{log}");
+        daemon.end(Signal::TERM);
+    }
+
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    daemon.adopt_ci();
+    let refused = daemon.run(&add);
+    assert_eq!(refused.code, 2, "{refused}");
+    assert!(refused.stderr.contains(web.to_str().unwrap()), "{refused}");
+    assert!(
+        refused.stderr.contains("Move or delete it first"),
+        "{refused}"
+    );
+    for command in [
+        &["repair", "web", "--yes"][..],
+        &["rm", "web", "--yes"],
+        &["rm", "web", "--local", "--yes"],
+    ] {
+        let shown = daemon.run(command);
+        assert_eq!(shown.code, 6, "there is no such runner: {shown}");
+    }
+    let shown = daemon.run(&["ls", "--json"]);
+    let shown: Value = serde_json::from_str(&shown.stdout).unwrap();
+    assert_eq!(shown["runners"], serde_json::json!([]));
+    assert_eq!(files_in(&runners), before);
+    assert!(runners.join("Not a runner").exists());
+
+    fs::rename(&web, dir.path().join("moved")).unwrap();
+    let added = daemon.run(&add);
+    assert_eq!(added.code, 0, "{added}");
+}
+
+fn files_in(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = vec![];
+    for entry in fs::read_dir(dir).expect("a directory") {
+        let path = entry.expect("a file").path();
+        match path.is_dir() {
+            true => found.extend(files_in(&path)),
+            false => found.push((path.clone(), fs::read(&path).expect("its content"))),
+        }
+    }
+    found.sort();
+    found
 }
 
 /// The first look has to stop a service that no runner has, and whose process does not want to end.

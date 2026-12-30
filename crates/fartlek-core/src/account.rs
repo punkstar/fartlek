@@ -83,6 +83,21 @@ impl UserName {
     }
 }
 
+/// What to say when a user has the same id as the user of an account. To the operating system they
+/// are one user with two names (ACC-5).
+pub fn same_user(user: &UserName, account: &Account) -> Invalid {
+    let Account {
+        name, user: known, ..
+    } = account;
+    Invalid {
+        why: format!(
+            "`{user}` and `{known}` are two names for one user id, and the account `{name}` \
+             already stands for `{known}`"
+        ),
+        ..user.taken(name)
+    }
+}
+
 /// Where an account's user comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccountKind {

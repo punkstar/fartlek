@@ -523,6 +523,48 @@ mod command {
         assert_eq!(all.code, 1, "{all}");
     }
 
+    /// Whatever each of them would have ended with by itself: 7 for a stop that took too long, 1 for
+    /// a runner that is not registered.
+    #[tokio::test]
+    async fn cli_15_some_that_fail_are_5_and_all_are_1() {
+        let daemon = with_stopped(&["api", "web"]);
+        assert_eq!(daemon.run(&["start", "api", "web"]).code, 0);
+        all_are_idle(&daemon).await;
+        let build = || Order::StartJob("build".to_owned());
+        daemon.tell("web", build()).await;
+        wait_until("busy", async || states(&daemon) == ["idle", "busy"]).await;
+        // With no time to wait, only one that runs no job can be stopped.
+        let stop = |names: &[&str]| {
+            let args = [&["stop", "--timeout", "0s"], names].concat();
+            daemon.run(&args)
+        };
+        let one = stop(&["web"]);
+        assert_eq!(one.code, 7, "{one}");
+        let some = stop(&["api", "web"]);
+        assert_eq!(some.code, 5, "{some}");
+        assert_eq!(states(&daemon), ["stopped", "busy"]);
+
+        assert_eq!(daemon.run(&["start", "api"]).code, 0);
+        wait_until("listening", async || states(&daemon) == ["idle", "busy"]).await;
+        daemon.tell("api", build()).await;
+        wait_until("busy", async || states(&daemon) == ["busy", "busy"]).await;
+        let all = stop(&["api", "web"]);
+        assert_eq!(all.code, 1, "{all}");
+        assert_eq!(states(&daemon), ["busy", "busy"]);
+
+        // The same for some that the daemon refuses at once.
+        let daemon = SimulatedDaemon::start_with_runners();
+        let added = daemon.run(&["add", APP, "--account", "ci", "--stopped"]);
+        assert_eq!(added.code, 0, "{added}");
+        for more in [&[][..], &["--no-wait"], &["--json"]] {
+            let start = |names: &[&str]| daemon.run(&[&["start"], names, more].concat());
+            let some = start(&["api", "app", "shared"]);
+            assert_eq!(some.code, 5, "{some}");
+            let all = start(&["api", "shared"]);
+            assert_eq!(all.code, 1, "{all}");
+        }
+    }
+
     #[tokio::test]
     async fn run_6_run_36_starting_a_runner_without_its_user_says_what_it_waits_for() {
         let daemon = with_stopped(&["web"]);

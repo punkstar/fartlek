@@ -10,12 +10,13 @@ use fartlek_api::accounts::v1 as api;
 use fartlek_api::accounts::v1::accounts_service_server::AccountsService;
 use fartlek_core::account::{
     Account, AccountKind, AccountName, ControlGroup, Refusal, Rights, UserName, UserStatus,
-    check_user,
+    check_user, same_user,
 };
 use fartlek_core::operation::{Failure, Reason, RequestedBy, Subject, SubjectKind};
 use fartlek_core::runner::{Runner, RunnerName};
 use fartlek_platform::User;
 use fartlek_store::{AccountAdded, AccountRemoved, Store};
+use tokio::sync::Mutex;
 use tonic::{Request, Response, Status};
 
 use crate::api::requested_by;
@@ -34,6 +35,9 @@ pub struct Accounts {
     store: Store,
     hub: Hub,
     claims: Claims,
+    /// Held while a user is being adopted, so that two names for one user are not adopted at the same
+    /// moment (ACC-5).
+    adopting: Arc<Mutex<()>>,
 }
 
 /// A user that is to become an account.
@@ -56,6 +60,7 @@ impl Accounts {
             store,
             hub: operations.hub().clone(),
             claims: operations.claims().clone(),
+            adopting: Arc::default(),
         }
     }
 
@@ -68,6 +73,7 @@ impl Accounts {
             dry_run,
         } = adoption;
         let _claim = self.claim(&name)?;
+        let _adopting = self.adopting.lock().await;
         let found = self.users.user(user.as_str()).await?;
         let found = found.ok_or_else(|| Problem::NoSuchUser(user.clone()))?;
         let group = control_group(&*self.users).await?;
@@ -79,10 +85,11 @@ impl Accounts {
             kind: AccountKind::Existing,
             user,
         };
-        match self.store.add_account(&account, dry_run).await? {
-            AccountAdded::Added => {}
-            AccountAdded::NameTaken => return Err(account.name.taken().into()),
-            AccountAdded::UserTaken(by) => return Err(account.user.taken(&by).into()),
+        // Names first, because what is wrong with them is easier to see.
+        self.add(&account, true).await?;
+        self.require_own_id(&account.user, found.uid).await?;
+        if !dry_run {
+            self.add(&account, false).await?;
         }
         let known = KnownAccount {
             account,
@@ -92,6 +99,27 @@ impl Accounts {
             self.hub.put_account(known.clone());
         }
         Ok(known)
+    }
+
+    async fn add(&self, account: &Account, dry_run: bool) -> Result<(), Problem> {
+        match self.store.add_account(account, dry_run).await? {
+            AccountAdded::Added => Ok(()),
+            AccountAdded::NameTaken => Err(account.name.taken().into()),
+            AccountAdded::UserTaken(by) => Err(account.user.taken(&by).into()),
+        }
+    }
+
+    /// Makes sure that no account stands for this user id under another name (ACC-5). The operating
+    /// system is asked anew, because a user that was deleted and made again has another id. A user
+    /// that is gone has none.
+    async fn require_own_id(&self, user: &UserName, uid: u32) -> Result<(), Problem> {
+        for known in self.hub.accounts() {
+            let other = self.users.user(known.account.user.as_str()).await?;
+            if other.is_some_and(|other| other.uid == uid) {
+                return Err(same_user(user, &known.account).into());
+            }
+        }
+        Ok(())
     }
 
     /// Removes the record of an account that no runner uses (ACC-14, ACC-27). Returns whether
@@ -381,7 +409,7 @@ mod tests {
     use fartlek_core::Target;
     use fartlek_core::account::Refused;
     use fartlek_core::runner::{Blocked, Identity, Run, Settings, State};
-    use fartlek_platform::fake::{Call, FakePlatform};
+    use fartlek_platform::fake::{Call, FakePlatform, When};
     use tempfile::TempDir;
 
     use super::*;
@@ -514,6 +542,59 @@ mod tests {
 
         assert_eq!(refused("boss", true).await, None);
         assert_eq!(machine.operations.hub().accounts().len(), 1);
+    }
+
+    /// Some systems let one user have several names. The names are two, and the user is one.
+    #[tokio::test]
+    async fn acc_5_two_names_for_one_user_id_are_one_user() {
+        let machine = machine().await;
+        let ci = machine.adopt("ci", "ci").await.unwrap();
+        let first = machine.fake.users().into_iter().find(|u| u.name == "ci");
+        let first = first.unwrap();
+        for alias in ["builder", "robot"] {
+            machine.fake.add_user(alias);
+            machine.fake.put_user(User {
+                name: alias.to_owned(),
+                ..first.clone()
+            });
+        }
+        for dry_run in [true, false] {
+            let adoption = Adoption {
+                name: AccountName::parse("other").unwrap(),
+                user: UserName::parse("builder").unwrap(),
+                allow_administrator: false,
+                dry_run,
+            };
+            let refused = machine.accounts.adopt(adoption).await.unwrap_err();
+            let Problem::Invalid(refused) = refused else {
+                panic!("{refused:?}");
+            };
+            assert_eq!(refused.field, "user");
+            assert_eq!(
+                refused.why,
+                "`builder` and `ci` are two names for one user id, and the account `ci` already \
+                 stands for `ci`"
+            );
+            assert!(refused.next.contains("`ci`"), "{}", refused.next);
+        }
+        assert_eq!(machine.operations.hub().accounts(), [Arc::new(ci)]);
+        assert_eq!(machine.accounts.store.accounts().await.unwrap().len(), 1);
+
+        // A user with an id of its own is another user.
+        machine.fake.add_user("desktop");
+        machine.adopt("desktop", "desktop").await.unwrap();
+        // If the system does not say who an account's user is, it may be this one.
+        machine.fake.fail_after_calls(2, When::Before);
+        let doubt = machine.adopt("other", "builder").await;
+        assert!(matches!(doubt, Err(Problem::Platform(_))), "{doubt:?}");
+        // Once no account stands for the user, either name will do, and only one of them, also when
+        // both are asked for at once.
+        machine.accounts.remove("ci", false).await.unwrap();
+        let (one, other) = tokio::join!(
+            machine.adopt("one", "builder"),
+            machine.adopt("other", "robot")
+        );
+        assert!(one.is_ok() != other.is_ok(), "{one:?}, {other:?}");
     }
 
     /// If the system does not say what a user may do, the user is not taken.

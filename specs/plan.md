@@ -568,6 +568,7 @@ On the Mac mini, with an existing account and the default storage root:
   under another name for the same user id; CLI-15 has a test with its number, for some
   failing and for all failing; the tests F-023 named for RUN-46 and ACC-5 prove the
   whole rule.
+- **PR:** #52
 
 ### F-024 The daemon runs an installed copy
 - **Goal:** Nothing that anybody but root can change is ever run as root, and Fartlek

@@ -654,6 +654,108 @@ async fn acc_13_a_runner_is_not_added_for_a_user_who_is_gone() {
     assert_eq!(daemon.operations.hub().runners(), []);
 }
 
+/// Whatever is where the runner's directory would be. A link may also lead nowhere.
+#[tokio::test]
+async fn run_48_run_46_a_name_whose_directory_belongs_to_no_runner_is_refused() {
+    type Plant = fn(&Path);
+    let plants: [Plant; 4] = [
+        |dir| {
+            fs::create_dir(dir).unwrap();
+            fs::write(dir.join("work"), "a week of it").unwrap();
+        },
+        |dir| fs::create_dir(dir).unwrap(),
+        |dir| std::os::unix::fs::symlink("/nowhere", dir).unwrap(),
+        |dir| fs::write(dir, "a file").unwrap(),
+    ];
+    for (index, plant) in plants.into_iter().enumerate() {
+        for replace in [false, true] {
+            let how = format!("{index}, {replace}");
+            let machine = machine().await;
+            let daemon = machine.daemon().await;
+            let dir = machine.runner_dir();
+            fs::create_dir_all(dir.parent().unwrap()).unwrap();
+            plant(&dir);
+            // It may even be the account's, as when the daemon has lost its database.
+            if index == 0 {
+                let work = fs::read(dir.join("work")).unwrap();
+                fs::remove_file(dir.join("work")).unwrap();
+                let user = machine.fake.platform().accounts.user("ci").await;
+                let user = user.unwrap().unwrap();
+                let directories = machine.fake.platform().directories;
+                directories.give(&dir, &user).await.unwrap();
+                fs::write(dir.join("work"), work).unwrap();
+            }
+            let before = look_at(&dir);
+
+            let refused = daemon.add(&machine.token(), replace).await.unwrap_err();
+
+            let Problem::Invalid(refused) = refused else {
+                panic!("{how}: {refused:?}");
+            };
+            assert_eq!(refused.field, "name");
+            let named = format!("{dir:?}");
+            assert!(refused.why.contains(&named), "{refused:?}");
+            assert!(refused.next.starts_with("Move or delete it first"));
+            assert_eq!(look_at(&dir), before, "{how}");
+            assert_eq!(daemon.operations.hub().runners(), [], "{how}");
+            let stored = daemon.adder.runners.store();
+            assert_eq!(stored.runners().await, Ok(vec![]), "{how}");
+            assert_eq!(stored.operations().await, Ok(vec![]), "{how}");
+            assert_eq!(machine.fake.ran(), [], "{how}");
+            assert!(!machine.is_on_github());
+            // Once it is out of the way, the name is free.
+            fs::rename(&dir, machine.dir.path().join("moved")).unwrap();
+            let ended = daemon.add_and_wait(&machine, false).await;
+            assert_eq!(ended.state, OperationState::Succeeded, "{how}: {ended:?}");
+        }
+    }
+}
+
+/// What is at a path, and in it if it is a directory. It does not follow a link.
+fn look_at(path: &Path) -> (u64, u32, i64, Vec<(PathBuf, Vec<u8>)>) {
+    use std::os::unix::fs::MetadataExt;
+    let found = fs::symlink_metadata(path).unwrap();
+    let files = match found.is_dir() {
+        true => files_in(path),
+        false => vec![],
+    };
+    (found.ino(), found.mode(), found.mtime_nsec(), files)
+}
+
+/// It comes after the runner was accepted, while GitHub's runner is being fetched. The runner was
+/// never given a directory then, and neither it nor what clears up after it may touch this one.
+#[tokio::test]
+async fn run_48_run_46_a_directory_that_comes_later_is_not_taken_over_either() {
+    for work in [true, false] {
+        let machine = machine().await;
+        let daemon = machine.daemon().await;
+        let store = daemon.adder.runners.clone();
+        let added = store.record(runner(Run::Stopped)).await;
+        assert_eq!(added, Ok(RunnerAdded::Added));
+        let dir = machine.runner_dir();
+        fs::create_dir_all(&dir).unwrap();
+        if work {
+            fs::write(dir.join("work"), "a week of it").unwrap();
+        }
+        let before = look_at(&dir);
+
+        let adding = daemon.work();
+        let failure = adding.run(UNPACK, None).await.unwrap_err();
+        assert!(failure.why.contains(&format!("{dir:?}")), "{failure:?}");
+        let next = "Move or delete it first. To try again, run `fartlek repair web`.";
+        assert_eq!(failure.next, next);
+        // Twice, as after a daemon that died in the middle.
+        for _ in 0..2 {
+            adding.undo(UNPACK, &failure).await.unwrap();
+        }
+
+        assert_eq!(look_at(&dir), before);
+        assert_eq!(daemon.failed().0, Failed::InstallationFailed);
+        assert_eq!(daemon.runner().uid, None);
+        assert_eq!(machine.fake.ran(), []);
+    }
+}
+
 /// Plants a token and looks for it everywhere: in what the daemon keeps and says, and in the
 /// arguments of all it ran. The daemon's log is searched in the CLI's tests.
 #[tokio::test]
