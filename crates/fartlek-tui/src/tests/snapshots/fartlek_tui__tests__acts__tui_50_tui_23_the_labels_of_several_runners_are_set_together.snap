@@ -1,0 +1,39 @@
+---
+source: crates/fartlek-tui/src/tests/acts.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Labels of 2 runners                                                           │
+│                                                                                │
+│  Labels                                                                        │
+│                                                                                │
+│  They do not all have the same labels now. What you type takes the place of    │
+│  what each has.                                                                │
+│                                                                                │
+│  Put a comma between two. GitHub changes them at once. The ones that GitHub's  │
+│  runner adds by itself, such as `self-hosted`, stay.                           │
+│                                                                                │
+│  `fartlek label api web --clear`                                               │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Enter set · Esc leave them                                                     │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Labels of 2 runners›
+ 6  dim ‹Labels  ›  reversed ‹ ›
+12  bold ‹self-hosted`›
+14  bold ‹`fartlek label api web --clear`›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹Esc›

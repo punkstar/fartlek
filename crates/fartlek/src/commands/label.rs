@@ -18,7 +18,7 @@ use serde::Serialize;
 use crate::accounts::answer;
 use crate::ask::{Change, DryRunArgs, show_changes};
 use crate::daemon::{self, Client};
-use crate::failure::Failure;
+use crate::failure::{Exit, Failure};
 use crate::github::{self, Connection};
 use crate::operation::{all_done, tally};
 use crate::output::{Output, ResultArgs};
@@ -131,6 +131,43 @@ pub async fn set(
         env: BTreeMap::new(),
         run: Run::Stopped,
     };
+    set_wanted(output, client, name, wanted).await.map(drop)
+}
+
+/// Sets the labels of one runner, for the terminal interface. That GitHub does not have them now is a
+/// failure here, because nobody would see a warning.
+pub async fn set_one(
+    output: &Output,
+    client: &Client,
+    name: &str,
+    labels: &[String],
+) -> Result<(), Failure> {
+    let wanted = Settings::new(labels.iter().map(String::as_str), [], Run::Stopped);
+    let wanted = wanted.map_err(|invalid| Failure::invalid(&labelling(name), invalid))?;
+    let (runner, listed) = set_wanted(output, client, name, wanted).await?;
+    let target = &runner.target;
+    let why = match listed {
+        Some(Listed::Own(_)) => return Ok(()),
+        Some(Listed::Another) => format!(
+            "the runner that GitHub lists as `{name}` for {target} was registered by something else"
+        ),
+        None => format!("GitHub does not list it for {target}"),
+    };
+    Err(Failure {
+        exit: Exit::CommandFailed,
+        what: format!("give the runner `{name}` its labels on GitHub"),
+        why,
+        next: recorded_only(name),
+    })
+}
+
+/// Sets the labels of one runner. Returns the runner as it is then, and what GitHub lists by its name.
+async fn set_wanted(
+    output: &Output,
+    client: &Client,
+    name: &str,
+    wanted: Settings,
+) -> Result<(Entry, Option<Listed>), Failure> {
     let all = runners::list(client).await?;
     let runner = runners::named(&all, name)?;
     record(client, runner, &wanted, true).await?;
@@ -141,11 +178,20 @@ pub async fn set(
         wanted,
     };
     let look = labeller.look(runner).await?;
-    labeller.set(&look).await.map(drop)
+    let runner = labeller.set(&look).await?;
+    Ok((runner, look.listed))
 }
 
 fn labelling(name: &str) -> String {
     format!("set the labels of the runner `{name}`")
+}
+
+/// What becomes of labels that GitHub does not have now.
+fn recorded_only(name: &str) -> String {
+    format!(
+        "The labels are recorded, and GitHub gets them when the runner is registered again, which \
+         `fartlek repair {name}` does."
+    )
 }
 
 /// These labels, in words.
@@ -258,9 +304,6 @@ impl Labeller<'_> {
             ),
             None => format!("GitHub does not list `{name}` for {target}."),
         };
-        self.output.warn(&format!(
-            "{why} The labels are recorded, and GitHub gets them when the runner is registered \
-             again, which `fartlek repair {name}` does."
-        ));
+        self.output.warn(&format!("{why} {}", recorded_only(name)));
     }
 }

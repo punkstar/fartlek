@@ -13,7 +13,7 @@ use tonic::Status;
 
 use super::*;
 use crate::outside::Reached;
-use crate::{SignIn, Trouble};
+use crate::{Begun, Checked, SignIn, Targets, Trouble};
 
 struct Panics;
 
@@ -27,7 +27,7 @@ impl Outside for Panics {
         SignIn::As("octocat".to_owned())
     }
 
-    async fn run_errand(&self, _daemon: &Reached, _errand: &Errand) -> Result<u64, Trouble> {
+    async fn run_errand(&self, _daemon: &Reached, _errand: &Errand) -> Result<Begun, Trouble> {
         Err(Trouble::default())
     }
 
@@ -36,6 +36,14 @@ impl Outside for Panics {
         _daemon: &Reached,
         _runners: &[String],
     ) -> Result<Vec<Vec<String>>, Trouble> {
+        Err(Trouble::default())
+    }
+
+    async fn targets(&self, _daemon: &Reached) -> Result<Targets, Trouble> {
+        Err(Trouble::default())
+    }
+
+    async fn check_target(&self, _daemon: &Reached, _target: &str) -> Result<Checked, Trouble> {
         Err(Trouble::default())
     }
 

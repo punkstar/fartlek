@@ -143,8 +143,10 @@ mod tests {
             above: 0,
         };
         let machine = Machine::new();
+        let orders = crate::orders::Orders::default();
         let cx = |height| Context {
             machine: &machine,
+            orders: &orders,
             now: start(),
             body: Rect::new(0, 2, 60, height),
         };

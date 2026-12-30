@@ -7,12 +7,12 @@ expression: screen.frame()
 │ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│  Add a runner                                                                  │
+│  ▲ Could not add a runner, because this machine has no account for its jobs    │
+│    to run as.                                                                  │
 │                                                                                │
-│  Run `fartlek add <owner>/<repository>` in another terminal.                   │
+│  Create one with `fartlek account create <name>`.                              │
 │                                                                                │
-│  The dashboard shows the runner while it is added. Esc goes back there.        │
-│                                                                                │
+│  This page goes on by itself once that is put right.                           │
 │                                                                                │
 │                                                                                │
 │                                                                                │
@@ -31,7 +31,8 @@ expression: screen.frame()
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
- 4  bold ‹Add a runner›
- 6  bold ‹fartlek add <owner>/<repository>`›
+ 4  yellow ‹▲›
+ 7  bold ‹`fartlek account create <name>`›
+ 9  dim ‹This page goes on by itself once that is put right.›
 22  dim ‹─…›
 24  bold ‹?›  dim ‹ · ›  bold ‹q›
