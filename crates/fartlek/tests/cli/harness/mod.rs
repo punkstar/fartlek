@@ -32,12 +32,14 @@ use rustix::process::{Pid, Signal, kill_process};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 
+mod between;
 #[cfg(target_os = "linux")]
 mod dot_com;
 mod scripted;
 mod simulated;
 mod window;
 
+pub use between::Between;
 #[cfg(target_os = "linux")]
 pub use dot_com::DotCom;
 pub use scripted::ScriptedDaemon;

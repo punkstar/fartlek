@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use clap::Args;
-use fartlek_api::runners::v1::SetRunnerEnvRequest;
+use fartlek_api::runners::v1::ChangeRunnerEnvRequest;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
-use fartlek_core::runner::{EnvName, Run, Settings};
+use fartlek_core::runner::{EnvChange, EnvName};
 use serde::Serialize;
 
 use crate::accounts::answer;
@@ -51,20 +51,17 @@ struct Shown {
     runners: Vec<Entry>,
 }
 
-/// What is to happen to the variables of each runner.
-struct Changes {
-    set: BTreeMap<EnvName, String>,
-    unset: Vec<EnvName>,
-    clear: bool,
-}
-
 pub async fn run(output: &Output, socket: Option<&Path>, args: &EnvArgs) -> Result<(), Failure> {
     // No runner's name has a `=` in it.
     let (set, names): (Vec<_>, Vec<_>) = args.names.iter().partition(|arg| arg.contains('='));
     let names: Vec<String> = names.into_iter().cloned().collect();
     // Nobody knows yet whose names these are.
     const WHAT: &str = "set the variables of runners";
-    let changes = Changes::new(WHAT, &set, args)?;
+    let set = set.iter().filter_map(|variable| variable.split_once('='));
+    let unset = args.unset.iter().map(String::as_str);
+    // As the daemon will check it (RUN-4).
+    let change = EnvChange::new(set, unset, args.clear);
+    let change = change.map_err(|invalid| Failure::invalid(WHAT, invalid))?;
     // The other commands leave this to clap, which does not know a name from a variable.
     if let (true, Some(name)) = (args.all, names.first()) {
         return Err(Failure {
@@ -89,35 +86,34 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &EnvArgs) -> Resu
     let client = daemon::connect(output, socket).await?;
     let mut all = runners::list(&client).await?;
     let names = NamesArgs::new(names, args.all).pick(&all)?;
-    if names.is_empty() && (changes.is_empty() || !args.dry_run.dry_run) {
-        let nothing = if changes.is_empty() {
+    if names.is_empty() && (change.is_empty() || !args.dry_run.dry_run) {
+        let nothing = if change.is_empty() {
             NO_RUNNERS
         } else {
             NOBODY
         };
         return output.outcome(&args.result, &Shown { runners: vec![] }, nothing);
     }
-    if changes.is_empty() {
+    if change.is_empty() {
         // In the order in which they were named.
         all.retain(|runner| names.contains(&runner.name));
         all.sort_by_key(|runner| names.iter().position(|name| *name == runner.name));
         return show(output, &args.result, all, None);
     }
-    if args.dry_run.dry_run {
-        let mut would = vec![];
-        for name in &names {
-            would.push(changes.of(runners::named(&all, name)?));
-        }
-        return show_changes(output, &args.result, &would);
-    }
-
+    let dry_run = args.dry_run.dry_run;
     let (mut done, mut failures) = (vec![], vec![]);
     for name in &names {
-        let env = changes.applied_to(&runners::named(&all, name)?.env);
-        match set_env(&client, name, env).await {
+        match change_env(&client, name, &change, dry_run).await {
             Ok(runner) => done.push(runner),
             Err(failure) => failures.push(failure),
         }
+    }
+    if dry_run {
+        if !done.is_empty() || failures.is_empty() || args.result.is_json() {
+            let changes: Vec<_> = done.iter().map(|runner| would(&change, runner)).collect();
+            show_changes(output, &args.result, &changes)?;
+        }
+        return all_done(output, "set the variables of", names.len(), failures);
     }
     if !done.is_empty() || args.result.is_json() {
         let sum = tally("changed", done.len(), failures.len());
@@ -167,80 +163,55 @@ fn named<'a>(names: impl Iterator<Item = &'a str>) -> String {
 pub async fn set_env(
     client: &Client,
     name: &str,
-    env: BTreeMap<String, String>,
+    env: &BTreeMap<EnvName, String>,
 ) -> Result<Entry, Failure> {
-    let request = SetRunnerEnvRequest {
+    let set = env.iter().map(|(name, value)| (name.as_str(), &**value));
+    let change = EnvChange::new(set, [], true);
+    let change = change.map_err(|invalid| Failure::invalid(&setting(name), invalid))?;
+    change_env(client, name, &change, false).await
+}
+
+/// Has the daemon change the variables of a runner, or only say whether it would. Returns the runner
+/// as it is recorded then.
+async fn change_env(
+    client: &Client,
+    name: &str,
+    change: &EnvChange,
+    dry_run: bool,
+) -> Result<Entry, Failure> {
+    let set = change.set().iter();
+    let request = ChangeRunnerEnvRequest {
         name: name.to_owned(),
-        env: env.into_iter().collect(),
+        set: set
+            .map(|(name, value)| (name.to_string(), value.clone()))
+            .collect(),
+        unset: change.unset().iter().map(ToString::to_string).collect(),
+        clear: change.clears(),
+        dry_run,
     };
     let mut daemon = RunnersServiceClient::new(client.channel.clone());
-    let set = answer(&setting(name), daemon.set_runner_env(request)).await?;
-    let runner = set.runner.unwrap_or_default();
+    let changed = answer(&setting(name), daemon.change_runner_env(request)).await?;
+    let runner = changed.runner.unwrap_or_default();
     Ok(Entry::new(runner))
 }
 
-impl Changes {
-    /// Checks what was given as the daemon will (RUN-4). `what` completes "Could not …".
-    fn new(what: &str, set: &[&String], args: &EnvArgs) -> Result<Self, Failure> {
-        let set = set.iter().filter_map(|variable| variable.split_once('='));
-        let set = Settings::new([], set, Run::Stopped);
-        let set = set.map_err(|invalid| Failure::invalid(what, invalid))?.env;
-        let unset = args.unset.iter().map(|name| EnvName::parse(name));
-        let unset = unset.collect::<Result<Vec<_>, _>>();
-        let unset = unset.map_err(|invalid| Failure::invalid(what, invalid))?;
-        if let Some(both) = unset.iter().find(|name| set.contains_key(name)) {
-            return Err(Failure {
-                exit: Exit::WrongCommandLine,
-                what: what.to_owned(),
-                why: format!("`{both}` is to be both set and taken away"),
-                next: "Leave out one of the two.".to_owned(),
-            });
-        }
-        Ok(Self {
-            set,
-            unset,
-            clear: args.clear,
-        })
+/// What a change would do to a runner.
+fn would(change: &EnvChange, runner: &Entry) -> Change {
+    let mut steps = vec![];
+    if !change.set().is_empty() {
+        let names = change.set().keys().map(EnvName::as_str);
+        steps.push(format!("set {}", named(names)));
     }
-
-    fn is_empty(&self) -> bool {
-        self.set.is_empty() && self.unset.is_empty() && !self.clear
+    let removed = runner.env.keys().filter(|name| change.takes_away(name));
+    let mut removed = removed.map(String::as_str).peekable();
+    if removed.peek().is_some() {
+        steps.push(format!("take away {}", named(removed)));
     }
-
-    fn removes(&self, name: &str) -> bool {
-        let is_set = self.set.keys().any(|set| set.as_str() == name);
-        !is_set && (self.clear || self.unset.iter().any(|unset| unset.as_str() == name))
+    if steps.is_empty() {
+        steps.push("leave them as they are".to_owned());
     }
-
-    /// The daemon replaces all variables, so the ones that stay are sent too.
-    fn applied_to(&self, env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
-        let mut env = env.clone();
-        env.retain(|name, _| !self.removes(name));
-        let set = self.set.iter();
-        env.extend(set.map(|(name, value)| (name.to_string(), value.clone())));
-        env
-    }
-
-    /// What it would do to a runner.
-    fn of(&self, runner: &Entry) -> Change {
-        let mut steps = vec![];
-        if !self.set.is_empty() {
-            steps.push(format!(
-                "set {}",
-                named(self.set.keys().map(EnvName::as_str))
-            ));
-        }
-        let removed = runner.env.keys().filter(|name| self.removes(name));
-        let mut removed = removed.map(String::as_str).peekable();
-        if removed.peek().is_some() {
-            steps.push(format!("take away {}", named(removed)));
-        }
-        if steps.is_empty() {
-            steps.push("leave them as they are".to_owned());
-        }
-        Change {
-            what: setting(&runner.name),
-            steps,
-        }
+    Change {
+        what: setting(&runner.name),
+        steps,
     }
 }
