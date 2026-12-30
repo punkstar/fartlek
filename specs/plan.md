@@ -872,7 +872,7 @@ Built against simulation mode. Can start once F-013 has merged.
 - **Rules:** TUI-32, TUI-33. **Depends on:** F-061, F-017.
 - **Done when:** following, searching and wrapping work, and a test feeds 100,000 lines
   quickly without the view falling behind or memory growing without bound.
-- **PR:** #106
+- **PR:** #106, #107
 
 ### F-064 Actions
 - **Rules:** TUI-50 to TUI-52. **Depends on:** F-061, F-019.

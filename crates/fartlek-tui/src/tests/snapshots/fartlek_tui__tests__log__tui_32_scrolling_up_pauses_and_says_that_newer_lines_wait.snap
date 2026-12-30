@@ -27,14 +27,14 @@ expression: both(paused)
 │ line 98                                                                        │
 │────────────────────────────────────────────────────────────────────────────────│
 │ paused · ↓ 12 newer lines                                                      │
-│ f follow · w wrap · j down · k up · Tab next tab · ? help · q quit             │
+│ / search · n next · f follow · w wrap · Tab next tab · ? help · q quit         │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹web›  green ‹  ● idle›  bold+reversed ‹ 3 Logs ›
 22  dim ‹─…›
 23  bold ‹↓ 12 newer lines›
-24  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹/›  dim ‹ · ›  bold ‹n›  dim ‹ · ›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -77,10 +77,10 @@ expression: both(paused)
 │ line 97                                                                                                                │
 │ line 98                                                                                                                │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ paused · ↓ 12 newer lines                           f follow · w wrap · j down · k up · Tab next tab · ? help · q quit │
+│ paused · ↓ 12 newer lines                       / search · n next · f follow · w wrap · Tab next tab · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹web›  green ‹  ● idle›  bold+reversed ‹ 3 Logs ›
 39  dim ‹─…›
-40  bold ‹↓ 12 newer lines›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹↓ 12 newer lines›  bold ‹/›  dim ‹ · ›  bold ‹n›  dim ‹ · ›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
