@@ -63,7 +63,8 @@ no restart, and an hour says nothing about time.
 | `user/<uid>` | `Bootstrap failed: 5: Input/output error` |
 | `gui/<uid>` | `Bootstrap failed: 125: Domain does not support specified action` |
 
-Which services start at boot is *unknown*.
+Which services start at boot was not seen here. In [C-1](../../evidence/C-1.md) a runner's service in the
+`system` domain did.
 
 **5. What the process gets.** *Observed, the same under each arrangement unless said.*
 - The user's id, group and groups. Session type `System`, directory `/`, umask `0022`.
@@ -79,7 +80,8 @@ from `daemon` to `interactive`. `SessionCreate` gave the service a session of it
 is no default keychain. Without it the default is the system's keychain, which a job cannot write
 to. Every check under 9 to 12 that gave an answer gave the same one with and without the two.
 
-**7. Does a service that was loaded by hand survive a restart?** *Unknown.*
+**7. Does a service that was loaded by hand survive a restart?** *Unknown here.* In
+[C-1](../../evidence/C-1.md) a runner that Fartlek had set up was running again after one, and its user was not signed in.
 
 **8. Dying and stopping.** *Observed.*
 - A service with `KeepAlive` that ends at once was started 9 times in 90 seconds, every 10
@@ -98,11 +100,16 @@ to. Every check under 9 to 12 that gave an answer gave the same one with and wit
 
 All as the hidden user, once as a plain service and once with `ProcessType` and `SessionCreate`.
 
-**9. `xcodebuild`.** *Unknown whether it builds.* `xcodebuild -version` and `xcrun --find clang` work,
+**9. `xcodebuild`.** *Unknown here whether it builds.* It does for an existing user, see below. `xcodebuild -version` and `xcrun --find clang` work,
 and it read the package. The test never started: the package had no scheme `Spike`.
 
 **10. The simulator.** *Unknown.* `simctl` lists the runtimes. The script asked for an iPhone 6s Plus,
 which iOS 27.2 does not support.
+
+**9 and 10, later the same day.** *Observed in checkpoint [C-1](../../evidence/C-1.md).* A real job, in a
+runner that Fartlek had started as a service in the system domain, built an app with `xcodebuild`,
+booted a simulator and passed a UI test in it. It ran as an ordinary user that the Mac already had, and
+whether that user was signed in at the time was not written down. A hidden user is still not tried.
 
 **11. A keychain and signing.** *Observed.* Creating a keychain, unlocking it, importing an identity,
 letting `codesign` use it, signing with it and deleting it all ended with 0. The certificate was
@@ -128,7 +135,7 @@ directory with `--version`, and that did not end within the 10 minutes `jobs` al
 
 | Open | Where |
 |---|---|
-| Whether a runner's service starts after a restart (4, 7) | C-1 |
 | The login window and hidden users (3) | F-030b, or a second run |
-| `xcodebuild` and the simulator (9, 10), a Homebrew tool (12) | A second run, or C-1 with a real job |
+| `xcodebuild` and the simulator (9, 10) for a hidden user | F-030b. For an existing user C-1 answered it |
+| A Homebrew tool (12) | C-1, from the output of its first job |
 | `sysadminctl -roleAccount` (1) | Not needed: `dscl` works |

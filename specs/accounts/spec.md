@@ -168,8 +168,9 @@ plainly and points to GitHub's own advice on self-hosted runners and public repo
   to 499 and a primary group of their own, but the Mac was not restarted
   ([findings](../spikes/S-1/findings.md)). F-030b.
 - Whether such a user's home can live on an external volume without trouble.
-- Whether the iOS simulator works for such a user. S-1 found that a job can make a
-  keychain and sign with it, and that there is no login keychain. Checkpoint C-1.
+- Whether the iOS simulator works for such a user. It does for an existing one: in C-1 a
+  UI test passed in it, from a runner's service. S-1 found that a hidden user's job can
+  make a keychain and sign with it, and that there is no login keychain. F-030b.
 - Whether a home on macOS can be read by other users through the group `staff`. ACC-43
   looks for homes that every user can read, and would miss that.
 - Whether a user id can be kept from ever being given out again, so that what an account
