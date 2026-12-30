@@ -18,6 +18,8 @@ decision by merging the pull request that adds it.
 | D-010 | State in SQLite, configuration in TOML | Accepted 2026-12-29 |
 | D-011 | Simulation mode is a first-class part of the product | Accepted 2026-12-29 |
 | D-012 | The MVP is built as one stack, simulation first | Accepted 2026-12-29 |
+| D-013 | Only the client removes a registration | Proposed 2026-12-30 |
+| D-014 | The daemon runs an installed copy of the program | Proposed 2026-12-30 |
 
 "Accepted" decisions were made by Nick in conversation. "Proposed" decisions are the
 planner's and become accepted when the pull request that adds them merges. D-006 to D-011

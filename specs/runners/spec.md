@@ -28,7 +28,9 @@ Facts about GitHub's runner that this spec leans on are in [upstream.md](upstrea
   created. Changing one means removing the runner and adding it again, and
   `fartlek apply` says so before it does it.
 - **RUN-3** `labels`, `env` and `run` can change at any time. A change to `env` takes
-  effect the next time the runner starts.
+  effect the next time the runner starts. That is the next time Fartlek starts it: after
+  a stop, on a restart, or when the reconciler makes its service again. A runner that
+  dies and is started again by the service manager keeps what it had.
 - **RUN-4** A label contains no comma and no whitespace. An `env` name is letters, digits
   and `_`, and does not start with `ACTIONS_`, `GITHUB_` or `RUNNER_`, which belong to
   GitHub's runner.
@@ -183,6 +185,9 @@ why.
   never deleted by the daemon. There may be somebody's work in it. Each time the daemon
   starts, it reports such a directory once in its log if the directory's name could be
   a runner's. `fartlek doctor` lists every one.
+- **RUN-49** `fartlek repair` also takes a runner that has not failed when its directory
+  was given to a different user id than its account's user has now (ACC-45). Nothing
+  else brings such a runner back. A busy one is refused unless `--now` is given.
 - **RUN-48** `fartlek add` refuses a name whose directory is already there and belongs to
   no runner. It says where the directory is, and to move or delete it first. Otherwise
   the new runner would take the directory over, and removing that runner would delete

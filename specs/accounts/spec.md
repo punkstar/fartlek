@@ -50,16 +50,22 @@ desktop of the person who owns the machine.
   at all, `fartlek setup` offers to create one named `ci`.
 - **ACC-21** The operating-system user is named `_fartlek-<name>`. If a user of that name
   already exists and Fartlek did not create it, creation fails; Fartlek never adopts a
-  user by accident.
+  user by accident. Fartlek knows a user it created by a mark it gave that user, not by
+  the name.
 - **ACC-22** The user has no administrator rights, is in no group beyond its own primary
   group, and cannot use `sudo`.
 - **ACC-23** Its home directory is under the storage root
   ([storage/spec.md](../storage/spec.md), STO-3), so everything its jobs cache lands on
   the storage volume. Only the account can read its home.
 - **ACC-24** `fartlek account rm <name>` deletes a managed account: the operating-system
-  user and its home. It asks first, and shows how much data will go.
+  user and its home. It asks first, and shows how much data will go. Whatever still runs
+  under the account's user id is ended first, by a program running under that id and
+  never by root: a job can leave something running (RUN-31). The home is deleted before
+  the user, so that the id is never free while files in the home still belong to it.
 - **ACC-25** Creating or deleting an account that is half-created or half-deleted finishes
-  the job. Running the command again is always safe.
+  the job. Running the command again is always safe. Nothing is undone when a step
+  fails: the record says how far it came, `create` finishes it, and `rm` deletes what
+  there is.
 
 ## Existing accounts
 
@@ -75,10 +81,15 @@ An existing account is the way to give jobs a desktop session
 ## Environment
 
 - **ACC-30** Runners start with the account's `path` if it has one, and the default
-  otherwise ([runners/spec.md](../runners/spec.md), RUN-34).
+  otherwise ([runners/spec.md](../runners/spec.md), RUN-34). A `path` is whole directory
+  paths with `:` between them. A runner's own `PATH` in its `env` wins over its
+  account's. A changed `path` applies the next time Fartlek starts a runner, as a
+  changed `env` does (RUN-3).
 - **ACC-31** Fartlek does not read the account's shell profile to build a runner's
   environment. What a runner starts with is exactly what the specs say, so it is the same
-  on every start.
+  on every start. That holds for what Fartlek passes on. GitHub's runner also reads a
+  file named `.env` in its own directory at every start, and a job can write there, so a
+  job can add to the environment of later jobs of its own runner.
 
 ## What isolation means, and what it does not
 
@@ -115,6 +126,10 @@ cannot do that to a runner under another account.
 A job can leave programs running after it has ended, and after its runner has stopped
 (RUN-31). They go on running as the account.
 
+Files that a job wrote outside its account's home, in a shared temporary directory for
+example, stay when the account is deleted. They belong to whoever is given its user id
+next.
+
 A separate account is a separation of files and rights. It is not a sandbox or a virtual
 machine. Jobs share the machine's network, processor and memory, can see which processes
 are running, and can read anything the machine leaves world-readable. Fartlek does not
@@ -136,3 +151,7 @@ All by spike S-1:
 - Whether such a user's home can live on an external volume without trouble.
 - What such a user lacks that jobs commonly need: a keychain for code signing, a
   per-user launchd domain for the iOS simulator, a login shell environment.
+- Whether a home on macOS can be read by other users through the group `staff`. ACC-43
+  looks for homes that every user can read, and would miss that.
+- Whether a user id can be kept from ever being given out again, so that what an account
+  left outside its home never passes to another user.

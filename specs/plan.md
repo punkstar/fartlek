@@ -117,26 +117,28 @@ The stack is built in this order. Planning items are part of it.
 35. F-030a Managed accounts
 36. F-031 A runner's environment
 37. F-032a Account findings in doctor
-38. F-040 The storage root
-39. F-041a Availability
-40. F-042a Storage checks
-41. F-043a Homes on storage
-42. F-050 Organisations
-43. F-051 Pools and parallel work
-44. F-052 Labels
-45. F-053 The file: reading and planning
-46. F-054 The file: applying and exporting
-47. F-055 Doctor
-48. F-056 Setup
-49. F-057 CLI delights
-50. F-060 The shell of the TUI
-51. F-061 Dashboard
-52. F-062 Runner view: overview and jobs
-53. F-063 Runner view: logs
-54. F-064 Actions
-55. F-065 Adding a runner
-56. F-066 Doctor and the palette
-57. F-067 Demos and the README
+38. P-11 Clarifications from M2
+39. F-027 What M2 found, fixed
+40. F-040 The storage root
+41. F-041a Availability
+42. F-042a Storage checks
+43. F-043a Homes on storage
+44. F-050 Organisations
+45. F-051 Pools and parallel work
+46. F-052 Labels, environment and paths
+47. F-053 The file: reading and planning
+48. F-054 The file: applying and exporting
+49. F-055 Doctor
+50. F-056 Setup
+51. F-057 CLI delights
+52. F-060 The shell of the TUI
+53. F-061 Dashboard
+54. F-062 Runner view: overview and jobs
+55. F-063 Runner view: logs
+56. F-064 Actions
+57. F-065 Adding a runner
+58. F-066 Doctor and the palette
+59. F-067 Demos and the README
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
 F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
@@ -153,7 +155,9 @@ Building the stack showed three things the macOS track has to do that no item ow
   seconds, and have it return only labels of runners; take `ignore` off
   `macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store`; find out
   whether the shim can tell that no job is running when no end line was printed
-  (RUN-81).
+  (RUN-81); make a changed `env` or `path` reach a runner that the machine starts after
+  a restart, because launchd keeps a service's description on disk as it was when the
+  service was made.
 
 ## Milestones
 
@@ -654,6 +658,28 @@ On the Mac mini, with an existing account and the default storage root:
 
 ## M3 Storage
 
+### P-11 Clarifications from M2
+- **Goal:** What building M2 showed the specs left open, written down.
+- **Depends on:** F-032a.
+- **Done when:** each reading an implementer took in F-026, F-030a, F-031 and F-032a is a
+  clearer sentence or a rule; the decisions' table lists D-013 and D-014; the two
+  commands the CLI lacked for RUN-3 and ACC-30 are in its table.
+- **Result:** RUN-49 is new, for F-027. Sentences added to ACC-21, ACC-24, ACC-25,
+  ACC-30, ACC-31, RUN-3 and DMN-14. `fartlek env` and `fartlek account path` are in the
+  CLI's table, for F-052.
+
+### F-027 What M2 found, fixed
+- **Goal:** The fix a finding names works, and an uninstall cannot be overtaken.
+- **Rules:** RUN-49, DMN-14.
+- **Depends on:** P-11. **Verify:** anywhere.
+- **Done when:** `fartlek repair` takes a runner that has not failed when ACC-45 reports
+  it, and refuses every other runner that has not failed, as before; the finding names a
+  command that then works; `daemon uninstall` looks for runners' services again after
+  the daemon has stopped and before the copy is deleted, proven by an operation that
+  makes a service in between; every sentence P-11 added to ACC-21, ACC-24, ACC-25,
+  ACC-30, ACC-31 and RUN-3 has a test, and where the code does something else the pull
+  request says so and changes nothing.
+
 ### F-040 The storage root
 - **Rules:** STO-1 to STO-4, STO-10 to STO-14.
 - **Depends on:** F-013. **Verify:** anywhere, with the fake platform's volumes.
@@ -708,12 +734,17 @@ On the Mac mini, with an existing account and the default storage root:
   works wherever a runner's does; a failure in one does not stop the others; `fartlek rm
   --all` removes every runner, which the removal steps of CLI-55 need.
 
-### F-052 Labels
-- **Rules:** RUN-3 for labels; the labels call in [github/spec.md](github/spec.md).
-- **Depends on:** F-015. **Verify:** anywhere.
+### F-052 Labels, environment and paths
+- **Rules:** RUN-3 for labels; the labels call in [github/spec.md](github/spec.md); the
+  commands `fartlek env` and `fartlek account path`, and `--path` for `account create`
+  and `adopt`, in [cli/spec.md](cli/spec.md).
+- **Depends on:** F-015, F-031. **Verify:** anywhere.
 - **Done when:** `fartlek label` changes a runner's labels on GitHub and in the store
   without registering it again; the runner's mark (RUN-26) is still among its labels on
-  GitHub after every change.
+  GitHub after every change; `fartlek env` shows, sets, unsets and clears a runner's
+  variables, refuses the names RUN-4 refuses, and says when a change applies;
+  `fartlek account path` shows, sets and resets an account's `PATH`. F-031 built both
+  in the API; this adds the commands.
 
 ### F-053 The file: reading and planning
 - **Rules:** CFG-1 to CFG-7, CFG-10, CFG-20 to CFG-25.
