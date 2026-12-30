@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/removing.rs
+expression: "daemon.command(&rm).typed(\"n\\n\").run()"
+---
+$ fartlek rm web
+exit code 7
+--- standard output: nothing
+--- standard error
+This will remove the runner `web`:
+  - remove its registration with pretend-person/app from GitHub
+  - delete its service, its log, and its directory with all that its jobs left there
+Go ahead? [y/N] error: Could not remove the runner `web`, because the answer was not yes.
+  Nothing was changed. Run the command again if you change your mind.

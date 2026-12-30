@@ -57,7 +57,7 @@ pub async fn run(
 ) -> Result<(), Failure> {
     // First, so that Ctrl-C never leaves someone not knowing that an operation started.
     let interrupt = Interrupt::listen()?;
-    let id = started(what, start).await?;
+    let id = started(what.to_owned(), start).await?;
     if wait.no_wait {
         return output.answer(result, &Started { operation: id }, &id.to_string());
     }
@@ -68,79 +68,148 @@ pub async fn run(
 /// the first one is followed, so nothing waits for another. One that fails does not stop the
 /// others.
 ///
-/// `starts` has what each is, to complete "Could not …", and the call that starts it. `verb` is
-/// what is done to a runner.
+/// `starts` has what starts each and gives its number, such as [`started`]. `verb` is what is done
+/// to a runner.
 pub async fn run_each<S>(
     output: &Output,
     client: &Client,
     wait: &WaitArgs,
     result: &ResultArgs,
     verb: &str,
-    starts: impl Iterator<Item = (String, S)>,
+    starts: impl Iterator<Item = S>,
 ) -> Result<(), Failure>
 where
-    S: Future<Output = Result<u64, Status>>,
+    S: Future<Output = Result<u64, Failure>>,
 {
-    let mut interrupt = Interrupt::listen()?;
-    let mut ids = vec![];
-    let mut failures = vec![];
-    for (what, start) in starts {
-        match started(&what, start).await {
-            Ok(id) => ids.push(id),
-            Err(failure) => failures.push(failure),
-        }
-    }
-    let count = ids.len() + failures.len();
-    if wait.no_wait {
-        let operations = ids.iter().map(|id| Started { operation: *id }).collect();
-        let lines: Vec<_> = ids.iter().map(u64::to_string).collect();
-        if !ids.is_empty() || result.is_json() {
-            output.answer(result, &Several { operations }, &lines.join("\n"))?;
-        }
-    } else {
-        let mut operations = vec![];
-        for id in ids {
-            let ended = follow_until(output, client, id, &mut interrupt).await?;
-            operations.push(Ended::from(&ended));
-            if ended.state() != OperationState::Succeeded {
-                failures.push(daemon::failure_from(ended.error.unwrap_or_default()));
+    let batch = Batch::start(verb, starts).await?;
+    batch.see_through(output, client, wait, result, None).await
+}
+
+/// Operations that were started together.
+pub struct Batch<'a> {
+    verb: &'a str,
+    ids: Vec<u64>,
+    failures: Vec<Failure>,
+    interrupt: Interrupt,
+}
+
+/// A registration that a removal leaves on GitHub (RUN-63).
+#[derive(Serialize)]
+pub struct LeftOnGithub {
+    pub runner: String,
+    pub target: String,
+    /// Where it can be removed.
+    pub url: String,
+}
+
+impl<'a> Batch<'a> {
+    /// The first half of [`run_each`].
+    pub async fn start<S>(verb: &'a str, starts: impl Iterator<Item = S>) -> Result<Self, Failure>
+    where
+        S: Future<Output = Result<u64, Failure>>,
+    {
+        let mut interrupt = Interrupt::listen()?;
+        let (mut ids, mut failures) = (vec![], vec![]);
+        for start in starts {
+            let started = tokio::select! {
+                biased;
+                _ = interrupt.0.recv() => return Err(stopped_starting(verb)),
+                started = start => started,
+            };
+            match started {
+                Ok(id) => ids.push(id),
+                Err(failure) => failures.push(failure),
             }
         }
-        let succeeded = |ended: &Ended| ended.error.is_none();
-        if operations.iter().any(succeeded) || result.is_json() {
-            output.result(result, &Several { operations })?;
-        }
+        Ok(Self {
+            verb,
+            ids,
+            failures,
+            interrupt,
+        })
     }
 
-    let failed = failures.len();
-    match failures.pop() {
-        None => Ok(()),
-        Some(only) if count == 1 => Err(only),
-        Some(last) => {
-            for failure in failures.iter().chain([&last]) {
-                output.fail(failure);
+    pub fn has_started(&self) -> bool {
+        !self.ids.is_empty()
+    }
+
+    /// The second half. `left_on_github` is only for a command that can leave something there.
+    pub async fn see_through(
+        self,
+        output: &Output,
+        client: &Client,
+        wait: &WaitArgs,
+        result: &ResultArgs,
+        left_on_github: Option<Vec<LeftOnGithub>>,
+    ) -> Result<(), Failure> {
+        let Self {
+            verb,
+            ids,
+            mut failures,
+            mut interrupt,
+        } = self;
+        let count = ids.len() + failures.len();
+        if wait.no_wait {
+            let operations = ids.iter().map(|id| Started { operation: *id }).collect();
+            let lines: Vec<_> = ids.iter().map(u64::to_string).collect();
+            if !ids.is_empty() || result.is_json() {
+                let report = Several {
+                    operations,
+                    left_on_github,
+                };
+                output.answer(result, &report, &lines.join("\n"))?;
             }
-            Err(Failure {
-                exit: match failed < count {
-                    true => Exit::SomeFailed,
-                    false => Exit::CommandFailed,
-                },
-                what: format!("{verb} {failed} of {count} runners"),
-                why: "of what is said above".to_owned(),
-                next: "Run `fartlek status <name>` to see how a runner is now.".to_owned(),
-            })
+        } else {
+            let mut operations = vec![];
+            for id in ids {
+                let ended = follow_until(output, client, id, &mut interrupt).await?;
+                operations.push(Ended::from(&ended));
+                if ended.state() != OperationState::Succeeded {
+                    failures.push(daemon::failure_from(ended.error.unwrap_or_default()));
+                }
+            }
+            let succeeded = |ended: &Ended| ended.error.is_none();
+            if operations.iter().any(succeeded) || result.is_json() {
+                output.result(
+                    result,
+                    &Several {
+                        operations,
+                        left_on_github,
+                    },
+                )?;
+            }
+        }
+
+        let failed = failures.len();
+        match failures.pop() {
+            None => Ok(()),
+            Some(only) if count == 1 => Err(only),
+            Some(last) => {
+                for failure in failures.iter().chain([&last]) {
+                    output.fail(failure);
+                }
+                Err(Failure {
+                    exit: match failed < count {
+                        true => Exit::SomeFailed,
+                        false => Exit::CommandFailed,
+                    },
+                    what: format!("{verb} {failed} of {count} runners"),
+                    why: "of what is said above".to_owned(),
+                    next: "Run `fartlek status <name>` to see how a runner is now.".to_owned(),
+                })
+            }
         }
     }
 }
 
-/// Waits until an operation has started, and returns its number.
-async fn started(
-    what: &str,
+/// Makes the call that starts an operation, and returns its number. `what` completes "Could not …".
+pub async fn started(
+    what: String,
     start: impl Future<Output = Result<u64, Status>>,
 ) -> Result<u64, Failure> {
     let started = tokio::time::timeout(PATIENCE, start).await;
-    let started = started.map_err(|_| daemon::no_answer(what, PATIENCE))?;
-    started.map_err(|status| daemon::failure(what, &status))
+    let started = started.map_err(|_| daemon::no_answer(&what, PATIENCE))?;
+    started.map_err(|status| daemon::failure(&what, &status))
 }
 
 /// Follows an operation to its end and prints its result.
@@ -224,6 +293,16 @@ async fn follow(output: &Output, client: &Client, id: u64) -> Result<Operation, 
     }
 }
 
+fn stopped_starting(verb: &str) -> Failure {
+    Failure {
+        exit: Exit::Interrupted,
+        what: format!("{verb} what you named"),
+        why: "you interrupted it".to_owned(),
+        next: "What had started by then goes on. Run `fartlek ls` to see how the runners are."
+            .to_owned(),
+    }
+}
+
 fn stopped_following(id: u64) -> Failure {
     Failure {
         exit: Exit::Interrupted,
@@ -245,6 +324,8 @@ struct Started {
 #[derive(Serialize)]
 struct Several<T> {
     operations: Vec<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    left_on_github: Option<Vec<LeftOnGithub>>,
 }
 
 /// An operation that has ended.

@@ -96,6 +96,18 @@ pub fn named<'a>(all: &'a [Entry], name: &str) -> Result<&'a Entry, Failure> {
         })
 }
 
+/// The names that were given, each once. All of them have to exist before anything happens to one.
+pub fn all_named(all: &[Entry], names: &[String]) -> Result<Vec<String>, Failure> {
+    let mut known = vec![];
+    for name in names {
+        let name = &named(all, name)?.name;
+        if !known.contains(name) {
+            known.push(name.clone());
+        }
+    }
+    Ok(known)
+}
+
 /// Says which of these runners are not running although they were started, and why (RUN-6).
 pub async fn warn_of_blocked(
     output: &Output,
@@ -119,7 +131,7 @@ pub fn warn_if_crowded(output: &Output, client: &Client, runners: &[Entry]) {
 }
 
 impl Entry {
-    fn new(runner: Runner, now: SystemTime) -> Self {
+    pub fn new(runner: Runner, now: SystemTime) -> Self {
         let identity = runner.identity.unwrap_or_default();
         let settings = runner.settings.unwrap_or_default();
         let status = runner.status.unwrap_or_default();

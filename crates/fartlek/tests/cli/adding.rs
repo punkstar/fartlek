@@ -20,7 +20,7 @@ use crate::harness::SimulatedDaemon;
 /// What GitHub's runner asks when it registers.
 const REGISTER: &str = "POST /actions/runner-registration";
 
-fn app() -> Repository {
+pub fn app() -> Repository {
     Repository::parse("pretend-person/app").expect("a repository")
 }
 
@@ -103,7 +103,7 @@ pub fn error(status: &Status) -> Error {
 }
 
 /// Looks for a text in every file under a directory.
-fn not_in_files(dir: &Path, text: &str) {
+pub fn not_in_files(dir: &Path, text: &str) {
     for entry in fs::read_dir(dir).expect("a directory") {
         let path = entry.expect("a file").path();
         if path.is_dir() {

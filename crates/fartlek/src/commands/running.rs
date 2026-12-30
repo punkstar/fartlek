@@ -96,10 +96,10 @@ pub async fn start(
     args: &StartArgs,
 ) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
-    let names = known(&runners::list(&client).await?, &args.names)?;
+    let names = runners::all_named(&runners::list(&client).await?, &args.names)?;
     let starts = names.iter().map(|name| {
         let start = start_one(client.channel.clone(), name.clone());
-        (format!("start the runner `{name}`"), start)
+        operation::started(format!("start the runner `{name}`"), start)
     });
     let ended =
         operation::run_each(output, &client, &args.wait, &args.result, "start", starts).await;
@@ -109,7 +109,7 @@ pub async fn start(
 
 pub async fn stop(output: &Output, socket: Option<&Path>, args: &StopArgs) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
-    let names = known(&runners::list(&client).await?, &args.names)?;
+    let names = runners::all_named(&runners::list(&client).await?, &args.names)?;
     let stops = names.iter().map(|name| {
         let request = StopRunnerRequest {
             name: name.clone(),
@@ -117,7 +117,7 @@ pub async fn stop(output: &Output, socket: Option<&Path>, args: &StopArgs) -> Re
             timeout: args.when.timeout(),
         };
         let stop = stop_one(client.channel.clone(), request);
-        (format!("stop the runner `{name}`"), stop)
+        operation::started(format!("stop the runner `{name}`"), stop)
     });
     operation::run_each(output, &client, &args.wait, &args.result, "stop", stops).await
 }
@@ -128,7 +128,7 @@ pub async fn restart(
     args: &RestartArgs,
 ) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
-    let names = known(&runners::list(&client).await?, &args.names)?;
+    let names = runners::all_named(&runners::list(&client).await?, &args.names)?;
     let restarts = names.iter().map(|name| {
         let request = RestartRunnerRequest {
             name: name.clone(),
@@ -136,7 +136,7 @@ pub async fn restart(
             timeout: args.when.timeout(),
         };
         let restart = restart_one(client.channel.clone(), request);
-        (format!("restart the runner `{name}`"), restart)
+        operation::started(format!("restart the runner `{name}`"), restart)
     });
     let (wait, result) = (&args.wait, &args.result);
     let ended = operation::run_each(output, &client, wait, result, "restart", restarts).await;
@@ -161,16 +161,4 @@ async fn restart_one(channel: Channel, request: RestartRunnerRequest) -> Result<
     let mut daemon = RunnersServiceClient::new(channel);
     let answer = daemon.restart_runner(request).await?;
     Ok(answer.into_inner().operation_id)
-}
-
-/// The names that were given, each once. All of them have to exist before anything happens to one.
-fn known(all: &[runners::Entry], names: &[String]) -> Result<Vec<String>, Failure> {
-    let mut known = vec![];
-    for name in names {
-        let name = &runners::named(all, name)?.name;
-        if !known.contains(name) {
-            known.push(name.clone());
-        }
-    }
-    Ok(known)
 }

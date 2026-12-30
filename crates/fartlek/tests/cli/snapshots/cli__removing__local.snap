@@ -1,0 +1,20 @@
+---
+source: crates/fartlek/tests/cli/removing.rs
+expression: "daemon.run(&[\"rm\", \"web\", \"--local\", \"--yes\"])"
+---
+$ fartlek rm web --local --yes
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+2          succeeded  remove the runner web
+--- standard error
+warning: `web` may stay registered with pretend-person/app on GitHub. To remove it there too, open https://github.com/pretend-person/app/settings/actions/runners.
+Operation 2: remove the runner web
+  … Stop it
+  ✓ Stop it
+  … Leave GitHub's registration with pretend-person/app
+  ✓ Leave GitHub's registration with pretend-person/app
+  … Delete its files and its log
+  ✓ Delete its files and its log
+  … Forget it
+  ✓ Forget it
