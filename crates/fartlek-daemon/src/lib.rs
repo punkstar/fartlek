@@ -31,16 +31,20 @@ mod log;
 mod operations;
 pub mod packages;
 mod pretend;
+mod pretend_run;
 mod pretend_runner;
 mod problem;
 mod programs;
 mod runners;
+mod shim;
 mod simulation;
 mod socket;
 
 pub use access::Caller;
 pub use error::Error;
 pub use log::LogFormat;
+pub use pretend_run::run as run_pretend_runner;
+pub use shim::{NotStarted, run as run_shim};
 
 use access::Gate;
 use accounts::{Accounts, Adoption};

@@ -2,12 +2,16 @@
 //! install it. They do what `specs/runners/upstream.md` says the real ones do, as far as the
 //! daemon can tell.
 //!
+//! These run inside the daemon. The one that the shim starts is a process of its own, and is in
+//! `pretend_run.rs`.
+//!
 //! Each writes only into the directory it is run in, which the pretend machine has made sure
 //! that its user may enter.
 
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, Permissions};
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use fartlek_core::{Host, Repository};
@@ -15,14 +19,20 @@ use fartlek_github::fake::{FakeGitHub, NotRegistered};
 use fartlek_platform::fake::FakePlatform;
 use fartlek_platform::{Command, Environment, Output};
 
-use crate::programs::{CONFIGURE, DELETE_ALL, FIND, LOCAL_REGISTRATION, TAR, TEST, TOUCH};
+use crate::pretend_run::script;
+use crate::programs::{CONFIGURE, DELETE_ALL, FIND, LOCAL_REGISTRATION, RUN, TAR, TEST, TOUCH};
 
 /// The files of the pretend package.
-const PACKED: [&str; 3] = [CONFIGURE, "run.sh", "bin/Runner.Listener"];
+const PACKED: [&str; 3] = [CONFIGURE, RUN, "bin/Runner.Listener"];
 
 /// Puts the programs on a machine. The runner that they install registers with this GitHub.
-pub fn install(machine: &FakePlatform, github: &FakeGitHub) {
-    machine.add_program(TAR, |_, command| async move { done(unpack(&command)) });
+/// `program` is this one, which is also what the installed runner is.
+pub fn install(machine: &FakePlatform, github: &FakeGitHub, program: &Path) {
+    let run = script(program);
+    machine.add_program(TAR, move |_, command| {
+        let unpacked = unpack(&command, &run);
+        async { done(unpacked) }
+    });
     machine.add_program(TEST, |_, command| async move {
         match texts(&command.args)[..] {
             ["-f", file] => {
@@ -80,7 +90,7 @@ fn unknown_arguments() -> Output {
 }
 
 /// The pretend package is no archive, so this makes up what is in it.
-fn unpack(command: &Command) -> io::Result<()> {
+fn unpack(command: &Command, run: &str) -> io::Result<()> {
     let ["-xzf", package] = texts(&command.args)[..] else {
         return Err(io::Error::other("not the arguments it knows"));
     };
@@ -90,7 +100,11 @@ fn unpack(command: &Command) -> io::Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        fs::write(path, "This only pretends to be a program.\n")?;
+        fs::write(&path, "This only pretends to be a program.\n")?;
+        if file == RUN {
+            fs::write(&path, run)?;
+            fs::set_permissions(&path, Permissions::from_mode(0o755))?;
+        }
     }
     Ok(())
 }
@@ -217,7 +231,7 @@ mod tests {
         let fake = FakePlatform::new(dir.path()).unwrap();
         fake.add_user("ci");
         let github = FakeGitHub::default();
-        install(&fake, &github);
+        install(&fake, &github, Path::new("/pretend/fartlek"));
         Machine {
             fake,
             github,

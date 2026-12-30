@@ -13,5 +13,6 @@ mod following;
 mod operations;
 mod output;
 mod runners;
+mod shim;
 mod simulation;
 mod version;

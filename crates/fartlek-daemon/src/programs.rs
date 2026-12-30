@@ -18,6 +18,10 @@ pub const DELETE_ALL: [&str; 4] = [".", "-mindepth", "1", "-delete"];
 /// What GitHub's runner is configured with, and the directory it was unpacked into.
 pub const CONFIGURE: &str = "config.sh";
 
+/// What GitHub's runner is started with, from the same directory. It goes on for as long as the
+/// runner does, also while the runner updates itself.
+pub const RUN: &str = "run.sh";
+
 /// The runner's settings and its credentials: its registration on this machine. Its
 /// configuration script writes the credentials first, right after GitHub has registered it.
 pub const LOCAL_REGISTRATION: [&str; 2] = [".credentials", ".runner"];

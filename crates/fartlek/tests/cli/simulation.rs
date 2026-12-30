@@ -176,6 +176,10 @@ mod escape {
                 .and_then(|rest| rest.split_once('>'))
                 .map(|(base, _)| base);
             let path = Path::new(base.unwrap_or("")).join(path);
+            // Its own place, which it asks the system for and gives to the shim's service.
+            if name == "readlink" && path == Path::new(program) {
+                continue;
+            }
             let climbs = path.components().any(|part| part == Component::ParentDir);
             if path.starts_with(dir) && !climbs {
                 continue;
@@ -221,6 +225,11 @@ mod escape {
             r#"unlinkat(3</tmp/a/state>, "store.db", 0) = 0"#,
             r#"openat(AT_FDCWD</root>, "/usr/lib/libc.so.6", O_RDONLY) = 3"#,
             r#"bind(3<socket:[1]>, {sa_family=AF_UNIX, sun_path="/tmp/a/daemon.sock"}, 20) = 0"#,
+            concat!(
+                r#"readlink("/proc/self/exe", ""#,
+                env!("CARGO_BIN_EXE_fartlek"),
+                r#"", 256) = 9"#
+            ),
             r#"newfstatat(AT_FDCWD</root>, "/tmp", {st_mode=S_IFDIR|0777}, 0) = 0"#,
             "+++ exited with 0 +++",
         ] {

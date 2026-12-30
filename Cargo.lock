@@ -507,6 +507,7 @@ dependencies = [
  "fartlek-platform",
  "fartlek-store",
  "http",
+ "prost-types",
  "rustix",
  "serde",
  "serde_json",
