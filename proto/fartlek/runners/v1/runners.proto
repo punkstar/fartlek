@@ -145,6 +145,9 @@ message CreateRunnerResponse {
 
 message StartRunnerRequest {
   string name = 1;
+
+  // Only check whether that would work now. `operation_id` is zero then.
+  bool dry_run = 2;
 }
 
 message StartRunnerResponse {
@@ -161,6 +164,9 @@ message StopRunnerRequest {
   // How long to wait for its job to end, at most 30 days. 6 hours without this. Not together with
   // `now`.
   google.protobuf.Duration timeout = 3;
+
+  // Only check whether that would work now. `operation_id` is zero then.
+  bool dry_run = 4;
 }
 
 message StopRunnerResponse {
@@ -176,6 +182,9 @@ message RestartRunnerRequest {
 
   // As in StopRunnerRequest.
   google.protobuf.Duration timeout = 3;
+
+  // Only check whether that would work now. `operation_id` is zero then.
+  bool dry_run = 4;
 }
 
 message RestartRunnerResponse {

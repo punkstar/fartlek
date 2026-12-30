@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: shown
+---
+$ fartlek auth login --with-token --dry-run
+exit code 0
+--- standard output
+This would save the token of pretend-person in the file [HOME]/.config/fartlek/github-token.
+Nothing was changed.
+--- standard error: nothing

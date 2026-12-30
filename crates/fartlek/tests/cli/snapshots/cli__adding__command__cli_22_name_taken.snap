@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/adding.rs
+expression: daemon.run(&add)
+---
+$ fartlek add pretend-person/app --name mini --stopped --dry-run
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-person/app, because GitHub already has a runner called `mini` for pretend-person/app.
+  Choose another name, or take this one over with `--replace`.

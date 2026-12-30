@@ -22,7 +22,12 @@ const LISTENING: &str = "Listening for Jobs";
 async fn start(daemon: &SimulatedDaemon, name: &str) -> Result<u64, Status> {
     let mut client = RunnersServiceClient::new(daemon.connect().await);
     let name = name.to_owned();
-    let answer = client.start_runner(StartRunnerRequest { name }).await?;
+    let answer = client
+        .start_runner(StartRunnerRequest {
+            name,
+            dry_run: false,
+        })
+        .await?;
     Ok(answer.into_inner().operation_id)
 }
 
@@ -32,6 +37,7 @@ async fn stop(daemon: &SimulatedDaemon, name: &str, now: bool) -> Result<u64, St
         name: name.to_owned(),
         now,
         timeout: None,
+        dry_run: false,
     };
     let answer = client.stop_runner(request).await?;
     Ok(answer.into_inner().operation_id)
@@ -254,7 +260,12 @@ async fn dmn_31_what_cannot_be_started_or_stopped_is_refused() {
         (false, duration(month + 1)),
     ] {
         let name = "web".to_owned();
-        let request = StopRunnerRequest { name, now, timeout };
+        let request = StopRunnerRequest {
+            name,
+            now,
+            timeout,
+            dry_run: false,
+        };
         let refused = client.stop_runner(request).await.unwrap_err();
         assert_eq!(refused.code(), Code::InvalidArgument);
         assert_eq!(error(&refused).field, "timeout");
@@ -343,6 +354,24 @@ mod command {
         daemon.tell("web", job).await;
         wait_until("busy", async || states(&daemon) == ["busy"]).await;
         daemon
+    }
+
+    #[tokio::test]
+    async fn cli_22_start_stop_and_restart_say_what_they_would_do() {
+        let daemon = with_busy().await;
+        let run = |args: &[&str]| daemon.run(&[args, &["--dry-run"]].concat());
+        assert_snapshot!("cli_22_stop", run(&["stop", "web"]));
+        assert_snapshot!("cli_22_restart_now", run(&["restart", "web", "--now"]));
+        assert_snapshot!("cli_22_start", run(&["start", "web"]));
+        assert_eq!(states(&daemon), ["busy"]);
+        // What the daemon would refuse is refused here too, for the same reason.
+        let id = daemon.run(&["stop", "web", "--no-wait"]).stdout;
+        wait_until("draining", async || states(&daemon) == ["draining"]).await;
+        let refused = run(&["restart", "web"]);
+        assert_eq!(refused.code, 1, "{refused}");
+        assert!(refused.stderr.contains(id.trim()), "{refused}");
+        assert_eq!(run(&["restart", "web", "--now"]).code, 0);
+        assert_eq!(states(&daemon), ["draining"]);
     }
 
     const WAITING: &str = "Wait for its job to end";

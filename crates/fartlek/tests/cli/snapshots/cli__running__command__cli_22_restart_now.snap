@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "run(&[\"restart\", \"web\", \"--now\"])"
+---
+$ fartlek restart web --now --dry-run
+exit code 0
+--- standard output
+This would restart the runner `web`:
+  - cancel the job `build`, which it is running
+Nothing was changed.
+--- standard error: nothing

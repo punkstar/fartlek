@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: "dry_run(&[\"auth\", \"logout\"]).run()"
+---
+$ fartlek auth logout --dry-run
+exit code 0
+--- standard output
+There is nothing to do.
+--- standard error: nothing

@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/adding.rs
+expression: replace
+---
+$ fartlek add pretend-person/app --name mini --stopped --dry-run --replace
+exit code 0
+--- standard output
+This would add the runner `mini`:
+  - install GitHub's runner on this machine
+  - register it with pretend-person/app, in place of the runner that GitHub has by this name, which stops working
+Nothing was changed.
+--- standard error: nothing

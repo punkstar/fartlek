@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/adding.rs
+expression: "daemon.run(&[\"add\", APP, \"--dry-run\"])"
+---
+$ fartlek add pretend-person/app --dry-run
+exit code 0
+--- standard output
+This would add the runner `app`:
+  - install GitHub's runner on this machine
+  - register it with pretend-person/app
+  - start it
+Nothing was changed.
+--- standard error: nothing

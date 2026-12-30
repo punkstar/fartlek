@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "run(&[\"stop\", \"web\"])"
+---
+$ fartlek stop web --dry-run
+exit code 0
+--- standard output
+This would stop the runner `web`:
+  - wait for its job `build` to end first
+Nothing was changed.
+--- standard error: nothing

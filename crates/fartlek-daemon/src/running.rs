@@ -28,7 +28,7 @@ use tokio::time::Instant;
 use crate::accounts::{Unusable, usable_user};
 use crate::listening::Listener;
 use crate::logs;
-use crate::operations::{Kinds, Operations, Work};
+use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::problem::Problem;
 use crate::runners::Runners;
 
@@ -118,6 +118,23 @@ impl Services {
         Kinds::from(KINDS.map(kind))
     }
 
+    /// Whether [`change`](Self::change) would start its operation now.
+    pub fn check(
+        &self,
+        operations: &Operations,
+        name: &str,
+        change: Change,
+    ) -> Result<(), Problem> {
+        let runner = self.0.runners.hub().runner(name);
+        let runner = runner.ok_or(Problem::NoSuchRunner)?;
+        let free = operations.claims().check_free(&subject(runner.name()));
+        let makes_room = change.cannot_wait() && self.0.listener.drains().has(runner.name());
+        if let (Err(Taken(holder)), false) = (free, makes_room) {
+            return Err(Problem::Busy(holder));
+        }
+        ready(&runner)
+    }
+
     /// Starts the operation that starts or stops a runner, or both.
     ///
     /// While a runner is drained, that is the operation in progress on it, and nothing else can be
@@ -132,8 +149,7 @@ impl Services {
     ) -> Result<u64, Problem> {
         let runner = self.0.runners.hub().runner(name);
         let runner = runner.ok_or(Problem::NoSuchRunner)?;
-        let cannot_wait = matches!(change, Change::Stop(When::Now) | Change::Restart(When::Now));
-        if cannot_wait {
+        if change.cannot_wait() {
             self.make_room(operations, runner.name()).await;
         }
         let work = Arc::new(self.changing(runner.name().clone(), change));
@@ -142,10 +158,7 @@ impl Services {
         let save = async move |operation| {
             let runner = this.0.runners.hub().runner(runner.name().as_str());
             let runner = runner.ok_or(Problem::NoSuchRunner)?;
-            runner.check_ready().map_err(|why| Problem::NotReady {
-                why,
-                next: runner.way_out().advice,
-            })?;
+            ready(&runner)?;
             Ok(this.0.runners.store().save_operation(&operation).await?)
         };
         operations.start_with(work, None, requested_by, save).await
@@ -509,6 +522,13 @@ impl Services {
     }
 }
 
+fn ready(runner: &Runner) -> Result<(), Problem> {
+    runner.check_ready().map_err(|why| Problem::NotReady {
+        why,
+        next: runner.way_out().advice,
+    })
+}
+
 pub fn subject(name: &RunnerName) -> Subject {
     Subject {
         kind: SubjectKind::Runner,
@@ -596,6 +616,10 @@ impl Change {
             Self::Stop(When::AfterItsJob(_)) => DRAIN_RUNNER,
             Self::Restart(_) => RESTART_RUNNER,
         }
+    }
+
+    fn cannot_wait(self) -> bool {
+        matches!(self, Self::Stop(When::Now) | Self::Restart(When::Now))
     }
 
     fn wait(self) -> Option<Wait> {
