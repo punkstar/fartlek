@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/removing.rs
+expression: "daemon.run(&[\"rm\", \"web\", \"--dry-run\"])"
+---
+$ fartlek rm web --dry-run
+exit code 0
+--- standard output
+This would remove the runner `web`:
+  - leave GitHub alone, which does not list it for pretend-person/app any more
+  - delete its service, its log, and its directory with all that its jobs left there
+Nothing was changed.
+--- standard error: nothing

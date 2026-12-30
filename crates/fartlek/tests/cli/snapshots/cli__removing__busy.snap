@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/removing.rs
+expression: "daemon.run(&[\"rm\", \"api\", \"web\", \"--yes\"])"
+---
+$ fartlek rm api web --yes
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not remove the runner "web", because it is running the job `build / test`.
+  Stop it after this job with `fartlek stop web`, then remove it. To cancel the job and remove it at once, run `fartlek rm web --now`.

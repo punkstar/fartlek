@@ -16,6 +16,7 @@ Commands:
   start        Start runners, now and whenever this machine starts
   stop         Stop runners after their current jobs, or at once
   restart      Stop runners after their current jobs, or at once, and start them again
+  rm           Remove runners from this machine and from GitHub
   logs         Print a runner's log
   jobs         Show the jobs that runners have run
   follow       Follow an operation until it has ended, and show its result
