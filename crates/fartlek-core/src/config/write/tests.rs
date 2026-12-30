@@ -158,3 +158,33 @@ fn cfg_7_cfg_40_what_cannot_be_as_it_is_or_should_not_be_there_is_said() {
     let file = File::read(&text).unwrap();
     assert_eq!((file.runners.len(), file.accounts.len()), (2, 1), "{text}");
 }
+
+#[test]
+fn cfg_7_a_variable_that_looks_like_a_secret_is_warned_of_and_stays() {
+    let env = |name: &str, value: &str| {
+        machine(&format!(
+            "{ACCOUNT}[[runners]]\nname = \"web\"\norg = \"acme\"\nenv.{name} = {value:?}\n"
+        ))
+    };
+    for (name, value) in [
+        ("FASTLANE_PASSWORD", "hunter2"),
+        ("SENTRY_AUTH_TOKEN", "hunter2"),
+        ("Match_Password", "hunter2"),
+        ("client_secret", "hunter2"),
+        ("API_KEY", "hunter2"),
+        ("KEYBOARD", "hunter2"),
+        ("PLAIN", "ghp_not_a_real_token"),
+    ] {
+        let there = env(name, value);
+        let warnings = there.not_for_a_file();
+        let [warning] = &warnings[..] else {
+            panic!("one warning for {name}: {warnings:?}");
+        };
+        assert!(warning.contains(&format!("`{name}`")), "{warning}");
+        assert!(!warning.contains(value), "{warning}");
+        assert!(exported(&there).contains(value));
+    }
+    for name in ["PLAIN", "FASTLANE_USER", "PASS"] {
+        assert!(env(name, "hunter2").not_for_a_file().is_empty(), "{name}");
+    }
+}

@@ -6,7 +6,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
 
 use super::{Condition, KnownAccount, KnownRunner, Machine, User, VERSION};
 use crate::config::AccountState;
-use crate::runner::{PoolName, Run};
+use crate::runner::{EnvName, PoolName, Run};
 use crate::{Target, looks_like_token};
 
 impl Machine {
@@ -72,9 +72,9 @@ impl Machine {
             }
             let env = runner.settings.env.iter();
             // CFG-7.
-            for (variable, _) in env.filter(|(_, value)| looks_like_token(value)) {
+            for (variable, _) in env.filter(|(name, value)| looks_like_secret(name, value)) {
                 warnings.push(format!(
-                    "The variable `{variable}` of the runner `{name}` looks like a token, and it is \
+                    "The variable `{variable}` of the runner `{name}` looks like a secret, and it is \
                      in the file. Keep the file to yourself, or take the variable away with \
                      `fartlek env {name} --unset {variable}`."
                 ));
@@ -107,6 +107,14 @@ impl Machine {
         }
         entries
     }
+}
+
+/// Whether a variable may hold something that is not for everyone to see, by its name or by what it holds.
+/// A false alarm, as for `KEYBOARD`, does little harm.
+fn looks_like_secret(name: &EnvName, value: &str) -> bool {
+    const NAMES: [&str; 4] = ["TOKEN", "SECRET", "PASSWORD", "KEY"];
+    let name = name.as_str().to_ascii_uppercase();
+    looks_like_token(value) || NAMES.iter().any(|secret| name.contains(secret))
 }
 
 /// Whether a `count` gives just these runners: they are alike, and no number is missing.
