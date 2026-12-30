@@ -20,6 +20,7 @@ fartlek-core = { path = "../fartlek-core" }
 fartlek-daemon = { path = "../fartlek-daemon" }
 fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
+miette.workspace = true
 fartlek-tui = { path = "../fartlek-tui" }
 prost-types.workspace = true
 rustix = { workspace = true, features = ["system", "termios"] }

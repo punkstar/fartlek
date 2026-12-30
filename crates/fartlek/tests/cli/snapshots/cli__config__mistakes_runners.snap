@@ -1,0 +1,386 @@
+---
+source: crates/fartlek/tests/cli/config.rs
+expression: story
+---
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+naem = "web"
+---
+  × this runner has no name
+   ╭─[./fartlek.toml:3:1]
+ 3 │ [[runners]]
+   · ───────────
+   ╰────
+  help: Write `name = "<name>"`. GitHub shows it by that name too.
+
+  × this runner has neither a `repo` nor an `org`
+   ╭─[./fartlek.toml:3:1]
+ 3 │ [[runners]]
+   · ───────────
+   ╰────
+  help: Write either `repo = "<owner>/<name>"` or `org = "<name>"`.
+
+  × Fartlek does not know `naem` in a runner
+   ╭─[./fartlek.toml:4:1]
+ 4 │ naem
+   · ────
+   ╰────
+  help: What can be here is `name`, `repo`, `org`, `account`, `group`, `labels`, `env`, `run`,
+        `count`.
+
+error: Could not plan what to change, because there are 3 mistakes in ./fartlek.toml, which are shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+org = "acme"
+---
+  × this runner has both a `repo` and an `org`
+   ╭─[./fartlek.toml:6:1]
+ 6 │ org
+   · ───
+   ╰────
+  help: Write either `repo = "<owner>/<name>"` or `org = "<name>"`.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme"
+
+---
+  × "acme" does not name a repository
+   ╭─[./fartlek.toml:5:8]
+ 5 │ "acme"
+   · ──────
+   ╰────
+  help: Write a repository as `owner/name`.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+org = "acme/web"
+
+---
+  × "acme/web" does not name an organisation
+   ╭─[./fartlek.toml:5:7]
+ 5 │ "acme/web"
+   · ──────────
+   ╰────
+  help: Write an organisation as its name alone, and a repository as `owner/name`.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "Web"
+repo = "acme/web"
+
+---
+  × "Web" cannot be a runner's name
+   ╭─[./fartlek.toml:4:8]
+ 4 │ "Web"
+   · ─────
+   ╰────
+  help: Use 1 to 63 lower-case letters, digits, `.`, `_` and `-`, starting with a letter or a
+        digit.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+count = 0
+---
+  × a count of 0 stands for no runner
+   ╭─[./fartlek.toml:6:9]
+ 6 │ 0
+   · ─
+   ╰────
+  help: Give a count of 1 or more, or leave it out for one runner.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+count = "2"
+---
+  × this cannot be a `count`
+   ╭─[./fartlek.toml:6:9]
+ 6 │ "2"
+   · ───
+   ╰────
+  help: Write a whole number from 1 to 65535.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-"
+repo = "acme/web"
+count = 2
+---
+  × a runner of it would be called `a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-
+  │ a--1`, which is too long
+   ╭─[./fartlek.toml:4:8]
+ 4 │ "a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-"
+   · ────────────────────────────────────────────────────────────────
+   ╰────
+  help: Choose a shorter name.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+[[runners]]
+name = "web"
+repo = "acme/api"
+---
+  × another runner in this file is called `web` already
+   ╭─[./fartlek.toml:7:8]
+ 7 │ "web"
+   · ─────
+   ╰────
+  help: Give each its own name. With a `count` there is a number after it.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+[[runners]]
+name = "web"
+repo = "acme/api"
+count = 2
+---
+  × `web` is the name of a runner and of several with a `count`
+   ╭─[./fartlek.toml:7:8]
+ 7 │ "web"
+   · ─────
+   ╰────
+  help: Give one of them another name. `web-1` is one of the several.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+[accounts.other]
+kind = "managed"
+---
+  × this runner does not say which account it runs as
+   ╭─[./fartlek.toml:3:1]
+ 3 │ [[runners]]
+   · ───────────
+   ╰────
+  help: Write `account = "<name>"`. It can be left out only if the file defines exactly one
+        account.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+account = "CI"
+---
+  × "CI" cannot be an account's name
+   ╭─[./fartlek.toml:6:11]
+ 6 │ "CI"
+   · ────
+   ╰────
+  help: Use 1 to 63 lower-case letters, digits, `.`, `_` and `-`, starting with a letter or a
+        digit.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+account = "cii"
+---
+  × there is no account `cii` in this file or on this machine
+   ╭─[./fartlek.toml:6:11]
+ 6 │ "cii"
+   · ─────
+   ╰────
+  help: Add it with `[accounts.cii]`, or name another. `fartlek account ls` shows the ones of this
+        machine.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+group = "Default"
+---
+  × acme/web is a repository, and only organisations have runner groups
+   ╭─[./fartlek.toml:6:9]
+ 6 │ "Default"
+   · ─────────
+   ╰────
+  help: Leave the group out.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+group = ""
+---
+  × "" cannot be the name of a runner group
+   ╭─[./fartlek.toml:6:9]
+ 6 │ ""
+   · ──
+   ╰────
+  help: Write the group's name as GitHub shows it, or leave it out to use the organisation's
+        default group.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+run = "paused"
+---
+  × "paused" is nothing that a runner can be told
+   ╭─[./fartlek.toml:6:7]
+ 6 │ "paused"
+   · ────────
+   ╰────
+  help: Write `run = "running"` or `run = "stopped"`. Without it, it runs.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+run = false
+---
+  × `run` is `true` or `false`, and not text
+   ╭─[./fartlek.toml:6:7]
+ 6 │ false
+   · ─────
+   ╰────
+  help: Write it between quotation marks, as in `run = "…"`.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+labels = "xcode"
+---
+  × `labels` is text, and not a list
+   ╭─[./fartlek.toml:6:10]
+ 6 │ "xcode"
+   · ───────
+   ╰────
+  help: Write a list of texts, such as `labels = ["xcode", "gpu"]`.
+
+error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========
+version = 1
+accounts.ci.kind = "managed"
+[[runners]]
+name = "web"
+repo = "acme/web"
+labels = [1, "a b", "fartlek-x"]
+---
+  × this label is a number, and not text
+   ╭─[./fartlek.toml:6:11]
+ 6 │ 1
+   · ─
+   ╰────
+  help: Write a list of texts, such as `labels = ["xcode", "gpu"]`.
+
+  × "a b" cannot be a label
+   ╭─[./fartlek.toml:6:14]
+ 6 │ "a b"
+   · ─────
+   ╰────
+  help: Use labels without commas and spaces.
+
+  × labels that start with `fartlek-` are the ones Fartlek knows its own runners by, and "fartlek-
+  │ x" does
+   ╭─[./fartlek.toml:6:21]
+ 6 │ "fartlek-x"
+   · ───────────
+   ╰────
+  help: Give it another label.
+
+error: Could not plan what to change, because there are 3 mistakes in ./fartlek.toml, which are shown above.
+  Nothing was changed. Correct the file, then run the command again.
+
+========

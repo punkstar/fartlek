@@ -6,16 +6,19 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
-use fartlek_api::daemon::v1::{WatchRequest, watch_response::Event};
-use fartlek_api::runners::v1::RunnerState;
+use fartlek_api::daemon::v1::{Reason, WatchRequest, watch_response::Event};
+use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
+use fartlek_api::runners::v1::{RunnerState, StopRunnerRequest};
 use fartlek_api::simulation::v1::GithubFault;
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use fartlek_api::storage::v1::MarkerState;
 use insta::assert_snapshot;
-use rustix::process::Signal;
+use rustix::process::{Pid, Signal, kill_process};
 use serde_json::Value;
 
+use crate::adding::{error, runner};
 use crate::harness::{Shown, SimulatedDaemon};
+use crate::running::wait_until;
 
 const APP: &str = "pretend-person/app";
 
@@ -38,6 +41,45 @@ fn wait_for(daemon: &SimulatedDaemon, name: &str, state: &str) {
         assert!(Instant::now() < given_up, "{}", status(daemon, name));
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Waits until a runner is in this state and the daemon is done with it, so that nothing it still
+/// does for the runner is in the way of what the test does next. Every test here waits for this after
+/// it has unplugged the volume or plugged it in, before it does or expects anything with a runner.
+///
+/// The command that moves the volume has the daemon look at every runner before it returns. But the
+/// daemon also looks by itself when mounts change, and a look leaves out a runner that another look is
+/// busy with (RUN-45). So the runner may still have its old state then, or be on its way to the new
+/// one.
+async fn settled(daemon: &SimulatedDaemon, name: &str, state: RunnerState) {
+    let is_so = async || {
+        let runner = runner(daemon, name).await.expect("a runner");
+        if runner.status.expect("a status").state() != state {
+            return false;
+        }
+        // It says that it is blocked before its service has stopped (STO-24), and in between nothing
+        // may be holding it.
+        let service = daemon.dir().join(format!("services/{name}.json"));
+        (state != RunnerState::Blocked || !service.exists()) && is_left_alone(daemon, name).await
+    };
+    wait_until(state.as_str_name(), is_so).await;
+}
+
+/// Whether nothing is changing a runner, as the daemon says when it is asked what it would do if it
+/// were to stop it.
+async fn is_left_alone(daemon: &SimulatedDaemon, name: &str) -> bool {
+    let request = StopRunnerRequest {
+        name: name.to_owned(),
+        now: false,
+        timeout: None,
+        dry_run: true,
+    };
+    let mut client = RunnersServiceClient::new(daemon.connect().await);
+    let Err(status) = client.stop_runner(request).await else {
+        return true;
+    };
+    assert_eq!(error(&status).reason(), Reason::OperationInProgress);
+    false
 }
 
 fn named(daemon: &SimulatedDaemon, shown: &Shown) -> String {
@@ -79,6 +121,9 @@ async fn sto_22_run_6_run_36_what_a_person_reads_while_the_volume_is_not_there()
     assert_eq!(shown.code, 0, "{shown}");
 
     let away = daemon.run(&["pretend-volume", "away"]);
+    for name in ["busy", "idle"] {
+        settled(&daemon, name, RunnerState::Blocked).await;
+    }
     let mut story = named(&daemon, &away);
     let mut tell = |args: &[&str], code: i32| {
         let shown = daemon.run(args);
@@ -118,8 +163,9 @@ async fn sto_22_run_6_run_36_what_a_person_reads_while_the_volume_is_not_there()
     story += &named(&daemon, &back);
     assert_snapshot!(story);
     // Nobody has to repair anything that was not broken before.
-    wait_for(&daemon, "busy", "idle");
-    wait_for(&daemon, "idle", "idle");
+    for name in ["busy", "idle"] {
+        settled(&daemon, name, RunnerState::Idle).await;
+    }
     assert_eq!(status(&daemon, "failed")["reason"], "registration-lost");
     assert_eq!(daemon.run(&["repair", "failed", "--yes"]).code, 0);
     assert_eq!(daemon.run(&["rm", "idle", "--yes"]).code, 0);
@@ -149,7 +195,7 @@ async fn sto_25_dmn_7_a_daemon_that_starts_before_its_volume_waits_for_it() {
     add(&daemon, "web");
     wait_for(&daemon, "web", "idle");
     daemon.plug("away");
-    assert_eq!(status(&daemon, "web")["state"], "blocked");
+    settled(&daemon, "web", RunnerState::Blocked).await;
     daemon.end(Signal::TERM);
 
     let daemon = SimulatedDaemon::start_in(dir.path());
@@ -165,7 +211,7 @@ async fn sto_25_dmn_7_a_daemon_that_starts_before_its_volume_waits_for_it() {
         assert!(!log.contains(bad), "{log}");
     }
     daemon.plug("back");
-    wait_for(&daemon, "web", "idle");
+    settled(&daemon, "web", RunnerState::Idle).await;
     assert_eq!(status(&daemon, "web")["registrations"], 1);
 }
 
@@ -194,6 +240,9 @@ async fn dmn_50_whoever_watches_sees_the_storage_root_go_and_the_runners_with_it
             panic!("then the runner");
         };
         assert_eq!(runner.status.unwrap().state(), state);
+        if state == RunnerState::Blocked {
+            settled(&daemon, "web", RunnerState::Blocked).await;
+        }
     }
 }
 
@@ -204,6 +253,7 @@ async fn sto_22_an_existing_account_comes_and_goes_and_a_restart_waits_without_t
     add(&daemon, "web");
     wait_for(&daemon, "web", "idle");
     daemon.plug("away");
+    settled(&daemon, "web", RunnerState::Blocked).await;
     for args in [
         &["account", "adopt", "gui", "--user", "desktop"][..],
         &["account", "rm", "gui", "--yes"],
@@ -242,6 +292,9 @@ async fn sto_26_sto_14_a_machine_whose_volume_is_lost_for_good_goes_on_with_anot
     tell(refused, 1);
 
     daemon.plug("away");
+    for name in ["api", "web"] {
+        settled(&daemon, name, RunnerState::Blocked).await;
+    }
     // For good.
     fs::remove_dir_all(dir.path().join("unplugged")).unwrap();
     let other = dir.path().join("Other");
@@ -290,6 +343,7 @@ async fn sto_26_what_goes_wrong_with_leave_data_says_so_with_the_same_option() {
     add(&daemon, "web");
     wait_for(&daemon, "web", "idle");
     daemon.plug("away");
+    settled(&daemon, "web", RunnerState::Blocked).await;
     let list = "GET /repos/{owner}/{repo}/actions/runners";
     daemon.break_github(list, GithubFault::Fail).await;
     let refused = daemon.run(&["rm", "web", "--leave-data", "--yes"]);
@@ -303,4 +357,41 @@ async fn sto_26_what_goes_wrong_with_leave_data_says_so_with_the_same_option() {
         refused.stderr.contains("`fartlek account rm ci`"),
         "{refused}"
     );
+}
+
+/// How the daemon puts a runner in order when its volume goes, held still in the middle: the runner
+/// does not end until this test kills it.
+#[tokio::test]
+async fn dmn_41_run_45_sto_24_a_blocked_runner_is_left_to_the_daemon_until_it_has_stopped() {
+    let daemon = SimulatedDaemon::start_with_account();
+    daemon.set_pace(10_000, 3_600_000).await;
+    add(&daemon, "web");
+    wait_for(&daemon, "web", "idle");
+    let service = fs::read(daemon.dir().join("services/web.json")).unwrap();
+    let service: Value = serde_json::from_slice(&service).unwrap();
+    let process = service["process"].as_i64().expect("a process");
+    let process = Pid::from_raw(process.try_into().unwrap()).unwrap();
+    // It does nothing from now on, and does not end when it is asked to.
+    kill_process(process, Signal::STOP).unwrap();
+
+    // It may or may not wait for the runner, and that is the reason for `settled`.
+    let away = daemon.command(&["pretend-volume", "away"]).start();
+    wait_for(&daemon, "web", "blocked");
+    wait_until("stopping", async || !is_left_alone(&daemon, "web").await).await;
+    let rm = ["rm", "web", "--leave-data", "--yes"];
+    let refused = daemon.run(&rm);
+    assert_eq!(refused.code, 1, "{refused}");
+    let why = "the daemon is putting the same thing in order";
+    assert!(refused.stderr.contains(why), "{refused}");
+    {
+        let mut settled = std::pin::pin!(settled(&daemon, "web", RunnerState::Blocked));
+        let early = tokio::time::timeout(Duration::from_millis(300), &mut settled).await;
+        assert!(early.is_err(), "it has not stopped yet");
+        kill_process(process, Signal::KILL).unwrap();
+        settled.await;
+    }
+    let away = away.finish();
+    assert_eq!(away.code, 0, "{away}");
+    let removed = daemon.run(&rm);
+    assert_eq!(removed.code, 0, "{removed}");
 }

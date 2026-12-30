@@ -829,6 +829,7 @@ On the Mac mini, with an existing account and the default storage root:
   failed on 2026-12-30, of DMN-4 and of a runner that goes on without the daemon, each
   pass 300 times in a row with 8 at once on a loaded machine, and the pull request gives
   the counts before and after.
+- **PR:** #105
 
 ### F-058 A runner that may be busy
 - **Goal:** A job is never cancelled because the daemon missed its start.
@@ -948,6 +949,7 @@ On the Mac mini, with an existing account and the default storage root:
   the 300 ms that completion gives it (CLI-31), no longer depends on how fast the daemon
   answers: it tells an answer from no answer in time, and passes 300 times in a row with
   8 at once on a loaded machine.
+- **PR:** #119
 
 ### P-15 What the chains found
 - Planning only. The readings of F-058, F-059, F-064 and F-065 are written into the
@@ -1023,12 +1025,14 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-051, F-040, F-014. **Verify:** anywhere.
 - **Done when:** every error in CFG-6's form has a snapshot test; each row of the table in
   CFG-22 has a test; planning is pure and lives in `fartlek-core`.
+- **PR:** #109, #113, #114
 
 ### F-054 The file: applying and exporting
 - **Rules:** CFG-30 to CFG-35, CFG-40, CFG-41.
 - **Depends on:** F-053, F-019. **Verify:** anywhere.
 - **Done when:** applying twice changes nothing the second time; an interrupted apply
   finishes when run again; `export` then `plan` shows no changes.
+- **PR:** #115, #117, #134
 
 ### F-055 Doctor
 - **Rules:** CLI-53, CLI-55, RUN-46, RUN-82, ACC-43, STO-30 to STO-35.
