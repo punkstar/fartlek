@@ -18,7 +18,7 @@ pub struct ScriptedDaemon {
     _runtime: tokio::runtime::Runtime,
 }
 
-struct Script(Result<GetInfoResponse, Status>);
+pub(super) struct Script(pub(super) Result<GetInfoResponse, Status>);
 
 #[tonic::async_trait]
 impl DaemonService for Script {

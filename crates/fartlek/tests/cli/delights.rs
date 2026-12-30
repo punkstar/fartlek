@@ -11,8 +11,9 @@ use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use insta::assert_snapshot;
 use rustix::process::Signal;
 
+use crate::adding::runner;
 use crate::harness::{Shown, SimulatedDaemon};
-use crate::running::wait_for_state;
+use crate::running::{wait_for_state, wait_until};
 
 const APP: &str = "pretend-person/app";
 
@@ -166,5 +167,46 @@ async fn cli_42_accounts_and_jobs_can_be_watched_too() {
         // There would be nothing to see.
         let quiet = succeeds(&daemon, &[list, &["--watch", "--quiet"]].concat());
         assert_eq!(quiet.stdout, "");
+    }
+}
+
+/// The name of a pool stands for its runners, and for no others.
+#[tokio::test]
+async fn cli_30_cli_42_the_jobs_of_a_pool_can_be_watched() {
+    let daemon = SimulatedDaemon::start_with_account();
+    succeeds(&daemon, &["add", APP, "--name=web", "--count=2"]);
+    succeeds(&daemon, &["add", APP, "--name=other"]);
+    for name in ["web-1", "web-2", "other"] {
+        let is_idle = async || {
+            let runner = runner(&daemon, name).await.expect("a runner");
+            runner.status.expect("a status").state() == RunnerState::Idle
+        };
+        wait_until("idle", is_idle).await;
+    }
+    let start = async |name: &str, job: &str| {
+        daemon.tell(name, Order::StartJob(job.into())).await;
+        let known = async || daemon.run(&["jobs", "--json"]).stdout.contains(job);
+        wait_until(job, known).await;
+    };
+    let jobs = daemon.command(&["jobs", "web", "--watch"]).start();
+    jobs.wait_for("There is no such job.");
+    // The daemon knows of this one before the pool has any, so the next page would have it.
+    start("other", "not-of-the-pool").await;
+    start("web-2", "second-of-the-pool").await;
+    jobs.wait_for("second-of-the-pool");
+    start("web-1", "first-of-the-pool").await;
+    jobs.wait_for("first-of-the-pool");
+    daemon.end(Signal::TERM);
+    let shown = jobs.finish();
+    assert_eq!(shown.code, 3, "{shown}");
+    assert!(!shown.stdout.contains("not-of-the-pool"), "{shown}");
+    // The last page has both.
+    let (_, last) = shown.stdout.rsplit_once("RESULT").expect("a table");
+    for (runner, job) in [
+        ("web-1", "first-of-the-pool"),
+        ("web-2", "second-of-the-pool"),
+    ] {
+        let has = |line: &str| line.contains(runner) && line.contains(job);
+        assert!(last.lines().any(has), "{shown}");
     }
 }
