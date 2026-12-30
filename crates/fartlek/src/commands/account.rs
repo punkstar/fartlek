@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use clap::{Args, Subcommand};
 use fartlek_api::accounts::v1::{
-    AdoptAccountRequest, CheckAccountDeletionRequest, CreateAccountRequest, DeleteAccountRequest,
-    RemoveAccountRequest, SetAccountPathRequest,
+    AdoptAccountRequest, CheckAccountDeletionRequest, CheckAccountPathRequest,
+    CreateAccountRequest, DeleteAccountRequest, RemoveAccountRequest, SetAccountPathRequest,
 };
 use fartlek_core::account::SearchPath;
 use fartlek_core::finding::accounts::warn_of_home;
@@ -347,6 +347,12 @@ async fn path(output: &Output, client: &Client, args: &PathArgs) -> Result<(), F
         new => format!("the `PATH` {new}"),
     };
     if args.dry_run.dry_run {
+        let request = CheckAccountPathRequest {
+            name: args.name.clone(),
+            path: new,
+        };
+        let mut service = accounts::service(client);
+        answer(&what, service.check_account_path(request)).await?;
         let steps = vec![format!("have its runners start with {shown}")];
         return show_changes(output, &args.result, &[Change { what, steps }]);
     }

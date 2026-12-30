@@ -459,6 +459,7 @@ name = "fartlek"
 version = "0.1.0"
 dependencies = [
  "anstyle",
+ "axum",
  "clap",
  "clap_complete",
  "fartlek-api",
