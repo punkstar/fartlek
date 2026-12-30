@@ -182,7 +182,7 @@ impl Jobs {
         let new = match answer {
             Answer::Trouble(trouble) => return self.trouble = Some(trouble),
             Answer::Jobs(new) => new,
-            Answer::LogBegins | Answer::Log(_) | Answer::LogEnds => return,
+            Answer::Removal(_) | Answer::LogBegins | Answer::Log(_) | Answer::LogEnds => return,
         };
         let Some(Wish::Jobs { since, .. }) = self.wish.take() else {
             return;

@@ -77,11 +77,11 @@ expression: "both(|screen|\n{\n    screen.tell(Message::Unreachable(Trouble\n   
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│  Enter open · l logs · a add · s start/stop · r restart · Space select · / filter · o order · j down · ? help · q quit │
+│          Enter open · l logs · a add · s start/stop · r restart · d remove · Space select · / filter · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  yellow ‹▲›  dim ‹ · ›  dim ‹?›  dim ‹ · ›  dim ‹?›
  2  dim ‹─…›
  4  yellow ‹▲›
  8  dim ‹This screen connects by itself as soon as the daemon answers.›
 39  dim ‹─…›
-40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

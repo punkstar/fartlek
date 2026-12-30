@@ -148,11 +148,12 @@ impl Screen {
 
     /// Has the daemon answer what is wished for: the jobs, or the log.
     pub fn answer(&mut self, answer: Answer) {
-        let [jobs, log] = self.app.wishes();
+        let [jobs, log, removal] = self.app.wishes();
         let wish = match answer {
             Answer::LogBegins | Answer::Log(_) | Answer::LogEnds => log,
             Answer::Jobs(_) => jobs,
-            Answer::Trouble(_) => jobs.or(log),
+            Answer::Removal(_) => removal,
+            Answer::Trouble(_) => removal.or(jobs).or(log),
         };
         let wish = wish.expect("a wish");
         self.tell(Message::Answered { wish, answer });

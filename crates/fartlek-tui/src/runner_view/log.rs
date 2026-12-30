@@ -187,7 +187,7 @@ impl Log {
 
     pub fn hear(&mut self, answer: Answer) {
         match answer {
-            Answer::Jobs(_) => {}
+            Answer::Jobs(_) | Answer::Removal(_) => {}
             Answer::LogBegins => {
                 self.empty();
                 self.state = State::Open;

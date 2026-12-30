@@ -1,11 +1,12 @@
 //! The terminal interface in a real terminal. What each screen shows is tested in `fartlek-tui`, without
 //! one.
 
-use fartlek_api::simulation::v1::PrintLines;
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
+use fartlek_api::simulation::v1::{GithubFault, PrintLines};
 use rustix::process::Signal;
 
 use crate::harness::{SimulatedDaemon, Window, fartlek};
+use crate::removing::on_github;
 use crate::running::wait_until;
 
 #[test]
@@ -294,6 +295,72 @@ async fn tui_50_tui_52_a_stop_that_waits_for_a_job_outlives_the_daemon() {
         .await;
     window.wait_for("● Stopped web.");
     window.wait_for("○ stopped");
+    window.type_in("q");
+    window.finish();
+}
+
+/// Here, and on GitHub.
+#[tokio::test]
+async fn tui_51_a_runner_is_removed_after_a_yes() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("d");
+    window.wait_for("- remove its registration with pretend-person/app from GitHub");
+    window.type_in("n");
+    window.wait_without("Remove web?");
+    assert_eq!(on_github(&daemon).await, ["web"]);
+    window.type_in("d");
+    window.wait_for("y  Remove");
+    window.type_in("y");
+    window.wait_for("● Removed web.");
+    window.wait_for("Press a to add the first runner.");
+    assert!(on_github(&daemon).await.is_empty());
+    window.type_in("q");
+    window.finish();
+}
+
+#[tokio::test]
+async fn tui_51_tui_50_a_busy_runner_is_removed_when_its_job_has_ended_or_now() {
+    for answer in ["a", "N"] {
+        let daemon = with_web();
+        let window = Window::open(daemon.command(&[]));
+        window.wait_for("● idle");
+        let job = Order::StartJob("build / test".to_owned());
+        daemon.tell("web", job).await;
+        window.wait_for("◆ busy");
+        window.type_in("d");
+        window.wait_for("After this job");
+        window.type_in(answer);
+        if answer == "a" {
+            window.wait_for("Removing web: Wait for its job to end");
+            assert_eq!(on_github(&daemon).await, ["web"]);
+            let ended = Order::FinishJob("Succeeded".to_owned());
+            daemon.tell("web", ended).await;
+        }
+        window.wait_for("● Removed web.");
+        assert!(on_github(&daemon).await.is_empty());
+        window.type_in("q");
+        window.finish();
+    }
+}
+
+/// Nothing was removed, and the message is the one of `fartlek rm`.
+#[tokio::test]
+async fn run_63_tui_52_a_removal_that_github_refuses_leaves_the_runner() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("d");
+    window.wait_for("y  Remove");
+    let forget = "DELETE /repos/{owner}/{repo}/actions/runners/{id}";
+    daemon.break_github(forget, GithubFault::Refuse).await;
+    window.type_in("y");
+    window.wait_for("Could not remove the runner `web`");
+    window.wait_for("`fartlek rm web");
+    window.wait_for("Esc dismisses this.");
+    window.wait_for("● idle");
+    assert_eq!(on_github(&daemon).await, ["web"]);
     window.type_in("q");
     window.finish();
 }

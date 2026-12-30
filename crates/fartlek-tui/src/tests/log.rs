@@ -278,7 +278,7 @@ fn tui_32_the_log_of_a_runner_that_was_removed_stays_until_somebody_leaves() {
     // Another one with its name has a log of its own.
     screen.hear(Said::Runner(marked("web", "fartlek-2")));
     assert!(screen.text().contains("Reading the log…"));
-    let [_, log] = screen.app.wishes();
+    let [_, log, _] = screen.app.wishes();
     assert!(matches!(log, Some(Wish::Log { mark, .. }) if mark == "fartlek-2"));
 }
 
@@ -289,7 +289,7 @@ fn tui_32_the_log_of_a_runner_that_is_gone_is_not_asked_for() {
     screen.press("enter");
     screen.hear(Said::DeletedRunner("web".to_owned()));
     screen.press("3");
-    assert_eq!(screen.app.wishes(), [None, None]);
+    assert_eq!(screen.app.wishes(), [None, None, None]);
     assert!(
         screen
             .text()
@@ -303,9 +303,9 @@ fn tui_32_a_look_at_another_tab_or_the_help_leaves_the_log_where_it_was() {
     let mut screen = Screen::new(80, 24);
     screen.connect(vec![named("web")]);
     screen.press("enter");
-    assert_eq!(screen.app.wishes(), [None, None]);
+    assert_eq!(screen.app.wishes(), [None, None, None]);
     screen.press("3");
-    let [_, log] = screen.app.wishes();
+    let [_, log, _] = screen.app.wishes();
     assert!(log.is_some());
     screen.answer(Answer::LogBegins);
     screen.answer(numbered(1..=100));
@@ -319,7 +319,7 @@ fn tui_32_a_look_at_another_tab_or_the_help_leaves_the_log_where_it_was() {
     }
     assert!(screen.text().contains("↓ 3 newer lines"));
     screen.press("esc");
-    assert_eq!(screen.app.wishes(), [None, None]);
+    assert_eq!(screen.app.wishes(), [None, None, None]);
 }
 
 #[test]
@@ -328,7 +328,7 @@ fn tui_32_the_log_begins_again_after_the_daemon_was_away() {
     with(&mut screen, numbered(1..=100));
     screen.press("k");
     screen.tell(Message::Lost);
-    assert_eq!(screen.app.wishes(), [None, None]);
+    assert_eq!(screen.app.wishes(), [None, None, None]);
     assert!(screen.text().contains("Connecting to the daemon again"));
     screen.connect(vec![marked("web", "fartlek-1")]);
     screen.answer(Answer::LogBegins);

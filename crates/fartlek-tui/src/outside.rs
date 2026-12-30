@@ -38,6 +38,14 @@ pub trait Outside {
     /// comes to an end, also when the daemon goes away meanwhile.
     async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<u64, Trouble>;
 
+    /// Looks at these runners, here and on GitHub, and says for each what removing it means, step by step.
+    /// Each step can be read after "This will". A job that is running is not among them.
+    async fn look_at_removal(
+        &self,
+        daemon: &Reached,
+        runners: &[String],
+    ) -> Result<Vec<Vec<String>>, Trouble>;
+
     /// Says what a call that failed means. `what` completes "Could not …".
     fn explain(&self, what: &str, status: &Status) -> Trouble;
 }
@@ -133,7 +141,7 @@ async fn listen_for_ever(
                 let end = tokio::select! {
                     end = listen(outside, reached.channel.clone(), tell) => end,
                     () = ask_github(outside, &reached, tell) => return,
-                    () = serve(outside, &reached.channel, &wishes, tell) => return,
+                    () = serve(outside, &reached, &wishes, tell) => return,
                 };
                 match end {
                     End::NotWanted => return,

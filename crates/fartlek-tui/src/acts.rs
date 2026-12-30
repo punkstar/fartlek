@@ -4,6 +4,7 @@ use fartlek_api::runners::v1::{Runner, RunnerState};
 
 use crate::keys::{Binding, Key};
 use crate::orders::{Act, Deed, Order};
+use crate::removing::Removing;
 use crate::runner::Row;
 use crate::stopping::Stopping;
 use crate::view::{Context, Next};
@@ -12,6 +13,7 @@ use crate::view::{Context, Next};
 pub enum Do {
     StartOrStop,
     Restart,
+    Remove,
 }
 
 pub const KEYS: &[Binding<Do>] = &[
@@ -29,6 +31,13 @@ pub const KEYS: &[Binding<Do>] = &[
         hint: "r restart",
         help: "stop the runner, and start it again",
     },
+    Binding {
+        on: &[Key::char('d')],
+        action: Do::Remove,
+        shown: "d",
+        hint: "d remove",
+        help: "remove the runner, here and from GitHub. It asks first",
+    },
 ];
 
 /// Does it to these runners, or asks first if that can cancel a job. For several, `s` stops the ones that
@@ -41,12 +50,17 @@ pub fn begin(what: Do, names: &[String], cx: Context) -> Next {
         Do::StartOrStop if on.is_empty() => (Act::Start, runners),
         Do::StartOrStop => (Act::Stop, on),
         Do::Restart => (Act::Restart, runners),
+        Do::Remove => (Act::Remove, runners),
     };
     if runners.is_empty() {
         return Next::Stay;
     }
     let rows = runners.into_iter().map(Row::new);
     let rows: Vec<_> = rows.collect();
+    if act == Act::Remove {
+        let names = rows.into_iter().map(|row| row.name);
+        return Next::Open(Box::new(Removing::new(names.collect())));
+    }
     if act != Act::Start && rows.iter().any(Row::has_a_job) {
         let names = rows.into_iter().map(|row| row.name);
         return Next::Open(Box::new(Stopping::new(act, names.collect())));
@@ -55,6 +69,7 @@ pub fn begin(what: Do, names: &[String], cx: Context) -> Next {
         Act::Start => Deed::Start,
         Act::Stop => Deed::Stop { now: false },
         Act::Restart => Deed::Restart { now: false },
+        Act::Remove => Deed::Remove { now: false },
     };
     Next::Do(Order {
         act,

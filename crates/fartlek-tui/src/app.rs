@@ -248,11 +248,16 @@ impl App {
         self.orders.is_asking()
     }
 
-    /// What the daemon is to be asked now. Help on top of a view changes nothing about it.
+    /// What the daemon is to be asked now. What is on top of a view changes nothing about its wishes, unless
+    /// it has one of the same kind.
     pub fn wishes(&self) -> Wishes {
-        let mut views = self.views.iter().rev().map(|view| view.wishes());
-        let wishes = views.find(|wishes| wishes.iter().any(Option::is_some));
-        wishes.unwrap_or_default()
+        let mut all = Wishes::default();
+        for view in self.views.iter().rev() {
+            for (wish, own) in all.iter_mut().zip(view.wishes()) {
+                *wish = wish.take().or(own);
+            }
+        }
+        all
     }
 
     /// An answer that nobody waits for any more is dropped.

@@ -89,6 +89,14 @@ impl Outside for Surroundings {
         Ok(errand.number + 100)
     }
 
+    async fn look_at_removal(
+        &self,
+        _daemon: &Reached,
+        _runners: &[String],
+    ) -> Result<Vec<Vec<String>>, Trouble> {
+        Err(Trouble::default())
+    }
+
     fn explain(&self, _what: &str, status: &Status) -> Trouble {
         trouble(status.message())
     }

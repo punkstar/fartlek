@@ -7,6 +7,7 @@ use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRun
 use fartlek_tui::{Deed, Errand, Options, Outside, Reached, SignIn, Trouble};
 use tonic::Status;
 
+use crate::commands::rm::{How, Remover};
 use crate::commands::running::{restart_one, start_one, stop_one};
 use crate::daemon::{self, Client, Machine};
 use crate::failure::{Exit, Failure};
@@ -63,10 +64,7 @@ impl Outside for Program {
     }
 
     async fn sign_in(&self, daemon: &Reached) -> SignIn {
-        let client = Client {
-            info: daemon.info.clone(),
-            channel: daemon.channel.clone(),
-        };
+        let client = client(daemon);
         match self.who_am_i(&client).await {
             Ok(login) => SignIn::As(login),
             Err(failure) if failure.exit == Exit::SignIn => SignIn::Missing(trouble(failure)),
@@ -105,8 +103,41 @@ impl Outside for Program {
                 };
                 operation::started(what, restart_one(channel, request)).await
             }
+            Deed::Remove { now } => {
+                let client = client(daemon);
+                let how = How {
+                    now,
+                    ..How::default()
+                };
+                let remover = Remover::new(&self.output, &client, how);
+                // Things may be different since the person was asked.
+                match remover.look(&name).await {
+                    Ok(look) => remover.remove(look, false).await,
+                    Err(failure) => Err(failure),
+                }
+            }
         };
         started.map_err(trouble)
+    }
+
+    async fn look_at_removal(
+        &self,
+        daemon: &Reached,
+        runners: &[String],
+    ) -> Result<Vec<Vec<String>>, Trouble> {
+        let client = client(daemon);
+        // A job is no reason not to look. The person is asked about it.
+        let how = How {
+            now: true,
+            ..How::default()
+        };
+        let remover = Remover::new(&self.output, &client, how);
+        let mut steps = vec![];
+        for name in runners {
+            let look = remover.look(name).await.map_err(trouble)?;
+            steps.push(look.steps(how));
+        }
+        Ok(steps)
     }
 
     fn explain(&self, what: &str, status: &Status) -> Trouble {
@@ -121,6 +152,13 @@ impl Program {
         let me = connection.github.who_am_i().await;
         let me = me.map_err(|error| connection.failure(WHAT, &error))?;
         Ok(me.login)
+    }
+}
+
+fn client(daemon: &Reached) -> Client {
+    Client {
+        info: daemon.info.clone(),
+        channel: daemon.channel.clone(),
     }
 }
 

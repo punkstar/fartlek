@@ -15,7 +15,7 @@ use tokio::sync::watch::Receiver;
 use tonic::Status;
 use tonic::transport::Channel;
 
-use crate::outside::{AGAIN, Outside};
+use crate::outside::{AGAIN, Outside, Reached};
 use crate::{Message, Trouble};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,11 +36,17 @@ pub enum Wish {
         /// How many lines to start with at most, the last that there are.
         lines: u64,
     },
+    /// What it means to remove these runners, once. GitHub is asked about each.
+    Removal {
+        runners: Vec<String>,
+        /// Tells a wish from an earlier one for the same.
+        turn: u64,
+    },
 }
 
-/// What a view wishes for, at most one of each kind. The jobs are first, and then the log. Asking for one
-/// does not end the other.
-pub type Wishes = [Option<Wish>; 2];
+/// What a view wishes for, at most one of each kind: the jobs, the log, and what removing means. Asking for
+/// one does not end the others.
+pub type Wishes = [Option<Wish>; 3];
 
 #[derive(Clone, Debug)]
 pub enum Answer {
@@ -52,24 +58,26 @@ pub enum Answer {
     Log(ReadLogResponse),
     /// The runner was removed, and its log with it.
     LogEnds,
-    /// It did not work. It is tried again.
+    /// For each runner, what removing it means, step by step.
+    Removal(Vec<Vec<String>>),
+    /// It did not work. It is tried again, unless it was about removing.
     Trouble(Trouble),
 }
 
 /// Asks the daemon for whatever is wished for, for as long as somebody listens.
 pub async fn serve(
     outside: &dyn Outside,
-    channel: &Channel,
+    daemon: &Reached,
     wishes: &Receiver<Wishes>,
     tell: &Sender<Message>,
 ) {
-    let serve = |kind| serve_kind(outside, channel, kind, wishes.clone(), tell);
-    tokio::join!(serve(0), serve(1));
+    let serve = |kind| serve_kind(outside, daemon, kind, wishes.clone(), tell);
+    tokio::join!(serve(0), serve(1), serve(2));
 }
 
 async fn serve_kind(
     outside: &dyn Outside,
-    channel: &Channel,
+    daemon: &Reached,
     kind: usize,
     mut wishes: Receiver<Wishes>,
     tell: &Sender<Message>,
@@ -78,7 +86,7 @@ async fn serve_kind(
         let wish = wishes.borrow_and_update()[kind].clone();
         let mut granting = pin!(async {
             if let Some(wish) = &wish {
-                grant(outside, channel, wish, tell).await;
+                grant(outside, daemon, wish, tell).await;
             }
             std::future::pending::<()>().await;
         });
@@ -91,14 +99,20 @@ async fn serve_kind(
 }
 
 /// Returns once the wish is granted.
-async fn grant(outside: &dyn Outside, channel: &Channel, wish: &Wish, tell: &Sender<Message>) {
+async fn grant(outside: &dyn Outside, daemon: &Reached, wish: &Wish, tell: &Sender<Message>) {
     let say = async |answer| {
         let wish = wish.clone();
         // If nobody listens any more, this ends together with everything else.
         let _ = tell.send(Message::Answered { wish, answer }).await;
     };
+    let channel = &daemon.channel;
     loop {
         let (what, status) = match wish {
+            // What is wrong with GitHub, or with who asks, does not pass in a second. The person asks again.
+            Wish::Removal { runners, .. } => {
+                let seen = outside.look_at_removal(daemon, runners).await;
+                return say(seen.map_or_else(Answer::Trouble, Answer::Removal)).await;
+            }
             Wish::Jobs { runner, since, .. } => match jobs(channel, runner, *since).await {
                 Ok(jobs) => return say(Answer::Jobs(jobs)).await,
                 Err(status) => (format!("list the jobs of `{runner}`"), status),

@@ -80,7 +80,7 @@ expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]);\n    sc
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ 1 runner            Enter open · l logs · a add · s start/stop · r restart · Space select · / filter · ? help · q quit │
+│ 1 runner            Enter open · l logs · a add · s start/stop · r restart · d remove · Space select · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›
  2  yellow ‹▲ daemon: ›  bold ‹sudo fartlek daemon install`›
@@ -90,4 +90,4 @@ expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]);\n    sc
  6  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
  7  reversed ‹  ›  green+reversed ‹●›  reversed ‹ ›  green+reversed ‹idle›  reversed ‹         ›  bold+reversed ‹web›  reversed ‹     acme/web  ci         ›  dim+reversed ‹—›  reversed ‹                                                                  1h     ›
 39  dim ‹─…›
-40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

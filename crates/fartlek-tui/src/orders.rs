@@ -26,8 +26,16 @@ const STAYS: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
     Start,
-    Stop { now: bool },
-    Restart { now: bool },
+    Stop {
+        now: bool,
+    },
+    Restart {
+        now: bool,
+    },
+    /// From GitHub, and then from this machine.
+    Remove {
+        now: bool,
+    },
 }
 
 /// Something to ask the daemon for.
@@ -45,6 +53,7 @@ pub enum Act {
     Start,
     Stop,
     Restart,
+    Remove,
 }
 
 impl Act {
@@ -54,6 +63,7 @@ impl Act {
             Self::Start => "start",
             Self::Stop => "stop",
             Self::Restart => "restart",
+            Self::Remove => "remove",
         }
     }
 
@@ -62,6 +72,7 @@ impl Act {
             Self::Start => "Starting",
             Self::Stop => "Stopping",
             Self::Restart => "Restarting",
+            Self::Remove => "Removing",
         }
     }
 
@@ -70,6 +81,7 @@ impl Act {
             Self::Start => "Started",
             Self::Stop => "Stopped",
             Self::Restart => "Restarted",
+            Self::Remove => "Removed",
         }
     }
 }
@@ -165,7 +177,10 @@ impl Work {
 
 impl Deed {
     fn cannot_wait(self) -> bool {
-        matches!(self, Self::Stop { now: true } | Self::Restart { now: true })
+        matches!(
+            self,
+            Self::Stop { now: true } | Self::Restart { now: true } | Self::Remove { now: true }
+        )
     }
 }
 
