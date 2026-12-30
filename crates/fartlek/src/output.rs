@@ -184,6 +184,12 @@ impl Output {
         self.stdout.width.is_some()
     }
 
+    /// Whether to use colour in the terminal interface. `None` if standard output is not a terminal that
+    /// it can be shown on.
+    pub fn screen(&self) -> Option<bool> {
+        self.stdout.live.then_some(self.stdout.color)
+    }
+
     /// One line about something that did not stop the command.
     pub fn warn(&self, message: &str) {
         if self.volume > Volume::Quiet {

@@ -10,3 +10,22 @@ rust-version.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+crossterm = { workspace = true, features = ["bracketed-paste", "events"] }
+fartlek-api = { path = "../fartlek-api" }
+fartlek-core = { path = "../fartlek-core" }
+ratatui = { workspace = true, features = ["crossterm_0_29"] }
+rustix = { workspace = true, features = ["termios"] }
+tokio = { workspace = true, features = ["macros", "rt", "signal", "sync", "time"] }
+tonic.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+rustix = { workspace = true, features = ["fs", "pty"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-stream = { workspace = true, features = ["net"] }
+tonic = { workspace = true, features = ["router", "server"] }
+vt100.workspace = true

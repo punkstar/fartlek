@@ -173,6 +173,11 @@ mod escape {
         "/proc/sys/vm/overcommit_memory",
     ];
 
+    /// How many processors there are. The C library reads it once enough threads have allocated
+    /// memory at the same time, to limit how many arenas it makes. This file and no other, and it
+    /// too may only be read.
+    const PROCESSORS: &str = "/sys/devices/system/cpu/online";
+
     const RUN: &str = "run.sh";
 
     const LOOKS: [&str; 4] = ["stat", "lstat", "statx", "newfstatat"];
@@ -231,7 +236,7 @@ mod escape {
             }
             let own = Path::new("/proc").join(process);
             let path = path.to_string_lossy();
-            let system = SYSTEM.iter().any(|system| path.starts_with(system));
+            let system = path == PROCESSORS || SYSTEM.iter().any(|system| path.starts_with(system));
             if !system && !Path::new(&*path).starts_with(own) {
                 return Some("it names something outside its directory");
             }
@@ -280,6 +285,32 @@ mod escape {
     }
 
     #[test]
+    fn dmn_4_the_number_of_processors_may_be_read_and_nothing_beside_it() {
+        let complaint = |call: &str| complaint(&format!("12 {call}"), Path::new("/tmp/a"));
+        let read =
+            r#"openat(AT_FDCWD</root>, "/sys/devices/system/cpu/online", O_RDONLY|O_CLOEXEC) = 3"#;
+        assert_eq!(complaint(read), None);
+        for write in [
+            r#"openat(AT_FDCWD</root>, "/sys/devices/system/cpu/online", O_WRONLY) = 3"#,
+            r#"openat(AT_FDCWD</root>, "/sys/devices/system/cpu/online", O_RDWR|O_CLOEXEC) = 3"#,
+            r#"unlink("/sys/devices/system/cpu/online") = 0"#,
+        ] {
+            let changes = Some("it changes something outside its directory");
+            assert_eq!(complaint(write), changes, "{write}");
+        }
+        for beside in [
+            r#"openat(AT_FDCWD</root>, "/sys/devices/system/cpu/possible", O_RDONLY) = 3"#,
+            r#"openat(AT_FDCWD</root>, "/sys/devices/system/cpu/cpu0/online", O_RDONLY) = 3"#,
+            r#"openat(AT_FDCWD</root>, "/sys/devices/system/cpu/online2", O_RDONLY) = 3"#,
+            r#"openat(AT_FDCWD</root>, "/sys/devices/system/cpu/online/../possible", O_RDONLY) = 3"#,
+            r#"openat(AT_FDCWD</root>, "/sys/devices/system/cpu", O_RDONLY|O_DIRECTORY) = 3"#,
+        ] {
+            let outside = Some("it names something outside its directory");
+            assert_eq!(complaint(beside), outside, "{beside}");
+        }
+    }
+
+    #[test]
     fn dmn_4_nothing_outside_its_directory_is_read_or_written_and_no_network_is_used() {
         assert!(
             Path::new("/usr/bin/strace").exists(),
@@ -289,7 +320,11 @@ mod escape {
         let trace = |number: usize| traces.path().join(number.to_string());
         let parent = tempfile::tempdir().unwrap();
 
-        let daemon = fartlek(&["daemon", "run", "--simulate"]).traced(&trace(0));
+        // The C library counts processors once it has more arenas than this, and threads that
+        // allocate at the same time each get one. Without this it would do so only on some runs.
+        let daemon = fartlek(&["daemon", "run", "--simulate"])
+            .traced(&trace(0))
+            .env("MALLOC_ARENA_TEST", "1");
         let daemon = SimulatedDaemon::start_without_dir_as(daemon, parent.path());
         let dir = daemon.dir().to_owned();
         let fails = [
@@ -326,6 +361,8 @@ mod escape {
         }
         assert!(daemon.end(Signal::TERM).status.success());
 
+        let of_daemon = std::fs::read_to_string(trace(0)).unwrap();
+        assert!(of_daemon.contains(PROCESSORS), "it did not count them");
         for number in 0..=count {
             assert_kept_inside(&trace(number), &dir, "daemon.sock");
         }

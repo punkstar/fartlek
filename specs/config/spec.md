@@ -60,7 +60,8 @@ FASTLANE_SKIP_UPDATE_CHECK = "1"
   called `token`, `secret` or `password` is answered with how to sign in. A runner's
   variables are the person's own. `export` prints them with what they hold, because
   applying the file would otherwise take them away, and warns of each one that looks
-  like a secret.
+  like a secret: by what it holds, such as a GitHub token, or by its name, such as one
+  with `TOKEN`, `SECRET`, `PASSWORD` or `KEY` in it.
 
 ## Finding the file
 
@@ -92,7 +93,7 @@ FASTLANE_SKIP_UPDATE_CHECK = "1"
 | A runner on the machine that the file lacks | Remove it, but only with `--prune` |
 | An account in the file that the machine lacks | Create or adopt it |
 | An account in both whose `path` differs | Change it in place |
-| An account in both whose `kind` or `user` differs | Refuse it, and every runner in the file that uses it, and say what differs and what to do. The rest of the plan goes on |
+| An account in both whose `kind` or `user` differs | Refuse it, and every change to a runner in the file that uses it, and say what differs and what to do. The rest of the plan goes on |
 | An account on the machine that the file lacks | Remove it, but only with `--prune` and only if no runner uses it |
 | `storage.root` differs, and the machine has no runner and no managed account | Choose it, before anything else, and ask first (CLI-20) |
 | `storage.root` differs, and the machine has a runner or a managed account | Refuse the whole plan, and explain STO-14 |
@@ -120,7 +121,11 @@ FASTLANE_SKIP_UPDATE_CHECK = "1"
   runners; removals of runners before removals of accounts. Every removal of a runner, also
   that of a replacement, comes before any new runner, because a name may be in the way.
   Stopping a runner that the file wants stopped comes after everything but the removal
-  of accounts, because it may wait for a job.
+  of accounts, because it may wait for a job. Everything depends on the storage root. If
+  the daemon would not take the root that the file names, `plan` and `apply` say why,
+  print no plan, ask nothing and end with 1. If choosing it fails after the person
+  agreed, `apply` lists it and every other change as failed, says once that nothing else
+  was begun, and ends with 5.
 - **CFG-32** A change that fails does not stop the others that do not depend on it. At the
   end, apply lists what succeeded and what failed and exits with code 5 if anything
   failed. That is 5 also when everything failed, and what the plan called not possible counts

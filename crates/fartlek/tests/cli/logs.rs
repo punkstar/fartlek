@@ -13,7 +13,7 @@ use rustix::process::Signal;
 use tonic::{Code, Status, Streaming};
 
 use crate::adding::error;
-use crate::harness::SimulatedDaemon;
+use crate::harness::{SimulatedDaemon, give_order};
 use crate::running::{add_web, wait_until};
 
 /// The files of a log are this large at most.
@@ -66,21 +66,56 @@ fn text(pieces: &[LogPiece]) -> Vec<u8> {
     text
 }
 
+/// Makes whole lines of pieces. A line is in several if its runner was interrupted in the middle of
+/// it, which can happen at any moment, or if it is very long.
+#[derive(Default)]
+struct Lines {
+    begun: Vec<u8>,
+}
+
+impl Lines {
+    /// The lines that end in these pieces, which come after the ones before.
+    fn ended_by(&mut self, pieces: Vec<LogPiece>) -> Vec<String> {
+        let mut lines = vec![];
+        for piece in pieces {
+            self.begun.extend(piece.text);
+            if !piece.continues {
+                let line = std::mem::take(&mut self.begun);
+                lines.push(String::from_utf8(line).expect("text"));
+            }
+        }
+        lines
+    }
+}
+
 /// Reads a followed log until this many lines have come, and checks that they are the ones that
-/// [`PrintLines`] prints.
+/// [`PrintLines`] prints, with nothing after them.
 async fn expect_lines(stream: &mut Streaming<ReadLogResponse>, count: usize) {
+    let mut lines = Lines::default();
     let mut line = 0;
     while line < count {
         let message = stream.message().await.expect("a stream").expect("more");
         assert!(!message.missed, "after line {line}");
-        for piece in message.pieces {
+        for text in lines.ended_by(message.pieces) {
             line += 1;
-            let start = format!("line {line}");
-            let text = String::from_utf8(piece.text).expect("text");
-            assert_eq!(text.trim_end_matches('.'), start);
+            assert_eq!(text.trim_end_matches('.'), format!("line {line}"));
         }
     }
-    assert_eq!(line, count);
+    assert_eq!((line, lines.begun), (count, vec![]));
+}
+
+/// The runner is interrupted in the middle of a line, on purpose.
+#[tokio::test]
+async fn run_70_a_line_that_was_logged_in_two_pieces_is_one_line() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add_web(&daemon).await;
+    let mut stream = ask(&daemon, followed()).await.unwrap();
+    daemon.tell("web", print("line 1..")).await;
+    // It is seen before it has ended, so the rest is a piece of its own.
+    let begun = async || text(&read(&daemon, whole()).await).ends_with(b"\nline 1..");
+    wait_until("the beginning of a line", begun).await;
+    daemon.tell("web", print("..\nline 2....\n")).await;
+    expect_lines(&mut stream, 2).await;
 }
 
 #[tokio::test]
@@ -181,15 +216,20 @@ async fn run_70_run_71_run_77_dmn_51_following_survives_rotation_and_a_slow_clie
 
     // It is told, once, and then gets the rest up to the last line.
     let mut missed = 0;
-    let mut last = vec![];
+    let mut lines = Lines::default();
+    let mut last = String::new();
     let end = format!("line {COUNT}");
     let mut ends = 0;
-    while missed == 0 || !last.starts_with(end.as_bytes()) {
+    while missed == 0 || !last.starts_with(&end) {
         let message = slow.message().await.unwrap().unwrap();
-        missed += usize::from(message.missed);
-        for piece in message.pieces {
-            last = piece.text;
-            ends += usize::from(last.starts_with(end.as_bytes()));
+        if message.missed {
+            missed += 1;
+            // The rest of the line that had begun may be among what is missing.
+            lines = Lines::default();
+        }
+        for line in lines.ended_by(message.pieces) {
+            last = line;
+            ends += usize::from(last.starts_with(&end));
         }
     }
     assert_eq!(missed, 1);
@@ -208,8 +248,13 @@ async fn run_70_dmn_6_what_a_runner_prints_while_no_daemon_runs_is_kept() {
     assert!(stream.message().await.is_err());
 
     // Enough for more than one file.
-    let order = dir.path().join("state/data/runners/web/.pretend-order");
-    fs::write(&order, "print-lines 100000 130").unwrap();
+    let runner = dir.path().join("state/data/runners/web");
+    let lines = fartlek_core::pretend::Order::PrintLines {
+        count: 100_000,
+        length: 130,
+    };
+    give_order(&runner, &lines);
+    let order = runner.join(".pretend-order");
     wait_until("printing", async || !order.exists()).await;
 
     let daemon = SimulatedDaemon::start_in(dir.path());
@@ -218,25 +263,25 @@ async fn run_70_dmn_6_what_a_runner_prints_while_no_daemon_runs_is_kept() {
         ..whole()
     };
     let mut stream = ask(&daemon, request).await.unwrap();
-    // The rest of the first message is what the runner says when it starts.
+    let mut lines = Lines::default();
+    // The first message begins with what the runner says when it starts.
     let first = stream.message().await.unwrap().unwrap();
-    let ready = first
-        .pieces
-        .iter()
-        .position(|piece| piece.text.ends_with(b"for Jobs"));
-    let of_first = &first.pieces[ready.unwrap() + 1..];
+    let mut said = lines.ended_by(first.pieces);
+    let ready = said.iter().position(|line| line.ends_with("for Jobs"));
+    said.drain(..=ready.unwrap());
     let mut line = 0;
-    let mut check = |pieces: &[LogPiece]| {
-        for piece in pieces {
+    loop {
+        for text in said {
             line += 1;
-            assert!(piece.text.starts_with(format!("line {line}.").as_bytes()));
+            assert_eq!(text.trim_end_matches('.'), format!("line {line}"));
+            assert_eq!(text.len(), 130);
         }
-        line
-    };
-    let mut so_far = check(of_first);
-    while so_far < 100_000 {
-        so_far = check(&stream.message().await.unwrap().unwrap().pieces);
+        if line >= 100_000 {
+            break;
+        }
+        said = lines.ended_by(stream.message().await.unwrap().unwrap().pieces);
     }
+    assert_eq!((line, lines.begun), (100_000, vec![]));
 }
 
 #[tokio::test]

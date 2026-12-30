@@ -1,0 +1,113 @@
+---
+source: crates/fartlek-tui/src/tests/mod.rs
+expression: "both(|screen| screen.press(\"?\"))"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                daemon ⠋ connecting · storage ? · github ? │
+│────────────────────────────────────────────────────────────────────────────────│
+│ Dashboard                                                                      │
+│   Enter       show everything about the runner                                 │
+│   l           show the runner's log                                            │
+│   a           add a runner                                                     │
+│   Space       select the runner, or take it out, and go to the next            │
+│   /           show only runners with what you type. Esc shows all again        │
+│   o           order by name, state, target or time                             │
+│   j ↓         go to the next runner                                            │
+│   k ↑         go to the runner before                                          │
+│   g Home      go to the first runner                                           │
+│   G End       go to the last runner                                            │
+│                                                                                │
+│ Everywhere                                                                     │
+│   ?           show every key, or hide them again                               │
+│   Esc         go back one step                                                 │
+│   q Ctrl-C    leave. The daemon and the runners go on                          │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ j down · k up · ? help · q quit                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹? · ›  dim ‹?›
+ 2  dim ‹─…›
+ 3  bold ‹Dashboard›
+ 4  bold ‹  Enter       ›
+ 5  bold ‹  l           ›
+ 6  bold ‹  a           ›
+ 7  bold ‹  Space       ›
+ 8  bold ‹  /           ›
+ 9  bold ‹  o           ›
+10  bold ‹  j ↓         ›
+11  bold ‹  k ↑         ›
+12  bold ‹  g Home      ›
+13  bold ‹  G End       ›
+15  bold ‹Everywhere›
+16  bold ‹  ?           ›
+17  bold ‹  Esc         ›
+18  bold ‹  q Ctrl-C    ›
+22  dim ‹─…›
+24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                        daemon ⠋ connecting · storage ? unknown · github ? unknown │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ Dashboard                                                                                                              │
+│   Enter       show everything about the runner                                                                         │
+│   l           show the runner's log                                                                                    │
+│   a           add a runner                                                                                             │
+│   Space       select the runner, or take it out, and go to the next                                                    │
+│   /           show only runners with what you type. Esc shows all again                                                │
+│   o           order by name, state, target or time                                                                     │
+│   j ↓         go to the next runner                                                                                    │
+│   k ↑         go to the runner before                                                                                  │
+│   g Home      go to the first runner                                                                                   │
+│   G End       go to the last runner                                                                                    │
+│                                                                                                                        │
+│ Everywhere                                                                                                             │
+│   ?           show every key, or hide them again                                                                       │
+│   Esc         go back one step                                                                                         │
+│   q Ctrl-C    leave. The daemon and the runners go on                                                                  │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                        j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹?›  dim ‹ · ›  dim ‹?›
+ 2  dim ‹─…›
+ 3  bold ‹Dashboard›
+ 4  bold ‹  Enter       ›
+ 5  bold ‹  l           ›
+ 6  bold ‹  a           ›
+ 7  bold ‹  Space       ›
+ 8  bold ‹  /           ›
+ 9  bold ‹  o           ›
+10  bold ‹  j ↓         ›
+11  bold ‹  k ↑         ›
+12  bold ‹  g Home      ›
+13  bold ‹  G End       ›
+15  bold ‹Everywhere›
+16  bold ‹  ?           ›
+17  bold ‹  Esc         ›
+18  bold ‹  q Ctrl-C    ›
+39  dim ‹─…›
+40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
