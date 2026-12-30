@@ -1,0 +1,85 @@
+---
+source: crates/fartlek-tui/src/tests/log.rs
+expression: "both(|screen| with(screen, printed()))"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│ web  ● idle                                        1 Overview  2 Jobs  3 Logs  │
+│                                                                                │
+│ √ Connected to GitHub                                                          │
+│                                                                                │
+│ Current runner version: '2.334.0'                                              │
+│ 2026-12-29 17:18:00Z: Listening for Jobs                                       │
+│ 2026-12-29 17:18:02Z: Running job: build-and-test / ios                        │
+│ \u{1b}[31mred\u{1b}[0m  and a tab                                              │
+│ 2026-12-29 17:18:03Z: Job build-and-test / ios completed with result: Succeed… │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ following                                                                      │
+│ / search · n next · f follow · w wrap · Tab next tab · ? help · q quit         │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹web›  green ‹  ● idle›  bold+reversed ‹ 3 Logs ›
+22  dim ‹─…›
+24  bold ‹/›  dim ‹ · ›  bold ‹n›  dim ‹ · ›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ web  ● idle                                                                                1 Overview  2 Jobs  3 Logs  │
+│                                                                                                                        │
+│ √ Connected to GitHub                                                                                                  │
+│                                                                                                                        │
+│ Current runner version: '2.334.0'                                                                                      │
+│ 2026-12-29 17:18:00Z: Listening for Jobs                                                                               │
+│ 2026-12-29 17:18:02Z: Running job: build-and-test / ios                                                                │
+│ \u{1b}[31mred\u{1b}[0m  and a tab                                                                                      │
+│ 2026-12-29 17:18:03Z: Job build-and-test / ios completed with result: Succeeded, and this goes on for longer than any… │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ following                                       / search · n next · f follow · w wrap · Tab next tab · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹web›  green ‹  ● idle›  bold+reversed ‹ 3 Logs ›
+39  dim ‹─…›
+40  bold ‹/›  dim ‹ · ›  bold ‹n›  dim ‹ · ›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

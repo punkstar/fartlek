@@ -1021,19 +1021,23 @@ Built against simulation mode. Can start once F-013 has merged.
 - **Done when:** `fartlek` opens, draws before the daemon answers, shows help, handles
   resizing and a too-small window, restores the terminal on exit and on panic, and has a
   frame-snapshot harness.
+- **PR:** #87, #93
 
 ### F-061 Dashboard
 - **Rules:** TUI-10 to TUI-12, TUI-20 to TUI-24.
 - **Depends on:** F-060. **Done when:** every state in the table has a snapshot; the list
   updates live from `Watch`; filtering, ordering and multi-select each have a key test.
+- **PR:** #99, #100, #101
 
 ### F-062 Runner view: overview and jobs
 - **Rules:** TUI-30, TUI-31. **Depends on:** F-061, F-018.
+- **PR:** #102, #103
 
 ### F-063 Runner view: logs
 - **Rules:** TUI-32, TUI-33. **Depends on:** F-061, F-017.
 - **Done when:** following, searching and wrapping work, and a test feeds 100,000 lines
   quickly without the view falling behind or memory growing without bound.
+- **PR:** #106, #107
 
 ### F-064 Actions
 - **Rules:** TUI-50 to TUI-52. **Depends on:** F-061, F-019.

@@ -207,6 +207,36 @@ impl Cutter {
     }
 }
 
+/// Whether a terminal would do something else with it than show it. The last ones change the order
+/// in which text is shown, so that it reads as something that it is not (RUN-76).
+pub fn is_active(c: char) -> bool {
+    c.is_control() && c != '\t' || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// What a runner printed, as text that is safe to show on a terminal (RUN-76). What would do something
+/// there, and what is no text, is spelled out. A tab stays a tab.
+pub fn spelled_out(text: &[u8], ends_line: bool) -> String {
+    let text = match text.strip_suffix(b"\r") {
+        // Only how some programs end their lines.
+        Some(line) if ends_line => line,
+        _ => text,
+    };
+    let mut shown = String::with_capacity(text.len());
+    for chunk in text.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if is_active(c) {
+                shown.extend(c.escape_default());
+            } else {
+                shown.push(c);
+            }
+        }
+        for byte in chunk.invalid() {
+            shown.push_str(&format!("\\x{byte:02x}"));
+        }
+    }
+    shown
+}
+
 /// How much of this is left without a character at its end that has only begun.
 fn whole_characters(text: &[u8]) -> usize {
     let last = text.iter().rev().take(4).position(|c| c & 0xc0 != 0x80);
