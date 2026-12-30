@@ -9,6 +9,7 @@ use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::{Access, Volume};
 
+use crate::volumes::measure_free_space;
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
     Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
@@ -168,8 +169,8 @@ impl Volumes for Linux {
         not_implemented("say which volume a directory is on")
     }
 
-    async fn free_space(&self, _path: &Path) -> Result<u64> {
-        not_implemented("say how much space is free")
+    async fn free_space(&self, path: &Path) -> Result<u64> {
+        measure_free_space(path).await
     }
 
     async fn mounts_by_itself(&self, _path: &Path) -> Result<bool> {
