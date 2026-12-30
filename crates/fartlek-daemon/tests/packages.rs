@@ -294,6 +294,34 @@ async fn run_12_a_download_that_breaks_off_never_looks_like_a_package() {
     assert_eq!(machine.cached(), ["notes.txt"]);
 }
 
+/// What an earlier daemon left is deleted too if the volume is mounted after this one has started. What
+/// is at the same place until then is somebody else's.
+#[tokio::test]
+async fn sto_22_sto_25_a_cache_that_is_not_there_yet_is_put_in_order_later() {
+    let machine = machine().await;
+    let (data, away) = (
+        machine.dir.path().join("data"),
+        machine.dir.path().join("away"),
+    );
+    fs::write(machine.cache().join(".download-abc"), "half").unwrap();
+    fs::rename(&data, &away).unwrap();
+    fs::create_dir_all(machine.cache()).unwrap();
+    fs::write(machine.cache().join(".download-abc"), "somebody's").unwrap();
+    fs::create_dir(machine.cache().join("2.1.0")).unwrap();
+
+    let packages = packages_in(&machine.dir).await;
+    let refused = packages.get(None).await;
+    assert!(matches!(refused, Err(Error::Storage(_))), "{refused:?}");
+    assert!(machine.cache().join("2.1.0").exists());
+    let theirs = fs::read_to_string(machine.cache().join(".download-abc"));
+    assert_eq!(theirs.unwrap(), "somebody's");
+
+    fs::remove_dir_all(&data).unwrap();
+    fs::rename(&away, &data).unwrap();
+    packages.get(None).await.unwrap();
+    assert_eq!(machine.cached(), only(&["2.999.0"]));
+}
+
 #[tokio::test]
 async fn run_13_the_two_newest_versions_are_kept() {
     let machine = machine().await;

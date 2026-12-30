@@ -1,16 +1,22 @@
 use std::collections::BTreeSet;
 use std::os::unix::fs::{MetadataExt, symlink};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
 use fartlek_core::account::AccountName;
 use fartlek_core::operation::{Failure, OperationState};
-use fartlek_core::runner::Run;
+use fartlek_core::runner::{Failed, Run, State};
+use fartlek_core::storage::Unavailable;
 use fartlek_platform::ProcessIds;
-use fartlek_platform::fake::{Call, FakePlatform};
+use fartlek_platform::fake::{Call, FakePlatform, When};
 use tempfile::TempDir;
 
 use super::*;
-use crate::adding::tests::{Daemon, Machine, machine, nick};
+use crate::adding::tests::{Daemon, Machine, app, machine, nick, web};
+use crate::packages;
+use crate::problem::Problem;
 use crate::removing::tests::machine_with_runner;
+use crate::running::Change;
 
 impl Machine {
     pub fn data(&self) -> PathBuf {
@@ -21,10 +27,21 @@ impl Machine {
 impl Daemon {
     /// Creates the account `builds`.
     pub async fn create_account(&self) -> Option<Failure> {
-        let name = AccountName::parse("builds").unwrap();
-        let id = self.managed.create(&self.operations, name, nick());
+        let id = self.managed.create(&self.operations, builds(), nick());
         self.end(id.await.unwrap()).await.failure
     }
+}
+
+/// What there is where the storage root was.
+fn made_at(data: &Path) -> Vec<PathBuf> {
+    let there = data.exists().then(|| data.to_owned());
+    let inside = fs::read_dir(data).into_iter().flatten();
+    let inside = inside.map(|entry| entry.unwrap().path());
+    there.into_iter().chain(inside).collect()
+}
+
+fn builds() -> AccountName {
+    AccountName::parse("builds").unwrap()
 }
 
 async fn open(dir: &TempDir, fake: &FakePlatform) -> Result<Storage, Error> {
@@ -121,39 +138,306 @@ async fn sto_11_a_storage_root_that_was_half_made_is_finished() {
     assert!(dir.path().join("data/runners/left").exists());
 }
 
-/// Everything that puts something into the storage root is tried, and nothing of it is there after.
+/// Everything that needs runners' files is asked for, and nothing on the machine is touched by it. It is
+/// refused before it has begun, so there is nothing to put right afterwards.
 #[tokio::test]
-async fn sto_21_a_storage_root_that_is_gone_is_not_made_again() {
-    // It is gone, or its volume is, and what is left is where that was mounted.
-    for mounted_there in [false, true] {
-        let first = machine().await;
-        first.daemon().await.die().await;
-        let data = first.data();
-        fs::remove_dir_all(&data).unwrap();
-        if mounted_there {
-            fs::create_dir(&data).unwrap();
-        }
-        let machine = Machine {
-            run: Run::Running,
-            ..first
-        };
-        let daemon = machine.daemon().await;
-        let added = daemon.add_and_wait(&machine, false).await;
-        let failures = [
-            added.failure.unwrap(),
-            daemon.create_account().await.unwrap(),
-        ];
-        for failure in &failures {
-            assert!(failure.why.contains("not there now"), "{failure:?}");
-            assert!(failure.next.contains("connect that volume"), "{failure:?}");
+async fn sto_21_sto_22_what_needs_the_storage_root_is_refused_and_nothing_is_made() {
+    // Its volume is gone, or what is left is where that was mounted.
+    for something_there in [false, true] {
+        let (machine, daemon) = machine_with_runner(Run::Running).await;
+        assert_eq!(daemon.create_account().await, None);
+        machine.unplug();
+        if something_there {
+            fs::create_dir(machine.data()).unwrap();
         }
         daemon.look().await;
-        daemon.die().await;
-        machine.daemon().await;
-        assert_eq!(data.exists(), mounted_there);
-        if mounted_there {
-            assert_eq!(names(&data), BTreeSet::new());
+        let before = (daemon.runner(), machine.everything(), machine.fake.ran());
+        let accounts = daemon.operations.hub().accounts();
+        let unchanged = |what: &str| {
+            let after = (daemon.runner(), machine.everything(), machine.fake.ran());
+            assert_eq!(after, before, "{what}");
+            assert_eq!(daemon.operations.hub().accounts(), accounts, "{what}");
+            assert_eq!(daemon.operations.hub().runners().len(), 1, "{what}");
+        };
+        let name = |name: &str| AccountName::parse(name).unwrap();
+        let (managed, operations) = (&daemon.managed, &daemon.operations);
+        let checked = managed.check_creation(&name("more")).await.map(drop);
+        let checked_deletion = managed.check_deletion(operations, &name("builds")).await;
+        for (what, refused) in [
+            ("add", daemon.add_another(&machine).await.map(drop)),
+            ("check rm", daemon.look_at_removal(true).await.map(drop)),
+            ("rm", daemon.ask_to_remove(false).await.map(drop)),
+            ("rm --local", daemon.ask_to_remove(true).await.map(drop)),
+            ("check account create", checked),
+            ("check account rm", checked_deletion.map(drop)),
+            (
+                "account create",
+                managed
+                    .create(operations, name("more"), nick())
+                    .await
+                    .map(drop),
+            ),
+            (
+                "account create, to finish it",
+                managed
+                    .create(operations, name("builds"), nick())
+                    .await
+                    .map(drop),
+            ),
+            (
+                "account rm",
+                managed
+                    .delete(operations, name("builds"), nick())
+                    .await
+                    .map(drop),
+            ),
+        ] {
+            let Err(Problem::StorageUnavailable(Unavailable { why, next })) = refused else {
+                panic!("{what}: {refused:?}");
+            };
+            assert!(why.contains("not there now"), "{what}: {why}");
+            assert!(next.contains("connect that volume"), "{what}: {next}");
+            unchanged(what);
         }
+        // Nobody asked GitHub for the package either.
+        let package = daemon.adder.packages().get(None).await;
+        assert!(matches!(package, Err(packages::Error::Storage(_))));
+        unchanged("a download");
+
+        if something_there {
+            fs::remove_dir(machine.data()).unwrap();
+        }
+        machine.plug_in();
+        daemon.look().await;
+        assert!(machine.runs().await);
+        let removed = daemon.remove(&machine).await;
+        assert_eq!(removed.state, OperationState::Succeeded, "{removed:?}");
+    }
+}
+
+/// A repair is refused too, after a look at whether there is anything to repair.
+#[tokio::test]
+async fn sto_22_a_repair_waits_for_the_volume_and_the_runner_stays_as_it_was() {
+    let (machine, daemon) = machine_with_runner(Run::Running).await;
+    let refused = daemon.look_at_repair().await;
+    assert!(matches!(refused, Err(Problem::NotReady { .. })));
+    let mut runner = daemon.runner();
+    let state = State::Failed {
+        reason: Failed::RegistrationLost,
+        why: "GitHub forgot it".to_owned(),
+    };
+    runner.enter(state, SystemTime::now());
+    daemon.put(runner).await;
+    daemon.look().await;
+    machine.unplug();
+    let before = (daemon.runner(), machine.everything());
+    let refused = daemon.look_at_repair().await;
+    assert!(matches!(refused, Err(Problem::StorageUnavailable(_))));
+    let refused = daemon.repair_with_a_new_token(&machine).await;
+    assert!(matches!(refused, Err(Problem::StorageUnavailable(_))));
+    daemon.look().await;
+    assert_eq!((daemon.runner(), machine.everything()), before);
+    machine.plug_in();
+    let repaired = daemon.repair_with_a_new_token(&machine).await.unwrap();
+    let repaired = daemon.end(repaired).await;
+    assert_eq!(repaired.state, OperationState::Succeeded, "{repaired:?}");
+}
+
+/// What can be going on when the volume goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Doing {
+    Adding,
+    Starting,
+    Repairing,
+    Removing,
+    CreatingAccount,
+    DeletingAccount,
+}
+
+/// The volume goes at every moment at which any of this asks the operating system for something, and
+/// comes back later. Nothing is made where it was, nothing that needs it says that it worked, and a
+/// person can finish it with the command that the message or the runner's state names (RUN-5).
+#[tokio::test]
+async fn sto_21_sto_22_run_5_whenever_the_volume_goes_there_is_a_way_on_once_it_is_back() {
+    use Doing::*;
+    for doing in [
+        Adding,
+        Starting,
+        Repairing,
+        Removing,
+        CreatingAccount,
+        DeletingAccount,
+    ] {
+        for when in [When::Before, When::After] {
+            for calls in 0.. {
+                let how = format!("{doing:?}, {when:?} call {calls}");
+                let machine = Machine {
+                    run: Run::Running,
+                    ..machine().await
+                };
+                let daemon = machine.daemon().await;
+                match doing {
+                    Adding | CreatingAccount => {}
+                    DeletingAccount => assert_eq!(daemon.create_account().await, None),
+                    Starting | Repairing | Removing => {
+                        daemon.add_and_wait(&machine, false).await;
+                        daemon.stop_now().await;
+                    }
+                }
+                if doing == Repairing {
+                    let mut runner = daemon.runner();
+                    let state = State::Failed {
+                        reason: Failed::RegistrationLost,
+                        why: "GitHub forgot it".to_owned(),
+                    };
+                    runner.enter(state, SystemTime::now());
+                    runner.settings.run = Run::Running;
+                    daemon.put(runner).await;
+                }
+                if doing == Removing {
+                    machine.github.lose_runner(&app(), "web");
+                }
+                let data = machine.data();
+                let went = Arc::new(AtomicBool::new(false));
+                let goes = went.clone();
+                machine.fake.act_after_calls(calls, when, move |machine| {
+                    machine.take_volume_away(&data).unwrap();
+                    goes.store(true, Ordering::Relaxed);
+                });
+                let started = match doing {
+                    Adding => daemon.add_web(&machine).await,
+                    Starting => daemon.change(Change::Start).await,
+                    Repairing => daemon.repair_with_a_new_token(&machine).await,
+                    Removing => daemon.ask_to_remove(false).await,
+                    CreatingAccount => {
+                        daemon
+                            .managed
+                            .create(&daemon.operations, builds(), nick())
+                            .await
+                    }
+                    DeletingAccount => {
+                        daemon
+                            .managed
+                            .delete(&daemon.operations, builds(), nick())
+                            .await
+                    }
+                };
+                let failure = match started {
+                    Ok(id) => daemon.end(id).await.failure,
+                    Err(Problem::StorageUnavailable(_)) => None,
+                    Err(problem) => panic!("{how}: {problem:?}"),
+                };
+                if machine.fake.forget_countdown() {
+                    // It was done before the volume went.
+                    assert_eq!(failure, None, "{how}");
+                    break;
+                }
+                if !went.load(Ordering::Relaxed) {
+                    // That call says no by itself, as when there is no service to remove.
+                    assert_eq!(when, When::After, "{how}");
+                    continue;
+                }
+                assert_eq!(made_at(&machine.data()), [] as [PathBuf; 0], "{how}");
+                if let Some(failure) = &failure {
+                    assert!(failure.why.contains("not there now"), "{how}: {failure:?}");
+                    assert!(failure.next.contains("connect that volume"), "{how}");
+                }
+                daemon.look().await;
+                assert_eq!(machine.fake.service(&web()), None, "{how}");
+                assert_eq!(made_at(&machine.data()), [] as [PathBuf; 0], "{how}");
+
+                machine.plug_in();
+                daemon.look().await;
+                let hub = daemon.operations.hub();
+                match doing {
+                    CreatingAccount => {
+                        assert_eq!(daemon.create_account().await, None, "{how}");
+                        assert!(machine.data().join("homes/builds").is_dir(), "{how}");
+                    }
+                    DeletingAccount => {
+                        let deleted = daemon.managed.delete(&daemon.operations, builds(), nick());
+                        if let Ok(id) = deleted.await {
+                            assert_eq!(daemon.end(id).await.failure, None, "{how}");
+                        }
+                        assert!(hub.account(&builds()).is_none(), "{how}");
+                        assert!(!machine.data().join("homes/builds").exists(), "{how}");
+                    }
+                    Removing => {
+                        if hub.runner("web").is_some() {
+                            assert_eq!(daemon.remove(&machine).await.failure, None, "{how}");
+                        }
+                        assert!(hub.runner("web").is_none(), "{how}");
+                        assert!(!machine.runner_dir().exists(), "{how}");
+                        assert!(!machine.log_dir().exists(), "{how}");
+                    }
+                    Adding | Starting | Repairing => {
+                        if hub.runner("web").is_none() {
+                            // It was refused before it had begun.
+                            daemon.add_and_wait(&machine, false).await;
+                        }
+                        match daemon.runner().state() {
+                            State::Failed { .. } => {
+                                let repaired = daemon.repair_with_a_new_token(&machine).await;
+                                let repaired = daemon.end(repaired.unwrap()).await;
+                                assert_eq!(repaired.failure, None, "{how}");
+                            }
+                            // It was refused, and is as it was.
+                            State::Stopped => daemon.start_again().await,
+                            state => assert_eq!(*state, State::Starting, "{how}"),
+                        }
+                        assert!(machine.runs().await, "{how}");
+                        assert!(machine.runner_dir().is_dir(), "{how}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The machine is started again in the middle of a removal, and there is another volume at the place of
+/// the one that is late. What is on that is not deleted in place of what was meant.
+#[tokio::test]
+async fn sto_22_dmn_42_a_removal_that_goes_on_without_its_volume_deletes_nothing_else() {
+    for account in [false, true] {
+        let (machine, daemon) = machine_with_runner(Run::Stopped).await;
+        assert_eq!(daemon.create_account().await, None);
+        machine.github.lose_runner(&app(), "web");
+        machine.fake.fail_always(Call::RemoveDirectory);
+        let ask = async |daemon: &Daemon| match account {
+            false => daemon.ask_to_remove(false).await.unwrap(),
+            true => {
+                let deleting = daemon.managed.delete(&daemon.operations, builds(), nick());
+                deleting.await.unwrap()
+            }
+        };
+        let id = ask(&daemon).await;
+        daemon.end(id).await.failure.expect("it could not go on");
+        machine.fake.recover(Call::RemoveDirectory);
+        // The next one gets as far as to be accepted.
+        let reached = machine.fake.hang_after_calls(0, When::Before);
+        let id = ask(&daemon).await;
+        reached.await.unwrap();
+        daemon.die().await;
+        machine.unplug();
+        let theirs =
+            ["runners/web", "homes/builds", "logs/web"].map(|dir| machine.data().join(dir));
+        for dir in &theirs {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let files = machine.everything();
+
+        let daemon = machine.daemon().await;
+        let failure = daemon.end(id).await.failure.expect("it cannot go on");
+        assert!(failure.why.contains("not there now"), "{failure:?}");
+        assert_eq!(machine.everything(), files);
+
+        fs::remove_dir_all(machine.data()).unwrap();
+        machine.plug_in();
+        daemon.storage.check().await.unwrap();
+        let id = ask(&daemon).await;
+        assert_eq!(daemon.end(id).await.failure, None);
+        let gone = if account { &theirs[1] } else { &theirs[0] };
+        assert!(!gone.exists());
     }
 }
 

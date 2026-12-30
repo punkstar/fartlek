@@ -211,6 +211,7 @@ fn error(what: &str, failure: &Failure) -> api::Error {
         Reason::TimedOut => api::Reason::TimedOut,
         Reason::Replaced => api::Reason::Replaced,
         Reason::RunnerBusy => api::Reason::RunnerBusy,
+        Reason::StorageUnavailable => api::Reason::StorageUnavailable,
         Reason::Internal => api::Reason::Internal,
     };
     api::Error {

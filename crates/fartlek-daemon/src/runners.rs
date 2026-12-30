@@ -565,6 +565,9 @@ impl RunnersService for Service {
         let wanted = wanted(&request).map_err(|invalid| Problem::from(invalid).status(&what))?;
         let runner = self.runners.hub.runner(&request.name);
         let runner = runner.ok_or_else(|| Problem::NoSuchRunner.status(&what))?;
+        // An empty log would look as if the runner had printed nothing.
+        let there = self.services.storage().check().await;
+        there.map_err(|unavailable| Problem::from(unavailable).status(&what))?;
         let name = runner.name().clone();
         let log = self.services.listener().log(&name);
         let hub = self.runners.hub.clone();

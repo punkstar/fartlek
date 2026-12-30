@@ -82,12 +82,14 @@ pub enum Reason {
     Replaced,
     /// The runner began a job, and the operation may not cancel one.
     RunnerBusy,
+    /// The storage root was not there, or went while a step needed it.
+    StorageUnavailable,
     /// The daemon itself is wrong or broken.
     Internal,
 }
 
 impl Reason {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::StepFailed,
         Self::OutcomeUnknown,
         Self::SecretLost,
@@ -95,6 +97,7 @@ impl Reason {
         Self::TimedOut,
         Self::Replaced,
         Self::RunnerBusy,
+        Self::StorageUnavailable,
         Self::Internal,
     ];
 
@@ -108,6 +111,7 @@ impl Reason {
             Self::TimedOut => "timed-out",
             Self::Replaced => "replaced",
             Self::RunnerBusy => "runner-busy",
+            Self::StorageUnavailable => "storage-unavailable",
             Self::Internal => "internal",
         }
     }

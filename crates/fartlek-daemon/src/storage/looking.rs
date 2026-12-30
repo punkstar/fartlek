@@ -65,6 +65,12 @@ impl Storage {
         self.last_seen().availability().is_ok()
     }
 
+    /// Whether it is there now, for what cannot wait. Nobody is told what comes of it.
+    pub fn is_there_now(&self) -> bool {
+        let record = self.record();
+        record.availability(&read_marker(&record.root)).is_ok()
+    }
+
     /// Has the hub know how the storage root is from now on.
     pub fn announce_to(&self, hub: &Hub) {
         // The first one stays.

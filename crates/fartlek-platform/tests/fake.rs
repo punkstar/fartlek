@@ -314,7 +314,9 @@ async fn sto_23_a_volume_that_is_unplugged_is_gone_until_it_is_plugged_in_again(
     };
     assert!(!told().await);
 
+    assert_eq!(fake.mount_point_of(&file), file, "it has no volume");
     fake.take_volume_away(&at).unwrap();
+    assert_eq!(fake.mount_point_of(&file), at);
     assert!(told().await);
     assert!(!told().await, "it is told once");
     assert!(!at.exists());

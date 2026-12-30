@@ -233,6 +233,12 @@ impl SimulatedDaemon {
         set.await.expect("a volume set");
     }
 
+    /// Unplugs the volume that its storage root is on, or plugs it in again.
+    pub fn plug(&self, to: &str) {
+        let shown = self.run(&["pretend-volume", to]);
+        assert_eq!(shown.code, 0, "{shown}");
+    }
+
     /// Makes something happen to a runner that is running, and waits until it has.
     pub async fn tell(&self, runner: &str, order: Order) {
         let request = TellPretendRunnerRequest {

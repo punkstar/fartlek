@@ -120,4 +120,8 @@ enum Reason {
 
   // There is a runner or a managed account, so the storage root stays the one it is.
   REASON_STORAGE_IN_USE = 27;
+
+  // The storage root is not there now, such as when its volume is not mounted, and what was asked for
+  // needs it. It works once the storage root is back.
+  REASON_STORAGE_UNAVAILABLE = 28;
 }

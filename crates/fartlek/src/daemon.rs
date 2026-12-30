@@ -222,7 +222,8 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::UserExists
         | Reason::OtherAccountKind
         | Reason::UnsuitableVolume
-        | Reason::StorageInUse => Exit::CommandFailed,
+        | Reason::StorageInUse
+        | Reason::StorageUnavailable => Exit::CommandFailed,
     };
     Failure {
         exit,

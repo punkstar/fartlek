@@ -30,7 +30,7 @@ use crate::programs::{CONFIGURE, TAR, TOUCH};
 use crate::runner_files::{MOMENT, Ran, RunnerFiles, last_words};
 use crate::runners::Runners;
 use crate::running::{Services, subject};
-use crate::storage::Storage;
+use crate::storage::{Storage, not_prepared};
 
 /// They are stored, so they never change.
 const ADD: &str = "add-runner";
@@ -79,6 +79,11 @@ impl Adder {
         }
     }
 
+    #[cfg(test)]
+    pub fn packages(&self) -> &Packages {
+        &self.packages
+    }
+
     pub fn kinds(&self) -> Kinds {
         let kind = |kind: &'static str| {
             let this = self.clone();
@@ -109,6 +114,7 @@ impl Adder {
         let start = runner.settings.run == Run::Running;
         // Until the runner is recorded, somebody could choose another storage root.
         let stays = self.storage.stays().await;
+        self.storage.check().await?;
         let work = self.adding(runner.name().clone(), How::Add, replace, start);
         // Not to leave a runner behind that failed for a reason that was known before.
         work.files.user(&runner).await?;
@@ -149,6 +155,7 @@ impl Adder {
         let runner = find().ok_or(Problem::NoSuchRunner)?;
         // First, because it may be that nothing is wrong with it, whatever else goes on (DMN-45).
         self.repairable(runner.name(), now).await?;
+        self.storage.check().await?;
         let free = operations.claims().check_free(&subject(runner.name()));
         // A drain makes room for what cannot wait.
         let makes_room = now && self.services.listener().drains().has(runner.name());
@@ -321,14 +328,8 @@ impl Adding {
                 ..error.into()
             }
         })?;
-        self.adder.storage.prepare().map_err(|error| {
-            tracing::error!(runner = %self.name, "{error}");
-            let (why, next) = error.because();
-            Failure {
-                next: format!("{next} {}", self.files.again),
-                ..self.files.failed(why)
-            }
-        })?;
+        let prepared = self.adder.storage.prepare();
+        prepared.map_err(|error| not_prepared(error, &self.files.again))?;
         if self.how == How::Repair {
             // Nothing of it is trusted or needed. The script refuses to register where there is a
             // registration, and jobs could have changed the script that gets the token (RUN-29). The
@@ -380,8 +381,12 @@ impl Adding {
     }
 
     /// Removes the directory that this runner was given. If it never was given one, whatever is there
-    /// is somebody else's and stays (RUN-46).
+    /// is somebody else's and stays (RUN-46). While the storage root is not there, nothing can be
+    /// removed. What is left is this runner's, and goes when it is repaired or removed.
     async fn remove_own_directory(&self) -> Result<(), String> {
+        if self.adder.storage.check().await.is_err() {
+            return Ok(());
+        }
         match self.runner().map_err(|failure| failure.why)?.uid {
             Some(_) => self.files.remove_directory().await,
             None => Ok(()),
@@ -581,12 +586,23 @@ impl Work for Adding {
     }
 
     async fn run(&self, step: &str, secret: Option<&Secret>) -> Result<(), Failure> {
-        match step {
+        let (storage, again) = (&self.adder.storage, &self.files.again);
+        // Before anything of the runner is touched, and before GitHub hears of it.
+        if matches!(step, UNPACK | REGISTER) {
+            let there = storage.check().await;
+            there.map_err(|unavailable| unavailable.failure(again))?;
+        }
+        let done = match step {
             UNPACK => self.unpack().await,
             REGISTER => self.register(secret).await,
             CREDS => self.finish().await,
-            SERVICE => self.serve().await,
+            // Without the storage root, it is blocked, which is no failure.
+            SERVICE => return self.serve().await,
             step => Err(self.files.failed(format!("there is no step {step}"))),
+        };
+        match (done, storage.check().await) {
+            (Err(failure), Err(unavailable)) => Err(unavailable.explains(failure, again)),
+            (done, _) => done,
         }
     }
 

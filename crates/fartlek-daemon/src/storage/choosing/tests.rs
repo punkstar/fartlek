@@ -377,3 +377,16 @@ async fn sto_11_looking_says_how_the_storage_root_is_now() {
     assert_eq!(look().await, (Marker::Absent, None));
     assert!(!record.root.path().exists());
 }
+
+/// A disk that is gone for good does not keep anybody from going on with another.
+#[tokio::test]
+async fn sto_14_sto_20_another_storage_root_can_be_chosen_while_the_old_one_is_gone() {
+    let setting = setting().await;
+    let old = setting.storage.record();
+    setting.fake.take_volume_away(old.root.path()).unwrap();
+    setting.storage.check().await.unwrap_err();
+    setting.choose().await.unwrap();
+    assert!(setting.storage.is_available());
+    setting.storage.check().await.unwrap();
+    assert!(!old.root.path().exists());
+}

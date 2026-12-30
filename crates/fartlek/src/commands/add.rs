@@ -20,6 +20,7 @@ use crate::github::{self, Connection};
 use crate::operation::{self, WaitArgs};
 use crate::output::{Output, ResultArgs};
 use crate::runners;
+use crate::storage;
 
 #[derive(Args)]
 pub struct AddArgs {
@@ -106,6 +107,8 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     {
         return Err(Failure::invalid(&what, name.taken()));
     }
+
+    storage::require(&client, &what).await?;
 
     let connection = github::connect(output, Some(&client), &what).await?;
     let failed = |error| connection.failure(&what, &error);

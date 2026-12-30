@@ -15,7 +15,7 @@ use std::fs::{self, Permissions};
 use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError, Weak};
 use std::time::Duration;
 
 use aws_lc_rs::digest::{Context, SHA256};
@@ -23,6 +23,7 @@ use fartlek_core::operation::{Failure, Reason};
 use fartlek_core::package::{
     MachineKind, NoChecksum, RunnerVersion, Sha256, outdated, published_checksum,
 };
+use fartlek_core::storage::Unavailable;
 use fartlek_github::{DownloadError, Limits, Release, Releases};
 use tokio::fs::File;
 use tokio::sync::Mutex as AsyncMutex;
@@ -54,6 +55,8 @@ struct Inner {
     storage: Storage,
     known: AsyncMutex<Known>,
     in_use: Mutex<InUse>,
+    /// Done once nothing of an earlier daemon is left.
+    tidied: Once,
 }
 
 /// What GitHub said. Its answers are kept as they were, so that a release that cannot be used
@@ -108,8 +111,8 @@ impl fmt::Debug for Using {
 }
 
 impl Packages {
-    /// Creates nothing, and deletes what an earlier daemon did not finish. The caller holds the
-    /// daemon's lock.
+    /// Creates nothing. If the storage root is there, this deletes what an earlier daemon did not
+    /// finish. The caller holds the daemon's lock.
     pub fn new(releases: Releases, machine: MachineKind, storage: Storage) -> Self {
         let this = Self(Arc::new(Inner {
             releases,
@@ -117,14 +120,25 @@ impl Packages {
             storage,
             known: AsyncMutex::default(),
             in_use: Mutex::default(),
+            tidied: Once::new(),
         }));
-        for path in entries(&this.cache()) {
-            if file_name(&path).starts_with(UNFINISHED) {
-                log_failure(&path, fs::remove_file(&path));
-            }
+        if this.0.storage.is_there_now() {
+            this.delete_unfinished();
+            this.delete_outdated();
         }
-        this.delete_outdated();
         this
+    }
+
+    /// Deletes what an earlier daemon did not finish. It is done once, before this one downloads
+    /// anything.
+    fn delete_unfinished(&self) {
+        self.0.tidied.call_once(|| {
+            for path in entries(&self.cache()) {
+                if file_name(&path).starts_with(UNFINISHED) {
+                    log_failure(&path, fs::remove_file(&path));
+                }
+            }
+        });
     }
 
     /// Gives this version, or the newest, downloading it if it is not here yet.
@@ -132,6 +146,7 @@ impl Packages {
     /// Dropping the future at any point is safe. Whoever waits for the same version then
     /// downloads it instead.
     pub async fn get(&self, version: Option<RunnerVersion>) -> Result<Package, Error> {
+        self.0.storage.check().await.map_err(Error::Storage)?;
         let (version, release) = self.release(version).await?;
         // In this order, so that however this ends, `using` is dropped last. It then finds out
         // whether anybody else still needs the version.
@@ -216,7 +231,11 @@ impl Packages {
                 size,
             });
         }
-        let root = self.0.storage.prepare().map_err(Error::Directory)?;
+        let root = self.0.storage.prepare().map_err(|error| match error {
+            crate::Error::StorageUnavailable(unavailable) => Error::Storage(unavailable),
+            error => Error::Directory(error),
+        })?;
+        self.delete_unfinished();
         let cache = root.packages();
         let failed_here = || failed("write to", &cache);
         // Deleted when it is dropped, however this ends. Until it was checked, only root can
@@ -279,6 +298,10 @@ impl Packages {
     /// Deletes all but the two newest versions (RUN-13). One that is in use is deleted when it
     /// no longer is.
     fn delete_outdated(&self) {
+        // What is at its path otherwise is not for this to change (STO-22).
+        if !self.0.storage.is_there_now() {
+            return;
+        }
         // Held to the end, so that nobody starts to use what is being deleted.
         let mut in_use = self.in_use();
         in_use.retain(|_, turn| turn.strong_count() > 0);
@@ -399,6 +422,8 @@ pub enum Error {
         name: String,
         size: u64,
     },
+    /// The storage root that the cache is in is not there now.
+    Storage(Unavailable),
     /// A directory of the cache cannot be used.
     Directory(crate::Error),
     Disk {
@@ -440,9 +465,7 @@ impl fmt::Display for Error {
             Self::Directory(crate::Error::Failed { what, why, .. }) => {
                 write!(f, "the daemon could not {what}: {why}")
             }
-            Self::Directory(crate::Error::StorageUnavailable(unavailable)) => {
-                f.write_str(&unavailable.why)
-            }
+            Self::Storage(unavailable) => f.write_str(&unavailable.why),
             Self::Directory(error) => error.fmt(f),
             Self::Disk { what, path, error } => {
                 write!(f, "the daemon could not {what} {path:?}: {error}")
@@ -478,9 +501,7 @@ impl Error {
                  or GitHub published it wrongly. Do not install it by hand."
                 .into(),
             Self::Directory(crate::Error::Failed { next, .. }) => next.clone(),
-            Self::Directory(crate::Error::StorageUnavailable(unavailable)) => {
-                unavailable.next.clone()
-            }
+            Self::Storage(unavailable) => unavailable.next.clone(),
             Self::Directory(_) => "Try again.".into(),
             Self::Disk { .. } => "Check that the disk works and has space, then try again.".into(),
         }
@@ -490,7 +511,10 @@ impl Error {
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
         Self {
-            reason: Reason::StepFailed,
+            reason: match error {
+                Error::Storage(_) => Reason::StorageUnavailable,
+                _ => Reason::StepFailed,
+            },
             why: error.to_string(),
             next: error.next_step(),
         }

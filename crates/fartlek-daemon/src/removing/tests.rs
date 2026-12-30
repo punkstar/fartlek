@@ -84,6 +84,12 @@ impl Daemon {
             .await
     }
 
+    /// Asks for the runner's removal without looking first.
+    pub async fn ask_to_remove(&self, local: bool) -> Result<u64, Problem> {
+        let mode = if local { Mode::Local } else { Mode::Confirmed };
+        self.ask(self.runner().registrations, true, mode).await
+    }
+
     /// Does what a client does, once.
     async fn try_to_remove(&self, machine: &Machine, now: bool) -> Result<Operation, Problem> {
         let runner = self.look_at_removal(now).await?;

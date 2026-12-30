@@ -79,8 +79,12 @@ pub fn nick() -> RequestedBy {
 }
 
 fn runner(run: Run) -> Runner {
+    runner_called("web", run)
+}
+
+fn runner_called(name: &str, run: Run) -> Runner {
     let identity = Identity::new(
-        RunnerName::parse("web").unwrap(),
+        RunnerName::parse(name).unwrap(),
         Target::Repository(app()),
         AccountName::parse("ci").unwrap(),
         None,
@@ -231,6 +235,20 @@ impl Daemon {
         let token = Secret::new(token.to_owned()).unwrap();
         self.adder
             .start(&self.operations, runner(run), replace, token, nick())
+            .await
+    }
+
+    /// Begins to add the runner that every test has.
+    pub async fn add_web(&self, machine: &Machine) -> Result<u64, Problem> {
+        self.add_as(machine.run, &machine.token(), false).await
+    }
+
+    /// Begins to add one more.
+    pub async fn add_another(&self, machine: &Machine) -> Result<u64, Problem> {
+        let runner = runner_called("another", Run::Running);
+        let token = Secret::new(machine.token()).unwrap();
+        self.adder
+            .start(&self.operations, runner, false, token, nick())
             .await
     }
 

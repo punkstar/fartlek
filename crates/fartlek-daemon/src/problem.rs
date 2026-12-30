@@ -4,7 +4,7 @@ use fartlek_api::daemon::v1::{Error, Reason};
 use fartlek_core::Invalid;
 use fartlek_core::account::{AccountName, Refusal, Refused, UserName, in_use};
 use fartlek_core::runner::{RemovalRefused, RepairRefused, RunnerName};
-use fartlek_core::storage::{self, Unsuitable};
+use fartlek_core::storage::{self, Unavailable, Unsuitable};
 use tonic::{Code, Status};
 
 use crate::accounts::Unusable;
@@ -58,6 +58,8 @@ pub enum Problem {
         runners: Vec<RunnerName>,
         accounts: Vec<AccountName>,
     },
+    /// The storage root is not there now.
+    StorageUnavailable(Unavailable),
     /// A directory of the daemon's own could not be made or used.
     Files(crate::Error),
     Stopping,
@@ -98,6 +100,12 @@ impl From<RepairRefused> for Problem {
             RepairRefused::NotReady { why, next } => Self::NotReady { why, next },
             RepairRefused::Busy { why, next } => Self::RunnerBusy { why, next },
         }
+    }
+}
+
+impl From<Unavailable> for Problem {
+    fn from(unavailable: Unavailable) -> Self {
+        Self::StorageUnavailable(unavailable)
     }
 }
 
@@ -233,6 +241,11 @@ impl Problem {
             Self::StorageInUse { runners, accounts } => {
                 let (why, next) = storage::in_use(&runners, &accounts);
                 (Code::FailedPrecondition, Reason::StorageInUse, why, next)
+            }
+            Self::StorageUnavailable(Unavailable { why, next }) => {
+                let code = Code::FailedPrecondition;
+                let next = format!("{next} Once it is, run the command again.");
+                (code, Reason::StorageUnavailable, why, next)
             }
             Self::Files(error) => {
                 tracing::error!("{error}");

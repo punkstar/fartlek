@@ -10,6 +10,7 @@ pub mod jobs;
 pub mod logs;
 pub mod ls;
 pub mod pretend;
+pub mod pretend_volume;
 pub mod repair;
 pub mod rm;
 pub mod running;

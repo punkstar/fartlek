@@ -2,7 +2,7 @@
 
 use fartlek_api::storage::v1 as api;
 use fartlek_api::storage::v1::storage_service_server::StorageService;
-use fartlek_core::storage::{Marker, StorageId, Volume};
+use fartlek_core::storage::{Marker, StorageId, Unavailable, Volume};
 use fartlek_platform::Platform;
 use fartlek_store::Store;
 use tonic::{Request, Response, Status};
@@ -87,6 +87,8 @@ fn choice_to_api(choice: Choice) -> api::InitStorageResponse {
             marker: marker.into(),
             marker_why: String::new(),
             volume: Some(volume_to_api(volume)),
+            unavailable_why: String::new(),
+            unavailable_next: String::new(),
         }),
     }
 }
@@ -104,6 +106,10 @@ pub fn to_api(found: &Found) -> api::Storage {
         Marker::Absent => (api::MarkerState::Missing, String::new()),
         Marker::Wrong(why) => (api::MarkerState::Unreadable, why.clone()),
     };
+    let (unavailable_why, unavailable_next) = match found.availability() {
+        Ok(()) => (String::new(), String::new()),
+        Err(Unavailable { why, next }) => (why, next),
+    };
     api::Storage {
         path: record.root.path().to_string_lossy().into_owned(),
         id: record.id.to_string(),
@@ -111,6 +117,8 @@ pub fn to_api(found: &Found) -> api::Storage {
         marker: marker.into(),
         marker_why: why,
         volume: volume.clone().map(volume_to_api),
+        unavailable_why,
+        unavailable_next,
     }
 }
 

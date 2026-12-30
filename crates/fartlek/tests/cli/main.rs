@@ -25,4 +25,5 @@ mod service;
 mod shim;
 mod simulation;
 mod storage;
+mod unplugged;
 mod version;

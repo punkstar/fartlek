@@ -21,6 +21,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use fartlek_core::operation::{Failure, Reason};
 use fartlek_core::storage::{Marker, StorageId, StorageRecord, StorageRoot};
 use fartlek_platform::Volumes;
 use fartlek_store::Store;
@@ -113,6 +114,23 @@ impl Storage {
         record.availability(&read_marker(root))?;
         make_inside(root)?;
         Ok(root.clone())
+    }
+}
+
+/// What an operation fails with when the storage root cannot be [prepared](Storage::prepare). `again`
+/// says how to go on, in whole sentences.
+pub fn not_prepared(error: Error, again: &str) -> Failure {
+    match error {
+        Error::StorageUnavailable(unavailable) => unavailable.failure(again),
+        error => {
+            tracing::error!("{error}");
+            let (why, next) = error.because();
+            Failure {
+                reason: Reason::StepFailed,
+                why,
+                next: format!("{next} {again}"),
+            }
+        }
     }
 }
 

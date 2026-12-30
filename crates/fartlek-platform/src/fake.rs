@@ -217,6 +217,8 @@ enum Trouble {
     Fail,
     /// It never returns. The sender says that it has got there.
     Hang(Option<oneshot::Sender<Call>>),
+    /// Nothing is wrong with the call. Something else happens at that moment.
+    Meanwhile(Box<dyn FnOnce() + Send>),
 }
 
 /// What goes wrong with one call that was made.
@@ -244,6 +246,10 @@ impl Planned {
         match self.due(now) {
             None => Ok(()),
             Some(Trouble::Fail) => Err(self.error()),
+            Some(Trouble::Meanwhile(act)) => {
+                act();
+                Ok(())
+            }
             Some(Trouble::Hang(reached)) => {
                 if let Some(reached) = reached {
                     // Perhaps nobody waits for it any more.
@@ -256,7 +262,14 @@ impl Planned {
 
     /// The same for a call that cannot wait. It fails instead of hanging.
     fn strike_now(&mut self, now: When) -> Result<()> {
-        self.due(now).map_or(Ok(()), |_| Err(self.error()))
+        match self.due(now) {
+            None => Ok(()),
+            Some(Trouble::Meanwhile(act)) => {
+                act();
+                Ok(())
+            }
+            Some(Trouble::Fail | Trouble::Hang(_)) => Err(self.error()),
+        }
     }
 }
 
@@ -664,6 +677,19 @@ impl FakePlatform {
         let (reached, is_reached) = oneshot::channel();
         self.count_down(calls, when, Trouble::Hang(Some(reached)));
         is_reached
+    }
+
+    /// Lets this many calls work, whichever they are, and does something with the machine right before
+    /// the one after them, or right after it. That call works too, as well as it can by then.
+    pub fn act_after_calls(
+        &self,
+        calls: usize,
+        when: When,
+        act: impl FnOnce(&FakePlatform) + Send + 'static,
+    ) {
+        let machine = self.clone();
+        let act = Box::new(move || act(&machine));
+        self.count_down(calls, when, Trouble::Meanwhile(act));
     }
 
     /// Makes `call` work again.
