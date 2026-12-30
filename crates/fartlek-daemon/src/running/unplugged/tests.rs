@@ -417,3 +417,55 @@ async fn run_41_run_47_waiting_for_storage_runs_no_program() {
     assert!(ran.iter().all(|ran| ran.user != RunAs::Id(0)));
     assert_eq!(ran.len(), 0, "{ran:?}");
 }
+
+/// P-12 says that a process that was running when the storage went is always stopped, also if the storage
+/// is back sooner. That is so once somebody has looked for its runner meanwhile. If the storage is back
+/// before that, the process goes on, even if it was seen that the storage was gone.
+#[tokio::test]
+async fn sto_24_a_process_goes_on_if_the_storage_is_back_before_its_runner_is_looked_at() {
+    for seen in [false, true] {
+        let web_ = busy_runner().await;
+        let (machine, daemon) = (&web_.machine, &web_.daemon);
+        machine.unplug();
+        if seen {
+            daemon.storage.check().await.unwrap_err();
+        }
+        machine.plug_in();
+        daemon.storage.check().await.unwrap();
+        for _ in 0..2 {
+            daemon.look().await;
+        }
+        assert_eq!(state(daemon), busy("a"), "seen: {seen}");
+        assert!(machine.runs().await);
+        let supervisor = machine.fake.platform().supervisor;
+        let status = supervisor.inspect(&web()).await.unwrap().unwrap();
+        assert_eq!(status.runs, 1, "it is the same process");
+    }
+}
+
+/// P-12 says that a runner shows `blocked` before its service has stopped. One that is being restarted
+/// is left to the operation that does it, which stops the service first.
+#[tokio::test]
+async fn sto_24_a_runner_that_is_being_restarted_is_blocked_after_its_service_has_stopped() {
+    let web = busy_runner().await;
+    let wait = after_job(Duration::from_secs(3600));
+    let id = web.daemon.change(Change::Restart(wait)).await.unwrap();
+    while !matches!(web.daemon.runner().state(), State::Draining { .. }) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let mut changes = web.daemon.operations.hub().subscribe().changes;
+    web.machine.unplug();
+    web.daemon.look().await;
+    succeeded(&web.daemon.end(id).await);
+    let mut states = vec![];
+    while let Ok(change) = changes.try_recv() {
+        if let crate::hub::Change::Runner(runner) = change {
+            states.push(runner.state().clone());
+        }
+    }
+    states.dedup_by_key(|state| state.name());
+    let at = |wanted: &State| states.iter().position(|state| state == wanted);
+    // It shows this once it has no service.
+    let stopped = at(&State::Stopped).expect("it is stopped first");
+    assert!(stopped < at(&WAITS).expect("then it waits"), "{states:?}");
+}

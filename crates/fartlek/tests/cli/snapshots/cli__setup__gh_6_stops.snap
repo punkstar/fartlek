@@ -1,0 +1,15 @@
+---
+source: crates/fartlek/tests/cli/setup.rs
+expression: "named(&daemon, &shown)"
+---
+$ fartlek setup --yes
+exit code 4
+--- standard output
+1 of 5. The daemon. It runs. `fartlek daemon status` shows more.
+
+2 of 5. Storage. Runners' files go into [DIR]/state/data. `fartlek storage status` checks whether runners can work there.
+
+3 of 5. An account. Jobs run as the account `ci`. `fartlek account ls` shows every account.
+--- standard error
+error: Could not find out who you are on GitHub, because GitHub does not accept the token, which may have expired.
+  Make a new token at https://github.com/settings/tokens and pipe it into `fartlek auth login --with-token`. Then run `fartlek setup` again, which goes on from here.

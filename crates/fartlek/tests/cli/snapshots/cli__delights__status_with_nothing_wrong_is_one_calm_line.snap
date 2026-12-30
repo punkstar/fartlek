@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/delights.rs
+expression: "daemon.run(&[\"status\"])"
+---
+$ fartlek status
+exit code 0
+--- standard output
+All is well. 2 runners: 2 stopped.
+--- standard error: nothing

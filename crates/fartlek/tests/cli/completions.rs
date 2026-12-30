@@ -1,41 +1,166 @@
-//! The scripts are not snapshots: every new command changes them.
+//! What a shell offers when somebody presses Tab (CLI-31). The scripts themselves come from a library
+//! and are not snapshots. bash is on every machine that runs these tests, and the others may not be, so
+//! what they are told is looked at instead.
 
+use std::os::unix::net::UnixListener;
+use std::path::Path;
 use std::process::Command;
 
-use crate::harness::fartlek;
+use crate::harness::{ScriptedDaemon, Shown, SimulatedDaemon, fartlek};
+
+const APP: &str = "pretend-person/app";
 
 #[test]
 fn completions_prints_a_script_for_each_shell() {
     for (shell, sign) in [
-        ("bash", "complete -F _fartlek"),
+        ("bash", "complete -o nospace -o bashdefault"),
         ("zsh", "#compdef fartlek"),
-        ("fish", "complete -c fartlek"),
+        (
+            "fish",
+            "complete --keep-order --exclusive --command fartlek",
+        ),
     ] {
         let shown = fartlek(&["completions", shell]).run();
         assert_eq!((shown.code, shown.stderr.as_str()), (0, ""), "{shell}");
-        assert!(shown.stdout.contains(sign), "{shell}");
-        assert!(shown.stdout.contains("completions"), "{shell}");
+        assert!(shown.stdout.contains(sign), "{shown}");
+        assert!(shown.stdout.contains("FARTLEK_COMPLETE"), "{shown}");
     }
 }
 
-#[test]
-fn completions_work_in_bash() {
+/// What bash offers for the last of these words, one a line. Anything that is said on standard error
+/// would land in the middle of what somebody types.
+fn offered(socket: &Path, words: &str) -> Vec<String> {
+    let program = Path::new(env!("CARGO_BIN_EXE_fartlek"));
     let script = fartlek(&["completions", "bash"]).run().stdout;
-    let complete = |words: &str, index: u8| {
-        let ask = format!(
-            "{script}\nCOMP_WORDS=({words}); COMP_CWORD={index}\n\
-             _fartlek fartlek \"${{COMP_WORDS[{index}]}}\" \"${{COMP_WORDS[{index}-1]}}\"\n\
-             echo \"${{COMPREPLY[*]}}\""
+    // As bash does it when Tab is pressed after them.
+    let ask = format!(
+        "{script}\nCOMP_WORDS=({words}); COMP_CWORD=$((${{#COMP_WORDS[@]}} - 1)); COMP_TYPE=9\n\
+         _clap_complete_fartlek fartlek \"${{COMP_WORDS[COMP_CWORD]}}\" ''\n\
+         printf '%s\\n' \"${{COMPREPLY[@]}}\""
+    );
+    let system = std::env::var("PATH").expect("a path");
+    let path = format!(
+        "{}:{system}",
+        program.parent().expect("a directory").display()
+    );
+    let output = Command::new("bash")
+        .args(["--norc", "-c", &ask])
+        .env("PATH", path)
+        .env("FARTLEK_SOCKET", socket)
+        .output()
+        .expect("bash");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(error, "", "{words}");
+    let offered = String::from_utf8(output.stdout).expect("text");
+    let offered = offered.lines().filter(|line| !line.is_empty());
+    offered.map(str::to_owned).collect()
+}
+
+/// The same without the flags.
+fn names(socket: &Path, words: &str) -> Vec<String> {
+    let mut names = offered(socket, words);
+    names.retain(|name| !name.starts_with('-'));
+    names
+}
+
+#[test]
+fn cli_31_commands_flags_and_values_are_completed() {
+    let nowhere = Path::new("/nonexistent/daemon.sock");
+    assert_eq!(offered(nowhere, "fartlek ver"), ["version"]);
+    assert_eq!(offered(nowhere, "fartlek version --js"), ["--json"]);
+    assert_eq!(offered(nowhere, "fartlek account cr"), ["create"]);
+    assert_eq!(offered(nowhere, "fartlek --color al"), ["always"]);
+    assert_eq!(offered(nowhere, "fartlek pre"), <[&str; 0]>::default());
+}
+
+#[test]
+fn cli_31_names_are_the_ones_that_the_daemon_has_at_that_moment() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let names = |words: &str| names(&daemon.socket(), words);
+    assert_eq!(names("fartlek stop ''"), <[&str; 0]>::default());
+    for name in ["web", "web-2", "api"] {
+        let added = daemon.run(&["add", APP, "--name", name, "--stopped"]);
+        assert_eq!(added.code, 0, "{added}");
+    }
+    assert_eq!(names("fartlek stop ''"), ["api", "web", "web-2"]);
+    assert_eq!(names("fartlek stop w"), ["web", "web-2"]);
+    // Each of several, also after a flag.
+    assert_eq!(names("fartlek restart web --now a"), ["api"]);
+    assert_eq!(names("fartlek logs a"), ["api"]);
+    assert_eq!(names("fartlek env a"), ["api"]);
+    assert_eq!(names("fartlek add p"), [APP]);
+    assert_eq!(names("fartlek add x/y --account c"), ["ci"]);
+    assert_eq!(names("fartlek account rm ''"), ["ci"]);
+    assert_eq!(names("fartlek setup --account c"), ["ci"]);
+    assert_eq!(names("fartlek setup --runner p"), [APP]);
+    // Something new has no name yet.
+    assert_eq!(names("fartlek account create ''"), <[&str; 0]>::default());
+
+    let removed = daemon.run(&["rm", "web", "--yes"]);
+    assert_eq!(removed.code, 0, "{removed}");
+    assert_eq!(names("fartlek stop w"), ["web-2"]);
+    // The daemon that the command would talk to is the one that is asked.
+    let other = SimulatedDaemon::start_with_runners();
+    let socket = other.socket();
+    let line = format!("fartlek --socket {} stop i", socket.display());
+    assert_eq!(names(&line), ["ios-app-1", "ios-app-2"]);
+}
+
+/// Asks as the script for a shell does.
+fn ask(shell: &str, socket: &Path, words: &[&str]) -> Shown {
+    let last = (words.len() - 1).to_string();
+    fartlek(&[&["--"], words].concat())
+        .env("FARTLEK_COMPLETE", shell)
+        .env("_CLAP_COMPLETE_INDEX", &last)
+        .socket(socket)
+        .run()
+}
+
+#[test]
+fn cli_31_zsh_and_fish_get_the_same_names() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    for shell in ["zsh", "fish"] {
+        let shown = ask(shell, &daemon.socket(), &["fartlek", "stop", "i"]);
+        assert_eq!((shown.code, &*shown.stderr), (0, ""), "{shown}");
+        assert_eq!(shown.stdout.trim_end(), "ios-app-1\nios-app-2", "{shell}");
+    }
+}
+
+/// None of these says a word, or ends as a failure. That the one who never answers is not waited for
+/// longer than half a second is tested in `completion.rs`.
+#[test]
+fn cli_31_without_an_answer_there_are_no_names_and_no_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let silent = dir.path().join("daemon.sock");
+    let _listener = UnixListener::bind(&silent).unwrap();
+    let too_old = ScriptedDaemon::with_version("0.0.1");
+    let absent = dir.path().join("absent.sock");
+    for socket in [&silent, &too_old.socket(), &absent] {
+        assert_eq!(names(socket, "fartlek stop ''"), <[&str; 0]>::default());
+        // What the program knows by itself is still there.
+        assert_eq!(
+            offered(socket, "fartlek stop --no"),
+            ["--now", "--no-wait", "--no-color"]
         );
-        let output = Command::new("bash")
-            .args(["--norc", "-c", &ask])
-            .output()
-            .expect("bash");
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
-    };
-    assert_eq!(complete("fartlek ver", 1), "version");
-    assert_eq!(complete("fartlek version --js", 2), "--json");
-    assert_eq!(complete("fartlek pre", 1), "", "a hidden command");
+        for shell in ["bash", "zsh", "fish", "tcsh", ""] {
+            for words in [
+                &["fartlek", "stop", ""][..],
+                &["fartlek", "nonsense", "x", ""],
+            ] {
+                let shown = ask(shell, socket, words);
+                assert_eq!((shown.code, &*shown.stderr), (0, ""), "{shown}");
+            }
+        }
+    }
+}
+
+/// The variable alone does not keep the program from doing what it is told.
+#[test]
+fn cli_31_only_the_script_gets_completions() {
+    let shown = fartlek(&["--version"])
+        .env("FARTLEK_COMPLETE", "bash")
+        .run();
+    assert!(shown.stdout.starts_with("fartlek "), "{shown}");
 }
 
 #[test]

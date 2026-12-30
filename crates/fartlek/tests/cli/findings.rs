@@ -186,7 +186,7 @@ async fn acc_44_add_warns_when_the_account_has_a_runner_for_another_target() {
 }
 
 #[tokio::test]
-async fn acc_43_acc_44_cli_10_status_of_the_machine_shows_what_was_found() {
+async fn acc_43_acc_44_cli_10_doctor_shows_what_was_found_and_status_that_there_is_something() {
     let daemon = SimulatedDaemon::start_with_account();
     let status = || -> Value {
         let shown = daemon.run(&["status", "--json"]);
@@ -197,6 +197,7 @@ async fn acc_43_acc_44_cli_10_status_of_the_machine_shows_what_was_found() {
         assert_eq!(daemon.run(&["add", target, "--stopped"]).code, 0);
     }
     assert_snapshot!("acc_44_status", daemon.run(&["status"]));
+    assert_snapshot!("acc_44_doctor", daemon.run(&["doctor"]));
     let shown = status();
     let finding = &shown["findings"][0];
     assert_eq!(finding["rule"], "ACC-44");
@@ -210,7 +211,7 @@ async fn acc_43_acc_44_cli_10_status_of_the_machine_shows_what_was_found() {
     fs::create_dir_all(daemon.dir().join("homes")).unwrap();
     std::os::unix::fs::symlink("/", daemon.dir().join("homes/boss")).unwrap();
     assert_eq!(status()["unchecked"][0]["rules"], json!(["ACC-43"]));
-    let page = daemon.run(&["status"]).stdout;
+    let page = daemon.run(&["doctor"]).stdout;
     let says = "ACC-43: This could not be checked. Nobody knows who can read the home of `boss`";
     assert!(page.contains(says), "{page}");
 }

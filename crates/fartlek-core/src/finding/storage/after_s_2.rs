@@ -9,17 +9,27 @@
 use crate::package::MachineKind;
 
 /// S-2, question 10.
-pub fn turn_ownership_on(machine: MachineKind) -> String {
+pub fn turn_ownership_on(machine: MachineKind) -> &'static str {
     match machine {
         MachineKind::MacArm64 | MachineKind::MacX64 => {
             "Have the volume mounted with ownership turned on. How to do that so that it lasts, \
-             Fartlek cannot say yet. Until it is done, run only jobs that may see each other's files."
+             Fartlek cannot say yet."
         }
         MachineKind::LinuxArm64 | MachineKind::LinuxX64 => {
             "Mount it without the options that give every file one owner, such as `uid=`."
         }
     }
-    .to_owned()
+}
+
+/// The same for a volume that runners' files are on already.
+pub fn turn_ownership_on_under_runners(machine: MachineKind) -> String {
+    let how = turn_ownership_on(machine);
+    match machine {
+        MachineKind::MacArm64 | MachineKind::MacX64 => {
+            format!("{how} Until it is done, run only jobs that may see each other's files.")
+        }
+        MachineKind::LinuxArm64 | MachineKind::LinuxX64 => how.to_owned(),
+    }
 }
 
 /// S-2, question 7.

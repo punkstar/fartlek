@@ -838,3 +838,17 @@ async fn run_21_dmn_35_the_token_reaches_the_script_and_nothing_else() {
         assert!(!found, "it is in {path:?}");
     }
 }
+
+/// That is why a job can write the `.env` of every runner that shares its account, and of no other.
+#[tokio::test]
+async fn acc_31_acc_44_every_runner_of_an_account_has_a_directory_that_all_its_jobs_can_change() {
+    let machine = machine().await;
+    let daemon = machine.daemon().await;
+    daemon.add_and_wait(&machine, false).await;
+    let another = daemon.add_another(&machine).await.unwrap();
+    assert_eq!(daemon.end(another).await.state, OperationState::Succeeded);
+    let another = machine.runner_dir().with_file_name("another");
+    let ci = Some(machine.uid());
+    assert_eq!(machine.fake.owner(&machine.runner_dir()), ci);
+    assert_eq!(machine.fake.owner(&another), ci);
+}

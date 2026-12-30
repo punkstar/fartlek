@@ -50,6 +50,7 @@ pub async fn request(daemon: &SimulatedDaemon, name: &str) -> CreateRunnerReques
         registration_token: Some(Secret {
             value: token.expose().to_owned(),
         }),
+        dry_run: false,
     }
 }
 
@@ -413,6 +414,49 @@ mod command {
         assert_snapshot!("cli_22_replace", replace);
         assert_eq!(listed(&daemon), []);
         assert_eq!(daemon.run(&["follow", "1"]).code, 6);
+    }
+
+    /// The daemon is asked, because only it can see these.
+    #[tokio::test]
+    async fn cli_22_run_48_a_dry_run_reports_what_the_daemon_would_refuse() {
+        let daemon = SimulatedDaemon::start_with_account();
+        assert_eq!(daemon.run(&["add", APP, "--stopped"]).code, 0);
+        let left = daemon.dir().join("state/data/runners/left");
+        fs::create_dir(&left).unwrap();
+        let add = |name, more: &[&str]| {
+            let add = ["add", APP, "--name", name];
+            daemon.run(&[&add[..], more].concat())
+        };
+        for name in ["app", "left"] {
+            let refused = add(name, &["--dry-run"]);
+            assert_eq!(refused.code, 2, "{refused}");
+            assert_eq!(refused.stdout, "");
+            // It is what the command would say.
+            assert_eq!(refused.stderr, add(name, &[]).stderr);
+        }
+        let refused = add("left", &["--dry-run"]).stderr;
+        assert!(refused.contains("belongs to no runner"), "{refused}");
+        // Nobody is asked about a name that cannot be taken over.
+        let refused = add("left", &["--replace"]);
+        assert_eq!(refused.code, 2, "{refused}");
+        fs::remove_dir(&left).unwrap();
+        assert_eq!(add("left", &["--dry-run"]).code, 0);
+        assert!(!left.exists());
+
+        let ask = async |name: &str| {
+            let request = CreateRunnerRequest {
+                registration_token: None,
+                dry_run: true,
+                ..request(&daemon, name).await
+            };
+            create(&daemon, request).await
+        };
+        assert_eq!(ask("web").await.unwrap(), 0);
+        assert_eq!(runner(&daemon, "web").await, None);
+        assert_eq!(error(&ask("app").await.unwrap_err()).field, "name");
+        daemon.remove_user("ci").await;
+        let refused = ask("web").await.unwrap_err();
+        assert_eq!(error(&refused).reason(), Reason::NoSuchUser);
     }
 
     #[test]
