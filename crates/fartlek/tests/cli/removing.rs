@@ -209,7 +209,7 @@ async fn run_65_a_busy_runner_needs_now() {
 }
 
 #[tokio::test]
-async fn cli_12_some_of_several_can_fail() {
+async fn run_60_several_runners_are_removed_with_one_command() {
     let daemon = with_stopped(&["api", "web"]);
     // A name that is given twice is one runner.
     let removed = daemon.run(&["rm", "api", "web", "api", "--yes", "--json"]);
