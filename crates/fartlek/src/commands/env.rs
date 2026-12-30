@@ -163,7 +163,8 @@ fn named<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-async fn set_env(
+/// Gives a runner these variables, in place of the ones it has.
+pub async fn set_env(
     client: &Client,
     name: &str,
     env: BTreeMap<String, String>,

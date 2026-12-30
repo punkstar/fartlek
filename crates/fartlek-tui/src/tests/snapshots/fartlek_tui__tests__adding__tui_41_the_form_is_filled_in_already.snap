@@ -1,0 +1,100 @@
+---
+source: crates/fartlek-tui/src/tests/adding.rs
+expression: "both(|screen| form(screen, &[]))"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Add a runner for acme/api                                                     │
+│                                                                                │
+│  Name      api                                                                 │
+│  Account   ci                                                                  │
+│  Labels                                                                        │
+│  Count     1                                                                   │
+│                                                                                │
+│  `fartlek add acme/api --name api --account ci`                                │
+│                                                                                │
+│  ▲ The account `ci` already has a runner that is not for acme/api: `web`.      │
+│    Runners that share an account are not kept apart at all, so a job of one    │
+│    can read and change what belongs to another. To keep them apart, name an    │
+│    account for this target alone with `--account <name>`. `fartlek account     │
+│    create <name>` makes one.                                                   │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Enter next, and on the last line add · Tab next · Esc back                     │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Add a runner for acme/api›
+ 6  dim ‹Name›  reversed ‹ ›
+ 7  dim ‹Account›
+ 8  dim ‹Labels›
+ 9  dim ‹Count›
+11  bold ‹`fartlek add acme/api --name api --account ci`›
+13  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
+16  bold ‹`--account <name>`›  bold ‹`fartlek account›
+17  bold ‹create <name>`›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  Add a runner for acme/api                                                                                             │
+│                                                                                                                        │
+│  Name      api                                                                                                         │
+│  Account   ci                                                                                                          │
+│  Labels                                                                                                                │
+│  Count     1                                                                                                           │
+│                                                                                                                        │
+│  `fartlek add acme/api --name api --account ci`                                                                        │
+│                                                                                                                        │
+│  ▲ The account `ci` already has a runner that is not for acme/api: `web`. Runners that share an account are not kept   │
+│    apart at all, so a job of one can read and change what belongs to another. To keep them apart, name an account for  │
+│    this target alone with `--account <name>`. `fartlek account create <name>` makes one.                               │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                             Enter next, and on the last line add · Tab next · Esc back │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Add a runner for acme/api›
+ 6  dim ‹Name›  reversed ‹ ›
+ 7  dim ‹Account›
+ 8  dim ‹Labels›
+ 9  dim ‹Count›
+11  bold ‹`fartlek add acme/api --name api --account ci`›
+13  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
+15  bold ‹`--account <name>`›  bold ‹`fartlek account create <name>`›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

@@ -1,0 +1,38 @@
+---
+source: crates/fartlek-tui/src/tests/log.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│ web  ● idle                                        1 Overview  2 Jobs  3 Logs  │
+│ line 61                                                                        │
+│ line 62                                                                        │
+│ line 63                                                                        │
+│ line 64                                                                        │
+│ line 65                                                                        │
+│ line 66                                                                        │
+│ line 67                                                                        │
+│ line 68                                                                        │
+│ line 69                                                                        │
+│▸line 70 has an Error                                                           │
+│ line 71                                                                        │
+│ line 72                                                                        │
+│ line 73                                                                        │
+│ line 74                                                                        │
+│ line 75                                                                        │
+│ line 76                                                                        │
+│ line 77                                                                        │
+│ line 78                                                                        │
+│────────────────────────────────────────────────────────────────────────────────│
+│ paused · /error                                                                │
+│ / search · n next · f follow · w wrap · s start/stop · ? help · q quit         │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹web›  green ‹  ● idle›  bold+reversed ‹ 3 Logs ›
+13  bold ‹▸›  reversed ‹Error›
+22  dim ‹─…›
+23  bold ‹/error›
+24  bold ‹/›  dim ‹ · ›  bold ‹n›  dim ‹ · ›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

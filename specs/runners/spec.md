@@ -338,9 +338,17 @@ why.
   (RUN-65), and a drain waits. `status` says that part of its output was missed, since
   when, and that `--now` ends whatever it is doing. The history gets no job that nobody
   heard start. This takes nothing from RUN-81: it says what holds when not all of
-  RUN-81's lines were heard.
+  RUN-81's lines were heard. No state is added: `busy` and `draining` have a job that may be
+  unknown, and a runner in `starting` becomes `busy` in the same way. "Since when" is
+  when the daemon found the gap. A job that was known before the gap is not named while
+  nobody knows, and stays open in the history, so that its end line still gives its
+  result. A log that can be read again and lacks nothing had no gap, for the daemon that
+  saw the read fail; the next daemon cannot know that, and waits for the runner to say
+  something. `ls` shows a dash for the job.
 - **RUN-83** Job history is kept for 90 days. At most 100,000 jobs are kept for one
-  runner. History stays when its runner is removed.
+  runner. History stays when its runner is removed. `fartlek jobs <name>` shows it for a
+  runner that is gone too, and ends with 6 only for a name that has neither a runner nor
+  a history.
 - **RUN-84** History is what the runner said, not what GitHub says. Fartlek does not ask
   GitHub about jobs in the MVP.
 

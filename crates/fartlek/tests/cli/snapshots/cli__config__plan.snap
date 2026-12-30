@@ -1,0 +1,61 @@
+---
+source: crates/fartlek/tests/cli/config.rs
+expression: "format!(\"{plan}\\n{pruned}\")"
+---
+$ fartlek plan
+exit code 0
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Create
+  account new: managed, with a user of its own
+  runner ios-1: for pretend-person/app; as the account `new`
+  runner ios-2: for pretend-person/app; as the account `new`
+
+Change
+  account ci: `PATH` /bin
+  runner web: labels `b` instead of `a`; set `B`; take away `A`; start it
+
+Replace
+  runner api: as the account `new` instead of `ci`
+
+Not possible
+  account me, because it is the user `me` on this machine and a managed account in the file, and an account cannot be turned into another one. Change the file, or remove the runners that use the account and then the account, with `fartlek account rm me`, and apply the file again.
+  runner mini, because its account `me` cannot be as the file says. Put the account `me` right first.
+
+Not in the file, left alone
+  runner gone
+  account old
+
+3 to create, 2 to change, 1 to replace.
+Nothing was changed. To do it, run `fartlek apply`.
+--- standard error: nothing
+
+$ fartlek plan --prune
+exit code 0
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Create
+  account new: managed, with a user of its own
+  runner ios-1: for pretend-person/app; as the account `new`
+  runner ios-2: for pretend-person/app; as the account `new`
+
+Change
+  account ci: `PATH` /bin
+  runner web: labels `b` instead of `a`; set `B`; take away `A`; start it
+
+Replace
+  runner api: as the account `new` instead of `ci`
+
+Remove
+  runner gone
+  account old: with its user and its home
+
+Not possible
+  account me, because it is the user `me` on this machine and a managed account in the file, and an account cannot be turned into another one. Change the file, or remove the runners that use the account and then the account, with `fartlek account rm me`, and apply the file again.
+  runner mini, because its account `me` cannot be as the file says. Put the account `me` right first.
+
+3 to create, 2 to change, 1 to replace, 2 to remove.
+Nothing was changed. To do it, run `fartlek apply --prune`.
+--- standard error: nothing

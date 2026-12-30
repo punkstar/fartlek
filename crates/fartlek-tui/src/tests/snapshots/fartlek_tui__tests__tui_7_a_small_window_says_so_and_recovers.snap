@@ -1,0 +1,50 @@
+---
+source: crates/fartlek-tui/src/tests/mod.rs
+expression: page
+---
+59×15
+┌───────────────────────────────────────────────────────────┐
+│This window is too small.                                  │
+│It is 59 by 15, and Fartlek needs 60 by 15.                │
+│Make it bigger, or press q to leave.                       │
+│                                                           │
+│                                                           │
+│                                                           │
+│                                                           │
+│                                                           │
+│                                                           │
+│                                                           │
+│                                                           │
+│                                                           │
+│                                                           │
+│                                                           │
+│                                                           │
+└───────────────────────────────────────────────────────────┘
+ 1  bold ‹This window is too small.›
+60×14
+┌────────────────────────────────────────────────────────────┐
+│This window is too small.                                   │
+│It is 60 by 14, and Fartlek needs 60 by 15.                 │
+│Make it bigger, or press q to leave.                        │
+│                                                            │
+│                                                            │
+│                                                            │
+│                                                            │
+│                                                            │
+│                                                            │
+│                                                            │
+│                                                            │
+│                                                            │
+│                                                            │
+│                                                            │
+└────────────────────────────────────────────────────────────┘
+ 1  bold ‹This window is too small.›
+12×3
+┌────────────┐
+│This window │
+│is too      │
+│small.      │
+└────────────┘
+ 1  bold ‹This window›
+ 2  bold ‹is too›
+ 3  bold ‹small.›

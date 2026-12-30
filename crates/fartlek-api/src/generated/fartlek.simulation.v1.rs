@@ -754,8 +754,11 @@ pub mod simulation_service_client {
             self.inner.unary(req, path, codec).await
         }
         /// Unplugs a volume of the pretend machine, with everything on it. Nothing is left where it was
-        /// mounted. Returns once the daemon has seen that and has stopped the runners that need it. The
-        /// volume stays away when the daemon stops, so that the next one starts without it.
+        /// mounted. The volume stays away when the daemon stops, so that the next one starts without it.
+        ///
+        /// Returns once the daemon has seen that and has looked at every runner. A runner that another look
+        /// held at that moment is put in order a moment later, so whoever calls this waits for the state
+        /// that they need.
         pub async fn take_pretend_volume_away(
             &mut self,
             request: impl tonic::IntoRequest<super::TakePretendVolumeAwayRequest>,
@@ -785,8 +788,8 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
-        /// Plugs a volume in again that was taken away, where it was. Returns once the daemon has seen that
-        /// and has started the runners that waited for it.
+        /// Plugs a volume in again that was taken away, where it was. Returns as TakePretendVolumeAway does:
+        /// a runner that another look held at that moment is started a moment later.
         pub async fn bring_pretend_volume_back(
             &mut self,
             request: impl tonic::IntoRequest<super::BringPretendVolumeBackRequest>,
@@ -1008,8 +1011,11 @@ pub mod simulation_service_server {
             tonic::Status,
         >;
         /// Unplugs a volume of the pretend machine, with everything on it. Nothing is left where it was
-        /// mounted. Returns once the daemon has seen that and has stopped the runners that need it. The
-        /// volume stays away when the daemon stops, so that the next one starts without it.
+        /// mounted. The volume stays away when the daemon stops, so that the next one starts without it.
+        ///
+        /// Returns once the daemon has seen that and has looked at every runner. A runner that another look
+        /// held at that moment is put in order a moment later, so whoever calls this waits for the state
+        /// that they need.
         async fn take_pretend_volume_away(
             &self,
             request: tonic::Request<super::TakePretendVolumeAwayRequest>,
@@ -1017,8 +1023,8 @@ pub mod simulation_service_server {
             tonic::Response<super::TakePretendVolumeAwayResponse>,
             tonic::Status,
         >;
-        /// Plugs a volume in again that was taken away, where it was. Returns once the daemon has seen that
-        /// and has started the runners that waited for it.
+        /// Plugs a volume in again that was taken away, where it was. Returns as TakePretendVolumeAway does:
+        /// a runner that another look held at that moment is started a moment later.
         async fn bring_pretend_volume_back(
             &self,
             request: tonic::Request<super::BringPretendVolumeBackRequest>,
