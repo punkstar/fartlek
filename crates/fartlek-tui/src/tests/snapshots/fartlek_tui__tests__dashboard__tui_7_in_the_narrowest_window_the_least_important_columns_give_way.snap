@@ -18,7 +18,7 @@ expression: screen.frame()
 │                                                            │
 │────────────────────────────────────────────────────────────│
 │ 5 runners · 1 busy · 1 needs you                           │
-│ Enter open · a add · Space select · ? help · q quit        │
+│ Enter open · l logs · a add · ? help · q quit              │
 └────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -30,4 +30,4 @@ expression: screen.frame()
  8  green ‹●›  green ‹idle›  bold ‹web›  dim ‹—›
 13  dim ‹─…›
 14  yellow ‹1 needs you›
-15  bold ‹Enter›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+15  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

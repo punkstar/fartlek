@@ -3,6 +3,7 @@
 mod dashboard;
 mod header;
 mod jobs;
+mod log;
 mod runner;
 
 use std::time::Duration;

@@ -27,14 +27,14 @@ expression: "both(|screen|\n{\n    screen.tell(Message::Unreachable(Trouble\n   
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ Enter open · a add · Space select · / filter · o order · ? help · q quit       │
+│ Enter open · l logs · a add · Space select · / filter · ? help · q quit        │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  yellow ‹▲›  dim ‹ · ›  dim ‹? · ›  dim ‹?›
  2  dim ‹─…›
  4  yellow ‹▲›
  9  dim ‹This screen connects by itself as soon as the daemon answers.›
 22  dim ‹─…›
-24  bold ‹Enter›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -77,11 +77,11 @@ expression: "both(|screen|\n{\n    screen.tell(Message::Unreachable(Trouble\n   
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│                               Enter open · a add · Space select · / filter · o order · j down · k up · ? help · q quit │
+│                      Enter open · l logs · a add · Space select · / filter · o order · j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  yellow ‹▲›  dim ‹ · ›  dim ‹?›  dim ‹ · ›  dim ‹?›
  2  dim ‹─…›
  4  yellow ‹▲›
  8  dim ‹This screen connects by itself as soon as the daemon answers.›
 39  dim ‹─…›
-40  bold ‹Enter›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

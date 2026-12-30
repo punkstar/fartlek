@@ -1,6 +1,7 @@
 //! One runner, opened from the dashboard with `Enter`. It has a tab for each thing that there is to see.
 
 mod jobs;
+mod log;
 mod overview;
 
 use std::time::Duration;
@@ -20,25 +21,32 @@ use crate::scroll::{self, Scroll};
 use crate::table::shorten;
 use crate::theme;
 use crate::view::{Context, Next, View};
-use crate::wishes::{Answer, Wish};
+use crate::wishes::{Answer, Wish, Wishes};
 
 use jobs::Jobs;
+use log::Log;
 
 pub struct RunnerView {
     name: String,
     tab: Tab,
     overview: Scroll,
     jobs: Jobs,
+    log: Log,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {
     Overview,
     Jobs,
+    Logs,
 }
 
 /// From left to right, each with what stands on it. The number is the key that opens it.
-const TABS: [(Tab, &str); 2] = [(Tab::Overview, " 1 Overview "), (Tab::Jobs, " 2 Jobs ")];
+const TABS: [(Tab, &str); 3] = [
+    (Tab::Overview, " 1 Overview "),
+    (Tab::Jobs, " 2 Jobs "),
+    (Tab::Logs, " 3 Logs "),
+];
 
 #[derive(Clone, Copy)]
 enum To {
@@ -76,6 +84,13 @@ const TAB_KEYS: &[Binding<To>] = &[
         hint: "",
         help: "show the jobs that it ran",
     },
+    Binding {
+        on: &[Key::char('3')],
+        action: To::Tab(Tab::Logs),
+        shown: "3",
+        hint: "",
+        help: "show its log",
+    },
 ];
 
 /// Where each tab is, in the first line of the body.
@@ -100,13 +115,32 @@ fn page(cx: Context) -> Rect {
     }
 }
 
+/// The same without a free line above, because a log has never enough room.
+fn log_page(cx: Context) -> Rect {
+    let page = page(cx);
+    Rect {
+        y: page.y - 1,
+        height: page.height + 1,
+        ..page
+    }
+}
+
 impl RunnerView {
     pub fn new(name: String) -> Self {
         Self {
             jobs: Jobs::of(name.clone()),
+            log: Log::of(name.clone()),
             name,
             tab: Tab::Overview,
             overview: Scroll::default(),
+        }
+    }
+
+    /// With its log on top.
+    pub fn at_log(name: String) -> Self {
+        Self {
+            tab: Tab::Logs,
+            ..Self::new(name)
         }
     }
 
@@ -163,19 +197,26 @@ impl View for RunnerView {
         match self.tab {
             Tab::Overview => "Runner: overview",
             Tab::Jobs => "Runner: jobs",
+            Tab::Logs => "Runner: logs",
         }
     }
 
     fn keys(&self) -> Vec<Shown> {
-        let mut keys = shown(TAB_KEYS);
-        keys.extend(shown(scroll::KEYS));
-        keys
+        // The most important first.
+        let [first, then] = match self.tab {
+            Tab::Overview | Tab::Jobs => [shown(TAB_KEYS), shown(scroll::KEYS)],
+            Tab::Logs => [shown(log::KEYS), shown(TAB_KEYS)],
+        };
+        [first, then].concat()
     }
 
     fn press(&mut self, key: Key, cx: Context) -> Next {
         if let Some(to) = action(TAB_KEYS, key) {
             self.go(to);
             return Next::Stay;
+        }
+        if self.tab == Tab::Logs {
+            return self.log.press(key, log_page(cx));
         }
         let Some(to) = action(scroll::KEYS, key) else {
             return Next::NotMine;
@@ -187,6 +228,7 @@ impl View for RunnerView {
                 self.overview.go(to, all, page.height.into());
             }
             Tab::Jobs => self.jobs.go(to, page),
+            Tab::Logs => {}
         }
         Next::Stay
     }
@@ -206,25 +248,31 @@ impl View for RunnerView {
                 self.overview.go_by(by, all, page.height.into());
             }
             Tab::Jobs => self.jobs.scroll(by, page),
+            Tab::Logs => self.log.scroll(by, log_page(cx)),
         }
     }
 
     fn refresh(&mut self, cx: Context) {
         self.scroll(0, cx);
-        let status = self.runner(cx).and_then(|runner| runner.status.as_ref());
-        let is_shown = self.tab == Tab::Jobs;
-        self.jobs.refresh(status, is_shown, cx.machine.knows());
+        let (runner, knows) = (self.runner(cx), cx.machine.knows());
+        let status = runner.and_then(|runner| runner.status.as_ref());
+        self.jobs.refresh(status, self.tab == Tab::Jobs, knows);
+        let mark = runner.map(|runner| runner.mark.as_str());
+        self.log.refresh(mark, self.tab == Tab::Logs, knows);
+        self.log.settle(log_page(cx));
     }
 
-    fn wish(&self) -> Option<Wish> {
-        match self.tab {
-            Tab::Overview => None,
-            Tab::Jobs => self.jobs.wish(),
+    fn wishes(&self) -> Wishes {
+        let jobs = self.jobs.wish().filter(|_| self.tab == Tab::Jobs);
+        // Once it was looked at, it goes on, so that it is where it was when somebody comes back to it.
+        [jobs, self.log.wish()]
+    }
+
+    fn hear(&mut self, wish: &Wish, answer: Answer, _cx: Context) {
+        match wish {
+            Wish::Jobs { .. } => self.jobs.hear(answer),
+            Wish::Log { .. } => self.log.hear(answer),
         }
-    }
-
-    fn hear(&mut self, answer: Answer, _cx: Context) {
-        self.jobs.hear(answer);
     }
 
     fn status(&self, cx: Context) -> Line<'static> {
@@ -243,17 +291,24 @@ impl View for RunnerView {
                 }
             }
             Tab::Jobs => self.jobs.status(),
+            Tab::Logs => self.log.status(),
         }
     }
 
     fn moves_in(&self, cx: Context) -> Option<Duration> {
         let row = self.runner(cx).map(Row::new);
         let is_in_progress = row.as_ref().is_some_and(Row::is_in_progress);
-        if is_in_progress || self.tab == Tab::Jobs && self.jobs.is_loading() {
+        let is_loading = match self.tab {
+            Tab::Overview => false,
+            Tab::Jobs => self.jobs.is_loading(),
+            Tab::Logs => self.log.is_loading(),
+        };
+        if is_in_progress || is_loading {
             return Some(theme::SPINNER_TURN);
         }
         // Times are counted in seconds: how long it is in its state, and how long jobs have been running.
-        row?.since.map(|_| Duration::from_secs(1))
+        let counts = self.tab != Tab::Logs && row?.since.is_some();
+        counts.then_some(Duration::from_secs(1))
     }
 
     fn draw(&self, cx: Context, frame: &mut Buffer) {
@@ -270,6 +325,7 @@ impl View for RunnerView {
                 }
             }
             Tab::Jobs => self.jobs.draw(cx.now, page, frame),
+            Tab::Logs => self.log.draw(cx.now, log_page(cx), frame),
         }
     }
 }

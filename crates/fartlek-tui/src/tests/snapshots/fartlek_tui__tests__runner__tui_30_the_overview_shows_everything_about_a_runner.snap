@@ -6,7 +6,7 @@ expression: "both(|screen| open(screen, vec![ios()]))"
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
-│ ios-app-1  ◆ busy                                          1 Overview  2 Jobs  │
+│ ios-app-1  ◆ busy                                  1 Overview  2 Jobs  3 Logs  │
 │                                                                                │
 │ State       ◆ busy for 3m 12s                                                  │
 │ Job         build-and-test / ios                                               │
@@ -51,7 +51,7 @@ expression: "both(|screen| open(screen, vec![ios()]))"
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ ios-app-1  ◆ busy                                                                                  1 Overview  2 Jobs  │
+│ ios-app-1  ◆ busy                                                                          1 Overview  2 Jobs  3 Logs  │
 │                                                                                                                        │
 │ State       ◆ busy for 3m 12s                                                                                          │
 │ Job         build-and-test / ios                                                                                       │

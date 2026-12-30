@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use tonic::Status;
 use tonic::transport::Channel;
 
-use crate::wishes::{Wish, serve};
+use crate::wishes::{Wishes, serve};
 use crate::{Message, SignIn, Trouble};
 
 /// How long to wait before looking again for a daemon that could not be reached.
@@ -56,11 +56,7 @@ enum End {
 
 /// Tells everything the daemon says, for as long as somebody listens. If the daemon is not there, or
 /// goes away, it looks for it until it is (TUI-25). While it is there, it is also asked what is wished for.
-pub async fn follow(
-    outside: &dyn Outside,
-    tell: Sender<Message>,
-    mut wishes: watch::Receiver<Option<Wish>>,
-) {
+pub async fn follow(outside: &dyn Outside, tell: Sender<Message>, wishes: watch::Receiver<Wishes>) {
     loop {
         let trouble = match outside.reach().await {
             Err(trouble) => trouble,
@@ -75,7 +71,7 @@ pub async fn follow(
                 let end = tokio::select! {
                     end = listen(outside, reached.channel.clone(), &tell) => end,
                     () = ask_github(outside, &reached, &tell) => return,
-                    () = serve(outside, &reached.channel, &mut wishes, &tell) => return,
+                    () = serve(outside, &reached.channel, &wishes, &tell) => return,
                 };
                 match end {
                     End::NotWanted => return,

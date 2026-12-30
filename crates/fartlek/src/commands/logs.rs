@@ -8,6 +8,7 @@ use clap::Args;
 use fartlek_api::daemon::v1::Reason;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::{LogPiece, ReadLogRequest};
+use fartlek_core::runner::log::{is_active, spelled_out};
 use fartlek_core::{Invalid, parse_duration};
 use prost_types::Timestamp;
 use serde::Serialize;
@@ -210,7 +211,9 @@ impl<'a> Page<'a> {
         }
         match self.shape {
             Shape::Bytes => page.extend_from_slice(&piece.text),
-            Shape::Terminal => page.extend_from_slice(spelled_out(piece).as_bytes()),
+            Shape::Terminal => {
+                page.extend_from_slice(spelled_out(&piece.text, ends_line).as_bytes())
+            }
             Shape::Json => {
                 let comma = if self.is_empty { "" } else { "," };
                 page.extend_from_slice(format!("{comma}\n    {}", json(None, piece)).as_bytes());
@@ -227,34 +230,6 @@ impl<'a> Page<'a> {
         self.at_start = ends_line;
         page
     }
-}
-
-/// Whether a terminal would do something else with it than show it. The last ones change the order
-/// in which text is shown, so that it reads as something that it is not.
-fn is_active(c: char) -> bool {
-    c.is_control() && c != '\t' || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
-
-fn spelled_out(piece: &LogPiece) -> String {
-    let text = match piece.text.strip_suffix(b"\r") {
-        // Only how some programs end their lines.
-        Some(line) if !piece.continues => line,
-        _ => &piece.text,
-    };
-    let mut shown = String::with_capacity(text.len());
-    for chunk in text.utf8_chunks() {
-        for c in chunk.valid().chars() {
-            if is_active(c) {
-                shown.extend(c.escape_default());
-            } else {
-                shown.push(c);
-            }
-        }
-        for byte in chunk.invalid() {
-            shown.push_str(&format!("\\x{byte:02x}"));
-        }
-    }
-    shown
 }
 
 /// One line, which is safe to show on a terminal too.

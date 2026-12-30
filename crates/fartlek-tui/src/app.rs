@@ -18,7 +18,7 @@ use crate::keys::{EVERYWHERE, Everywhere, Key, action};
 use crate::machine::{Machine, SignIn, Trouble};
 use crate::theme;
 use crate::view::{Context, Next, View};
-use crate::wishes::{Answer, Wish};
+use crate::wishes::{Answer, Wish, Wishes};
 
 /// The smallest window that everything fits in (TUI-7).
 const SMALLEST: Size = Size::new(60, 15);
@@ -204,15 +204,19 @@ impl App {
     }
 
     /// What the daemon is to be asked now. Help on top of a view changes nothing about it.
-    pub fn wish(&self) -> Option<Wish> {
-        self.views.iter().rev().find_map(|view| view.wish())
+    pub fn wishes(&self) -> Wishes {
+        let mut views = self.views.iter().rev().map(|view| view.wishes());
+        let wishes = views.find(|wishes| wishes.iter().any(Option::is_some));
+        wishes.unwrap_or_default()
     }
 
     /// An answer that nobody waits for any more is dropped.
     fn answer(&mut self, wish: &Wish, answer: Answer) {
-        let mut views = self.views.iter();
-        if let Some(index) = views.rposition(|view| view.wish().as_ref() == Some(wish)) {
-            self.with_view_at(index, |view, cx| view.hear(answer, cx));
+        let mut wishes = self.views.iter().map(|view| view.wishes());
+        if let Some(index) =
+            wishes.rposition(|wishes| wishes.iter().flatten().any(|own| own == wish))
+        {
+            self.with_view_at(index, |view, cx| view.hear(wish, answer, cx));
         }
     }
 

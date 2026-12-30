@@ -1,9 +1,12 @@
 //! Sentences for people.
 
+use std::time::SystemTime;
+
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use crate::machine::Trouble;
 use crate::theme;
 
 /// Has the commands in a sentence stand out. They stand between backticks, which stay, so that they
@@ -17,6 +20,25 @@ pub fn prose(text: &str) -> Line<'_> {
         }
     });
     spans.collect()
+}
+
+/// What went wrong, and what to do. For what failed, and not for what waits for a person.
+pub fn could_not(trouble: &Trouble) -> Vec<Line<'_>> {
+    let Trouble { what, why, next } = trouble;
+    let first = Line::from(vec![
+        Span::styled(theme::BROKEN_SYMBOL, theme::BROKEN),
+        Span::raw(format!(" Could not {what}, because {why}.")),
+    ]);
+    vec![first, Line::default(), prose(next)]
+}
+
+/// That something is not there yet.
+pub fn waiting(now: SystemTime, what: &str) -> Vec<Line<'static>> {
+    let line = vec![
+        Span::styled(theme::spinner(now), theme::WORKING),
+        Span::raw(format!(" {what}")),
+    ];
+    vec![Line::from(line)]
 }
 
 /// `1 runner`, `2 runners`.

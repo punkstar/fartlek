@@ -271,9 +271,12 @@ fn tui_81_tui_4_every_way_to_a_tab_leads_there() {
     assert_eq!(tab(&screen), " 1 Overview ");
     for (keys, there) in [
         ("tab", " 2 Jobs "),
+        ("tab", " 3 Logs "),
         ("tab", " 1 Overview "),
+        ("shift-tab", " 3 Logs "),
         ("shift-tab", " 2 Jobs "),
         ("shift-tab", " 1 Overview "),
+        ("3", " 3 Logs "),
         ("2", " 2 Jobs "),
         ("2", " 2 Jobs "),
         ("9", " 2 Jobs "),
@@ -287,6 +290,8 @@ fn tui_81_tui_4_every_way_to_a_tab_leads_there() {
     // Nothing is there.
     screen.click("web");
     assert_eq!(tab(&screen), " 2 Jobs ");
+    screen.click("3 Logs");
+    assert_eq!(tab(&screen), " 3 Logs ");
     screen.click("1 Overview");
     assert_eq!(tab(&screen), " 1 Overview ");
 }
@@ -302,6 +307,7 @@ fn tui_70_every_key_of_a_runner_is_in_its_help() {
         "Shift-Tab",
         "1",
         "2",
+        "3",
         "j ↓",
         "k ↑",
         "g Home",

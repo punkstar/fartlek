@@ -47,6 +47,7 @@ enum Action {
     First,
     Last,
     Open,
+    Logs,
     Add,
     Select,
     Filter,
@@ -101,6 +102,13 @@ const KEYS: &[Binding<Action>] = &[
         shown: "Enter",
         hint: "Enter open",
         help: "show everything about the runner",
+    },
+    Binding {
+        on: &[Key::char('l')],
+        action: Action::Logs,
+        shown: "l",
+        hint: "l logs",
+        help: "show the runner's log",
     },
     Binding {
         on: &[Key::char('a')],
@@ -284,6 +292,11 @@ impl View for Dashboard {
             Action::Open => {
                 if let Some(name) = self.current(&rows) {
                     return Next::Open(Box::new(RunnerView::new(name)));
+                }
+            }
+            Action::Logs => {
+                if let Some(name) = self.current(&rows) {
+                    return Next::Open(Box::new(RunnerView::at_log(name)));
                 }
             }
             Action::Add => return Next::Open(Box::new(Adding)),

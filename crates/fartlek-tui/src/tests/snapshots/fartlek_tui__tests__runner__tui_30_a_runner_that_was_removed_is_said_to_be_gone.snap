@@ -6,7 +6,7 @@ expression: screen.frame()
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
-│ web                                                        1 Overview  2 Jobs  │
+│ web                                                1 Overview  2 Jobs  3 Logs  │
 │                                                                                │
 │ There is no runner web any more.                                               │
 │                                                                                │

@@ -26,6 +26,7 @@ pub const STRONG: Style = Style::new().add_modifier(Modifier::BOLD);
 
 pub const NEEDS_SOMEONE_SYMBOL: &str = "▲";
 pub const GOOD_SYMBOL: &str = "●";
+pub const BROKEN_SYMBOL: &str = "✗";
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 

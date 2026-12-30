@@ -6,7 +6,7 @@ expression: "both(|screen| open(screen, vec![blocked()]))"
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
-│ mac-app  ▲ blocked                                         1 Overview  2 Jobs  │
+│ mac-app  ▲ blocked                                 1 Overview  2 Jobs  3 Logs  │
 │                                                                                │
 │ ▲ mac-app is blocked, because it needs its account to be signed in to the      │
 │   desktop.                                                                     │
@@ -48,7 +48,7 @@ expression: "both(|screen| open(screen, vec![blocked()]))"
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ mac-app  ▲ blocked                                                                                 1 Overview  2 Jobs  │
+│ mac-app  ▲ blocked                                                                         1 Overview  2 Jobs  3 Logs  │
 │                                                                                                                        │
 │ ▲ mac-app is blocked, because it needs its account to be signed in to the desktop.                                     │
 │   It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop mac-app`.                  │
