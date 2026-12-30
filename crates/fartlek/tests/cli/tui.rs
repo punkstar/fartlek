@@ -35,17 +35,20 @@ fn tui_25_it_connects_by_itself_once_the_daemon_is_there() {
     window.wait_for("daemon ● running");
 }
 
+/// A way for the program to end, and its name.
+type Ending<'a> = (&'a str, &'a dyn Fn(&Window));
+
 #[test]
 fn tui_8_the_terminal_is_as_it_was_however_the_program_ends() {
     let dir = tempfile::tempdir().unwrap();
-    let end: [(&str, &dyn Fn(&Window)); 5] = [
+    let endings: [Ending; 5] = [
         ("q", &|window| window.type_in("q")),
         ("Ctrl-C", &|window| window.type_in("\x03")),
         ("SIGTERM", &|window| window.signal(Signal::TERM)),
         ("SIGINT", &|window| window.signal(Signal::INT)),
         ("SIGHUP", &|window| window.signal(Signal::HUP)),
     ];
-    for (name, end) in end {
+    for (name, end) in endings {
         let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
         window.wait_for("? help");
         end(&window);
