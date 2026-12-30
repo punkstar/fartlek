@@ -10,10 +10,11 @@ use fartlek_api::daemon::v1::daemon_service_server::DaemonServiceServer;
 use fartlek_api::runners::v1::runners_service_server::RunnersServiceServer;
 use fartlek_core::Invalid;
 use fartlek_core::account::{AccountName, UserName};
+use fartlek_core::runner::log::Position;
 use fartlek_github::Releases;
 use fartlek_platform::fake::FakePlatform;
 use fartlek_platform::{Platform, ProcessIds};
-use fartlek_store::Store;
+use fartlek_store::{Heard, Store};
 use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
@@ -26,6 +27,7 @@ mod api;
 mod error;
 mod files;
 mod follow;
+mod history;
 mod hub;
 mod listening;
 mod log;
@@ -223,6 +225,7 @@ impl Daemon {
         accounts.keep_looking(&operations);
         services.keep_looking(&operations);
         services.listener().keep_listening(&operations);
+        history::keep_deleting(runners.store(), &operations).await;
         Ok(Self {
             listener,
             socket,
@@ -260,6 +263,16 @@ impl Daemon {
             let runners = fartlek_core::pretend::runners(SystemTime::now()).map_err(wrong)?;
             for runner in runners {
                 self.runners.record(runner).await?;
+            }
+            let jobs = fartlek_core::pretend::jobs(SystemTime::now()).map_err(wrong)?;
+            for (name, jobs) in jobs {
+                let (running, ended) = jobs.into_iter().partition(|job| job.ended.is_none());
+                let running: Vec<_> = running;
+                let heard = Heard {
+                    position: Position::beginning_of(1),
+                    job: running.into_iter().next(),
+                };
+                self.runners.hear(&name, |_| {}, ended, heard).await?;
             }
         }
         Ok(())

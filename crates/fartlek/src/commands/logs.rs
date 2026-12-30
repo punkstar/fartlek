@@ -102,7 +102,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &LogsArgs) -> Res
 }
 
 /// Reads what `--since` says.
-fn moment(text: &str, now: SystemTime) -> Result<Timestamp, Invalid> {
+pub fn moment(text: &str, now: SystemTime) -> Result<Timestamp, Invalid> {
     if let Some(ago) = parse_duration(text) {
         let earliest = SystemTime::UNIX_EPOCH;
         let then = now.checked_sub(ago).unwrap_or(earliest);

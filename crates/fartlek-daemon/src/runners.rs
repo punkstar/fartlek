@@ -23,6 +23,7 @@ use tonic::{Request, Response, Status};
 use crate::adding::Adder;
 use crate::api::requested_by;
 use crate::follow::Messages;
+use crate::history;
 use crate::hub::Hub;
 use crate::logs::{Wanted, milliseconds, read_log};
 use crate::operations::Operations;
@@ -190,18 +191,20 @@ impl Service {
     }
 }
 
+/// Checks a time from which a client wants something.
+pub fn since(since: Timestamp) -> Result<SystemTime, Invalid> {
+    let since = SystemTime::try_from(since).ok();
+    let since = since.filter(|since| milliseconds(*since) <= LATEST);
+    since.ok_or_else(|| Invalid {
+        field: "since",
+        why: "it is not a moment that can be written down as a date".to_owned(),
+        next: "Give one before the year 10000, or none.".to_owned(),
+    })
+}
+
 /// Checks where a client wants a log to start.
 fn wanted(request: &api::ReadLogRequest) -> Result<Wanted, Invalid> {
-    let moment = |since: Timestamp| {
-        let moment = SystemTime::try_from(since).ok().map(milliseconds);
-        let moment = moment.filter(|moment| *moment <= LATEST);
-        moment.ok_or_else(|| Invalid {
-            field: "since",
-            why: "it is not a moment that can be written down as a date".to_owned(),
-            next: "Give one before the year 10000, or none.".to_owned(),
-        })
-    };
-    let since = request.since.map(moment).transpose()?;
+    let since = request.since.map(since).transpose()?.map(milliseconds);
     Ok(Wanted {
         since,
         lines: request.lines,
@@ -296,6 +299,18 @@ impl RunnersService for Service {
         Ok(Response::new(read_log(
             what, log, wanted, operations, is_there,
         )))
+    }
+
+    type ListJobsStream = Messages<api::ListJobsResponse>;
+
+    async fn list_jobs(
+        &self,
+        request: Request<api::ListJobsRequest>,
+    ) -> Result<Response<Self::ListJobsStream>, Status> {
+        let wanted = history::wanted(request.get_ref());
+        let wanted = wanted.map_err(|invalid| Problem::from(invalid).status("list the jobs"))?;
+        let store = self.runners.store.clone();
+        Ok(Response::new(history::list(store, wanted)))
     }
 }
 

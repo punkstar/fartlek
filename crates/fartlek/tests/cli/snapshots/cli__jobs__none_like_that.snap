@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/jobs.rs
+expression: "daemon.run(&[\"jobs\", \"--since\", \"1m\"])"
+---
+$ fartlek jobs --since 1m
+exit code 0
+--- standard output
+There is no such job. `fartlek jobs` shows them all.
+--- standard error: nothing

@@ -29,6 +29,7 @@ use commands::add::{self, AddArgs};
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
 use commands::follow::{self, FollowArgs};
+use commands::jobs::{self, JobsArgs};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
 use commands::pretend::{self, PretendArgs};
@@ -64,6 +65,8 @@ enum Command {
     Stop(StopArgs),
     /// Print a runner's log.
     Logs(LogsArgs),
+    /// Show the jobs that runners have run.
+    Jobs(JobsArgs),
     /// Follow an operation until it has ended, and show its result.
     Follow(FollowArgs),
     /// Try following an operation that does nothing.
@@ -237,6 +240,9 @@ fn main() -> ExitCode {
         )),
         Some(Command::Logs(args)) => {
             wait_for(logs::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Jobs(args)) => {
+            wait_for(jobs::run(&output, cli.global.socket.as_deref(), args))
         }
         Some(Command::Follow(args)) => {
             wait_for(follow::run(&output, cli.global.socket.as_deref(), args))
