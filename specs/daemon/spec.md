@@ -69,7 +69,9 @@ covers the process itself, its socket, the rules every API call follows, and the
 - **DMN-14** `daemon uninstall` refuses while any runner has a service, and names the
   runners to stop or remove first. A runner's service runs the shim from the installed
   copy, so once the copy is gone it could not start again, and nothing would be left to
-  look after it. Stopped runners stay in the store, and `uninstall` says so.
+  look after it. Stopped runners stay in the store, and `uninstall` says so. It looks
+  for runners' services once more after the daemon has stopped and before it deletes
+  the copy, because an operation that was in progress could have made one meanwhile.
 
 ## The socket
 
