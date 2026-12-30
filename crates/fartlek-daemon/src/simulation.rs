@@ -6,13 +6,15 @@
 //! manages a real machine has no [`Simulation`], and so none of this.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use fartlek_api::runners::v1::RunnerState;
 use fartlek_api::simulation::v1 as api;
 use fartlek_api::simulation::v1::simulation_service_server::{
     SimulationService, SimulationServiceServer,
 };
-use fartlek_core::pretend::{github_call, github_slowness};
+use fartlek_core::pretend::{github_call, github_slowness, runner_status};
+use fartlek_core::runner::Runner;
 use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault};
 use fartlek_platform::Paths;
@@ -25,6 +27,7 @@ use crate::api::requested_by;
 use crate::operations::{Kinds, Operations};
 use crate::pretend::Pretender;
 use crate::problem::Problem;
+use crate::runners::{self, Runners};
 use crate::socket::{self, SocketFile};
 
 /// The parts of a simulation, before they answer anyone.
@@ -56,12 +59,17 @@ impl Simulation {
     }
 
     /// Starts the fake GitHub, which goes on for as long as the service exists.
-    pub fn serve(self, operations: Operations) -> SimulationServiceServer<impl SimulationService> {
+    pub fn serve(
+        self,
+        operations: Operations,
+        runners: Runners,
+    ) -> SimulationServiceServer<impl SimulationService> {
         let github = FakeGitHub::default();
         let serving = tokio::spawn(github.clone().serve(self.github));
         SimulationServiceServer::new(Service {
             pretender: self.pretender,
             operations,
+            runners,
             github,
             github_socket: self.github_socket,
             _serving: AbortOnDrop(serving.abort_handle()),
@@ -80,6 +88,7 @@ impl Drop for AbortOnDrop {
 struct Service {
     pretender: Pretender,
     operations: Operations,
+    runners: Runners,
     github: FakeGitHub,
     github_socket: SocketFile,
     _serving: AbortOnDrop,
@@ -103,6 +112,23 @@ impl SimulationService for Service {
             .map_err(|problem: Problem| problem.status("start a pretend operation"))?;
         Ok(Response::new(api::StartPretendOperationResponse {
             operation_id,
+        }))
+    }
+
+    async fn add_pretend_runner(
+        &self,
+        request: Request<api::AddPretendRunnerRequest>,
+    ) -> Result<Response<api::AddPretendRunnerResponse>, Status> {
+        let added = async {
+            let requested_by = requested_by(&request)?;
+            let runner = runner(request.into_inner())?;
+            self.runners.add(runner, requested_by).await
+        };
+        let runner = added
+            .await
+            .map_err(|problem: Problem| problem.status("add a pretend runner"))?;
+        Ok(Response::new(api::AddPretendRunnerResponse {
+            runner: Some(runners::to_api(&runner)),
         }))
     }
 
@@ -135,6 +161,28 @@ impl SimulationService for Service {
 /// in the same directory, if this one were anything else.
 fn text(path: &Path) -> Result<String, Problem> {
     path.to_str().map(str::to_owned).ok_or(Problem::Mistake)
+}
+
+fn runner(request: api::AddPretendRunnerRequest) -> Result<Runner, Problem> {
+    let identity = runners::identity(&request.identity.unwrap_or_default())?;
+    let settings = runners::settings(&request.settings.unwrap_or_default())?;
+    let status = request.status.unwrap_or_default();
+    let (state, since) = runner_status(
+        &runners::word(status.state().as_str_name(), "RUNNER_STATE_"),
+        &match status.state() {
+            RunnerState::Failed => {
+                runners::word(status.failed_reason().as_str_name(), "FAILED_REASON_")
+            }
+            _ => runners::word(status.blocked_reason().as_str_name(), "BLOCKED_REASON_"),
+        },
+        &status.job,
+        &status.why,
+        // A moment that cannot be written down is as wrong as one that has not come.
+        status.since.map(|since| SystemTime::try_from(since).ok()),
+        SystemTime::now(),
+    )?;
+    let registrations = request.registrations;
+    Ok(Runner::new(identity, settings, state, since, registrations))
 }
 
 fn fault(request: &api::SetGithubFaultRequest) -> Result<(Call, Option<Fault>), Problem> {

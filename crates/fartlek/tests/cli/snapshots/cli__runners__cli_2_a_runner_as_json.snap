@@ -1,0 +1,39 @@
+---
+source: crates/fartlek/tests/cli/runners.rs
+expression: shown
+---
+$ fartlek status shared --json
+exit code 0
+--- standard output
+{
+  "runners": [
+    {
+      "name": "shared",
+      "target": "example-org",
+      "target_kind": "organisation",
+      "url": "https://github.com/example-org",
+      "account": "ci",
+      "group": "Mac minis",
+      "pool": "shared",
+      "labels": [
+        "gpu",
+        "xcode"
+      ],
+      "env": {
+        "CI_FAST": "1"
+      },
+      "run": "running",
+      "state": "failed",
+      "since": "2026-12-29T12:00:00Z",
+      "job": null,
+      "reason": "keeps-dying",
+      "why": "it died 5 times within 10 minutes",
+      "way_out": {
+        "advice": "Its log, `fartlek logs shared`, may say what is wrong. To start it again, run `fartlek start shared`.",
+        "command": "fartlek start shared"
+      },
+      "registrations": 2
+    }
+  ]
+}
+--- standard error: nothing

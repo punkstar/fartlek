@@ -17,6 +17,7 @@ mod failure;
 mod github;
 mod operation;
 mod output;
+mod runners;
 mod running;
 mod table;
 mod terminal;
@@ -24,7 +25,9 @@ mod terminal;
 use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
 use commands::follow::{self, FollowArgs};
+use commands::ls::{self, LsArgs};
 use commands::pretend::{self, PretendArgs};
+use commands::status::{self, StatusArgs};
 use commands::version::{self, VersionArgs};
 use failure::{Exit, Failure};
 use output::{Output, Volume};
@@ -43,6 +46,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// List the runners on this machine.
+    Ls(LsArgs),
+    /// Show runners in detail, or a summary of the machine.
+    Status(StatusArgs),
     /// Follow an operation until it has ended, and show its result.
     Follow(FollowArgs),
     /// Try following an operation that does nothing.
@@ -124,6 +131,10 @@ struct RunArgs {
     #[arg(long, requires = "simulate", value_name = "DIRECTORY")]
     dir: Option<PathBuf>,
 
+    /// Start a new pretend machine without the runners it would otherwise have.
+    #[arg(long, requires = "simulate")]
+    empty: bool,
+
     /// How to write the log, which goes to standard error.
     #[arg(long, value_enum, default_value = "text", value_name = "FORMAT")]
     log_format: LogFormatArg,
@@ -131,10 +142,11 @@ struct RunArgs {
 
 impl RunArgs {
     fn mode(&self) -> running::Mode<'_> {
+        let empty = self.empty;
         match (self.simulate, &self.dir) {
             (false, _) => running::Mode::Real,
-            (true, None) => running::Mode::SimulatedInNewDirectory,
-            (true, Some(dir)) => running::Mode::Simulated { dir },
+            (true, None) => running::Mode::SimulatedInNewDirectory { empty },
+            (true, Some(dir)) => running::Mode::Simulated { dir, empty },
         }
     }
 }
@@ -173,6 +185,10 @@ fn main() -> ExitCode {
         }
         Some(Command::Version(args)) => {
             wait_for(version::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Ls(args)) => wait_for(ls::run(&output, cli.global.socket.as_deref(), args)),
+        Some(Command::Status(args)) => {
+            wait_for(status::run(&output, cli.global.socket.as_deref(), args))
         }
         Some(Command::Follow(args)) => {
             wait_for(follow::run(&output, cli.global.socket.as_deref(), args))

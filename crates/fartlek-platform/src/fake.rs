@@ -39,6 +39,7 @@ pub struct FakePlatform {
 
 struct Machine {
     kind: MachineKind,
+    cores: u32,
     users: BTreeMap<String, User>,
     /// The control group's id, where it is not [`CONTROL_GID`].
     control_gid: Option<u32>,
@@ -53,6 +54,7 @@ impl Default for Machine {
     fn default() -> Self {
         Self {
             kind: MachineKind::MacArm64,
+            cores: 8,
             users: BTreeMap::new(),
             control_gid: None,
             programs: HashMap::new(),
@@ -89,6 +91,7 @@ enum Fault {
 pub enum Call {
     Paths,
     MachineKind,
+    Cores,
     User,
     UserById,
     ControlGroup,
@@ -135,6 +138,11 @@ impl FakePlatform {
     /// Makes it another kind of machine.
     pub fn set_kind(&self, kind: MachineKind) {
         self.machine().kind = kind;
+    }
+
+    /// Gives it another number of processor cores.
+    pub fn set_cores(&self, cores: u32) {
+        self.machine().cores = cores;
     }
 
     /// Adds an ordinary user, with no special rights and an id of its own. Its home is
@@ -332,6 +340,10 @@ impl Layout for FakePlatform {
 impl Hardware for FakePlatform {
     fn kind(&self) -> Result<MachineKind> {
         Ok(self.call(Call::MachineKind)?.kind)
+    }
+
+    fn cores(&self) -> Result<u32> {
+        Ok(self.call(Call::Cores)?.cores)
     }
 }
 

@@ -1,0 +1,171 @@
+syntax = "proto3";
+
+package fartlek.runners.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// A runner: one copy of GitHub's runner, registered with one target, running under one
+// account.
+message Runner {
+  RunnerIdentity identity = 1;
+  RunnerSettings settings = 2;
+  RunnerStatus status = 3;
+
+  // How many times it has been registered with GitHub. A request to remove it names the
+  // number it was based on, and is refused if it is no longer the current one.
+  uint32 registrations = 4;
+}
+
+// What makes a runner this one and not another. It never changes. A request that changes a
+// runner holds its name and what it changes, and never this.
+message RunnerIdentity {
+  // Unique on this machine, and also its name on GitHub. 1 to 63 lower-case letters, digits,
+  // ".", "_" and "-", starting with a letter or a digit.
+  string name = 1;
+
+  Target target = 2;
+
+  // Fartlek's name for the account it runs as. It is written like the runner's name.
+  string account = 3;
+
+  // The runner group, for an organisation. Empty for the organisation's default one.
+  string group = 4;
+
+  // The name it was made from together with others. Empty if it was made alone.
+  string pool = 5;
+}
+
+// What a runner is registered with.
+message Target {
+  // Always "github.com" for now.
+  string host = 1;
+
+  oneof kind {
+    // Written "owner/name".
+    string repository = 2;
+
+    // Its name alone.
+    string organisation = 3;
+  }
+}
+
+// What a person wants of a runner. All of it can change at any time.
+message RunnerSettings {
+  // On top of the ones GitHub's runner adds by itself. No commas and no whitespace. Their
+  // order means nothing.
+  repeated string labels = 1;
+
+  // Extra environment variables for its jobs. Names are letters, digits and "_", and do not
+  // start with "ACTIONS_", "GITHUB_" or "RUNNER_". A change takes effect the next time the
+  // runner starts.
+  map<string, string> env = 2;
+
+  Run run = 3;
+}
+
+// Whether a runner should be running.
+enum Run {
+  RUN_UNSPECIFIED = 0;
+  RUN_RUNNING = 1;
+  RUN_STOPPED = 2;
+}
+
+// What a runner is doing.
+message RunnerStatus {
+  RunnerState state = 1;
+
+  // When it entered its state.
+  google.protobuf.Timestamp since = 2;
+
+  // The job it runs. Set while it is busy or draining.
+  string job = 3;
+
+  // Set while it is blocked.
+  BlockedReason blocked_reason = 4;
+
+  // Set when it has failed.
+  FailedReason failed_reason = 5;
+
+  // For people: why it is blocked or has failed. Completes "because …".
+  string why = 6;
+
+  // How a person gets it out of its state.
+  WayOut way_out = 7;
+}
+
+enum RunnerState {
+  RUNNER_STATE_UNSPECIFIED = 0;
+
+  // Its package is being fetched or unpacked.
+  RUNNER_STATE_INSTALLING = 1;
+
+  // It is being registered with GitHub.
+  RUNNER_STATE_REGISTERING = 2;
+
+  // It is registered, and meant to be stopped.
+  RUNNER_STATE_STOPPED = 3;
+
+  // Its service is starting, and has not yet reported that it is listening.
+  RUNNER_STATE_STARTING = 4;
+
+  // It is listening for jobs.
+  RUNNER_STATE_IDLE = 5;
+
+  // It is running a job.
+  RUNNER_STATE_BUSY = 6;
+
+  // It is running a job, and will stop when that ends.
+  RUNNER_STATE_DRAINING = 7;
+
+  // It is meant to be running, but something outside it prevents that. This is not an error:
+  // it starts by itself as soon as the reason clears.
+  RUNNER_STATE_BLOCKED = 8;
+
+  // An operation on it failed, or it keeps dying.
+  RUNNER_STATE_FAILED = 9;
+
+  // It is being removed.
+  RUNNER_STATE_REMOVING = 10;
+}
+
+// What prevents a runner from running.
+enum BlockedReason {
+  BLOCKED_REASON_UNSPECIFIED = 0;
+
+  // The storage its files are on is not available.
+  BLOCKED_REASON_STORAGE_UNAVAILABLE = 1;
+
+  // The user it runs as does not exist.
+  BLOCKED_REASON_ACCOUNT_MISSING = 2;
+
+  // It needs its account to be signed in to the desktop.
+  BLOCKED_REASON_SESSION_REQUIRED = 3;
+}
+
+// What failed.
+enum FailedReason {
+  FAILED_REASON_UNSPECIFIED = 0;
+
+  // Its package could not be fetched or unpacked.
+  FAILED_REASON_INSTALLATION_FAILED = 1;
+
+  // GitHub did not register it.
+  FAILED_REASON_REGISTRATION_REFUSED = 2;
+
+  // The daemon died while it was being registered. GitHub may or may not have registered it.
+  FAILED_REASON_REGISTRATION_INTERRUPTED = 3;
+
+  // Its registration is gone from this machine, or GitHub does not accept it any more.
+  FAILED_REASON_REGISTRATION_LOST = 4;
+
+  // It died too often, and the daemon stopped it.
+  FAILED_REASON_KEEPS_DYING = 5;
+}
+
+message WayOut {
+  // One or more whole sentences. They name the command.
+  string advice = 1;
+
+  // The command alone, such as "fartlek start ios-app".
+  string command = 2;
+}

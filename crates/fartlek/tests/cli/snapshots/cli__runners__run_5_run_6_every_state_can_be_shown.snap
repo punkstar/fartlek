@@ -1,0 +1,36 @@
+---
+source: crates/fartlek/tests/cli/runners.rs
+expression: page
+---
+installing - -
+  It is being added, which ends by itself. To remove it after that, run `fartlek rm web-00`.
+registering - -
+  It is being added, which ends by itself. To remove it after that, run `fartlek rm web-01`.
+stopped - -
+  To start it, run `fartlek start web-02`.
+starting - -
+  To stop it, run `fartlek stop web-03`.
+idle - -
+  To stop it, run `fartlek stop web-04`.
+busy - -
+  To stop it after this job, run `fartlek stop web-05`.
+draining - -
+  It stops when its job ends. To cancel the job and stop it at once, run `fartlek stop web-06 --now`.
+blocked storage-unavailable the storage its files are on is not available
+  It starts by itself when that storage is back. To stop it from waiting, run `fartlek stop web-07`.
+blocked account-missing the user it runs as does not exist on this machine
+  It starts by itself when that user exists again. To stop it from waiting, run `fartlek stop web-08`.
+blocked session-required it needs its account to be signed in to the desktop
+  It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop web-09`.
+failed installation-failed it broke
+  To install it again, run `fartlek repair web-10`.
+failed registration-refused it broke
+  To register it again, run `fartlek repair web-11`.
+failed registration-interrupted it broke
+  To register it again, run `fartlek repair web-12`.
+failed registration-lost it broke
+  To register it again, run `fartlek repair web-13`.
+failed keeps-dying it broke
+  Its log, `fartlek logs web-14`, may say what is wrong. To start it again, run `fartlek start web-14`.
+removing - -
+  It is being removed, which ends by itself. To finish that if it was interrupted, run `fartlek rm web-15`.

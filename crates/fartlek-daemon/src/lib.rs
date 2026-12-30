@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 use fartlek_api::daemon::v1::daemon_service_server::DaemonServiceServer;
+use fartlek_api::runners::v1::runners_service_server::RunnersServiceServer;
 use fartlek_github::Releases;
 use fartlek_platform::fake::FakePlatform;
 use fartlek_platform::{Platform, ProcessIds};
@@ -20,11 +21,13 @@ mod api;
 mod error;
 mod files;
 mod follow;
+mod hub;
 mod log;
 mod operations;
 pub mod packages;
 mod pretend;
 mod problem;
+mod runners;
 mod simulation;
 mod socket;
 
@@ -35,8 +38,10 @@ pub use log::LogFormat;
 use access::Gate;
 use api::Api;
 use files::Lock;
+use hub::Hub;
 use operations::{Kinds, Operations};
 use packages::Packages;
+use runners::Runners;
 use simulation::Simulation;
 use socket::SocketFile;
 
@@ -49,7 +54,11 @@ pub enum Mode {
     /// This one.
     Real,
     /// A pretend one, kept under one directory (DMN-4).
-    Simulated { dir: PathBuf },
+    Simulated {
+        dir: PathBuf,
+        /// Whether a new machine starts without the runners that are there to be looked at.
+        empty: bool,
+    },
 }
 
 /// Runs the daemon in the foreground until SIGTERM or SIGINT (DMN-1). What went wrong, if
@@ -82,15 +91,18 @@ pub fn run(mode: Mode, format: LogFormat, ready: impl FnOnce(&Path)) -> ExitCode
 async fn run_until_signalled(mode: Mode, ready: impl FnOnce(&Path)) -> Result<Stopped, Error> {
     // Before anything is created, so that a signal during the start is not lost.
     let stop = stop_signal().map_err(|error| Error::failed("listen for signals", error))?;
-    let (platform, simulated) = match mode {
-        Mode::Real => (fartlek_platform::native(), false),
-        Mode::Simulated { dir } => {
+    let (platform, simulated, empty) = match mode {
+        Mode::Real => (fartlek_platform::native(), false, true),
+        Mode::Simulated { dir, empty } => {
             let fake = FakePlatform::new(&dir)?;
             fake.add_person_running_this();
-            (fake.platform(), true)
+            (fake.platform(), true, empty)
         }
     };
     let daemon = Daemon::start(platform, simulated).await?;
+    if simulated && !empty {
+        daemon.add_pretend_runners().await?;
+    }
     ready(daemon.socket.path());
     daemon.serve(stop).await
 }
@@ -112,6 +124,8 @@ pub struct Daemon {
     listener: UnixListener,
     socket: SocketFile,
     operations: Operations,
+    runners: Runners,
+    processor_cores: u32,
     packages: Packages,
     gate: Gate,
     started_at: SystemTime,
@@ -149,23 +163,40 @@ impl Daemon {
         };
         let releases = releases.map_err(|error| Error::failed("prepare to ask GitHub", error))?;
         let machine = platform.hardware.kind()?;
+        let processor_cores = platform.hardware.cores()?;
         let packages = Packages::new(releases, machine, &paths.default_storage_root());
         let kinds = simulation
             .as_ref()
             .map_or_else(Kinds::new, Simulation::kinds);
         let (listener, socket) = socket::listen(&paths.socket, control_group.gid).await?;
+        let hub = Hub::new(store.runners().await?);
+        let runners = Runners::new(store.clone(), hub.clone());
         // Last, because it starts to work.
-        let operations = Operations::resume(store, &kinds).await?;
+        let operations = Operations::resume(store, hub, &kinds).await?;
         Ok(Self {
             listener,
             socket,
             operations,
+            runners,
+            processor_cores,
             packages,
             gate: Gate::new(platform.accounts),
             started_at,
             simulation,
             lock,
         })
+    }
+
+    /// Gives a machine that is new some runners to look at.
+    async fn add_pretend_runners(&self) -> Result<(), Error> {
+        if self.runners.store().was_created() {
+            let runners = fartlek_core::pretend::runners(SystemTime::now());
+            let runners = runners.map_err(|invalid| Error::failed("pretend", invalid.why))?;
+            for runner in runners {
+                self.runners.record(runner).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Where the daemon gets GitHub's runner from.
@@ -179,6 +210,8 @@ impl Daemon {
             listener,
             socket,
             operations,
+            runners,
+            processor_cores,
             packages: _,
             gate,
             started_at,
@@ -200,9 +233,13 @@ impl Daemon {
             .add_service(DaemonServiceServer::new(Api {
                 simulated,
                 started_at,
-                operations: operations.clone(),
+                processor_cores,
+                hub: operations.hub().clone(),
             }))
-            .add_optional_service(simulation.map(|simulation| simulation.serve(operations.clone())))
+            .add_service(RunnersServiceServer::new(runners.clone()))
+            .add_optional_service(
+                simulation.map(|simulation| simulation.serve(operations.clone(), runners)),
+            )
             .serve_with_incoming_shutdown(socket::connections(listener), async {
                 // An error means the sender is gone, which is a reason to stop as well.
                 let _ = told.await;
@@ -232,8 +269,12 @@ impl Daemon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fartlek_api::runners::v1::ListRunnersRequest;
+    use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
     use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
-    use fartlek_api::simulation::v1::{GetFakeGithubRequest, StartPretendOperationRequest};
+    use fartlek_api::simulation::v1::{
+        AddPretendRunnerRequest, GetFakeGithubRequest, StartPretendOperationRequest,
+    };
 
     /// Only root can start a daemon that is not simulated. For anyone else this one is
     /// simulated without what a simulated daemon has more of.
@@ -253,7 +294,7 @@ mod tests {
 
         let socket = dir.path().join("daemon.sock");
         let channel = fartlek_api::connect(&socket).await.unwrap();
-        let mut client = SimulationServiceClient::new(channel);
+        let mut client = SimulationServiceClient::new(channel.clone());
         let refused = client.get_fake_github(GetFakeGithubRequest {}).await;
         assert_eq!(refused.unwrap_err().code(), tonic::Code::Unimplemented);
         assert!(!dir.path().join("github.sock").exists());
@@ -264,6 +305,13 @@ mod tests {
         let refused = client.start_pretend_operation(request).await.unwrap_err();
 
         assert_eq!(refused.code(), tonic::Code::Unimplemented);
+        // Nor can it be given the record of a runner that nothing would ever install.
+        let request = AddPretendRunnerRequest::default();
+        let refused = client.add_pretend_runner(request).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::Unimplemented);
+        let mut runners = RunnersServiceClient::new(channel);
+        let listed = runners.list_runners(ListRunnersRequest {}).await.unwrap();
+        assert_eq!(listed.into_inner().runners, []);
         stop.send(()).unwrap();
         daemon.await.unwrap().unwrap();
     }

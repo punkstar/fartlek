@@ -1,0 +1,15 @@
+---
+source: crates/fartlek/tests/cli/runners.rs
+expression: "daemon.run(&[\"ls\"])"
+---
+$ fartlek ls
+exit code 0
+--- standard output
+STATE    NAME       TARGET        ACCOUNT  JOB                   FOR
+failed   api        acme/api      ci       registration-lost     3h
+busy     ios-app-1  acme/ios-app  ci       build-and-test / ios  12m
+idle     ios-app-2  acme/ios-app  ci       —                     41m
+blocked  mac-app    acme/mac-app  desktop  session-required      6m
+stopped  shared     example-org   ci       —                     1d
+idle     web        acme/web      ci       —                     2h
+--- standard error: nothing

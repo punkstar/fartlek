@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fartlek_core::operation::Operation;
+use fartlek_core::runner::{Runner, RunnerName};
 use tokio::sync::{mpsc, oneshot};
 
 /// How many changes wait for a client that is not reading. One that lets more pile up is
@@ -17,6 +18,7 @@ pub struct Hub(Arc<Mutex<State>>);
 
 struct State {
     operations: BTreeMap<u64, Arc<Operation>>,
+    runners: BTreeMap<RunnerName, Arc<Runner>>,
     /// `None` once the daemon is stopping.
     clients: Option<Vec<Client>>,
 }
@@ -32,6 +34,8 @@ pub enum Change {
     Operation(Arc<Operation>),
     /// It was kept long enough.
     OperationDeleted(u64),
+    /// It is new, or it is not what it was.
+    Runner(Arc<Runner>),
 }
 
 /// Why a client gets no more changes.
@@ -44,16 +48,20 @@ pub enum End {
 /// How things are now, and every change after that. None is missing or there twice.
 pub struct Subscription {
     pub operations: Vec<Arc<Operation>>,
+    pub runners: Vec<Arc<Runner>>,
     pub changes: mpsc::Receiver<Change>,
     /// Says why, as soon as there will be no more changes.
     pub end: oneshot::Receiver<End>,
 }
 
 impl Hub {
-    pub fn new(operations: &[Operation]) -> Self {
-        let operations = operations.iter().cloned();
+    /// Starts with the runners in the store. The operations come once it is known what becomes
+    /// of the ones that were not finished.
+    pub fn new(runners: Vec<Runner>) -> Self {
+        let runners = runners.into_iter();
         Self(Arc::new(Mutex::new(State {
-            operations: operations.map(|o| (o.id, Arc::new(o))).collect(),
+            operations: BTreeMap::new(),
+            runners: runners.map(|r| (r.name().clone(), Arc::new(r))).collect(),
             clients: Some(vec![]),
         })))
     }
@@ -75,6 +83,24 @@ impl Hub {
         }
     }
 
+    /// Announces a runner as it is now, after it was stored.
+    pub fn put_runner(&self, runner: Runner) {
+        let runner = Arc::new(runner);
+        let mut state = self.state();
+        state.runners.insert(runner.name().clone(), runner.clone());
+        state.announce(&Change::Runner(runner));
+    }
+
+    /// Every runner, ordered by name.
+    pub fn runners(&self) -> Vec<Arc<Runner>> {
+        self.state().runners.values().cloned().collect()
+    }
+
+    pub fn runner(&self, name: &str) -> Option<Arc<Runner>> {
+        let name = RunnerName::parse(name).ok()?;
+        self.state().runners.get(&name).cloned()
+    }
+
     pub fn subscribe(&self) -> Subscription {
         let (queue, changes) = mpsc::channel(QUEUE);
         let (end, has_ended) = oneshot::channel();
@@ -86,6 +112,7 @@ impl Hub {
         }
         Subscription {
             operations: state.operations.values().cloned().collect(),
+            runners: state.runners.values().cloned().collect(),
             changes,
             end: has_ended,
         }
@@ -147,7 +174,8 @@ mod tests {
 
     #[tokio::test]
     async fn dmn_50_a_change_is_in_the_snapshot_or_after_it_and_never_both() {
-        let hub = Hub::new(&[operation(1)]);
+        let hub = Hub::new(vec![]);
+        hub.put(&operation(1));
         hub.put(&operation(2));
         let mut subscription = hub.subscribe();
         hub.put(&operation(3));
@@ -165,7 +193,7 @@ mod tests {
 
     #[tokio::test]
     async fn dmn_51_only_the_client_that_does_not_read_is_dropped() {
-        let hub = Hub::new(&[]);
+        let hub = Hub::new(vec![]);
         let slow = hub.subscribe();
         let mut quick = hub.subscribe();
         // Nothing here waits, whatever the slow one does.

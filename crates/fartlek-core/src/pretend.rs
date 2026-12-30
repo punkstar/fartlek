@@ -1,9 +1,12 @@
-//! What may be asked of a simulated daemon: operations that only pretend to work, and a fake
-//! GitHub that goes wrong.
+//! What may be asked of a simulated daemon: operations that only pretend to work, runners that
+//! do not exist, and a fake GitHub that goes wrong.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use crate::Invalid;
+use crate::runner::{
+    AccountName, Blocked, Failed, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
+};
+use crate::{Invalid, Target};
 
 /// The steps of a pretend operation, in order.
 pub const STEPS: [&str; 4] = ["prepare", "register", "configure", "finish"];
@@ -97,6 +100,75 @@ pub fn github_slowness(time: Duration) -> Result<Duration, Invalid> {
     at_most_longest("slow_milliseconds", "a call", time)
 }
 
+/// The state of a pretend runner, and since when it is in it. `since` is `None` if nothing was
+/// said, and `Some(None)` if what was said is no moment.
+pub fn runner_status(
+    state: &str,
+    reason: &str,
+    job: &str,
+    why: &str,
+    since: Option<Option<SystemTime>>,
+    now: SystemTime,
+) -> Result<(State, SystemTime), Invalid> {
+    let given = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+    let known = State::from_parts(state, given(reason).as_deref(), given(job), given(why));
+    let known = known.ok_or_else(|| Invalid {
+        field: "status",
+        why: "it does not say what state the runner is in".to_owned(),
+        next: "Give a state. A busy or draining runner also needs a job, a blocked one a \
+               reason, and one that has failed a reason and why."
+            .to_owned(),
+    })?;
+    let since = since.unwrap_or(Some(now)).filter(|since| *since <= now);
+    let since = since.ok_or_else(|| Invalid {
+        field: "status.since",
+        why: "a runner cannot have entered its state in the future".to_owned(),
+        next: "Give a moment that has passed, or none.".to_owned(),
+    })?;
+    Ok((known, since))
+}
+
+/// What a new pretend machine has on it, so that there is something to look at.
+pub fn runners(now: SystemTime) -> Result<Vec<Runner>, Invalid> {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    let runner = |name: &str, target, account, state, seconds| {
+        let pool = name.starts_with("ios-app-").then_some("ios-app");
+        let identity = Identity::new(
+            RunnerName::parse(name)?,
+            Target::parse(target)?,
+            AccountName::parse(account)?,
+            None,
+            pool.map(PoolName::parse).transpose()?,
+        )?;
+        let run = match state {
+            State::Stopped => Run::Stopped,
+            _ => Run::Running,
+        };
+        let settings = Settings::new(pool.map(|_| "xcode"), [], run)?;
+        let since = now - Duration::from_secs(seconds);
+        Ok(Runner::new(identity, settings, state, since, 1))
+    };
+    let busy = State::Busy {
+        job: "build-and-test / ios".to_owned(),
+    };
+    let lost = State::Failed {
+        reason: Failed::RegistrationLost,
+        why: "GitHub does not know its registration any more".to_owned(),
+    };
+    let no_session = State::Blocked(Blocked::SessionRequired);
+    [
+        runner("api", "acme/api", "ci", lost, 3 * HOUR),
+        runner("ios-app-1", "acme/ios-app", "ci", busy, 12 * MINUTE),
+        runner("ios-app-2", "acme/ios-app", "ci", State::Idle, 41 * MINUTE),
+        runner("mac-app", "acme/mac-app", "desktop", no_session, 6 * MINUTE),
+        runner("shared", "example-org", "ci", State::Stopped, 26 * HOUR),
+        runner("web", "acme/web", "ci", State::Idle, 2 * HOUR),
+    ]
+    .into_iter()
+    .collect()
+}
+
 fn at_most_longest(field: &'static str, what: &str, time: Duration) -> Result<Duration, Invalid> {
     if time <= LONGEST_WAIT {
         return Ok(time);
@@ -158,6 +230,37 @@ mod tests {
         assert_eq!(github_slowness(SECOND * 60), Ok(SECOND * 60));
         let invalid = github_slowness(SECOND * 61).unwrap_err();
         assert_eq!(invalid.field, "slow_milliseconds");
+    }
+
+    #[test]
+    fn dmn_31_a_pretend_runner_s_status_has_to_make_sense() {
+        let now = SystemTime::UNIX_EPOCH + SECOND;
+        let status = |state, reason, since| runner_status(state, reason, "", "", since, now);
+        assert_eq!(status("idle", "", None), Ok((State::Idle, now)));
+        let blocked = status("blocked", "account-missing", Some(Some(now - SECOND)));
+        let expected = State::Blocked(Blocked::AccountMissing);
+        assert_eq!(blocked, Ok((expected, now - SECOND)));
+        for (state, reason) in [
+            ("unspecified", ""),
+            ("busy", ""),
+            ("blocked", "unspecified"),
+        ] {
+            assert_eq!(status(state, reason, None).unwrap_err().field, "status");
+        }
+        for since in [None, Some(now + SECOND)] {
+            let invalid = status("idle", "", Some(since)).unwrap_err();
+            assert_eq!(invalid.field, "status.since");
+        }
+    }
+
+    #[test]
+    fn a_new_pretend_machine_has_runners_in_different_states() {
+        let now = SystemTime::UNIX_EPOCH + SECOND * 1_000_000;
+        let runners = runners(now).unwrap();
+        let mut states: Vec<_> = runners.iter().map(|r| r.state().name()).collect();
+        states.sort_unstable();
+        states.dedup();
+        assert_eq!(states, ["blocked", "busy", "failed", "idle", "stopped"]);
     }
 
     #[test]

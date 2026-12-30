@@ -69,10 +69,13 @@ async fn dmn_70_the_store_is_one_database_in_the_state_directory() {
         store.schema_version().await.unwrap() as usize,
         schema::MIGRATIONS.len()
     );
+    assert!(store.was_created());
     drop(store);
     assert_eq!(files(&dir), ["store.db"]);
 
-    Store::open(dir.path()).await.unwrap();
+    let again = Store::open(dir.path()).await.unwrap();
+    assert!(!again.was_created());
+    drop(again);
     assert_eq!(files(&dir), ["store.db"]);
 }
 

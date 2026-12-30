@@ -10,6 +10,7 @@ pub enum Problem {
     /// Something else is changing the same thing: this operation, or the daemon's upkeep.
     Busy(Option<u64>),
     NoSuchOperation(u64),
+    NoSuchRunner,
     Stopping,
     /// The client did not read what it asked for.
     FellBehind,
@@ -68,6 +69,12 @@ impl Problem {
                 Reason::NoSuchOperation,
                 format!("there is no operation {id}"),
                 "Check the number. A finished operation is deleted after 7 days.".to_owned(),
+            ),
+            Self::NoSuchRunner => (
+                Code::NotFound,
+                Reason::NoSuchRunner,
+                "this machine has no runner with that name".to_owned(),
+                "Run `fartlek ls` to see every runner.".to_owned(),
             ),
             Self::Stopping => (
                 Code::Unavailable,

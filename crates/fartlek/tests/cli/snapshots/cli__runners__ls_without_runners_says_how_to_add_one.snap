@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/runners.rs
+expression: "daemon.run(&[\"ls\"])"
+---
+$ fartlek ls
+exit code 0
+--- standard output
+This machine has no runners yet. Add one with `fartlek add <owner>/<repository>`.
+--- standard error: nothing

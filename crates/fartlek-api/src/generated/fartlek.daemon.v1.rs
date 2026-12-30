@@ -56,6 +56,8 @@ pub enum Reason {
     /// The client did not read a stream fast enough. Asking again starts with the current
     /// state.
     FellBehind = 9,
+    /// There is no runner with that name.
+    NoSuchRunner = 10,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -74,6 +76,7 @@ impl Reason {
             Self::SecretLost => "REASON_SECRET_LOST",
             Self::UnknownOperation => "REASON_UNKNOWN_OPERATION",
             Self::FellBehind => "REASON_FELL_BEHIND",
+            Self::NoSuchRunner => "REASON_NO_SUCH_RUNNER",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -89,6 +92,7 @@ impl Reason {
             "REASON_SECRET_LOST" => Some(Self::SecretLost),
             "REASON_UNKNOWN_OPERATION" => Some(Self::UnknownOperation),
             "REASON_FELL_BEHIND" => Some(Self::FellBehind),
+            "REASON_NO_SUCH_RUNNER" => Some(Self::NoSuchRunner),
             _ => None,
         }
     }
@@ -290,6 +294,9 @@ pub struct GetInfoResponse {
     /// When this daemon process started.
     #[prost(message, optional, tag = "5")]
     pub started_at: ::core::option::Option<::prost_types::Timestamp>,
+    /// How many processor cores the machine has. Zero if the daemon does not say.
+    #[prost(uint32, tag = "6")]
+    pub processor_cores: u32,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -311,7 +318,7 @@ pub struct WatchRequest {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct WatchResponse {
-    #[prost(oneof = "watch_response::Event", tags = "1, 2, 3")]
+    #[prost(oneof = "watch_response::Event", tags = "1, 2, 3, 4")]
     pub event: ::core::option::Option<watch_response::Event>,
 }
 /// Nested message and enum types in `WatchResponse`.
@@ -328,6 +335,9 @@ pub mod watch_response {
         /// Everything that exists has been sent. What follows are changes.
         #[prost(message, tag = "3")]
         SnapshotComplete(super::SnapshotComplete),
+        /// A runner as it is now, in place of what was known of it.
+        #[prost(message, tag = "4")]
+        Runner(super::super::super::runners::v1::Runner),
     }
 }
 #[allow(clippy::all)]
@@ -838,15 +848,4 @@ pub mod daemon_service_server {
     impl<T> tonic::server::NamedService for DaemonServiceServer<T> {
         const NAME: &'static str = SERVICE_NAME;
     }
-}
-/// Something that only one operation may know, such as a registration token. Every request
-/// that carries one uses this message, because code generated for it does not print its value.
-///
-/// The daemon keeps it in memory until the operation no longer needs it, and nowhere else.
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct Secret {
-    #[prost(string, tag = "1")]
-    pub value: ::prost::alloc::string::String,
 }

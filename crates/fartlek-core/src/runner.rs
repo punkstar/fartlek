@@ -1,0 +1,517 @@
+//! What a runner is, and what may be said about one (RUN-1 to RUN-6).
+//!
+//! A [`Runner`] is the record the daemon keeps. Its parts differ in who may change them:
+//!
+//! - [`Identity`] never changes (RUN-2). A record gives it out only to be read.
+//! - [`Settings`] are what a person wants, and can change at any time (RUN-3).
+//! - The rest is what the daemon found out: the [`State`], and how often the runner has been
+//!   registered (RUN-68).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::time::{Duration, SystemTime};
+
+use crate::{Invalid, Target};
+
+mod state;
+
+pub use state::{Blocked, Failed, Rec, State, WayOut};
+
+const LONGEST_NAME: usize = 63;
+/// Far more than a real one has. It keeps a request that makes no sense out of the store.
+const LONGEST_GROUP: usize = 256;
+
+/// The beginnings of names that belong to GitHub's runner (RUN-4).
+const RESERVED: [&str; 3] = ["ACTIONS_", "GITHUB_", "RUNNER_"];
+
+/// A runner's name, here and on GitHub (RUN-1). It is safe as a file's name, in a service's
+/// name and as a word in a shell.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RunnerName(String);
+
+/// The name of the account a runner runs as. Whether there is such an account is not known
+/// here.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountName(String);
+
+/// The name that several runners were made from.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PoolName(String);
+
+/// The name of an organisation's runner group on GitHub.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupName(String);
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Label(String);
+
+/// The name of an environment variable that a runner's jobs get.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EnvName(String);
+
+macro_rules! text {
+    ($($name:ident),+) => {$(
+        impl $name {
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+    )+};
+}
+
+text!(RunnerName, AccountName, PoolName, GroupName, Label, EnvName);
+
+impl RunnerName {
+    pub fn parse(text: &str) -> Result<Self, Invalid> {
+        plain_name("name", "a runner's name", text).map(Self)
+    }
+
+    /// What to say when this machine already has a runner with this name, whatever its target
+    /// (RUN-1).
+    pub fn taken(&self) -> Invalid {
+        Invalid {
+            field: "name",
+            why: format!("this machine already has a runner called `{self}`"),
+            next: "Choose another name. `fartlek ls` shows the ones in use.".to_owned(),
+        }
+    }
+}
+
+impl AccountName {
+    pub fn parse(text: &str) -> Result<Self, Invalid> {
+        plain_name("account", "an account's name", text).map(Self)
+    }
+}
+
+impl PoolName {
+    pub fn parse(text: &str) -> Result<Self, Invalid> {
+        plain_name("pool", "a pool's name", text).map(Self)
+    }
+}
+
+impl GroupName {
+    pub fn parse(text: &str) -> Result<Self, Invalid> {
+        let usable = !text.is_empty()
+            && text.len() <= LONGEST_GROUP
+            && text.trim() == text
+            && !text.contains(char::is_control);
+        if usable {
+            return Ok(Self(text.to_owned()));
+        }
+        Err(Invalid {
+            field: "group",
+            why: format!("{text:?} cannot be the name of a runner group"),
+            next: "Write the group's name as GitHub shows it, or leave it out to use the \
+                   organisation's default group."
+                .to_owned(),
+        })
+    }
+}
+
+impl Label {
+    pub fn parse(text: &str) -> Result<Self, Invalid> {
+        let unusable = |c: char| c == ',' || c.is_whitespace() || c.is_control();
+        if !text.is_empty() && !text.contains(unusable) {
+            return Ok(Self(text.to_owned()));
+        }
+        Err(Invalid {
+            field: "labels",
+            why: format!("{text:?} cannot be a label"),
+            next: "Use labels without commas and spaces.".to_owned(),
+        })
+    }
+}
+
+impl EnvName {
+    pub fn parse(text: &str) -> Result<Self, Invalid> {
+        let invalid = |why, next: &str| Invalid {
+            field: "env",
+            why,
+            next: next.to_owned(),
+        };
+        let usable = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if text.is_empty() || !text.chars().all(usable) {
+            return Err(invalid(
+                format!("{text:?} cannot be the name of an environment variable"),
+                "Use letters, digits and `_`.",
+            ));
+        }
+        if let Some(reserved) = RESERVED.iter().find(|start| text.starts_with(**start)) {
+            return Err(invalid(
+                format!("names that start with `{reserved}` belong to GitHub's runner"),
+                "Give the variable another name.",
+            ));
+        }
+        Ok(Self(text.to_owned()))
+    }
+}
+
+/// Lower-case letters, digits, `.`, `_` and `-`, starting with a letter or a digit.
+fn plain_name(field: &'static str, what: &str, text: &str) -> Result<String, Invalid> {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let usable = text.len() <= LONGEST_NAME
+        && text.starts_with(plain)
+        && text.chars().all(|c| plain(c) || "._-".contains(c));
+    if usable {
+        return Ok(text.to_owned());
+    }
+    Err(Invalid {
+        field,
+        why: format!("{text:?} cannot be {what}"),
+        next: format!(
+            "Use 1 to {LONGEST_NAME} lower-case letters, digits, `.`, `_` and `-`, starting \
+             with a letter or a digit."
+        ),
+    })
+}
+
+/// What makes a runner this one and not another. It never changes (RUN-2): there is no way to
+/// change one, or to give a [`Runner`] another.
+///
+/// ```compile_fail,E0616
+/// # use fartlek_core::runner::{Identity, Runner};
+/// fn move_it(runner: &mut Runner, elsewhere: Identity) {
+///     runner.identity = elsewhere;
+/// }
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    name: RunnerName,
+    target: Target,
+    account: AccountName,
+    group: Option<GroupName>,
+    pool: Option<PoolName>,
+}
+
+impl Identity {
+    /// Without a group, an organisation's runner is in the organisation's default one.
+    pub fn new(
+        name: RunnerName,
+        target: Target,
+        account: AccountName,
+        group: Option<GroupName>,
+        pool: Option<PoolName>,
+    ) -> Result<Self, Invalid> {
+        if group.is_some() && matches!(target, Target::Repository(_)) {
+            return Err(Invalid {
+                field: "group",
+                why: format!("{target} is a repository, and only organisations have runner groups"),
+                next: "Leave the group out.".to_owned(),
+            });
+        }
+        Ok(Self {
+            name,
+            target,
+            account,
+            group,
+            pool,
+        })
+    }
+
+    pub fn name(&self) -> &RunnerName {
+        &self.name
+    }
+
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+
+    pub fn account(&self) -> &AccountName {
+        &self.account
+    }
+
+    pub fn group(&self) -> Option<&GroupName> {
+        self.group.as_ref()
+    }
+
+    pub fn pool(&self) -> Option<&PoolName> {
+        self.pool.as_ref()
+    }
+}
+
+/// Whether a person wants a runner to be running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Run {
+    Running,
+    Stopped,
+}
+
+impl Run {
+    const ALL: [Self; 2] = [Self::Running, Self::Stopped];
+
+    /// Its name in the store and in `fartlek.toml`. It never changes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Stopped => "stopped",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|run| run.name() == name)
+    }
+}
+
+/// What a person wants of a runner. All of it can change at any time (RUN-3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// On top of the ones GitHub's runner adds by itself. Their order means nothing.
+    pub labels: BTreeSet<Label>,
+    /// Extra environment variables for its jobs. A change takes effect the next time the
+    /// runner starts.
+    pub env: BTreeMap<EnvName, String>,
+    pub run: Run,
+}
+
+impl Settings {
+    /// Checks labels and variables as they were given. A label that is there twice counts
+    /// once.
+    pub fn new<'a>(
+        labels: impl IntoIterator<Item = &'a str>,
+        env: impl IntoIterator<Item = (&'a str, &'a str)>,
+        run: Run,
+    ) -> Result<Self, Invalid> {
+        let labels = labels.into_iter().map(Label::parse);
+        let env = env.into_iter().map(|(name, value)| {
+            let name = EnvName::parse(name)?;
+            // The value is not quoted: somebody may have put a password there.
+            if value.contains('\0') {
+                return Err(Invalid {
+                    field: "env",
+                    why: format!(
+                        "the value of {name} holds a zero byte, which no environment \
+                                  variable can"
+                    ),
+                    next: "Leave that byte out.".to_owned(),
+                });
+            }
+            Ok((name, value.to_owned()))
+        });
+        Ok(Self {
+            labels: labels.collect::<Result<_, _>>()?,
+            env: env.collect::<Result<_, _>>()?,
+            run,
+        })
+    }
+}
+
+/// The record of a runner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Runner {
+    identity: Identity,
+    pub settings: Settings,
+    state: State,
+    since: SystemTime,
+    /// How many times it has been registered with GitHub. A request to remove it says which
+    /// registration it means by this number (RUN-68). It only grows.
+    pub registrations: u32,
+}
+
+impl Runner {
+    /// A runner that has been in this state since then.
+    pub fn new(
+        identity: Identity,
+        settings: Settings,
+        state: State,
+        since: SystemTime,
+        registrations: u32,
+    ) -> Self {
+        Self {
+            identity,
+            settings,
+            state,
+            since: whole_milliseconds(since),
+            registrations,
+        }
+    }
+
+    pub fn identity(&self) -> &Identity {
+        &self.identity
+    }
+
+    pub fn name(&self) -> &RunnerName {
+        &self.identity.name
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    /// When it entered its state.
+    pub fn since(&self) -> SystemTime {
+        self.since
+    }
+
+    /// Puts it in a state. One that is in it already has been since it was before.
+    pub fn enter(&mut self, state: State, now: SystemTime) {
+        if self.state != state {
+            self.state = state;
+            self.since = whole_milliseconds(now);
+        }
+    }
+
+    /// The one command that leads out of its state (RUN-5).
+    pub fn way_out(&self) -> WayOut {
+        self.state.way_out(self.name())
+    }
+}
+
+/// The store keeps no more than this, and a runner is the same before and after it is stored.
+fn whole_milliseconds(time: SystemTime) -> SystemTime {
+    let since = time.duration_since(SystemTime::UNIX_EPOCH);
+    let more = since.map_or(0, |since| since.subsec_nanos() % 1_000_000);
+    time - Duration::from_nanos(more.into())
+}
+
+/// The warning for a machine that has more runners than it can serve at once, if it does
+/// (RUN-93). `wanted` is how many should be running. Zero cores means that nobody knows.
+pub fn crowded(wanted: usize, cores: u32) -> Option<String> {
+    let crowded = cores > 0 && wanted > cores as usize;
+    crowded.then(|| {
+        let cores = match cores {
+            1 => "1 processor core".to_owned(),
+            cores => format!("{cores} processor cores"),
+        };
+        format!(
+            "{wanted} runners should be running, but this machine has {cores}. Jobs that run at \
+             the same time will slow each other down. Stop some with `fartlek stop <name>`."
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: SystemTime = SystemTime::UNIX_EPOCH;
+
+    fn identity(target: &str, group: Option<&str>) -> Result<Identity, Invalid> {
+        Identity::new(
+            RunnerName::parse("web")?,
+            Target::parse(target)?,
+            AccountName::parse("ci")?,
+            group.map(GroupName::parse).transpose()?,
+            None,
+        )
+    }
+
+    fn settings(labels: &[&str], env: &[(&str, &str)]) -> Result<Settings, Invalid> {
+        Settings::new(labels.iter().copied(), env.iter().copied(), Run::Running)
+    }
+
+    #[test]
+    fn run_1_a_name_is_plain_enough_for_github_a_file_and_a_service() {
+        let longest = "a".repeat(63);
+        for name in ["web", "7", "ios-app_2.0", "a..b", longest.as_str()] {
+            assert_eq!(RunnerName::parse(name).unwrap().as_str(), name);
+        }
+        let too_long = "a".repeat(64);
+        for name in [
+            "", "Web", "-web", ".web", "..", "_web", "a/b", "a b", "a\n", "é", &too_long,
+        ] {
+            assert_eq!(
+                RunnerName::parse(name).unwrap_err().field,
+                "name",
+                "{name:?}"
+            );
+            assert_eq!(AccountName::parse(name).unwrap_err().field, "account");
+            assert_eq!(PoolName::parse(name).unwrap_err().field, "pool");
+        }
+    }
+
+    #[test]
+    fn run_1_a_name_that_is_taken_is_a_problem_with_the_name() {
+        let taken = RunnerName::parse("web").unwrap().taken();
+        assert_eq!(taken.field, "name");
+        assert!(taken.why.contains("`web`"), "{}", taken.why);
+    }
+
+    #[test]
+    fn run_2_only_an_organisation_s_runner_has_a_group() {
+        assert_eq!(identity("acme/web", None).unwrap().group(), None);
+        let shared = identity("acme", Some("Mac minis")).unwrap();
+        assert_eq!(shared.group().unwrap().as_str(), "Mac minis");
+
+        let invalid = identity("acme/web", Some("Default")).unwrap_err();
+        assert_eq!(invalid.field, "group");
+        for group in ["", " a", "a\nb", &"a".repeat(257)] {
+            assert_eq!(identity("acme", Some(group)).unwrap_err().field, "group");
+        }
+    }
+
+    #[test]
+    fn run_2_run_3_settings_and_state_change_and_the_identity_stays() {
+        let identity = identity("acme/web", None).unwrap();
+        let before = settings(&["xcode"], &[("LANG", "C")]).unwrap();
+        let mut runner = Runner::new(identity.clone(), before, State::Stopped, NOW, 1);
+
+        runner.settings = Settings::new(["gpu"], [("CI_FAST", "1")], Run::Stopped).unwrap();
+        let later = NOW + Duration::from_secs(60);
+        runner.enter(State::Stopped, later);
+        assert_eq!(runner.since(), NOW, "it was stopped all along");
+        runner.enter(State::Starting, later);
+        assert_eq!((runner.state(), runner.since()), (&State::Starting, later));
+
+        assert_eq!(runner.settings.labels.first().unwrap().as_str(), "gpu");
+        assert_eq!(runner.identity(), &identity);
+    }
+
+    #[test]
+    fn run_4_a_label_has_no_comma_and_no_whitespace() {
+        let labels = settings(&["xcode-26", "gpu:a100", "日本", "gpu:a100"], &[]).unwrap();
+        assert_eq!(labels.labels.len(), 3, "one was there twice");
+        for label in ["", "a,b", "a b", "a\tb", "a\u{a0}b", "a\n", "a\x1b"] {
+            let invalid = settings(&["fine", label], &[]).unwrap_err();
+            assert_eq!(invalid.field, "labels", "{label:?}");
+        }
+    }
+
+    #[test]
+    fn run_4_a_variable_s_name_is_plain_and_does_not_belong_to_github_s_runner() {
+        let fine = [
+            ("A", ""),
+            ("a_1", "x\ny"),
+            ("MY_GITHUB_X", "1"),
+            ("RUNNER", ""),
+        ];
+        assert_eq!(settings(&[], &fine).unwrap().env.len(), 4);
+        for name in [
+            "",
+            "A-B",
+            "A=B",
+            "A B",
+            "É",
+            "A\0",
+            "ACTIONS_RUNNER_INPUT_TOKEN",
+            "GITHUB_TOKEN",
+            "RUNNER_",
+        ] {
+            let invalid = settings(&[], &[(name, "1")]).unwrap_err();
+            assert_eq!(invalid.field, "env", "{name:?}");
+        }
+        let invalid = settings(&[], &[("A", "hush\0")]).unwrap_err();
+        assert!(!invalid.why.contains("hush"), "{}", invalid.why);
+    }
+
+    #[test]
+    fn run_93_more_runners_than_cores_is_worth_a_warning() {
+        assert_eq!(crowded(8, 8), None);
+        assert_eq!(crowded(8, 0), None, "nobody knows");
+        let warning = crowded(9, 8).unwrap();
+        assert!(warning.starts_with("9 runners should be running, but this machine has 8 "));
+        assert!(crowded(2, 1).unwrap().contains("1 processor core."));
+    }
+
+    #[test]
+    fn names_in_the_store_can_be_read_back() {
+        for run in Run::ALL {
+            assert_eq!(Run::from_name(run.name()), Some(run));
+        }
+    }
+}

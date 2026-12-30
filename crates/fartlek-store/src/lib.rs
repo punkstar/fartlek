@@ -13,9 +13,11 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 mod error;
 mod files;
 mod operations;
+mod runners;
 mod schema;
 #[cfg(test)]
 mod tests;
+mod values;
 
 pub use error::{Error, Result};
 
@@ -33,6 +35,7 @@ pub struct Store {
     /// log, and this one cannot, because it is read-only.
     reader: Arc<Mutex<Connection>>,
     writer: Arc<Mutex<Connection>>,
+    was_created: bool,
 }
 
 impl Store {
@@ -51,6 +54,11 @@ impl Store {
             open_blocking(&state_dir, migrations)
         })
         .await
+    }
+
+    /// Whether there was no database before this one was opened.
+    pub fn was_created(&self) -> bool {
+        self.was_created
     }
 
     /// The number of the last migration that ran, or 0 if there has been none.
@@ -129,6 +137,7 @@ fn open_blocking(state_dir: &Path, migrations: &[&str]) -> Result<Store> {
     let mut writer = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(failed)?;
     schema::refuse_newer(&writer, &path, migrations)?;
 
+    let was_created = schema::version(&writer).map_err(failed)? == 0;
     configure(&writer).map_err(failed)?;
     schema::migrate(&mut writer, state_dir, migrations)?;
     writer
@@ -139,6 +148,7 @@ fn open_blocking(state_dir: &Path, migrations: &[&str]) -> Result<Store> {
     Ok(Store {
         reader: Arc::new(Mutex::new(reader)),
         writer: Arc::new(Mutex::new(writer)),
+        was_created,
     })
 }
 

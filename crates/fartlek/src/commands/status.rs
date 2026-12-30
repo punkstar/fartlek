@@ -1,0 +1,147 @@
+//! `fartlek status [name…]`
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use anstyle::Style;
+use clap::Args;
+use serde::Serialize;
+
+use crate::daemon;
+use crate::failure::Failure;
+use crate::output::{Output, ResultArgs};
+use crate::runners::{self, Entry, NO_RUNNERS};
+use crate::table::{Cell, Column, Table, printable};
+use crate::terminal::Stream;
+
+#[derive(Args)]
+pub struct StatusArgs {
+    /// The runners to show. Without any, shows a summary of the machine.
+    #[arg(value_name = "NAME")]
+    names: Vec<String>,
+
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> Result<(), Failure> {
+    let client = daemon::connect(output, socket).await?;
+    let all = runners::list(&client).await?;
+    if args.names.is_empty() {
+        runners::warn_if_crowded(output, &client, &all);
+        let summary = Summary::new(all, client.info.processor_cores);
+        return output.page(&args.result, &summary, |_| summary.page());
+    }
+
+    let mut runners = vec![];
+    for name in &args.names {
+        let found = all.iter().find(|runner| runner.name == *name);
+        runners.push(found.ok_or_else(|| {
+            let known = all.iter().map(|runner| runner.name.as_str());
+            Failure::no_such("runner", name, known, "fartlek ls")
+        })?);
+    }
+    let details = Details { runners };
+    output.page(&args.result, &details, |stream| details.page(stream))
+}
+
+/// The runners that were asked for, in that order.
+#[derive(Serialize)]
+struct Details<'a> {
+    runners: Vec<&'a Entry>,
+}
+
+impl Details<'_> {
+    fn page(&self, stream: Stream) -> String {
+        let pages = self.runners.iter().map(|runner| {
+            // Not in the table, because a terminal that is too narrow would cut it short.
+            let sentences = printable(&runner.sentences());
+            format!("{}\n{sentences}\n", table(runner).render(stream))
+        });
+        pages.collect::<Vec<_>>().join("\n")
+    }
+}
+
+fn table(runner: &Entry) -> Table<2> {
+    let state = format!("{} for {}", runner.state, runner.in_state_for());
+    let group = match runner.target_kind {
+        "organisation" => Some(runner.group.as_deref().unwrap_or("the default one")),
+        _ => None,
+    };
+    let list = |items: Vec<&str>| (!items.is_empty()).then(|| items.join(", "));
+    // Only the names, because a value may be something that is not for everyone to see.
+    let env = list(runner.env.keys().map(String::as_str).collect());
+    let labels = list(runner.labels.iter().map(String::as_str).collect());
+    let registered = match runner.registrations {
+        0 => "never".to_owned(),
+        1 => "once".to_owned(),
+        times => format!("{times} times"),
+    };
+    let rows = [
+        (
+            "Name",
+            Some(Cell::new(&runner.name).style(Style::new().bold())),
+        ),
+        ("State", Some(Cell::new(state).style(runner.state_style()))),
+        ("Job", runner.job.as_ref().map(Cell::new)),
+        ("Target", Some(runner.target_cell())),
+        ("Group", group.map(Cell::new)),
+        ("Account", Some(Cell::new(&runner.account))),
+        ("Pool", runner.pool.as_ref().map(Cell::new)),
+        ("Labels", labels.map(Cell::new)),
+        ("Environment", env.map(Cell::new)),
+        ("Should be", Some(Cell::new(&runner.run))),
+        ("Registered", Some(Cell::new(registered))),
+    ];
+    let rows = rows.into_iter();
+    Table {
+        columns: [Column::new("", 2), Column::new("", 1)],
+        rows: rows
+            .filter_map(|(label, value)| Some([Cell::new(label), value?]))
+            .collect(),
+    }
+}
+
+/// The whole machine.
+#[derive(Serialize)]
+struct Summary {
+    /// How many runners there are.
+    total: usize,
+    /// How many are in each state. A state that none is in is left out.
+    states: BTreeMap<String, usize>,
+    /// `null` if the daemon did not say.
+    processor_cores: Option<u32>,
+    /// The runners that wait for a person to do something.
+    needs_attention: Vec<Entry>,
+}
+
+impl Summary {
+    fn new(runners: Vec<Entry>, processor_cores: u32) -> Self {
+        let mut states = BTreeMap::new();
+        for runner in &runners {
+            *states.entry(runner.state.clone()).or_default() += 1;
+        }
+        Self {
+            total: runners.len(),
+            states,
+            processor_cores: (processor_cores > 0).then_some(processor_cores),
+            needs_attention: runners.into_iter().filter(Entry::needs_someone).collect(),
+        }
+    }
+
+    fn page(&self) -> String {
+        if self.total == 0 {
+            return format!("{NO_RUNNERS}\n");
+        }
+        let runners = if self.total == 1 { "runner" } else { "runners" };
+        let states = self.states.iter();
+        let states: Vec<_> = states
+            .map(|(state, count)| format!("{count} {state}"))
+            .collect();
+        let mut page = format!("{} {runners}: {}.\n", self.total, states.join(", "));
+        for runner in &self.needs_attention {
+            page += &format!("\n{}\n", printable(&runner.sentences()));
+        }
+        page
+    }
+}

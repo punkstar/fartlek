@@ -125,7 +125,7 @@ fn generated_from(proto_dir: &Path) -> Result<Files, String> {
         .build_transport(false)
         .emit_rerun_if_changed(false)
         // `fartlek-api` writes this one by hand, so that it does not show the secret.
-        .skip_debug([".fartlek.daemon.v1.Secret"])
+        .skip_debug([".fartlek.runners.v1.Secret"])
         .out_dir(out.path())
         .include_file("mod.rs")
         .compile_with_config(config, &definitions, &[proto_dir.to_owned(), include])
@@ -318,7 +318,7 @@ mod tests {
 
         repository.edit(
             "bool simulated = 4;",
-            "bool simulated = 4;\n  bool extra = 6;",
+            "bool simulated = 4;\n  bool extra = 100;",
         );
         refused("fartlek.daemon.v1.rs");
         generate(root).unwrap();
@@ -349,7 +349,7 @@ mod tests {
         // Something new beside what is there does not trouble an older client.
         repository.edit(
             "bool simulated = 4;",
-            "bool simulated = 4;\n  bool extra = 6;",
+            "bool simulated = 4;\n  bool extra = 100;",
         );
         assert_eq!(check_compatible(repository.root()), Ok(()));
 

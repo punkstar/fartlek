@@ -1,0 +1,38 @@
+---
+source: crates/fartlek/tests/cli/runners.rs
+expression: "daemon.run(&[\"status\", \"shared\", \"ios-app-1\", \"api\"])"
+---
+$ fartlek status shared ios-app-1 api
+exit code 0
+--- standard output
+Name        shared
+State       stopped for 1d
+Target      example-org
+Group       the default one
+Account     ci
+Should be   stopped
+Registered  once
+
+To start it, run `fartlek start shared`.
+
+Name        ios-app-1
+State       busy for 12m
+Job         build-and-test / ios
+Target      acme/ios-app
+Account     ci
+Pool        ios-app
+Labels      xcode
+Should be   running
+Registered  once
+
+To stop it after this job, run `fartlek stop ios-app-1`.
+
+Name        api
+State       failed for 3h
+Target      acme/api
+Account     ci
+Should be   running
+Registered  once
+
+api has failed, because GitHub does not know its registration any more. To register it again, run `fartlek repair api`.
+--- standard error: nothing

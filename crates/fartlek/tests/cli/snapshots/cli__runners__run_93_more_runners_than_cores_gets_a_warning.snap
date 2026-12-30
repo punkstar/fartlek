@@ -1,0 +1,5 @@
+---
+source: crates/fartlek/tests/cli/runners.rs
+expression: shown.stderr
+---
+warning: 9 runners should be running, but this machine has 8 processor cores. Jobs that run at the same time will slow each other down. Stop some with `fartlek stop <name>`.

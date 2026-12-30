@@ -14,26 +14,29 @@ pub enum Mode<'a> {
     /// This one.
     Real,
     /// A pretend one, kept in this directory.
-    Simulated { dir: &'a Path },
+    Simulated { dir: &'a Path, empty: bool },
     /// A pretend one, in a directory that exists for as long as the daemon runs.
-    SimulatedInNewDirectory,
+    SimulatedInNewDirectory { empty: bool },
 }
 
 /// The daemon writes a log, on standard error. Only a pretend machine in a new directory also
 /// prints something: how to reach it, which nobody could guess.
 pub fn run(output: &Output, mode: Mode<'_>, format: LogFormat) -> ExitCode {
-    let simulated = |dir: &Path| fartlek_daemon::Mode::Simulated {
+    let simulated = |dir: &Path, empty| fartlek_daemon::Mode::Simulated {
         dir: dir.to_owned(),
+        empty,
     };
     match mode {
         Mode::Real => fartlek_daemon::run(fartlek_daemon::Mode::Real, format, |_| {}),
-        Mode::Simulated { dir } => fartlek_daemon::run(simulated(dir), format, |_| {}),
-        Mode::SimulatedInNewDirectory => {
+        Mode::Simulated { dir, empty } => {
+            fartlek_daemon::run(simulated(dir, empty), format, |_| {})
+        }
+        Mode::SimulatedInNewDirectory { empty } => {
             let dir = match new_directory() {
                 Ok(dir) => dir,
                 Err(failure) => return output.fail(&failure).into(),
             };
-            let ended = fartlek_daemon::run(simulated(dir.path()), format, |socket| {
+            let ended = fartlek_daemon::run(simulated(dir.path(), empty), format, |socket| {
                 if let Err(failure) = output.document(&how_to_reach(dir.path(), socket)) {
                     // The log says where the socket is too.
                     output.fail(&failure);
@@ -68,7 +71,7 @@ fn how_to_reach(dir: &Path, socket: &Path) -> String {
          \n\
          To use it, put this in front of a command in another terminal:\n\
          \n  \
-         FARTLEK_SOCKET={} fartlek version\n\
+         FARTLEK_SOCKET={} fartlek ls\n\
          \n",
         dir.display(),
         for_a_shell(&socket.to_string_lossy()),
