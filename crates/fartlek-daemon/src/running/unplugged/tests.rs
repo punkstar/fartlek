@@ -47,6 +47,14 @@ impl Machine {
     }
 }
 
+/// Looks at the runner after the look has found the storage root still there.
+async fn in_the_middle_of_a_look(daemon: &Daemon) {
+    assert!(daemon.storage.is_available());
+    let name = daemon.runner().name().clone();
+    let looked = daemon.services.look_at(&daemon.operations, &name).await;
+    assert_eq!(looked, Ok(()));
+}
+
 fn state(daemon: &Daemon) -> State {
     daemon.runner().state().clone()
 }
@@ -206,22 +214,31 @@ async fn sto_24_a_runner_says_that_it_is_blocked_before_its_service_is_stopped()
     daemon.look().await;
     assert_eq!(machine.fake.service(&web()), None);
 
-    // The same, and the volume is back first. The old process cannot go on with what it has open.
-    machine.plug_in();
-    daemon.look().await;
-    machine.unplug();
-    machine.fake.fail_always(Call::RemoveService);
-    daemon.look().await;
-    machine.plug_in();
-    machine.fake.recover(Call::RemoveService);
-    let old = web_.daemon.services.directory(daemon.runner().name());
-    assert!(old.exists());
-    machine.fake.fail_always(Call::CreateService);
-    daemon.look().await;
-    assert_eq!(machine.fake.service(&web()), None, "it was stopped first");
-    machine.fake.recover(Call::CreateService);
-    daemon.look().await;
-    assert!(machine.runs().await);
+    // The same, and the volume is back first. The old process cannot go on with what it has open, so
+    // it is stopped, whoever starts the runner.
+    for by_a_person in [false, true] {
+        machine.plug_in();
+        daemon.look().await;
+        assert!(machine.runs().await);
+        machine.unplug();
+        machine.fake.fail_always(Call::RemoveService);
+        daemon.look().await;
+        assert!(machine.runs().await);
+        machine.plug_in();
+        daemon.storage.check().await.unwrap();
+        machine.fake.recover(Call::RemoveService);
+        machine.fake.fail_always(Call::CreateService);
+        match by_a_person {
+            true => _ = daemon.change_and_wait(Change::Start).await,
+            false => daemon.look().await,
+        }
+        assert_eq!(machine.fake.service(&web()), None, "{by_a_person}");
+        machine.fake.recover(Call::CreateService);
+        daemon.look().await;
+        assert!(machine.runs().await);
+        machine.unplug();
+        daemon.look().await;
+    }
 }
 
 #[tokio::test]
@@ -282,7 +299,7 @@ async fn sto_22_a_runner_is_never_taken_for_broken_because_its_volume_is_gone() 
     }
     assert!(machine.fake.kill_service(&web()));
     machine.move_volume_silently();
-    daemon.look().await;
+    in_the_middle_of_a_look(&daemon).await;
     assert_eq!(state(&daemon), WAITS);
     machine.move_volume_silently();
     daemon.look().await;
@@ -298,14 +315,14 @@ async fn sto_22_a_runner_is_never_taken_for_broken_because_its_volume_is_gone() 
         Ok(Need::Repair(Lost::Here))
     );
     web_.machine.move_volume_silently();
-    web_.daemon.look().await;
+    in_the_middle_of_a_look(&web_.daemon).await;
     assert_eq!(web_.daemon.runner().state(), &WAITS);
 
     // It has no service, and starting it finds no directory.
     let (machine, daemon) = machine_with_runner(Run::Running).await;
     machine.lose_the_service().await;
     machine.move_volume_silently();
-    daemon.look().await;
+    in_the_middle_of_a_look(&daemon).await;
     assert_eq!(state(&daemon), WAITS);
 
     // The volume is there, and the runner's files are not. That is its own fault still.
