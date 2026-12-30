@@ -47,6 +47,8 @@ tempfile = "3"
 tokio = "1"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tokio-stream = "0.1.19"
+# Keeps where each part of a file was, and finds every mistake in one, not only the first.
+toml = { version = "1.2.3", default-features = false, features = ["parse", "std"] }
 tonic = { version = "0.14.11", default-features = false, features = ["codegen"] }
 tonic-prost = "0.14.11"
 tonic-prost-build = { version = "0.14.11", default-features = false }
