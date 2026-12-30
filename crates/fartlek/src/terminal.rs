@@ -46,6 +46,12 @@ impl Stream {
     }
 }
 
+/// How many lines fit on a terminal, if it says.
+pub fn rows(stream: impl AsFd) -> Option<usize> {
+    let size = rustix::termios::tcgetwinsize(stream).ok()?;
+    (size.ws_row > 0).then_some(usize::from(size.ws_row))
+}
+
 fn shows_color(asked: When, terminal: bool, turned_off: bool) -> bool {
     match asked {
         When::Always => true,

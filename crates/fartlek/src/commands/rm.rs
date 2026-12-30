@@ -6,7 +6,7 @@
 //! `ReqRemove`.
 
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use clap::Args;
 use fartlek_api::daemon::v1::Reason;
@@ -138,7 +138,7 @@ impl Remover<'_> {
         let checked = checked.map_err(|status| daemon::failure(&what, &status))?;
         let checked = checked.into_inner();
         let mut look = Look {
-            runner: Entry::new(checked.runner.unwrap_or_default(), SystemTime::now()),
+            runner: Entry::new(checked.runner.unwrap_or_default()),
             on_github: checked.on_github,
             listed: None,
         };

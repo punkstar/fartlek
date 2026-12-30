@@ -1,0 +1,25 @@
+---
+source: crates/fartlek/tests/cli/labels.rs
+expression: "story.join(\"\\n\")"
+---
+$ fartlek label web --labels=gpu --dry-run
+exit code 0
+--- standard output
+This would set the labels of the runner `web`:
+  - record the label `gpu`, which GitHub gets when the runner is registered again
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek label web --labels=gpu
+exit code 0
+--- standard output
+`web` has the label `gpu` now.
+--- standard error
+warning: GitHub does not list `web` for pretend-person/app. The labels are recorded, and GitHub gets them when the runner is registered again, which `fartlek repair web` does.
+
+$ fartlek label web --labels=ios
+exit code 0
+--- standard output
+`web` has the label `ios` now.
+--- standard error
+warning: The runner that GitHub lists as `web` for pretend-person/app was left alone, because something else registered it. The labels are recorded, and GitHub gets them when the runner is registered again, which `fartlek repair web` does.

@@ -31,13 +31,11 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
     let mut all = runners::list(&client).await?;
     let accounts = accounts::of_runners(&client, &mut all).await?;
     if args.names.is_empty() {
-        runners::warn_if_crowded(output, &client, &all);
-        accounts::warn_of_runners(output, &accounts, &all);
-        let summary = Summary::new(
-            all,
-            client.info.processor_cores,
-            findings::list(&client).await?,
-        );
+        let crowded = runners::warn_if_crowded(output, &client, &all);
+        let warned = accounts::warn_of_runners(output, &accounts, &all);
+        let findings = findings::list(&client).await?;
+        let mut summary = Summary::new(all, client.info.processor_cores, findings);
+        summary.warned = crowded || warned;
         return output.page(&args.result, &summary, |_| summary.page());
     }
 
@@ -68,7 +66,7 @@ impl Details<'_> {
 }
 
 fn table(runner: &Entry) -> Table<2> {
-    let state = format!("{} for {}", runner.state, runner.in_state_for());
+    let state = runner.state_in_words();
     let group = match runner.target_kind {
         "organisation" => Some(runner.group.as_deref().unwrap_or("the default one")),
         _ => None,
@@ -126,25 +124,30 @@ struct Summary {
     /// What is wrong with the machine itself, and what could not be looked at.
     #[serde(flatten)]
     findings: Findings,
+    /// Whether something was said on standard error that is not in here.
+    #[serde(skip)]
+    warned: bool,
 }
 
 impl Summary {
     fn new(runners: Vec<Entry>, processor_cores: u32, findings: Findings) -> Self {
-        let mut states = BTreeMap::new();
-        for runner in &runners {
-            *states.entry(runner.state.clone()).or_default() += 1;
-        }
         Self {
             total: runners.len(),
-            states,
+            states: runners::states(&runners),
             processor_cores: (processor_cores > 0).then_some(processor_cores),
             needs_attention: runners.into_iter().filter(Entry::needs_someone).collect(),
             findings,
+            warned: false,
         }
     }
 
     fn page(&self) -> String {
-        let mut page = self.counts();
+        let mut page = match (self.total, self.is_calm()) {
+            (0, _) => NO_RUNNERS.to_owned(),
+            (_, true) => format!("All is well. {}", runners::counted(&self.states)),
+            (_, false) => runners::counted(&self.states),
+        };
+        page.push('\n');
         let runners = self.needs_attention.iter().map(Entry::sentences);
         for paragraph in runners.chain(self.findings.paragraphs()) {
             page += &format!("\n{}\n", printable(&paragraph));
@@ -152,15 +155,11 @@ impl Summary {
         page
     }
 
-    fn counts(&self) -> String {
-        if self.total == 0 {
-            return format!("{NO_RUNNERS}\n");
-        }
-        let runners = if self.total == 1 { "runner" } else { "runners" };
-        let states = self.states.iter();
-        let states: Vec<_> = states
-            .map(|(state, count)| format!("{count} {state}"))
-            .collect();
-        format!("{} {runners}: {}.\n", self.total, states.join(", "))
+    /// Whether there is nothing that anybody would want to look at.
+    fn is_calm(&self) -> bool {
+        self.needs_attention.is_empty()
+            && self.findings.findings.is_empty()
+            && self.findings.unchecked.is_empty()
+            && !self.warned
     }
 }

@@ -146,8 +146,32 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     if let Some(warning) = warn_of_sharing(&account, &target.to_string(), &sharing) {
         output.warn(&warning);
     }
+    let request = CreateRunnerRequest {
+        identity: Some(RunnerIdentity {
+            name: name.to_string(),
+            target: Some(ApiTarget {
+                host: target.host().name().to_owned(),
+                kind: Some(match &target {
+                    Target::Repository(repository) => Kind::Repository(repository.to_string()),
+                    Target::Organisation(organisation) => {
+                        Kind::Organisation(organisation.to_string())
+                    }
+                }),
+            }),
+            account,
+            group: group.as_ref().map(ToString::to_string).unwrap_or_default(),
+            ..Default::default()
+        }),
+        settings: Some(settings),
+        replace: args.replace,
+        registration_token: None,
+        dry_run: true,
+    };
     // Somebody loses the runner whose name is taken over, so that is asked about (CLI-20).
     if args.replace || args.dry_run.dry_run {
+        // Nobody is asked about something that cannot be done.
+        let mut service = RunnersServiceClient::new(client.channel.clone());
+        accounts::answer(&what, service.create_runner(request.clone())).await?;
         let on_github = names_on_github(&connection, &what, &target).await?;
         let mut on_github = on_github.iter();
         let taken = on_github.any(|taken| taken.eq_ignore_ascii_case(name.as_str()));
@@ -176,26 +200,11 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let token = connection.github.registration_token(&target).await;
     let token = token.map_err(failed)?;
     let request = CreateRunnerRequest {
-        identity: Some(RunnerIdentity {
-            name: name.to_string(),
-            target: Some(ApiTarget {
-                host: target.host().name().to_owned(),
-                kind: Some(match &target {
-                    Target::Repository(repository) => Kind::Repository(repository.to_string()),
-                    Target::Organisation(organisation) => {
-                        Kind::Organisation(organisation.to_string())
-                    }
-                }),
-            }),
-            account,
-            group: group.map(|group| group.to_string()).unwrap_or_default(),
-            ..Default::default()
-        }),
-        settings: Some(settings),
-        replace: args.replace,
         registration_token: Some(Secret {
             value: token.expose().to_owned(),
         }),
+        dry_run: false,
+        ..request
     };
     let mut service = RunnersServiceClient::new(client.channel.clone());
     let start = async {
