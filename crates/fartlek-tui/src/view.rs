@@ -11,7 +11,7 @@ use ratatui::text::Line;
 
 use crate::keys::{Key, Shown};
 use crate::machine::Machine;
-use crate::wishes::{Answer, Wish};
+use crate::wishes::{Answer, Wish, Wishes};
 
 /// What a view can know beside its own state.
 #[derive(Clone, Copy)]
@@ -64,12 +64,12 @@ pub trait View {
 
     /// What the daemon is to be asked for this view, beside what it says by itself. It is asked once for
     /// each wish that is not equal to the one before.
-    fn wish(&self) -> Option<Wish> {
-        None
+    fn wishes(&self) -> Wishes {
+        Wishes::default()
     }
 
-    /// The daemon answered the wish that the view has.
-    fn hear(&mut self, _answer: Answer, _cx: Context) {}
+    /// The daemon answered a wish that the view has.
+    fn hear(&mut self, _wish: &Wish, _answer: Answer, _cx: Context) {}
 
     /// What stands at the bottom, left of the keys.
     fn status(&self, _cx: Context) -> Line<'static> {

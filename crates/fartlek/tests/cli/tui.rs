@@ -1,6 +1,7 @@
 //! The terminal interface in a real terminal. What each screen shows is tested in `fartlek-tui`, without
 //! one.
 
+use fartlek_api::simulation::v1::PrintLines;
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use rustix::process::Signal;
 
@@ -179,6 +180,56 @@ async fn tui_31_the_jobs_come_from_the_daemon_and_follow_what_happens() {
     window.wait_for("✗ failed     deploy");
     window.wait_for("2 jobs · 1 failed");
     window.wait_for("How long the last 2 jobs took");
+    window.type_in("q");
+    window.finish();
+}
+
+#[tokio::test]
+async fn tui_32_the_log_comes_from_the_daemon_and_is_followed() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("l");
+    window.wait_for("Listening for Jobs");
+    window.wait_for("following");
+    let print = |text: &str| Order::Print(text.as_bytes().to_vec());
+    daemon.tell("web", print("\x1b[2Jfirst\nsecond\n")).await;
+    window.wait_for("\\u{1b}[2Jfirst");
+    window.wait_for("second");
+    window.type_in("f");
+    window.wait_for("paused");
+    daemon.tell("web", print("third\n")).await;
+    window.wait_for("third");
+    window.type_in("f");
+    window.wait_for("following");
+    let shown = daemon.run(&["rm", "web", "--yes"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_for("the runner was removed");
+    window.wait_for("third");
+    window.type_in("q");
+    window.finish();
+}
+
+/// From a process that prints as fast as it can to the screen.
+#[tokio::test]
+async fn tui_33_a_runner_that_prints_100000_lines_is_kept_up_with() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("l");
+    window.wait_for("Listening for Jobs");
+    let lines = PrintLines {
+        count: 100_000,
+        length: 100,
+    };
+    daemon.tell("web", Order::PrintLines(lines)).await;
+    window.wait_for("line 100000.");
+    window.type_in("g");
+    window.wait_for("older ones: `fartlek logs web`");
     window.type_in("q");
     window.finish();
 }

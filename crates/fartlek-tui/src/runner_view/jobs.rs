@@ -7,11 +7,11 @@ use fartlek_core::short_duration;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::Trouble;
-use crate::prose::{count, prose};
+use crate::prose::{could_not, count, waiting};
 use crate::runner::NOTHING;
 use crate::scroll::{Move, Scroll};
 use crate::table::shorten;
@@ -62,7 +62,7 @@ impl Entry {
         match self.result {
             JobResult::Succeeded => ("✓", "succeeded", theme::GOOD),
             JobResult::SucceededWithIssues => ("✓", "succeeded-with-issues", theme::QUIET),
-            JobResult::Failed => ("✗", "failed", theme::BROKEN),
+            JobResult::Failed => (theme::BROKEN_SYMBOL, "failed", theme::BROKEN),
             JobResult::Canceled => ("○", "canceled", theme::QUIET),
             JobResult::Skipped => ("○", "skipped", theme::QUIET),
             JobResult::Abandoned => ("○", "abandoned", theme::QUIET),
@@ -182,6 +182,7 @@ impl Jobs {
         let new = match answer {
             Answer::Trouble(trouble) => return self.trouble = Some(trouble),
             Answer::Jobs(new) => new,
+            Answer::LogBegins | Answer::Log(_) | Answer::LogEnds => return,
         };
         let Some(Wish::Jobs { since, .. }) = self.wish.take() else {
             return;
@@ -245,19 +246,11 @@ impl Jobs {
             let page_of = Paragraph::new(lines).wrap(Wrap { trim: false });
             page_of.render(page, frame);
         };
-        if let Some(Trouble { what, why, next }) = &self.trouble {
-            let first = Line::from(vec![
-                Span::styled("✗", theme::BROKEN),
-                Span::raw(format!(" Could not {what}, because {why}.")),
-            ]);
-            return say(vec![first, Line::default(), prose(next)], frame);
+        if let Some(trouble) = &self.trouble {
+            return say(could_not(trouble), frame);
         }
         let Some(all) = &self.all else {
-            let first = Line::from(vec![
-                Span::styled(theme::spinner(now), theme::WORKING),
-                Span::raw(" Looking up the jobs…"),
-            ]);
-            return say(vec![first], frame);
+            return say(waiting(now, "Looking up the jobs…"), frame);
         };
         if all.is_empty() {
             let text = format!("{} has run no job in the last 90 days.", self.runner);

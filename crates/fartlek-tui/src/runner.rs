@@ -71,7 +71,7 @@ impl Row {
             | RunnerState::Removing => (theme::spinner(now), theme::WORKING),
             RunnerState::Stopped => ("○", theme::QUIET),
             RunnerState::Blocked => (theme::NEEDS_SOMEONE_SYMBOL, theme::NEEDS_SOMEONE),
-            RunnerState::Failed => ("✗", theme::BROKEN),
+            RunnerState::Failed => (theme::BROKEN_SYMBOL, theme::BROKEN),
             // Only a newer daemon knows it.
             RunnerState::Unspecified => ("?", Style::new()),
         }

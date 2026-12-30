@@ -2,7 +2,7 @@
 
 use std::io;
 use std::pin::pin;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::{Receiver, Sender, channel};
@@ -10,6 +10,7 @@ use tokio::sync::watch;
 
 use crate::outside::{Outside, follow};
 use crate::terminal::Terminal;
+use crate::wishes::Wishes;
 use crate::{App, Message};
 
 /// How many messages wait for the screen at most. What is more waits at the daemon.
@@ -44,7 +45,7 @@ pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
     let (keyboard, mut typed) = channel(QUEUE);
     read_terminal(keyboard)?;
     let (tell, mut told) = channel(QUEUE);
-    let (wish, wishes) = watch::channel(None);
+    let (wish, wishes) = watch::channel(Wishes::default());
     let mut following = pin!(follow(outside, tell, wishes));
 
     while !app.is_leaving() {
@@ -73,9 +74,9 @@ pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
             () = &mut following => break,
         }
         draw(&mut app, &mut terminal)?;
-        wish.send_if_modified(|wish| {
-            let before = std::mem::replace(wish, app.wish());
-            *wish != before
+        wish.send_if_modified(|wishes| {
+            let before = std::mem::replace(wishes, app.wishes());
+            *wishes != before
         });
     }
     Ok(())
@@ -93,10 +94,14 @@ fn update(app: &mut App, event: crossterm::event::Event) {
     }
 }
 
+/// How long it goes on taking things in before it draws, and looks whether a key was pressed.
+const AT_ONCE: Duration = Duration::from_millis(20);
+
 /// Takes in what has arrived meanwhile, so that many changes at once are one frame. A daemon that never
 /// stops talking still lets something be drawn.
 fn take_waiting(app: &mut App, told: &mut Receiver<Message>) {
-    for _ in 0..QUEUE {
+    let until = Instant::now() + AT_ONCE;
+    while Instant::now() < until {
         match told.try_recv() {
             Ok(message) => app.update(message),
             Err(_) => return,

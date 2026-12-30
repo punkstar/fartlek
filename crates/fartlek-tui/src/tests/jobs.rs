@@ -75,11 +75,12 @@ fn open(screen: &mut Screen) {
 
 /// The part of the wish that says from when on, and which wish it is.
 fn wished(screen: &Screen) -> Option<(Option<Duration>, u64)> {
+    let [jobs, _] = screen.app.wishes();
     let Some(Wish::Jobs {
         runner,
         since,
         turn,
-    }) = screen.app.wish()
+    }) = jobs
     else {
         return None;
     };
@@ -211,9 +212,10 @@ fn tui_31_the_jobs_are_asked_for_anew_after_the_daemon_was_away() {
 fn tui_31_an_answer_that_comes_too_late_changes_nothing() {
     let mut screen = Screen::new(80, 24);
     open(&mut screen);
-    let wish = screen.app.wish().unwrap();
+    let [wish, _] = screen.app.wishes();
+    let wish = wish.unwrap();
     screen.press("esc");
-    assert_eq!(screen.app.wish(), None);
+    assert_eq!(screen.app.wishes(), [None, None]);
     let late = Message::Answered {
         wish,
         answer: Answer::Jobs(history(0)),

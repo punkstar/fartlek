@@ -126,7 +126,7 @@ async fn dmn_51_tui_25_it_starts_over_when_it_fell_behind_and_looks_for_a_daemon
     };
     let (tell, mut told) = mpsc::channel(1);
     let following = LocalSet::new();
-    let (_wish, wishes) = watch::channel(None);
+    let (_wish, wishes) = watch::channel(Wishes::default());
     following.spawn_local(async move { follow(&outside, tell, wishes).await });
     let mut heard = vec![];
     let mut sign_ins = 0;
