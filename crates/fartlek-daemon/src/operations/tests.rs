@@ -208,3 +208,23 @@ fn finished_operation(at: SystemTime) -> Operation {
     operation.step_done(at);
     operation
 }
+
+/// The time passes by itself when nothing else is left to do, so this does not depend on how fast
+/// anything is.
+#[tokio::test(start_paused = true)]
+async fn dmn_7_what_is_done_now_and_every_so_often_begins_at_once() {
+    let dir = TempDir::new().unwrap();
+    let operations = open(&dir, &kinds()).await;
+    let (did, mut times) = mpsc::unbounded_channel();
+    let started = tokio::time::Instant::now();
+    let wait = Duration::from_secs(5);
+    operations.now_and_every(wait, move || {
+        let _ = did.send(started.elapsed());
+        async {}
+    });
+    for expected in [Duration::ZERO, wait, wait * 2] {
+        let after = times.recv().await.unwrap();
+        // The clock counts in whole milliseconds.
+        assert!(after.abs_diff(expected) < Duration::from_millis(50));
+    }
+}

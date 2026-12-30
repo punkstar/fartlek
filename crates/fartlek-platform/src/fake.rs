@@ -46,6 +46,9 @@ const FIRST_UID: u32 = 1001;
 const CONTROL_GROUP: &str = "fartlek";
 const CONTROL_GID: u32 = 900;
 
+/// What the labels of runners' services begin with, as on macOS (RUN-30).
+const RUNNERS: &str = "tech.nickjones.fartlek.runner.";
+
 /// The file that says which directory belongs to whom. A machine that is started again in the
 /// same directory reads it.
 const OWNERS: &str = "owners";
@@ -73,8 +76,8 @@ struct Machine {
     /// Programs that exist wherever a file with their name does.
     scripts: HashMap<String, Program>,
     ran: VecDeque<Ran>,
-    /// The services that exist only in memory.
-    services: BTreeMap<ServiceName, Service>,
+    /// The services that exist only in memory, by their labels. Not all of them are Fartlek's.
+    services: BTreeMap<String, Service>,
     /// The ones that are real, in place of those.
     real_services: Option<Arc<Services>>,
     pace: Arc<Mutex<Pace>>,
@@ -419,8 +422,31 @@ impl FakePlatform {
         if let Some(real) = self.real_services() {
             return real.spec(name);
         }
+        self.service_labelled(&label(name))
+    }
+
+    /// Makes a service that Fartlek did not, with any label, and starts it. It runs what `like`
+    /// says. The daemon cannot see it unless the label is one of a runner's service (RUN-43).
+    pub fn plant_service(&self, label: &str, like: ServiceSpec) {
+        let planted = Service {
+            spec: like,
+            process: Process::Running,
+            runs: 1,
+        };
+        self.machine().services.insert(label.to_owned(), planted);
+    }
+
+    /// What a service that runs was created with, whoever created it. This knows only the ones
+    /// that exist in memory.
+    pub fn running_service(&self, label: &str) -> Option<ServiceSpec> {
         let machine = self.machine();
-        machine.services.get(name).map(|found| found.spec.clone())
+        let found = machine.services.get(label)?;
+        matches!(found.process, Process::Running).then(|| found.spec.clone())
+    }
+
+    fn service_labelled(&self, label: &str) -> Option<ServiceSpec> {
+        let machine = self.machine();
+        machine.services.get(label).map(|found| found.spec.clone())
     }
 
     /// Ends a running service's process, as a crash would. Returns whether there was one.
@@ -583,6 +609,15 @@ impl FakePlatform {
     }
 }
 
+fn label(name: &ServiceName) -> String {
+    format!("{RUNNERS}{name}")
+}
+
+/// The runner whose service has this label. `None` if it is no runner's.
+fn runner_of(label: &str) -> Option<ServiceName> {
+    label.strip_prefix(RUNNERS)?.parse().ok()
+}
+
 /// Whether a name is safe to use as a directory's name and in a message.
 fn is_plain_name(name: &str) -> bool {
     name.starts_with(|first: char| first.is_ascii_alphanumeric() || first == '_')
@@ -639,7 +674,7 @@ impl Machine {
     fn service(&mut self, name: &ServiceName) -> Result<&mut Service> {
         let service = self
             .services
-            .get_mut(name)
+            .get_mut(&label(name))
             .ok_or_else(|| Error::NoSuchService(name.clone()))?;
         if let Process::Dead { restarts_at } = service.process
             && restarts_at <= Instant::now()
@@ -868,7 +903,7 @@ impl Machine {
             process: Process::Stopped,
             runs: 0,
         };
-        self.services.insert(spec.name, stopped);
+        self.services.insert(label(&spec.name), stopped);
     }
 
     fn start(&mut self, name: &ServiceName) -> Result<()> {
@@ -968,7 +1003,7 @@ impl Supervisor for FakePlatform {
             match self.real_services() {
                 Some(real) => real.remove(name).await.map_err(failed("remove", name)),
                 None => {
-                    self.machine().services.remove(name);
+                    self.machine().services.remove(&label(name));
                     Ok(())
                 }
             }
@@ -990,7 +1025,11 @@ impl Supervisor for FakePlatform {
         self.make(Call::ListServices, async {
             Ok(match self.real_services() {
                 Some(real) => real.list(),
-                None => self.machine().services.keys().cloned().collect(),
+                None => {
+                    let machine = self.machine();
+                    let names = machine.services.keys().filter_map(|label| runner_of(label));
+                    names.collect()
+                }
             })
         })
         .await

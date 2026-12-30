@@ -484,6 +484,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** a runner whose service was removed behind the daemon's back is started
   again; a service with no runner is removed; a service Fartlek did not create is left
   alone; the cases match the TLA+ model.
+- **PR:** #45
 
 ### F-021 The daemon as a system service
 - **Goal:** `fartlek daemon install`, `uninstall`, `status` and `restart` on macOS.

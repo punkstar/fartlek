@@ -32,12 +32,15 @@ use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::problem::Problem;
 use crate::runners::Runners;
 
+mod reconciling;
+
 const DRAIN: &str = "drain";
 const START: &str = "start";
 const STOP: &str = "stop";
 
-/// How often the daemon looks after the runners. It is less than the service manager waits before
-/// it starts one again, so a runner that keeps dying is found while it is dead.
+/// How often the daemon looks after the runners, which is also how often it reconciles (RUN-40). It
+/// is less than the service manager waits before it starts one again, so a runner that keeps dying is
+/// found while it is dead.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 
 /// How long someone who cannot wait waits for a drain to make room. It does nothing but store that it
@@ -58,6 +61,7 @@ struct Inner {
     /// This program, which is also the shim.
     program: PathBuf,
     watched: Mutex<HashMap<RunnerName, Watched>>,
+    said: Mutex<reconciling::Said>,
 }
 
 /// What the daemon remembers of a runner from one look to the next.
@@ -73,7 +77,7 @@ struct Watched {
 #[derive(Debug, PartialEq, Eq)]
 enum Need {
     Nothing,
-    /// It should be running, and has no service that does.
+    /// It should be running, and has no service that does: the model's `RecStart`.
     Start,
     /// It is blocked, and has a service.
     Stop,
@@ -99,6 +103,7 @@ impl Services {
             storage_root,
             program,
             watched: Mutex::default(),
+            said: Mutex::default(),
         }))
     }
 
@@ -237,6 +242,11 @@ impl Services {
             }
             // What it printed before is not from the one that is started now.
             self.0.listener.has_no_process(name).await;
+            let now = self.runner(name)?;
+            if now.is_live() && *now.state() != State::Starting {
+                // It has lost its service, so it is neither idle nor busy any more.
+                self.save(name, Runner::died).await?;
+            }
             let spec = self.describe(&runner, service.clone(), &user).await?;
             supervisor.create(spec).await.map_err(failed)?;
             self.watched().insert(
@@ -253,15 +263,19 @@ impl Services {
 
     /// Makes sure that a runner has no service.
     pub async fn remove(&self, name: &RunnerName) -> Result<(), Failure> {
-        let service = service_name(name)?;
-        // It is asked at once, because it looks by itself.
-        match self.0.platform.supervisor.remove(&service).await {
-            Ok(()) | Err(Error::NoSuchService(_)) => {}
-            Err(error) => return Err(failed("stopping its service", &error)),
-        }
+        self.remove_service(name).await?;
         self.0.listener.has_no_process(name).await;
         self.watched().remove(name);
         Ok(())
+    }
+
+    async fn remove_service(&self, name: &RunnerName) -> Result<(), Failure> {
+        let service = service_name(name)?;
+        // It is asked at once, because it looks by itself.
+        match self.0.platform.supervisor.remove(&service).await {
+            Ok(()) | Err(Error::NoSuchService(_)) => Ok(()),
+            Err(error) => Err(failed("stopping its service", &error)),
+        }
     }
 
     /// The same, and records that it is meant to be stopped.
@@ -370,34 +384,41 @@ impl Services {
         logs::directory(&self.0.storage_root, name)
     }
 
-    /// Goes on looking after the runners for as long as the daemon runs.
+    /// Looks after the runners now (DMN-7), and goes on for as long as the daemon runs.
     pub fn keep_looking(&self, operations: &Operations) {
         let this = self.clone();
         let looking = operations.clone();
-        operations.every(LOOK_EVERY, move || {
+        operations.now_and_every(LOOK_EVERY, move || {
             let (this, operations) = (this.clone(), looking.clone());
             async move { this.look(&operations).await }
         });
     }
 
-    /// Looks at every runner once: gives up on one that keeps dying (RUN-35) or that has lost its
-    /// registration (RUN-42), stops one that is
-    /// blocked, and starts one that is not blocked any more (RUN-6, RUN-36).
+    /// Makes the machine match the store, once (RUN-40). It removes the services that no runner
+    /// should have. Then it looks at every runner: gives up on one that keeps dying (RUN-35) or that
+    /// has lost its registration (RUN-42), stops one that is blocked, and starts one that should be
+    /// running and is not, also because it is not blocked any more (RUN-6, RUN-36).
     ///
-    /// It leaves one alone that is recorded as running and has no service, unless it is starting.
-    /// Finding out what became of that is reconciling (RUN-40).
+    /// A runner that something else is changing is left for the next time (RUN-45). Nothing here
+    /// asks GitHub anything (RUN-41). When nothing is wrong, nothing is stored.
     pub async fn look(&self, operations: &Operations) {
+        self.remove_strays(operations).await;
         for runner in self.0.runners.hub().runners() {
             let name = runner.name();
             if let Err(failure) = self.look_at(operations, name).await {
-                let mut watched = self.watched();
-                let watched = watched.entry(name.clone()).or_default();
-                // Said once, and not at every look.
-                if !watched.complained {
-                    tracing::warn!(runner = %name, why = failure.why, "A runner needs help.");
-                    watched.complained = true;
-                }
+                self.complain(name, "A runner needs help.", &failure);
             }
+        }
+        self.report_orphans(operations).await;
+    }
+
+    /// Says what cannot be done for a runner, once and not at every look.
+    fn complain(&self, name: &RunnerName, what: &str, failure: &Failure) {
+        let mut watched = self.watched();
+        let watched = watched.entry(name.clone()).or_default();
+        if !watched.complained {
+            tracing::warn!(runner = %name, why = failure.why, "{what}");
+            watched.complained = true;
         }
     }
 
@@ -473,7 +494,6 @@ impl Services {
         let service = service_name(name)?;
         let status = self.0.platform.supervisor.inspect(&service).await;
         let status = status.map_err(|error| failed("looking at its service", &error))?;
-        let starting = *state == State::Starting;
         let dead = |status: ServiceStatus| status.state == ServiceState::Restarting;
         if status.is_some_and(dead)
             && !matches!(state, State::Blocked(_))
@@ -481,11 +501,13 @@ impl Services {
         {
             return Ok(Need::Repair(lost));
         }
+        let runs = status.is_some_and(|status| status.state != ServiceState::Stopped);
         Ok(match (status, state) {
             (Some(_), State::Blocked(_)) => Need::Stop,
+            (None, State::Blocked(_)) => Need::Nothing,
             (Some(status), _) if self.keeps_dying(name, status) => Need::GiveUp,
-            (Some(status), _) if starting && status.state == ServiceState::Stopped => Need::Start,
-            (None, _) if starting => Need::Start,
+            // One that never had a directory is only a record, as a pretend machine has them.
+            _ if !runs && runner.uid.is_some() => Need::Start,
             _ => Need::Nothing,
         })
     }
