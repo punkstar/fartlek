@@ -206,8 +206,14 @@ impl Files {
 
     /// Whether a process holds the lock.
     pub fn is_held(&self) -> io::Result<bool> {
-        match self.lock()?.try_lock() {
-            Ok(()) => Ok(false),
+        let lock = self.lock()?;
+        match lock.try_lock() {
+            Ok(()) => {
+                // Closing it is not enough. A process that another thread is just starting has it open
+                // too, until it runs a program of its own, and would go on holding the lock.
+                lock.unlock()?;
+                Ok(false)
+            }
             Err(TryLockError::WouldBlock) => Ok(true),
             Err(TryLockError::Error(error)) => Err(error),
         }
@@ -434,5 +440,38 @@ impl Service {
         serde_json::to_writer(&mut file, record)?;
         file.persist(&self.files.record)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    /// As in a test program that starts other things meanwhile.
+    #[test]
+    fn looking_at_a_lock_does_not_hold_it_however_many_programs_are_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Files {
+            record: dir.path().join("record"),
+            lock: dir.path().join("lock"),
+        };
+        let done = AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        let ended = std::process::Command::new("/bin/sh")
+                            .args(["-c", ":"])
+                            .status();
+                        assert!(ended.unwrap().success());
+                    }
+                });
+            }
+            let held = (0..3000).filter(|_| files.is_held().unwrap()).count();
+            done.store(true, Ordering::Relaxed);
+            assert_eq!(held, 0);
+        });
     }
 }

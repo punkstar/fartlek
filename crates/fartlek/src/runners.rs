@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 use anstyle::{AnsiColor, Style};
+use clap::Args;
 use fartlek_api::daemon::v1::OperationState;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_api::runners::v1::{ListRunnersRequest, Run, Runner, RunnerState, StopRunnerRequest};
 use fartlek_core::runner::crowded;
-use fartlek_core::{Organisation, Repository, Target, short_duration};
+use fartlek_core::{Organisation, Repository, Target, duration_in_words, short_duration};
 use serde::Serialize;
 
 use crate::daemon::{self, Client};
@@ -31,6 +32,9 @@ pub const NOTHING: &str = "—";
 /// What people are told when there are no runners.
 pub const NO_RUNNERS: &str =
     "This machine has no runners yet. Add one with `fartlek add <owner>/<repository>`.";
+
+/// What people are told when they ask for something to be done to every runner, and there is none.
+pub const NOBODY: &str = "This machine has no runners, so there is nothing to do.";
 
 /// A runner. The fields are what `--json` prints, so they are only ever added to (CLI-2).
 #[derive(Serialize)]
@@ -71,7 +75,7 @@ pub struct Entry {
     #[serde(skip)]
     known_state: RunnerState,
     #[serde(skip)]
-    in_state_for: Option<Duration>,
+    entered: Option<SystemTime>,
 }
 
 /// How to get it out of its state (RUN-5).
@@ -91,9 +95,62 @@ pub async fn list(client: &Client) -> Result<Vec<Entry>, Failure> {
     let answer = tokio::time::timeout(PATIENCE, daemon.list_runners(ListRunnersRequest {})).await;
     let answer = answer.map_err(|_| daemon::no_answer(WHAT, PATIENCE))?;
     let answer = answer.map_err(|status| daemon::failure(WHAT, &status))?;
-    let now = SystemTime::now();
     let runners = answer.into_inner().runners.into_iter();
-    Ok(runners.map(|runner| Entry::new(runner, now)).collect())
+    Ok(runners.map(Entry::new).collect())
+}
+
+/// How many runners are in each state. A state that none is in is left out.
+pub fn states(runners: &[Entry]) -> BTreeMap<String, usize> {
+    let mut states = BTreeMap::new();
+    for runner in runners {
+        *states.entry(runner.state.clone()).or_default() += 1;
+    }
+    states
+}
+
+/// The same in one line for people.
+pub fn counted(states: &BTreeMap<String, usize>) -> String {
+    let total: usize = states.values().sum();
+    let runners = if total == 1 { "runner" } else { "runners" };
+    let states = states.iter();
+    let states: Vec<_> = states
+        .map(|(state, count)| format!("{count} {state}"))
+        .collect();
+    format!("{total} {runners}: {}.", states.join(", "))
+}
+
+/// Which runners a command is about (CLI-30).
+#[derive(Args)]
+pub struct NamesArgs {
+    /// The runners. The name of several that were added together stands for all of them.
+    #[arg(required_unless_present = "all", value_name = "NAME")]
+    names: Vec<String>,
+
+    /// Every runner of this machine.
+    #[arg(long, conflicts_with = "names")]
+    all: bool,
+}
+
+impl NamesArgs {
+    /// For a command that takes something else among the names too, and so reads them by itself.
+    pub fn new(names: Vec<String>, all: bool) -> Self {
+        Self { names, all }
+    }
+
+    /// Their names, each once.
+    pub fn pick(&self, all: &[Entry]) -> Result<Vec<String>, Failure> {
+        let picked = if self.all {
+            all.iter().collect()
+        } else {
+            all_named(all, &self.names)?
+        };
+        Ok(picked.iter().map(|runner| runner.name.clone()).collect())
+    }
+
+    /// Whether this runner was named itself, and not only together with others.
+    pub fn names_alone(&self, name: &str) -> bool {
+        self.names.iter().any(|named| named == name)
+    }
 }
 
 /// Finds a runner by its name.
@@ -106,16 +163,34 @@ pub fn named<'a>(all: &'a [Entry], name: &str) -> Result<&'a Entry, Failure> {
         })
 }
 
-/// The names that were given, each once. All of them have to exist before anything happens to one.
-pub fn all_named(all: &[Entry], names: &[String]) -> Result<Vec<String>, Failure> {
-    let mut known = vec![];
+/// The runners of a pool, in the order of their numbers. None if there is no such pool.
+pub fn of_pool<'a>(all: &'a [Entry], pool: &str) -> Vec<&'a Entry> {
+    let mut runners: Vec<_> = all
+        .iter()
+        .filter(|runner| runner.pool.as_deref() == Some(pool))
+        .collect();
+    runners.sort_by_key(|runner| (runner.name.len(), &runner.name));
+    runners
+}
+
+/// The runners that these names stand for, each once. Each name has to be a runner's or a pool's before
+/// anything happens to one (CLI-15, CLI-30).
+pub fn all_named<'a>(all: &'a [Entry], names: &[String]) -> Result<Vec<&'a Entry>, Failure> {
+    let mut picked: Vec<&Entry> = vec![];
     for name in names {
-        let name = &named(all, name)?.name;
-        if !known.contains(name) {
-            known.push(name.clone());
+        let mut found: Vec<_> = all.iter().filter(|runner| runner.name == *name).collect();
+        if found.is_empty() {
+            found = of_pool(all, name);
         }
+        if found.is_empty() {
+            let known = all.iter().map(|runner| runner.name.as_str());
+            let known = known.chain(all.iter().filter_map(|runner| runner.pool.as_deref()));
+            return Err(Failure::no_such("runner", name, known, "fartlek ls"));
+        }
+        found.retain(|found| picked.iter().all(|picked| picked.name != found.name));
+        picked.extend(found);
     }
-    Ok(known)
+    Ok(picked)
 }
 
 /// Stops a runner at once, and returns when it has stopped. GitHub does not forget one that runs a
@@ -157,16 +232,44 @@ pub async fn warn_of_blocked(
     Ok(())
 }
 
-/// Warns if more runners should be running than the machine has processor cores (RUN-93).
-pub fn warn_if_crowded(output: &Output, client: &Client, runners: &[Entry]) {
-    let wanted = runners.iter().filter(|runner| runner.should_run()).count();
-    if let Some(warning) = crowded(wanted, client.info.processor_cores) {
-        output.warn(&warning);
+/// What to say when something was changed that a runner has from its next start on (RUN-3, ACC-30),
+/// with the commands that start these with it.
+pub fn applies_at_start<'a>(runners: impl IntoIterator<Item = &'a Entry>) -> String {
+    let (mut live, mut commands) = (vec![], vec![]);
+    for runner in runners {
+        match runner.known_state {
+            RunnerState::Stopped | RunnerState::Failed => {
+                let way_out = runner.way_out.as_ref();
+                commands.extend(way_out.map(|way_out| way_out.command.clone()));
+            }
+            // It starts by itself, or not at all.
+            RunnerState::Blocked | RunnerState::Removing | RunnerState::Unspecified => {}
+            _ => live.push(runner.name.as_str()),
+        }
     }
+    if !live.is_empty() {
+        commands.insert(0, format!("fartlek restart {}", live.join(" ")));
+    }
+    let mut text = "This applies the next time Fartlek starts a runner.".to_owned();
+    if !commands.is_empty() {
+        text += &format!(" To do that now, run `{}`.", commands.join("` and `"));
+    }
+    text
+}
+
+/// Warns if more runners should be running than the machine has processor cores (RUN-93). Returns
+/// whether it did.
+pub fn warn_if_crowded(output: &Output, client: &Client, runners: &[Entry]) -> bool {
+    let wanted = runners.iter().filter(|runner| runner.should_run()).count();
+    let warning = crowded(wanted, client.info.processor_cores);
+    if let Some(warning) = &warning {
+        output.warn(warning);
+    }
+    warning.is_some()
 }
 
 impl Entry {
-    pub fn new(runner: Runner, now: SystemTime) -> Self {
+    pub fn new(runner: Runner) -> Self {
         let identity = runner.identity.unwrap_or_default();
         let settings = runner.settings.unwrap_or_default();
         let status = runner.status.unwrap_or_default();
@@ -217,8 +320,7 @@ impl Entry {
             registrations: runner.registrations,
             mark: runner.mark,
             known_state,
-            // A clock that was put back is no reason to fail.
-            in_state_for: since.map(|since| now.duration_since(since).unwrap_or_default()),
+            entered: since,
         }
     }
 
@@ -234,10 +336,31 @@ impl Entry {
         matches!(self.known_state, RunnerState::Blocked | RunnerState::Failed)
     }
 
-    /// How long it has been in its state.
+    /// Whether it has failed so that `fartlek repair` is the way out.
+    pub fn needs_repair(&self) -> bool {
+        let command = self.way_out.as_ref().map(|way_out| &way_out.command);
+        self.known_state == RunnerState::Failed
+            && command.is_some_and(|command| command.starts_with("fartlek repair "))
+    }
+
+    /// How long it has been in its state, as short as a table needs it.
     pub fn in_state_for(&self) -> String {
-        self.in_state_for
-            .map_or_else(|| NOTHING.to_owned(), short_duration)
+        let time = self.time_in_state();
+        time.map_or_else(|| NOTHING.to_owned(), short_duration)
+    }
+
+    /// Its state and since when, in words.
+    pub fn state_in_words(&self) -> String {
+        match self.time_in_state() {
+            Some(time) => format!("{} for {}", self.state, duration_in_words(time)),
+            None => self.state.clone(),
+        }
+    }
+
+    fn time_in_state(&self) -> Option<Duration> {
+        // A clock that was put back is no reason to fail.
+        let time = |since| SystemTime::now().duration_since(since).unwrap_or_default();
+        self.entered.map(time)
     }
 
     /// The colours are the ones of the terminal interface (TUI-10). The word says the same

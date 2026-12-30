@@ -5,6 +5,6 @@ mod availability;
 mod root;
 mod volume;
 
-pub use availability::{Marker, Unavailable};
+pub use availability::{Marker, Unavailable, if_lost};
 pub use root::{StorageId, StorageRecord, StorageRoot, in_use};
 pub use volume::{Access, Ownership, Unsuitable, Volume};

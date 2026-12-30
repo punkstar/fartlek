@@ -289,6 +289,7 @@ impl Daemon {
                     name: AccountName::parse_new(user).map_err(wrong)?,
                     user: UserName::parse(user).map_err(wrong)?,
                     allow_administrator: false,
+                    path: None,
                     dry_run: false,
                 };
                 let adopted = self.accounts.adopt(adoption).await;

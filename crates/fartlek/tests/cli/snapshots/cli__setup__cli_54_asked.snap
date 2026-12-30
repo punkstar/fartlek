@@ -1,0 +1,44 @@
+---
+source: crates/fartlek/tests/cli/setup.rs
+expression: machine.named(&shown.without_starts())
+---
+$ fartlek setup --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon is installed and running. It is [DIR]/program/fartlek, version [VERSION], a copy of [PROGRAM], and starts whenever this machine does. This is a pretend machine. To use it, put FARTLEK_SOCKET=[DIR]/daemon.sock in front of a command. Before you delete its directory, run `fartlek daemon uninstall --simulate --dir [DIR]`.
+
+2 of 5. Storage. Runners' files go into [DIR]/state/data. `fartlek storage status` checks whether runners can work there.
+OPERATION  STATE      WHAT
+1          succeeded  create the account ci
+
+4 of 5. GitHub. You are pretend-person on GitHub. `fartlek auth status` shows what you can do there.
+
+5 of 5. A runner. It runs the jobs of pretend-org on this machine. This runs `fartlek add pretend-org --account ci`.
+OPERATION  STATE      WHAT
+2          succeeded  add the runner pretend-org
+
+This machine is set up. `fartlek status` sums it up, and `fartlek doctor` checks everything.
+--- standard error
+
+1 of 5. The daemon. It does Fartlek's work, as root, and starts whenever this machine does. Runners go on when it stops. This runs `fartlek daemon install --simulate --dir [DIR]`.
+Go ahead? [y/N] 
+Runners' files will go into [DIR]/state/data. That cannot be changed once there are runners. To have them on another volume, type the whole path of an empty directory there. To leave it as it is, press Enter.
+Directory: 
+3 of 5. An account. Jobs run as an account of their own, which keeps them away from your files. Nobody can sign in as it. This runs `fartlek account create ci`.
+Go ahead? [y/N] Operation 1: create the account ci
+  ✓ Create the user _fartlek-ci
+  ✓ Make its home
+
+What should the first runner run jobs for?
+   1. pretend-org (org)
+   2. other-org (org)
+   3. pretend-person/app
+   4. pretend-org/website
+Type a number, or a name as `owner/name`. To add none now, press Enter.
+Runner for: There is no number 9. Type a number or a name, or press Enter to add none.
+Runner for: That is neither a repository nor an organisation. Type a number or a name, or press Enter to add none.
+Runner for: Operation 2: add the runner pretend-org
+  ✓ Download and unpack GitHub's runner
+  ✓ Register it with GitHub
+  ✓ Check its registration
+  ✓ Start its service

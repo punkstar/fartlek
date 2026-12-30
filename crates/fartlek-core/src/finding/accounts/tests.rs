@@ -86,6 +86,7 @@ fn about(finding: &Finding) -> Vec<String> {
         About::Runner(name) => format!("runner {name}"),
         About::User(name) => format!("user {name}"),
         About::Storage(path) => format!("storage {path:?}"),
+        About::Directory(path) => format!("directory {path:?}"),
     };
     finding.about.iter().map(name).collect()
 }
