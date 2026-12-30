@@ -642,6 +642,7 @@ On the Mac mini, with an existing account and the default storage root:
   account (ACC-44, in part `a`); `doctor` reports a runner whose directory belongs to
   another user id than its account's user now has (ACC-45, in part `a`), and two accounts
   whose users have the same id (ACC-46, in part `a`).
+- **PR:** #60
 
 ### C-2 A real job under a managed account
 - **Who:** Nick with Opus. **Verify:** Mac mini.

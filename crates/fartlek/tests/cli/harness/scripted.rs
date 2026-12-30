@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
 use fartlek_api::daemon::v1::{
-    GetInfoRequest, GetInfoResponse, WatchOperationRequest, WatchOperationResponse, WatchRequest,
-    WatchResponse,
+    GetInfoRequest, GetInfoResponse, ListFindingsRequest, ListFindingsResponse,
+    WatchOperationRequest, WatchOperationResponse, WatchRequest, WatchResponse,
 };
 use tempfile::TempDir;
 use tokio_stream::wrappers::UnixListenerStream;
@@ -35,6 +35,13 @@ impl DaemonService for Script {
         &self,
         _request: Request<WatchOperationRequest>,
     ) -> Result<Response<Self::WatchOperationStream>, Status> {
+        Err(Status::unimplemented(""))
+    }
+
+    async fn list_findings(
+        &self,
+        _request: Request<ListFindingsRequest>,
+    ) -> Result<Response<ListFindingsResponse>, Status> {
         Err(Status::unimplemented(""))
     }
 

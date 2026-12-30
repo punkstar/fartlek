@@ -16,6 +16,9 @@ pub trait Accounts: Send + Sync {
     /// there is no such user.
     async fn user_by_id(&self, uid: u32) -> Result<Option<User>>;
 
+    /// Every user with administrator rights, ordered by name, root included (ACC-43).
+    async fn administrators(&self) -> Result<Vec<User>>;
+
     /// The group whose members may use the daemon's socket (DMN-21).
     async fn control_group(&self) -> Result<Group>;
 }
