@@ -1,0 +1,43 @@
+---
+source: crates/fartlek/tests/cli/applying.rs
+expression: end(&applied)
+---
+exit code 0
+To make this machine as ./fartlek.toml says:
+
+Create
+  account me: for the user `me`
+  account new: managed, with a user of its own; `PATH` /usr/bin
+  runner ios-1: for pretend-person/app; as the account `new`; labels `xcode`; stopped
+  runner ios-2: for pretend-person/app; as the account `new`; labels `xcode`; stopped
+  runner mini: for pretend-org; as the account `me`; stopped
+
+Change
+  account ci: `PATH` /bin
+  runner web: labels `b` instead of `a`; set `B`; take away `A`; start it
+
+Replace
+  runner api: as the account `new` instead of `old`
+
+Remove
+  runner gone
+  runner ios
+  account old: with its user and its home
+
+5 to create, 2 to change, 1 to replace, 3 to remove.
+
+Succeeded
+  change account ci
+  create account me
+  create account new
+  remove runner gone
+  remove runner ios
+  replace runner api
+  change runner web
+  create runner ios-1
+  create runner ios-2
+  create runner mini
+  remove account old
+
+11 succeeded.
+---

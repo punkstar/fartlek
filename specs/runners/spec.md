@@ -31,6 +31,12 @@ Facts about GitHub's runner that this spec leans on are in [upstream.md](upstrea
   effect the next time the runner starts. That is the next time Fartlek starts it: after
   a stop, on a restart, on a repair, or when the reconciler makes its service again. A
   runner that dies and is started again by the service manager keeps what it had.
+  A change to `labels` goes to GitHub first and then into the record, after the daemon
+  has said that it would record it. If it stops halfway, GitHub has the new labels and
+  the record the old ones; the message says so, and the same command puts it right. A
+  runner that GitHub does not list gets its labels in the record, with a warning that
+  GitHub gets them at the next repair. Two changes to one runner's `env` that are made
+  at the same moment both hold: neither undoes the other.
 - **RUN-4** A label contains no comma and no whitespace. An `env` name is letters, digits
   and `_`, and does not start with `ACTIONS_`, `GITHUB_` or `RUNNER_`, which belong to
   GitHub's runner.
@@ -184,7 +190,9 @@ why.
 - **RUN-46** A directory among the runners' directories that belongs to no runner is
   never deleted by the daemon. There may be somebody's work in it. Each time the daemon
   starts, it reports such a directory once in its log if the directory's name could be
-  a runner's. `fartlek doctor` lists every one.
+  a runner's. `fartlek doctor` lists every one. Only
+  directories count, as for the reconciler: a link or a file is none. The finding names
+  no command, because somebody has to look first.
 - **RUN-49** `fartlek repair` also takes a runner that has not failed when its directory
   was given to a different user id than its account's user has now (ACC-45). Nothing
   else brings such a runner back. A busy one is refused unless `--now` is given. With
@@ -241,6 +249,7 @@ why.
   `--now` the command waits until the runner has stopped, whatever it was told about
   waiting, because the registration is removed after that (RUN-94).
 - **RUN-66** Removal can be run again after any failure and picks up where it stopped.
+  `doctor` reports a removal that has been going for 10 minutes as one that stopped.
 - ~~**RUN-67** The runner's own removal script can deregister it only while the runner's
   directory holds its local registration. When it does not, and GitHub still lists the
   runner, the client removes the registration through GitHub's API, finding it by name,
@@ -287,6 +296,9 @@ why.
   captures from the shim itself goes to `service.log` beside them.
 - **RUN-71** `fartlek logs <name>` prints a runner's log; `--follow` keeps printing as it
   grows; `--since` and `--lines` choose where to start. The API streams the same thing.
+  Several runners can be named (CLI-30). Each line then begins with its runner's name.
+  Without `--follow` one log comes after the other; with it a line is printed once it is
+  whole.
 - **RUN-72** Log lines are shown as written. Fartlek adds nothing to them but, on
   request, the runner's name.
 - **RUN-73** The runner's own diagnostic logs stay where the runner writes them. Fartlek
@@ -315,9 +327,28 @@ why.
 - **RUN-82** A line Fartlek does not recognise is ignored. If the format changes and no
   job lines are recognised, runners still work; they show `idle` while running jobs, and
   history stops. `fartlek doctor` notices a runner that has produced output but no
-  recognised lines.
+  recognised lines. It waits 2 minutes after a start, because every runner prints
+  something unknown before its first known line. If only the lines about jobs change, and
+  the one that says it is listening does not, nothing notices.
+- **RUN-99** The daemon can miss part of what a runner printed: the output was rotated
+  away while no daemon ran, or it cannot be read. Then it does not know whether a job is
+  running, and it does not guess. From the gap until the runner prints a start line, an
+  end line or the line that says it is listening, the runner is shown as `busy` with no
+  job named. `stop` waits for it (RUN-50), removing it is refused without `--now`
+  (RUN-65), and a drain waits. `status` says that part of its output was missed, since
+  when, and that `--now` ends whatever it is doing. The history gets no job that nobody
+  heard start. This takes nothing from RUN-81: it says what holds when not all of
+  RUN-81's lines were heard. No state is added: `busy` and `draining` have a job that may be
+  unknown, and a runner in `starting` becomes `busy` in the same way. "Since when" is
+  when the daemon found the gap. A job that was known before the gap is not named while
+  nobody knows, and stays open in the history, so that its end line still gives its
+  result. A log that can be read again and lacks nothing had no gap, for the daemon that
+  saw the read fail; the next daemon cannot know that, and waits for the runner to say
+  something. `ls` shows a dash for the job.
 - **RUN-83** Job history is kept for 90 days. At most 100,000 jobs are kept for one
-  runner. History stays when its runner is removed.
+  runner. History stays when its runner is removed. `fartlek jobs <name>` shows it for a
+  runner that is gone too, and ends with 6 only for a name that has neither a runner nor
+  a history.
 - **RUN-84** History is what the runner said, not what GitHub says. Fartlek does not ask
   GitHub about jobs in the MVP.
 
@@ -327,8 +358,24 @@ why.
   service, log and state.
 - **RUN-91** Several runners may share a target and an account. Several runners for one
   target is how one repository gets more than one job at a time.
+  Runners added together with a count are a pool. A pool is nothing but its name in its
+  runners' records: each runner is called by the pool's name, `-` and a number, and the
+  pool is there as long as one of them is. No runner has the name of a pool and no pool
+  that of a runner, or `rm web` could mean either. The daemon lets a runner be added to a
+  pool that is there, which is how `apply` makes one larger; `add --count` refuses a name
+  whose runners exist. Without `--name` a pool gets the first name of which nothing is
+  taken, here or on GitHub.
 - **RUN-92** Operations on different runners run at the same time, at most 4 at once by
   default.
+  Only operations on runners count: creating an account does not wait for them. One that
+  waits for its place shows its first step as in progress. A stop that waits for a job to
+  end holds no place while it waits, because it can wait for hours. `stop --now` does not
+  wait for a place either: stopping at once must never queue behind four installations.
+  A command that adds or repairs more runners than there are places begins the next one
+  only when one is done, so that no registration token waits for a place (GH-23). With
+  `--no-wait` nobody can wait, so all of them begin and the last tokens are held a little
+  longer. What the command prints is in the order of the names, whichever runner is done
+  first.
 - **RUN-93** Listing runners warns when more runners should be running than the machine
   has processor cores.
 
