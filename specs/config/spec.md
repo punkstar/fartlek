@@ -74,6 +74,8 @@ FASTLANE_SKIP_UPDATE_CHECK = "1"
 | `repo` or `org`, `account` or `group` differ | Replace it: remove, then create |
 | A runner on the machine that the file lacks | Remove it, but only with `--prune` |
 | An account in the file that the machine lacks | Create or adopt it |
+| An account in both whose `path` differs | Change it in place |
+| An account in both whose `kind` or `user` differs | Refuse it, and every runner in the file that uses it, and say what differs and what to do. The rest of the plan goes on |
 | An account on the machine that the file lacks | Remove it, but only with `--prune` and only if no runner uses it |
 | `storage.root` differs | Refuse, and explain STO-14 |
 
