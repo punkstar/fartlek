@@ -345,6 +345,7 @@ async fn dmn_50_runners_are_watched_with_everything_else() {
     let mut stream = stream.into_inner();
     let mut next = async || stream.message().await.unwrap().unwrap().event.unwrap();
 
+    assert!(matches!(next().await, Event::Storage(_)));
     assert!(matches!(next().await, Event::Account(_)));
     assert_eq!(next().await, Event::Runner(before));
     assert!(matches!(next().await, Event::SnapshotComplete(_)));

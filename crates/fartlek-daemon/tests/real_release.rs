@@ -28,7 +28,7 @@ async fn run_10_run_11_run_15_the_real_release_can_be_used() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).await.unwrap();
         let volumes = FakePlatform::new(dir.path()).unwrap().platform().volumes;
-        let storage = Storage::open(&store, &*volumes, &dir.path().join("data")).await;
+        let storage = Storage::open(&store, &volumes, &dir.path().join("data")).await;
         let package = Packages::new(releases(), kind, storage.unwrap())
             .get(None)
             .await;

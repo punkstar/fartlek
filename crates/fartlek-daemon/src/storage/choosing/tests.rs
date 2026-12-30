@@ -23,7 +23,7 @@ async fn setting() -> Setting {
     let fake = FakePlatform::new(dir.path()).unwrap();
     let store = Store::open(dir.path()).await.unwrap();
     let volumes = fake.platform().volumes;
-    let storage = Storage::open(&store, &*volumes, &dir.path().join("data")).await;
+    let storage = Storage::open(&store, &volumes, &dir.path().join("data")).await;
     let setting = Setting {
         storage: storage.unwrap(),
         dir,
@@ -362,8 +362,9 @@ async fn sto_11_a_choice_that_was_interrupted_can_be_made_again() {
 async fn sto_11_looking_says_how_the_storage_root_is_now() {
     let setting = setting().await;
     let look = async || {
-        let found = setting.storage.look(&setting.fake.platform()).await;
-        (found.marker, found.volume.map(|volume| volume.id))
+        let found = setting.storage.look().await;
+        let volume = found.volume.as_ref();
+        (found.marker.clone(), volume.map(|volume| volume.id.clone()))
     };
     let record = setting.storage.record();
     let disk = || Some("pretend-disk".to_owned());

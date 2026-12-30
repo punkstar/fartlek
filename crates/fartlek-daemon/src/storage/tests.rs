@@ -30,7 +30,7 @@ impl Daemon {
 async fn open(dir: &TempDir, fake: &FakePlatform) -> Result<Storage, Error> {
     let store = Store::open(dir.path()).await.unwrap();
     let volumes = fake.platform().volumes;
-    Storage::open(&store, &*volumes, &dir.path().join("data")).await
+    Storage::open(&store, &volumes, &dir.path().join("data")).await
 }
 
 fn empty() -> (TempDir, FakePlatform) {
@@ -105,7 +105,7 @@ async fn sto_2_everything_directly_inside_is_root_s_and_what_is_an_account_s_is_
 async fn sto_11_a_storage_root_that_was_half_made_is_finished() {
     let (dir, fake) = empty();
     fake.fail_next(Call::HoldingVolume);
-    open(&dir, &fake).await.unwrap_err();
+    assert!(open(&dir, &fake).await.is_err());
     let root = dir.path().join("data");
     let root = StorageRoot::parse(root.to_str().unwrap()).unwrap();
     let Marker::Id(id) = read_marker(&root) else {
@@ -144,9 +144,8 @@ async fn sto_21_a_storage_root_that_is_gone_is_not_made_again() {
             daemon.create_account().await.unwrap(),
         ];
         for failure in &failures {
-            let why = "Fartlek's storage root is not there now";
-            assert!(failure.why.contains(why), "{failure:?}");
-            assert!(failure.next.contains("mounted"), "{failure:?}");
+            assert!(failure.why.contains("not there now"), "{failure:?}");
+            assert!(failure.next.contains("connect that volume"), "{failure:?}");
         }
         daemon.look().await;
         daemon.die().await;

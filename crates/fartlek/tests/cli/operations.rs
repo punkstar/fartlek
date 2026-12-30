@@ -12,6 +12,7 @@ use fartlek_api::daemon::v1::{
 use fartlek_api::runners::v1::Secret;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
 use fartlek_api::simulation::v1::{Hold, Moment, StartPretendOperationRequest};
+use fartlek_api::storage::v1::MarkerState;
 use rustix::process::Signal;
 use tempfile::TempDir;
 use tonic::transport::Channel;
@@ -482,6 +483,11 @@ async fn dmn_50_watching_gives_how_things_are_and_then_every_change() {
         panic!("the operation in progress is missing");
     };
     assert_eq!((now.id, now.state()), (holding, OperationState::Running));
+    let Event::Storage(storage) = next_event(&mut stream).await else {
+        panic!("the storage root is missing");
+    };
+    assert_eq!(storage.marker(), MarkerState::Matches);
+    assert!(storage.volume.is_some());
     let complete = next_event(&mut stream).await;
     assert!(matches!(complete, Event::SnapshotComplete(_)));
 

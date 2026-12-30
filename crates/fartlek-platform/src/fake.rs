@@ -26,7 +26,7 @@ use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::Volume;
 use rustix::fs::OFlags;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 
 use crate::error::require_absolute;
@@ -36,12 +36,13 @@ use crate::{
     Environment, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT, ManagedUser,
     ManagedUsers, OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result,
     RunAs, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User,
-    Volumes, token_file::TokenFile,
+    token_file::TokenFile,
 };
 
 mod daemon_service;
 mod services;
 mod users;
+mod volumes;
 
 use daemon_service::DaemonProcess;
 use services::Services;
@@ -111,6 +112,8 @@ struct Machine {
     owners: BTreeMap<PathBuf, u32>,
     /// The volumes that a test has put somewhere, by where. Everything else is on the machine's own.
     volumes: BTreeMap<PathBuf, Volume>,
+    /// Whoever wants to know that they changed.
+    mounts: watch::Sender<()>,
     faults: HashMap<Call, Fault>,
     /// A fault for whichever call comes after this many others.
     countdown: Option<(usize, Fault)>,
@@ -152,6 +155,7 @@ impl Default for Machine {
             pace: Arc::default(),
             owners: BTreeMap::new(),
             volumes: BTreeMap::new(),
+            mounts: watch::Sender::new(()),
             faults: HashMap::new(),
             countdown: None,
         }
@@ -279,6 +283,7 @@ pub enum Call {
     InspectService,
     ListServices,
     HoldingVolume,
+    MountChanges,
     ChangeableByOthers,
     InstallDaemon,
     RestartDaemon,
@@ -535,13 +540,6 @@ impl FakePlatform {
     /// be listed, because the daemon looks after them.
     pub fn act_for_a_command(&self) {
         self.machine().daemon_process = Some(Arc::new(DaemonProcess::on(&self.dir)));
-    }
-
-    /// Has this directory and everything in it be on this volume, which is mounted there, whatever it
-    /// really is on. Nothing is created or hidden. The machine forgets it when it is started again.
-    pub fn put_volume(&self, volume: Volume) {
-        let at = volume.mounted_at.clone();
-        self.machine().volumes.insert(at, volume);
     }
 
     /// Says whether it is root who changes the daemon's service. Usually it is.
@@ -1257,38 +1255,6 @@ impl Supervisor for FakePlatform {
                     names.collect()
                 }
             })
-        })
-        .await
-    }
-}
-
-impl Machine {
-    /// The volume that a path is on, which is the one that is mounted closest above it.
-    fn volume_of(&self, path: &Path) -> Volume {
-        let mut above = path.ancestors();
-        let found = above.find_map(|dir| self.volumes.get(dir)).cloned();
-        // A Mac's own disk.
-        found.unwrap_or_else(|| Volume {
-            id: "pretend-disk".to_owned(),
-            mounted_at: "/".into(),
-            filesystem: "apfs".to_owned(),
-            is_network: false,
-            ignores_ownership: false,
-        })
-    }
-}
-
-#[async_trait]
-impl Volumes for FakePlatform {
-    async fn holding(&self, path: &Path) -> Result<Option<Volume>> {
-        self.make_on(Call::HoldingVolume, |machine| {
-            require_absolute(path)?;
-            self.require_inside(path)?;
-            let there = path.try_exists().map_err(|error| Error::Failed {
-                what: format!("look at {path:?}"),
-                why: error.to_string(),
-            })?;
-            Ok(there.then(|| machine.volume_of(path)))
         })
         .await
     }

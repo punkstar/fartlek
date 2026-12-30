@@ -101,6 +101,7 @@ mod tests {
         let (_queue, changes) = mpsc::channel(1);
         let (end, has_ended) = oneshot::channel();
         let subscription = Subscription {
+            storage: None,
             operations: vec![],
             accounts: vec![],
             runners: vec![],

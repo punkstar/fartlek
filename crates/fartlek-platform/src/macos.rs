@@ -11,8 +11,9 @@ use fartlek_core::storage::Volume;
 
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
-    Hardware, Keychain, Layout, ManagedUser, ManagedUsers, Output, Paths, Place, ProcessIds,
-    Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, Volumes, hardware,
+    Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
+    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, Volumes,
+    hardware,
 };
 
 pub struct MacOs;
@@ -141,6 +142,10 @@ impl Supervisor for MacOs {
 impl Volumes for MacOs {
     async fn holding(&self, _path: &Path) -> Result<Option<Volume>> {
         not_implemented("say which volume a directory is on")
+    }
+
+    fn changes(&self) -> Result<MountChanges> {
+        not_implemented("tell when volumes are mounted")
     }
 }
 

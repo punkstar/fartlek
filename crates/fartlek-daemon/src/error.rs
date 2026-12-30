@@ -1,6 +1,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use fartlek_core::storage::Unavailable;
+
 /// Why the daemon did not start, or stopped by itself. Each says what failed, why, and what
 /// to do next.
 #[derive(Debug)]
@@ -15,6 +17,8 @@ pub enum Error {
     },
     Platform(fartlek_platform::Error),
     Store(fartlek_store::Error),
+    /// The storage root is not there now, which is no mistake of anybody's.
+    StorageUnavailable(Unavailable),
     Failed {
         /// Completes "Could not …".
         what: String,
@@ -43,6 +47,7 @@ impl Error {
             Self::Failed { what, why, next } => {
                 (format!("the daemon could not {what}: {why}"), next)
             }
+            Self::StorageUnavailable(Unavailable { why, next }) => (why, next),
             error => {
                 let why = error.to_string().trim_end_matches('.').to_owned();
                 (why, "The daemon's log says what went wrong.".to_owned())
@@ -85,6 +90,9 @@ impl fmt::Display for Error {
                 write!(f, "{error} {TRY_AGAIN}")
             }
             Self::Store(error) => error.fmt(f),
+            Self::StorageUnavailable(Unavailable { why, next }) => {
+                write!(f, "Could not use the storage root, because {why}. {next}")
+            }
             Self::Failed { what, why, next } => write!(f, "Could not {what}: {why}. {next}"),
         }
     }
@@ -101,5 +109,11 @@ impl From<fartlek_platform::Error> for Error {
 impl From<fartlek_store::Error> for Error {
     fn from(error: fartlek_store::Error) -> Self {
         Self::Store(error)
+    }
+}
+
+impl From<Unavailable> for Error {
+    fn from(unavailable: Unavailable) -> Self {
+        Self::StorageUnavailable(unavailable)
     }
 }

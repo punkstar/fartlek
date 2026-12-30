@@ -276,6 +276,7 @@ async fn dmn_23_dmn_50_accounts_are_watched_and_changes_are_logged_with_who_made
     let mut next = async || stream.message().await.unwrap().unwrap().event.unwrap();
 
     let ci = list(&daemon).await.remove(0);
+    assert!(matches!(next().await, Event::Storage(_)));
     assert_eq!(next().await, Event::Account(ci.clone()));
     assert!(matches!(next().await, Event::SnapshotComplete(_)));
     daemon.remove_user("ci").await;

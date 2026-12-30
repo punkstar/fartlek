@@ -2,13 +2,13 @@
 
 use fartlek_api::storage::v1 as api;
 use fartlek_api::storage::v1::storage_service_server::StorageService;
-use fartlek_core::storage::{StorageId, Volume};
+use fartlek_core::storage::{Marker, StorageId, Volume};
 use fartlek_platform::Platform;
 use fartlek_store::Store;
 use tonic::{Request, Response, Status};
 
-use super::choosing::{Choice, Found};
-use super::{Marker, Storage};
+use super::choosing::Choice;
+use super::{Found, Storage};
 use crate::accounts::to_the_end;
 use crate::api::requested_by;
 
@@ -25,9 +25,9 @@ impl StorageService for Service {
         &self,
         _request: Request<api::GetStorageRequest>,
     ) -> Result<Response<api::GetStorageResponse>, Status> {
-        let found = self.storage.look(&self.platform).await;
+        let found = self.storage.look().await;
         Ok(Response::new(api::GetStorageResponse {
-            storage: Some(found_to_api(found)),
+            storage: Some(to_api(&found)),
         }))
     }
 
@@ -91,17 +91,18 @@ fn choice_to_api(choice: Choice) -> api::InitStorageResponse {
     }
 }
 
-fn found_to_api(found: Found) -> api::Storage {
+/// How the storage root is.
+pub fn to_api(found: &Found) -> api::Storage {
     let Found {
         record,
         marker,
         volume,
     } = found;
     let (marker, why) = match marker {
-        Marker::Id(id) if id == record.id => (api::MarkerState::Matches, String::new()),
+        Marker::Id(id) if *id == record.id => (api::MarkerState::Matches, String::new()),
         Marker::Id(_) => (api::MarkerState::Another, String::new()),
         Marker::Absent => (api::MarkerState::Missing, String::new()),
-        Marker::Wrong(why) => (api::MarkerState::Unreadable, why),
+        Marker::Wrong(why) => (api::MarkerState::Unreadable, why.clone()),
     };
     api::Storage {
         path: record.root.path().to_string_lossy().into_owned(),
@@ -109,7 +110,7 @@ fn found_to_api(found: Found) -> api::Storage {
         recorded_volume_id: record.volume.clone(),
         marker: marker.into(),
         marker_why: why,
-        volume: volume.map(volume_to_api),
+        volume: volume.clone().map(volume_to_api),
     }
 }
 
