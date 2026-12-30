@@ -220,7 +220,9 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::RunnerNotReady
         | Reason::AccountNotReady
         | Reason::UserExists
-        | Reason::OtherAccountKind => Exit::CommandFailed,
+        | Reason::OtherAccountKind
+        | Reason::UnsuitableVolume
+        | Reason::StorageInUse => Exit::CommandFailed,
     };
     Failure {
         exit,

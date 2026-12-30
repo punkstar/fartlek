@@ -202,7 +202,7 @@ fn users(t: &Transaction<'_>, name: &AccountName) -> rusqlite::Result<Vec<Runner
         .collect()
 }
 
-fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Account>> {
+pub fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Account>> {
     t.prepare("SELECT name, kind, user, state, mark, uid, path FROM accounts ORDER BY name")?
         .query_map([], |row| {
             let path = row.get::<_, Option<String>>(6)?;

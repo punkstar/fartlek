@@ -20,6 +20,7 @@ use crate::failure::{Exit, Failure};
 use crate::output::{Output, Report, ResultArgs};
 use crate::runners;
 use crate::running::for_a_shell;
+use crate::storage;
 use crate::table::{Cell, Column, Table};
 
 /// How long a daemon that was just started gets until it answers.
@@ -131,8 +132,12 @@ struct Left {
     runners: Option<Vec<String>>,
     /// `null` if there is none.
     state_directory: Option<String>,
-    /// `null` if there is none.
+    /// `null` if there is no daemon to ask which one is in use.
     storage_root: Option<String>,
+    /// The one that a machine has until somebody chooses another, where nobody knows whether somebody
+    /// has.
+    #[serde(skip)]
+    default_storage_root: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -619,9 +624,12 @@ impl Target {
     }
 
     async fn left(&self) -> Result<Left, Failure> {
-        let runners = match daemon::ask(&self.socket()?).await {
-            Ok(client) => runners::list(&client).await.ok(),
-            Err(_) => None,
+        let (runners, storage) = match daemon::ask(&self.socket()?).await {
+            Ok(client) => (
+                runners::list(&client).await.ok(),
+                storage::get(&client).await.ok(),
+            ),
+            Err(_) => (None, None),
         };
         let runners = runners.map(|all| all.into_iter().map(|runner| runner.name).collect());
         let paths = self.paths(UNINSTALL)?;
@@ -632,7 +640,11 @@ impl Target {
         };
         Ok(Left {
             runners,
-            storage_root: there(paths.default_storage_root()),
+            default_storage_root: match storage {
+                Some(_) => None,
+                None => there(paths.default_storage_root()),
+            },
+            storage_root: storage.map(|storage| storage.path),
             state_directory: there(paths.state_dir),
         })
     }
@@ -734,7 +746,12 @@ impl Left {
         let state = state.map(|path| format!("the state directory {path}"));
         let storage = self.storage_root.iter();
         let storage = storage.map(|path| format!("the storage root {path}"));
-        state.chain(storage).collect()
+        // Only the daemon knows which one it is.
+        let default = self
+            .default_storage_root
+            .iter()
+            .map(|path| format!("the storage root, which is {path} unless another one was chosen"));
+        state.chain(storage).chain(default).collect()
     }
 
     fn change(&self, copy: &Path) -> Change {

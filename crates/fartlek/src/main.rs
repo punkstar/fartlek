@@ -23,6 +23,7 @@ mod output;
 mod registration;
 mod runners;
 mod running;
+mod storage;
 mod table;
 mod terminal;
 
@@ -40,6 +41,7 @@ use commands::rm::{self, RmArgs};
 use commands::running::{self as start_stop, RestartArgs, StartArgs, StopArgs};
 use commands::service;
 use commands::status::{self, StatusArgs};
+use commands::storage::{self as storage_command, StorageCommand};
 use commands::version::{self, VersionArgs};
 use failure::{Exit, Failure};
 use output::{Output, Volume};
@@ -98,6 +100,9 @@ enum Command {
     /// Manage the accounts that runners run as.
     #[command(subcommand)]
     Account(AccountCommand),
+    /// Show or choose where runners' files are.
+    #[command(subcommand)]
+    Storage(StorageCommand),
     /// Manage how you are signed in to GitHub.
     #[command(subcommand)]
     Auth(AuthCommand),
@@ -287,6 +292,11 @@ fn main() -> ExitCode {
         Some(Command::Account(command)) => {
             wait_for(account::run(&output, cli.global.socket.as_deref(), command))
         }
+        Some(Command::Storage(command)) => wait_for(storage_command::run(
+            &output,
+            cli.global.socket.as_deref(),
+            command,
+        )),
         Some(Command::Auth(command)) => {
             wait_for(auth::run(&output, cli.global.socket.as_deref(), command))
         }
@@ -394,7 +404,7 @@ mod tests {
     /// added here, and any other has to accept `--dry-run`.
     #[test]
     fn cli_22_every_command_that_changes_something_can_say_what_it_would_do() {
-        const CHANGE_NOTHING: [&str; 11] = [
+        const CHANGE_NOTHING: [&str; 12] = [
             "ls",
             "status",
             "logs",
@@ -403,6 +413,7 @@ mod tests {
             "version",
             "completions",
             "account ls",
+            "storage status",
             "auth status",
             "daemon status",
             // It is the daemon.

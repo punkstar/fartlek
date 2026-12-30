@@ -82,5 +82,5 @@ The daemon is not installed any more. Left as they were: the state directory [DI
 $ fartlek daemon uninstall --simulate --dir [DIR]
 exit code 0
 --- standard output
-The daemon was not installed. Left as they were: the state directory [DIR]/state and the storage root [DIR]/state/data. Any runners that were not removed are still in the store, and none of them runs. To use or remove them, install the daemon again with `fartlek daemon install --simulate --dir [DIR]`.
+The daemon was not installed. Left as they were: the state directory [DIR]/state and the storage root, which is [DIR]/state/data unless another one was chosen. Any runners that were not removed are still in the store, and none of them runs. To use or remove them, install the daemon again with `fartlek daemon install --simulate --dir [DIR]`.
 --- standard error: nothing

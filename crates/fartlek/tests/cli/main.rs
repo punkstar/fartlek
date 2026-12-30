@@ -24,4 +24,5 @@ mod running;
 mod service;
 mod shim;
 mod simulation;
+mod storage;
 mod version;

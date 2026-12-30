@@ -39,6 +39,7 @@ pub struct Daemon {
     pub services: Services,
     pub managed: ManagedAccounts,
     pub operations: Operations,
+    pub storage: Storage,
 }
 
 /// Its runners are not to run.
@@ -120,7 +121,13 @@ impl Machine {
             program,
         );
         let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
-        let adder = Adder::new(runners, platform, packages, services.clone(), storage);
+        let adder = Adder::new(
+            runners,
+            platform,
+            packages,
+            services.clone(),
+            storage.clone(),
+        );
         let mut kinds = adder.kinds();
         kinds.extend(remover.kinds());
         kinds.extend(services.kinds());
@@ -132,6 +139,7 @@ impl Machine {
             services,
             managed,
             operations: operations.unwrap(),
+            storage,
         }
     }
 

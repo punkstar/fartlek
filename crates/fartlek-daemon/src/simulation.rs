@@ -18,6 +18,7 @@ use fartlek_core::pretend::{
     Order, github_call, github_slowness, runner_status, unknown_repository,
 };
 use fartlek_core::runner::{Runner, RunnerName};
+use fartlek_core::storage::{StorageRoot, Volume};
 use fartlek_core::{Invalid, Repository};
 use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault};
@@ -234,6 +235,23 @@ impl SimulationService for Service {
             stop_grace: time(request.stop_grace_milliseconds, usual.stop_grace),
         });
         Ok(Response::new(api::SetPretendPaceResponse {}))
+    }
+
+    async fn set_pretend_volume(
+        &self,
+        request: Request<api::SetPretendVolumeRequest>,
+    ) -> Result<Response<api::SetPretendVolumeResponse>, Status> {
+        let volume = request.into_inner().volume.unwrap_or_default();
+        let at = StorageRoot::parse(&volume.mounted_at);
+        let at = at.map_err(|invalid| Problem::from(invalid).status("change a pretend volume"))?;
+        self.machine.put_volume(Volume {
+            id: volume.id,
+            mounted_at: at.path().to_owned(),
+            filesystem: volume.filesystem,
+            is_network: volume.is_network,
+            ignores_ownership: volume.ignores_ownership,
+        });
+        Ok(Response::new(api::SetPretendVolumeResponse {}))
     }
 
     async fn get_fake_github(

@@ -107,6 +107,8 @@ impl Adder {
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
         let start = runner.settings.run == Run::Running;
+        // Until the runner is recorded, somebody could choose another storage root.
+        let stays = self.storage.stays().await;
         let work = self.adding(runner.name().clone(), How::Add, replace, start);
         // Not to leave a runner behind that failed for a reason that was known before.
         work.files.user(&runner).await?;
@@ -114,6 +116,7 @@ impl Adder {
         let dir = work.files.dir.clone();
         // Asked once nothing else can be changing a runner by this name.
         let save = async move |operation: Operation| {
+            let _stays = stays;
             let name = runner.name();
             // The directory of a runner that has a record is its own, and then the name is taken.
             if runners.hub().runner(name.as_str()).is_none() && is_there(&dir)? {

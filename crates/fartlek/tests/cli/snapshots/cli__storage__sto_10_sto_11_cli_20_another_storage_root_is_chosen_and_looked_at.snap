@@ -1,0 +1,68 @@
+---
+source: crates/fartlek/tests/cli/storage.rs
+expression: story
+---
+$ fartlek storage status
+exit code 0
+--- standard output
+PART    STATUS
+Path    [DIR]/state/data
+Id      [ID]
+Volume  /, apfs, pretend-disk
+Marker  there, and matches
+--- standard error: nothing
+
+$ fartlek storage init [DIR]/Volumes/Data/fartlek --dry-run
+exit code 0
+--- standard output
+This would have runners' files go into [DIR]/Volumes/Data/fartlek:
+  - use the volume [DIR]/Volumes/Data, apfs, 5E1F
+  - make [DIR]/Volumes/Data/fartlek root's own, so that nobody else can change what is directly in it
+  - mark it as Fartlek's storage root
+  - leave [DIR]/state/data as it is, and not use it any more
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek storage init [DIR]/Volumes/Data/fartlek
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not make [DIR]/Volumes/Data/fartlek the storage root, because that needs a yes, and there is nobody at a terminal to ask.
+  Pass `--yes` to go ahead, or `--dry-run` to see what it would do.
+
+$ fartlek storage init [DIR]/Volumes/Data/fartlek
+exit code 0
+--- standard output
+Runners' files now go into [DIR]/Volumes/Data/fartlek. [DIR]/state/data was left as it is.
+--- standard error
+This will have runners' files go into [DIR]/Volumes/Data/fartlek:
+  - use the volume [DIR]/Volumes/Data, apfs, 5E1F
+  - make [DIR]/Volumes/Data/fartlek root's own, so that nobody else can change what is directly in it
+  - mark it as Fartlek's storage root
+  - leave [DIR]/state/data as it is, and not use it any more
+Go ahead? [y/N] 
+$ fartlek storage status
+exit code 0
+--- standard output
+PART    STATUS
+Path    [DIR]/Volumes/Data/fartlek
+Id      [ID]
+Volume  [DIR]/Volumes/Data, apfs, 5E1F
+Marker  there, and matches
+--- standard error: nothing
+
+$ fartlek storage init [DIR]/Volumes/Data/fartlek
+exit code 0
+--- standard output
+[DIR]/Volumes/Data/fartlek is the storage root already. Nothing was changed.
+--- standard error: nothing
+
+$ fartlek storage status
+exit code 0
+--- standard output
+PART    STATUS
+Path    [DIR]/Volumes/Data/fartlek
+Volume  [DIR]/Volumes/Data, apfs, 5E1F
+Marker  missing
+--- standard error
+warning: What is at [DIR]/Volumes/Data/fartlek now is not the storage root, because there is no marker file. If it is on a volume of its own, make sure that this is mounted where it was. Fartlek puts nothing there until then.

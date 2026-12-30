@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use fartlek_api::accounts::v1::accounts_service_server::AccountsServiceServer;
 use fartlek_api::daemon::v1::daemon_service_server::DaemonServiceServer;
 use fartlek_api::runners::v1::runners_service_server::RunnersServiceServer;
+use fartlek_api::storage::v1::storage_service_server::StorageServiceServer;
 use fartlek_core::Invalid;
 use fartlek_core::account::{AccountName, UserName};
 use fartlek_core::runner::log::Position;
@@ -170,6 +171,7 @@ pub struct Daemon {
     started_at: SystemTime,
     /// Only in simulation mode.
     simulation: Option<Simulation>,
+    storage: storage::Service,
     /// Last, so that it is let go of last: the next daemon may start once it is free.
     lock: Lock,
 }
@@ -230,7 +232,17 @@ impl Daemon {
             storage.clone(),
         );
         let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
-        let managed = ManagedAccounts::new(store.clone(), hub.clone(), platform.clone(), storage);
+        let managed = ManagedAccounts::new(
+            store.clone(),
+            hub.clone(),
+            platform.clone(),
+            storage.clone(),
+        );
+        let storage = storage::Service {
+            storage,
+            store: store.clone(),
+            platform: platform.clone(),
+        };
         let mut kinds = adder.kinds();
         kinds.extend(managed.kinds());
         kinds.extend(remover.kinds());
@@ -260,6 +272,7 @@ impl Daemon {
             gate: Gate::new(platform.accounts),
             started_at,
             simulation,
+            storage,
             lock,
         })
     }
@@ -321,6 +334,7 @@ impl Daemon {
             gate,
             started_at,
             simulation,
+            storage,
             lock,
         } = self;
         let simulated = simulation.is_some();
@@ -347,6 +361,7 @@ impl Daemon {
                 managed,
                 operations: operations.clone(),
             }))
+            .add_service(StorageServiceServer::new(storage))
             .add_service(RunnersServiceServer::new(runners::Service {
                 runners: runners.clone(),
                 adder,

@@ -125,10 +125,13 @@ impl ManagedAccounts {
         name: AccountName,
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
+        // Until the account is recorded, somebody could choose another storage root.
+        let stays = self.storage.stays().await;
         let work = Arc::new(self.work(name.clone(), How::Create));
         let this = self.clone();
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
+            let _stays = stays;
             let known = this.check_creation(&name).await?;
             if this.hub.account(&name).is_some() {
                 return Ok(this.store.save_operation(&operation).await?);

@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/storage.rs
+expression: "named(&daemon, &refused)"
+---
+$ fartlek storage init [DIR]/Volumes/My Data
+exit code 7
+--- standard output: nothing
+--- standard error
+warning: There is a space in "[DIR]/Volumes/My Data". Many build tools cannot work in a directory with a space in its path, so jobs may fail there.
+error: Could not make [DIR]/Volumes/My Data the storage root, because that needs a yes, and there is nobody at a terminal to ask.
+  Pass `--yes` to go ahead, or `--dry-run` to see what it would do.

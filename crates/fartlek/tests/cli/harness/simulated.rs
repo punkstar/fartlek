@@ -6,8 +6,9 @@ use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceCli
 use fartlek_api::simulation::v1::{
     AddGithubRunnerRequest, AddPretendRunnerRequest, GithubFault, RemovePretendServiceRequest,
     RemovePretendUserRequest, SetGithubFaultRequest, SetPretendPaceRequest, SetPretendUserRequest,
-    TellPretendRunnerRequest, tell_pretend_runner_request::Order,
+    SetPretendVolumeRequest, TellPretendRunnerRequest, tell_pretend_runner_request::Order,
 };
+use fartlek_api::storage::v1::Volume;
 use fartlek_github::GitHub;
 use rustix::process::Signal;
 use tempfile::TempDir;
@@ -222,6 +223,14 @@ impl SimulatedDaemon {
         };
         let mut client = SimulationServiceClient::new(self.connect().await);
         client.set_pretend_pace(request).await.expect("a pace set");
+    }
+
+    /// Has a directory of its machine be on this volume. It forgets that when it stops.
+    pub async fn set_volume(&self, volume: Volume) {
+        let volume = Some(volume);
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        let set = client.set_pretend_volume(SetPretendVolumeRequest { volume });
+        set.await.expect("a volume set");
     }
 
     /// Makes something happen to a runner that is running, and waits until it has.

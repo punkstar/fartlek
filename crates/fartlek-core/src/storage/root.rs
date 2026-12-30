@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::Invalid;
 use crate::account::AccountName;
+use crate::name::some_of;
 use crate::runner::RunnerName;
 
 /// The file that says which storage root a directory is.
@@ -148,6 +149,37 @@ pub struct StorageRecord {
     pub volume: String,
 }
 
+/// Why the storage root cannot be changed while there are these runners and managed accounts (STO-14),
+/// to complete "because …", and what to do.
+pub fn in_use(runners: &[RunnerName], accounts: &[AccountName]) -> (String, String) {
+    let runners: Vec<_> = runners.iter().map(RunnerName::as_str).collect();
+    let accounts: Vec<_> = accounts.iter().map(AccountName::as_str).collect();
+    let mut have = vec![];
+    let mut remove = vec![];
+    if !runners.is_empty() {
+        have.push(format!("the files of {}", some_of(&runners)));
+        remove.push(format!("`fartlek rm {}`", runners.join(" ")));
+    }
+    if !accounts.is_empty() {
+        let home = if accounts.len() == 1 { "home" } else { "homes" };
+        have.push(format!("the {home} of {}", some_of(&accounts)));
+        let each = accounts.iter();
+        remove.extend(each.map(|name| format!("`fartlek account rm {name}`")));
+    }
+    let are = if runners.is_empty() && accounts.len() == 1 {
+        "is"
+    } else {
+        "are"
+    };
+    (
+        format!("{} {are} in the one there is", have.join(" and ")),
+        format!(
+            "Fartlek cannot move them yet. Remove them first with {}, then run the command again.",
+            remove.join(", then ")
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +234,23 @@ mod tests {
         for path in ["/Volumes/My Data/fartlek", "/Volumes/Data/far tlek"] {
             assert!(warning(path).unwrap().contains(path));
         }
+    }
+
+    #[test]
+    fn sto_14_what_is_in_the_way_is_named_with_the_commands_that_remove_it() {
+        let runners = ["api", "web"].map(|name| RunnerName::parse(name).unwrap());
+        let accounts = ["builds", "ci"].map(|name| AccountName::parse(name).unwrap());
+        let (why, next) = in_use(&runners, &accounts);
+        assert_eq!(
+            why,
+            "the files of `api` and `web` and the homes of `builds` and `ci` are in the one there is"
+        );
+        for command in ["rm api web", "account rm builds", "account rm ci"] {
+            assert!(next.contains(&format!("`fartlek {command}`")), "{next}");
+        }
+        let (why, next) = in_use(&[], &accounts[..1]);
+        assert_eq!(why, "the home of `builds` is in the one there is");
+        assert!(!next.contains("fartlek rm"), "{next}");
     }
 
     #[test]

@@ -4,6 +4,7 @@ package fartlek.simulation.v1;
 
 import "fartlek/runners/v1/runner.proto";
 import "fartlek/runners/v1/secret.proto";
+import "fartlek/storage/v1/storage.proto";
 
 // What only a simulated daemon can do. A daemon that manages a real machine does not have
 // this service, and answers calls to it with UNIMPLEMENTED.
@@ -37,6 +38,10 @@ service SimulationService {
   // Changes how long the pretend machine's service manager waits. The machine forgets this when
   // the daemon stops.
   rpc SetPretendPace(SetPretendPaceRequest) returns (SetPretendPaceResponse);
+
+  // Has a directory of the pretend machine be on a volume of its own, whatever it really is on. The
+  // machine forgets this when the daemon stops.
+  rpc SetPretendVolume(SetPretendVolumeRequest) returns (SetPretendVolumeResponse);
 
   // Says where the fake GitHub is. A client of a simulated daemon uses that one, and never
   // github.com or the person's own token.
@@ -188,6 +193,13 @@ message SetPretendPaceRequest {
 }
 
 message SetPretendPaceResponse {}
+
+message SetPretendVolumeRequest {
+  // The volume. Everything in the directory that it is mounted at is on it.
+  fartlek.storage.v1.Volume volume = 1;
+}
+
+message SetPretendVolumeResponse {}
 
 message GetFakeGithubRequest {}
 

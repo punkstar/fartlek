@@ -160,6 +160,10 @@ pub enum Reason {
     UserExists = 24,
     /// The account is managed and the call is for one that is not, or the other way round.
     OtherAccountKind = 25,
+    /// The volume that the directory is on cannot hold the storage root.
+    UnsuitableVolume = 26,
+    /// There is a runner or a managed account, so the storage root stays the one it is.
+    StorageInUse = 27,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -194,6 +198,8 @@ impl Reason {
             Self::AccountNotReady => "REASON_ACCOUNT_NOT_READY",
             Self::UserExists => "REASON_USER_EXISTS",
             Self::OtherAccountKind => "REASON_OTHER_ACCOUNT_KIND",
+            Self::UnsuitableVolume => "REASON_UNSUITABLE_VOLUME",
+            Self::StorageInUse => "REASON_STORAGE_IN_USE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -225,6 +231,8 @@ impl Reason {
             "REASON_ACCOUNT_NOT_READY" => Some(Self::AccountNotReady),
             "REASON_USER_EXISTS" => Some(Self::UserExists),
             "REASON_OTHER_ACCOUNT_KIND" => Some(Self::OtherAccountKind),
+            "REASON_UNSUITABLE_VOLUME" => Some(Self::UnsuitableVolume),
+            "REASON_STORAGE_IN_USE" => Some(Self::StorageInUse),
             _ => None,
         }
     }

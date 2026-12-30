@@ -6,6 +6,11 @@
 //! What is directly inside is made only in a directory whose marker says that it is the storage root,
 //! so that nothing is put where a volume is not mounted.
 
+mod choosing;
+mod service;
+
+pub use service::Service;
+
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -16,6 +21,7 @@ use fartlek_core::storage::{StorageId, StorageRecord, StorageRoot};
 use fartlek_platform::Volumes;
 use fartlek_store::Store;
 use rustix::fs::OFlags;
+use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 
 use crate::Error;
 use crate::files::own_directory;
@@ -38,6 +44,9 @@ pub struct Storage(Arc<Inner>);
 #[derive(Debug)]
 struct Inner {
     now: Mutex<Arc<StorageRecord>>,
+    /// Held to be read by whatever begins to put something into the storage root, until there is a
+    /// record that says so, and to be written by whoever chooses another one (STO-14).
+    using: Arc<RwLock<()>>,
 }
 
 /// What the marker file of a directory says.
@@ -65,6 +74,7 @@ impl Storage {
         };
         Ok(Self(Arc::new(Inner {
             now: Mutex::new(Arc::new(record)),
+            using: Arc::default(),
         })))
     }
 
@@ -72,6 +82,17 @@ impl Storage {
     pub fn record(&self) -> Arc<StorageRecord> {
         let now = self.0.now.lock();
         now.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Keeps the storage root the one it is for as long as what this returns exists. Once a runner or a
+    /// managed account is recorded, it stays that anyway.
+    pub async fn stays(&self) -> OwnedRwLockReadGuard<()> {
+        self.0.using.clone().read_owned().await
+    }
+
+    fn set(&self, record: StorageRecord) {
+        let now = self.0.now.lock();
+        *now.unwrap_or_else(PoisonError::into_inner) = Arc::new(record);
     }
 
     /// Where it is, and everything in it. It may not be there at the moment.
@@ -97,7 +118,8 @@ impl Storage {
         Err(Error::Failed {
             what: format!("keep runners' files in {:?}", root.path()),
             why,
-            next: "If it is on a volume of its own, make sure that this is mounted where it was."
+            next: "If it is on a volume of its own, make sure that this is mounted where it was. \
+                   `fartlek storage status` shows more."
                 .to_owned(),
         })
     }

@@ -1,0 +1,124 @@
+//! `fartlek.storage.v1`.
+
+use fartlek_api::storage::v1 as api;
+use fartlek_api::storage::v1::storage_service_server::StorageService;
+use fartlek_core::storage::{StorageId, Volume};
+use fartlek_platform::Platform;
+use fartlek_store::Store;
+use tonic::{Request, Response, Status};
+
+use super::choosing::{Choice, Found};
+use super::{Marker, Storage};
+use crate::accounts::to_the_end;
+use crate::api::requested_by;
+
+/// What clients can ask of storage.
+pub struct Service {
+    pub storage: Storage,
+    pub store: Store,
+    pub platform: Platform,
+}
+
+#[tonic::async_trait]
+impl StorageService for Service {
+    async fn get_storage(
+        &self,
+        _request: Request<api::GetStorageRequest>,
+    ) -> Result<Response<api::GetStorageResponse>, Status> {
+        let found = self.storage.look(&self.platform).await;
+        Ok(Response::new(api::GetStorageResponse {
+            storage: Some(found_to_api(found)),
+        }))
+    }
+
+    async fn init_storage(
+        &self,
+        request: Request<api::InitStorageRequest>,
+    ) -> Result<Response<api::InitStorageResponse>, Status> {
+        let requested_by = requested_by(&request);
+        let api::InitStorageRequest { path, dry_run } = request.into_inner();
+        let what = format!("make {path:?} the storage root");
+        let (storage, store) = (self.storage.clone(), self.store.clone());
+        let platform = self.platform.clone();
+        let chosen = to_the_end(async move {
+            let requested_by = requested_by?;
+            let choice = storage.choose(&store, &platform, &path, dry_run).await?;
+            if !dry_run && choice.previous.is_some() {
+                tracing::info!(
+                    path = &*choice.root.path().to_string_lossy(),
+                    uid = requested_by.uid,
+                    user = requested_by.name,
+                    "Another storage root was chosen."
+                );
+            }
+            Ok(choice)
+        });
+        let choice = chosen.await.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(choice_to_api(choice)))
+    }
+}
+
+fn choice_to_api(choice: Choice) -> api::InitStorageResponse {
+    let Choice {
+        root,
+        id,
+        volume,
+        previous,
+    } = choice;
+    let marker = match (&id, &previous) {
+        // It would only get one.
+        (None, _) => api::MarkerState::Missing,
+        _ => api::MarkerState::Matches,
+    };
+    let path =
+        |root: &fartlek_core::storage::StorageRoot| root.path().to_string_lossy().into_owned();
+    api::InitStorageResponse {
+        // One that is in use already is nothing to be asked about.
+        warnings: match previous {
+            Some(_) => root.warn_of_space().into_iter().collect(),
+            None => vec![],
+        },
+        changed: previous.is_some(),
+        previous_path: previous.map_or_else(String::new, |was| path(&was.root)),
+        storage: Some(api::Storage {
+            path: path(&root),
+            id: id.as_ref().map_or("", StorageId::as_str).to_owned(),
+            recorded_volume_id: volume.id.clone(),
+            marker: marker.into(),
+            marker_why: String::new(),
+            volume: Some(volume_to_api(volume)),
+        }),
+    }
+}
+
+fn found_to_api(found: Found) -> api::Storage {
+    let Found {
+        record,
+        marker,
+        volume,
+    } = found;
+    let (marker, why) = match marker {
+        Marker::Id(id) if id == record.id => (api::MarkerState::Matches, String::new()),
+        Marker::Id(_) => (api::MarkerState::Another, String::new()),
+        Marker::Absent => (api::MarkerState::Missing, String::new()),
+        Marker::Wrong(why) => (api::MarkerState::Unreadable, why),
+    };
+    api::Storage {
+        path: record.root.path().to_string_lossy().into_owned(),
+        id: record.id.to_string(),
+        recorded_volume_id: record.volume.clone(),
+        marker: marker.into(),
+        marker_why: why,
+        volume: volume.map(volume_to_api),
+    }
+}
+
+fn volume_to_api(volume: Volume) -> api::Volume {
+    api::Volume {
+        id: volume.id,
+        mounted_at: volume.mounted_at.to_string_lossy().into_owned(),
+        filesystem: volume.filesystem,
+        is_network: volume.is_network,
+        ignores_ownership: volume.ignores_ownership,
+    }
+}

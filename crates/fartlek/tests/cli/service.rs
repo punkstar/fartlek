@@ -259,6 +259,32 @@ fn dmn_14_uninstalling_waits_until_every_runner_is_stopped() {
     assert_eq!(machine.running().len(), 2);
 }
 
+/// What it says it left is where the runners' files really are. Without a daemon nobody knows, and it
+/// does not guess.
+#[test]
+fn dmn_14_sto_1_uninstalling_names_the_storage_root_that_is_in_use() {
+    let machine = Machine::installed_with_account();
+    let chosen = machine.dir.path().join("Volumes/Data/fartlek");
+    fs::create_dir_all(&chosen).unwrap();
+    let chosen = chosen.to_str().unwrap();
+    machine.run(&["storage", "init", chosen, "--yes"]);
+    let default = machine.dir.path().join("state/data");
+    let default = default.to_str().unwrap();
+
+    let would = machine.does(&["uninstall", "--dry-run"]);
+    let line = format!("leave the storage root {chosen}\n");
+    assert!(would.stdout.contains(&line), "{would}");
+    assert!(!would.stdout.contains(default), "{would}");
+    let removed = json(&machine.does(&["uninstall", "--yes", "--json"]));
+    assert_eq!(removed["left"]["storage_root"], chosen);
+
+    let again = machine.does(&["uninstall"]);
+    let guess = format!("which is {default} unless another one was chosen");
+    assert!(again.stdout.contains(&guess), "{again}");
+    let again = json(&machine.does(&["uninstall", "--json"]));
+    assert_eq!(again["left"]["storage_root"], Value::Null);
+}
+
 /// The answer can take a while, and somebody else may use Fartlek meanwhile.
 #[test]
 fn dmn_14_a_runner_that_was_started_during_the_question_is_seen() {
