@@ -19,6 +19,7 @@ mod removing;
 mod repairing;
 mod runners;
 mod running;
+mod service;
 mod shim;
 mod simulation;
 mod version;

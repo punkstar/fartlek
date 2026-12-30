@@ -12,11 +12,12 @@ use tonic::{Code, Status};
 
 use crate::failure::{Exit, Failure};
 use crate::output::Output;
+use crate::running::for_a_shell;
 
 /// How long the daemon gets to answer its first call.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A daemon that answers, and answers this user.
 #[derive(Debug)]
@@ -42,32 +43,95 @@ pub async fn connect(output: &Output, chosen: Option<&Path>) -> Result<Client, F
         socket.path.display()
     ));
 
-    let client = match tokio::time::timeout(PATIENCE, greet(&socket.path)).await {
-        Ok(Ok(client)) => client,
-        Ok(Err(problem)) => {
+    let client = match ask(&socket.path).await {
+        Ok(client) => client,
+        Err(problem) => {
             let installed = match socket.chosen {
                 true => Installed::Unknown,
                 false => installed(&fartlek_platform::native()).await,
             };
-            let case = case_for(problem, socket.chosen, installed);
-            return Err(unreachable(&case, &socket.path, OperatingSystem::CURRENT));
-        }
-        Err(_) => {
-            let why = format!("it did not answer within {} seconds", PATIENCE.as_secs());
-            let case = Case::Other(why);
-            return Err(unreachable(&case, &socket.path, OperatingSystem::CURRENT));
+            return Err(why_not(
+                problem,
+                &socket.path,
+                socket.chosen,
+                installed,
+                OperatingSystem::CURRENT,
+                &Machine::This,
+            ));
         }
     };
 
     let version = &client.info.version;
     output.detail(&format!("The daemon answered. Its version is {version}."));
-    if version != CLIENT_VERSION {
-        output.warn(&format!(
-            "This is fartlek {CLIENT_VERSION}, but the daemon is {version}. \
-             Run `sudo fartlek daemon restart` to bring the daemon up to date."
-        ));
+    let machine = (!client.info.simulated).then_some(&Machine::This);
+    if let Some(warning) = other_version(&client.info, machine) {
+        output.warn(&warning);
     }
     Ok(client)
+}
+
+/// Which machine a daemon manages, as far as that changes what a person has to type.
+pub enum Machine {
+    This,
+    /// The pretend one in this directory.
+    Pretend(PathBuf),
+}
+
+impl Machine {
+    /// The command that does this to the machine's daemon, such as `restart`. For a pretend
+    /// machine it is never one that would change the real one.
+    pub fn command(&self, name: &str) -> String {
+        match self {
+            Self::This => format!("sudo fartlek daemon {name}"),
+            Self::Pretend(dir) => {
+                let dir = for_a_shell(&dir.to_string_lossy());
+                format!("fartlek daemon {name} --simulate --dir {dir}")
+            }
+        }
+    }
+}
+
+/// Says so if the daemon is not the same version as this program (DMN-61). Without a machine, it is
+/// a pretend one that nobody knows the directory of.
+pub fn other_version(info: &GetInfoResponse, machine: Option<&Machine>) -> Option<String> {
+    let version = &info.version;
+    if version == CLIENT_VERSION {
+        return None;
+    }
+    let next = match machine {
+        Some(machine) => format!(
+            "Run `{}` to bring the daemon up to date.",
+            machine.command("restart")
+        ),
+        None => "Stop the pretend daemon and start it again to bring it up to date.".to_owned(),
+    };
+    Some(format!(
+        "This is fartlek {CLIENT_VERSION}, but the daemon is {version}. {next}"
+    ))
+}
+
+/// Asks the daemon at this socket who it is, and gives up after a while.
+pub async fn ask(socket: &Path) -> Result<Client, Problem> {
+    let asked = tokio::time::timeout(PATIENCE, greet(socket)).await;
+    asked.unwrap_or(Err(Problem::Silent))
+}
+
+/// Whether something listens at this socket, even if it does not answer this user.
+pub async fn is_there(socket: &Path) -> bool {
+    !matches!(ask(socket).await, Err(Problem::Connecting(_)))
+}
+
+/// What to tell a person when [`ask`] failed. `chosen` is whether the person named the socket.
+pub fn why_not(
+    problem: Problem,
+    socket: &Path,
+    chosen: bool,
+    installed: Installed,
+    system: OperatingSystem,
+    machine: &Machine,
+) -> Failure {
+    let case = case_for(problem, chosen, installed);
+    unreachable(&case, socket, system, machine)
 }
 
 /// Why the daemon says a call failed, if it says so.
@@ -191,9 +255,11 @@ fn sentence_part(error: &impl ToString) -> String {
 }
 
 /// What went wrong before the daemon said who it is.
-enum Problem {
+pub enum Problem {
     Connecting(std::io::Error),
     Asking(tonic::Status),
+    /// It did not answer in time.
+    Silent,
 }
 
 async fn greet(socket: &Path) -> Result<Client, Problem> {
@@ -210,7 +276,7 @@ async fn greet(socket: &Path) -> Result<Client, Problem> {
 
 /// Whether the operating system has the daemon as a service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Installed {
+pub enum Installed {
     Yes,
     No,
     Unknown,
@@ -248,6 +314,10 @@ fn case_for(problem: Problem, chosen: bool, installed: Installed) -> Case {
             let code = status.code();
             return Case::Other(format!("it answered with an error: {code}"));
         }
+        Problem::Silent => {
+            let seconds = PATIENCE.as_secs();
+            return Case::Other(format!("it did not answer within {seconds} seconds"));
+        }
         Problem::Connecting(error) => error,
     };
     match (error.kind(), installed) {
@@ -263,22 +333,24 @@ fn case_for(problem: Problem, chosen: bool, installed: Installed) -> Case {
     }
 }
 
-fn unreachable(case: &Case, socket: &Path, system: OperatingSystem) -> Failure {
+fn unreachable(case: &Case, socket: &Path, system: OperatingSystem, machine: &Machine) -> Failure {
+    let (install, restart) = (machine.command("install"), machine.command("restart"));
     let socket = socket.display();
     let (why, next) = match case {
         Case::NotInstalled => (
             "it is not installed".to_owned(),
-            "Install it with `sudo fartlek daemon install`.".to_owned(),
+            format!("Install it with `{install}`."),
         ),
         Case::NotRunning => (
             format!("it is not running: nothing answers at {socket}"),
-            "Start it with `sudo fartlek daemon restart`.".to_owned(),
+            format!("Start it with `{restart}`."),
         ),
         Case::NotRunningMaybeNotInstalled => (
             format!("it is not running: there is no socket at {socket}"),
-            "Start it with `sudo fartlek daemon restart`, or, if it was never installed, \
-             install it with `sudo fartlek daemon install`."
-                .to_owned(),
+            format!(
+                "Start it with `{restart}`, or, if it was never installed, install it with \
+                 `{install}`."
+            ),
         ),
         Case::NothingAtChosenSocket => (
             format!("it is not running: nothing answers at {socket}"),
@@ -303,10 +375,7 @@ fn unreachable(case: &Case, socket: &Path, system: OperatingSystem) -> Failure {
         },
         Case::Other(why) => (
             why.clone(),
-            format!(
-                "Check that {socket} is the daemon's socket. If it is, run \
-                 `sudo fartlek daemon restart`."
-            ),
+            format!("Check that {socket} is the daemon's socket. If it is, run `{restart}`."),
         ),
     };
     Failure {
@@ -372,10 +441,39 @@ mod tests {
     }
 
     #[test]
+    fn cli_13_on_a_pretend_machine_no_command_is_named_that_changes_the_real_one() {
+        let machine = Machine::Pretend("/tmp/a machine".into());
+        for case in [
+            Case::NotInstalled,
+            Case::NotRunning,
+            Case::NotRunningMaybeNotInstalled,
+            Case::Other("it did not answer".to_owned()),
+        ] {
+            let system = OperatingSystem::MacOs;
+            let failure = unreachable(&case, Path::new("/a.sock"), system, &machine);
+            let next = failure.next;
+            assert!(!next.contains("sudo"), "{next}");
+            assert!(
+                next.contains(" --simulate --dir '/tmp/a machine'`"),
+                "{next}"
+            );
+        }
+        let other = GetInfoResponse {
+            version: "0.0.9".to_owned(),
+            simulated: true,
+            ..Default::default()
+        };
+        for machine in [Some(&machine), None] {
+            let warning = other_version(&other, machine).unwrap();
+            assert!(!warning.contains("sudo"), "{warning}");
+        }
+    }
+
+    #[test]
     fn cli_14_who_is_refused_is_told_what_fits_the_system() {
         let refused = |system| {
             let socket = Path::new("/path/to/daemon.sock");
-            unreachable(&Case::RefusesThisUser, socket, system)
+            unreachable(&Case::RefusesThisUser, socket, system, &Machine::This)
         };
         let mac = refused(OperatingSystem::MacOs);
         assert!(mac.why.contains("only administrators of this Mac"));
@@ -423,7 +521,12 @@ mod tests {
         let mut page = String::new();
         for system in [OperatingSystem::MacOs, OperatingSystem::Linux] {
             for case in &cases {
-                let failure = unreachable(case, Path::new("/path/to/daemon.sock"), system);
+                let failure = unreachable(
+                    case,
+                    Path::new("/path/to/daemon.sock"),
+                    system,
+                    &Machine::This,
+                );
                 assert_eq!(failure.exit, Exit::DaemonUnreachable);
                 let Failure { why, next, .. } = failure;
                 page += &format!("{system:?}, {case:?}\n  because {why}.\n  {next}\n\n");

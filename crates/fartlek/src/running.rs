@@ -78,10 +78,10 @@ fn how_to_reach(dir: &Path, socket: &Path) -> String {
     )
 }
 
-/// Quotes a path if a shell would not read it as one word.
-fn for_a_shell(path: &str) -> String {
+/// Quotes a path, or another word, if a shell would not read it as one word.
+pub fn for_a_shell(path: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
-    if path.chars().all(plain) {
+    if !path.is_empty() && path.chars().all(plain) {
         path.to_owned()
     } else {
         format!("'{}'", path.replace('\'', r"'\''"))
@@ -97,6 +97,7 @@ mod tests {
         for path in [
             "/tmp/fartlek-a1/daemon.sock",
             "/it's a dir/$HOME/`x`/a.sock",
+            "",
         ] {
             let echo = format!("printf %s {}", for_a_shell(path));
             let output = std::process::Command::new("sh")
