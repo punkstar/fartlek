@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, spawn};
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::{Pid, Signal, WaitOptions, kill_process, waitpid};
 use rustix::termios::{Termios, Winsize, tcgetattr, tcsetwinsize};
 
 use super::{Fartlek, KilledOnDrop, terminal};
@@ -106,6 +106,16 @@ impl Window {
 
     pub fn signal(&self, signal: Signal) {
         kill_process(Pid::from_child(&self.process.0), signal).expect("a signal sent");
+    }
+
+    /// Has the program find everything that this does to it at the same moment.
+    pub fn at_once(&self, act: impl FnOnce()) {
+        self.signal(Signal::STOP);
+        // It does not stop at once.
+        let process = Pid::from_child(&self.process.0);
+        waitpid(Some(process), WaitOptions::UNTRACED).expect("a program that has stopped");
+        act();
+        self.signal(Signal::CONT);
     }
 
     /// Waits for the program's end, and makes sure that it left the terminal as it found it.

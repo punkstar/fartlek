@@ -12,7 +12,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-crossterm = { workspace = true, features = ["bracketed-paste", "events"] }
+# `use-dev-tty` is about how it waits for the terminal: without it, a key that arrives together with a
+# change of the window's size is not seen until the next one. It reads standard input all the same.
+crossterm = { workspace = true, features = ["bracketed-paste", "events", "use-dev-tty"] }
 fartlek-api = { path = "../fartlek-api" }
 fartlek-core = { path = "../fartlek-core" }
 futures-util.workspace = true

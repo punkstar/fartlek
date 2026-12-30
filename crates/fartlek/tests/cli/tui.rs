@@ -100,6 +100,29 @@ fn tui_7_the_window_can_change_its_size() {
     window.finish();
 }
 
+/// The key opens the help and closes it again. Before F-073 about 7 in 200 did nothing until another key
+/// was pressed.
+#[test]
+fn tui_7_a_key_that_is_pressed_as_the_window_changes_its_size_is_acted_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.wait_for("? help");
+    for _ in 0..100 {
+        window.at_once(|| {
+            window.resize(100, 30);
+            window.type_in("?");
+        });
+        window.wait_for("show every key, or hide them again");
+        window.at_once(|| {
+            window.resize(80, 24);
+            window.type_in("?");
+        });
+        window.wait_without("show every key, or hide them again");
+    }
+    window.type_in("q");
+    window.finish();
+}
+
 #[test]
 fn tui_7_no_color_is_obeyed() {
     let dir = tempfile::tempdir().unwrap();
