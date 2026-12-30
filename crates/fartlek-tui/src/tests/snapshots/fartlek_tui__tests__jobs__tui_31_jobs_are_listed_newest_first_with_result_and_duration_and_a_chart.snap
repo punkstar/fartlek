@@ -27,7 +27,7 @@ expression: "both(|screen| { open(screen); screen.answer(Answer::Jobs(history(30
 │ ✓ succeeded              succeeded                          10h ago     4m 40s │
 │────────────────────────────────────────────────────────────────────────────────│
 │ 38 jobs · 1 failed                                                             │
-│ Tab next tab · j down · k up · ? help · q quit                                 │
+│ s start/stop · r restart · Tab next tab · j down · k up · ? help · q quit      │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -46,7 +46,7 @@ expression: "both(|screen| { open(screen); screen.answer(Answer::Jobs(history(30
 20  green ‹✓›  green ‹succeeded›
 21  green ‹✓›  green ‹succeeded›
 22  dim ‹─…›
-24  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -89,7 +89,7 @@ expression: "both(|screen| { open(screen); screen.answer(Answer::Jobs(history(30
 │ ✓ succeeded              succeeded                                                                  23h ago     2m 30s │
 │ ✓ succeeded              succeeded                                                                  1d ago      2m 20s │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ 38 jobs · 1 failed                                                      Tab next tab · j down · k up · ? help · q quit │
+│ 38 jobs · 1 failed                           s start/stop · r restart · Tab next tab · j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -122,4 +122,4 @@ expression: "both(|screen| { open(screen); screen.answer(Answer::Jobs(history(30
 37  green ‹✓›  green ‹succeeded›
 38  green ‹✓›  green ‹succeeded›
 39  dim ‹─…›
-40  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

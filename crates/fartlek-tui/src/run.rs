@@ -5,13 +5,13 @@ use std::pin::pin;
 use std::time::{Duration, Instant, SystemTime};
 
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::mpsc::{Receiver, Sender, channel};
+use tokio::sync::mpsc::{Receiver, Sender, UnboundedSender, channel, unbounded_channel};
 use tokio::sync::watch;
 
 use crate::outside::{Outside, follow};
 use crate::terminal::Terminal;
 use crate::wishes::Wishes;
-use crate::{App, Message};
+use crate::{App, Errand, Message};
 
 /// How many messages wait for the screen at most. What is more waits at the daemon.
 const QUEUE: usize = 256;
@@ -46,7 +46,8 @@ pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
     read_terminal(keyboard)?;
     let (tell, mut told) = channel(QUEUE);
     let (wish, wishes) = watch::channel(Wishes::default());
-    let mut following = pin!(follow(outside, tell, wishes));
+    let (send, errands) = unbounded_channel();
+    let mut following = pin!(follow(outside, tell, wishes, errands));
 
     while !app.is_leaving() {
         let moves_in = app.moves_in();
@@ -78,8 +79,38 @@ pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
             let before = std::mem::replace(wishes, app.wishes());
             *wishes != before
         });
+        send_errands(&mut app, &send);
+    }
+    // A key that was pressed just before the last one counts too.
+    send_errands(&mut app, &send);
+    drop(terminal);
+    // Whatever is on its way gets there. The operations that begin with it need nobody here (TUI-5).
+    let come_back = async {
+        while app.is_asking() {
+            tokio::select! {
+                Some(message) = told.recv() => app.update(message),
+                () = &mut following => return,
+            }
+        }
+    };
+    tokio::select! {
+        () = come_back => {}
+        () = tokio::time::sleep(PATIENCE) => {}
+        // Whoever cannot wait presses Ctrl-C once more.
+        _ = interrupt.recv() => {}
+        _ = terminate.recv() => {}
     }
     Ok(())
+}
+
+/// How long the program stays after its last frame for the daemon to answer.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+fn send_errands(app: &mut App, send: &UnboundedSender<Errand>) {
+    for errand in app.take_errands() {
+        // Whoever takes them is there for as long as this is.
+        let _ = send.send(errand);
+    }
 }
 
 fn draw(app: &mut App, terminal: &mut Terminal) -> io::Result<()> {

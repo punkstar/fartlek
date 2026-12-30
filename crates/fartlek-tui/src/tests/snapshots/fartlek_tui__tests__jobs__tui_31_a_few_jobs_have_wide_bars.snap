@@ -27,7 +27,7 @@ expression: screen.frame()
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │ 8 jobs · 1 failed                                                              │
-│ Tab next tab · j down · k up · ? help · q quit                                 │
+│ s start/stop · r restart · Tab next tab · j down · k up · ? help · q quit      │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -43,4 +43,4 @@ expression: screen.frame()
 17  dim ‹○›  dim ‹abandoned›
 18  dim ‹?›  dim ‹unknown›
 22  dim ‹─…›
-24  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

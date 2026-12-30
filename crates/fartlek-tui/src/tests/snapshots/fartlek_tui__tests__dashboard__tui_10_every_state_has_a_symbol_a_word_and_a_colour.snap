@@ -27,7 +27,7 @@ expression: both(|screen| screen.connect(runners.clone()))
 │  ○ stopped      stopped      acme/stopped     —                         6m     │
 │────────────────────────────────────────────────────────────────────────────────│
 │ 19 runners · 2 busy · 10 need you                                              │
-│ Enter open · l logs · a add · Space select · / filter · ? help · q quit        │
+│ Enter open · l logs · a add · s start/stop · r restart · ? help · q quit       │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -52,7 +52,7 @@ expression: both(|screen| screen.connect(runners.clone()))
 21  dim ‹○›  dim ‹stopped›  bold ‹stopped›  dim ‹—›
 22  dim ‹─…›
 23  yellow ‹10 need you›
-24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -95,7 +95,7 @@ expression: both(|screen| screen.connect(runners.clone()))
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ 19 runners · 2 busy · 10 need you    Enter open · l logs · a add · Space select · / filter · o order · ? help · q quit │
+│ 19 runners · 2 busy · 10 need you             Enter open · l logs · a add · s start/stop · r restart · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -120,4 +120,4 @@ expression: both(|screen| screen.connect(runners.clone()))
 21  dim ‹○›  dim ‹stopped›  bold ‹stopped›  dim ‹—›
 22  bold ‹unspecified›  dim ‹—›
 39  dim ‹─…›
-40  yellow ‹10 need you›  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  yellow ‹10 need you›  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

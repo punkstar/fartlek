@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::sync::Mutex;
 
 use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
@@ -7,7 +8,7 @@ use fartlek_api::daemon::v1::{
     WatchOperationRequest, WatchOperationResponse, WatchResponse,
 };
 use tokio::net::UnixListener;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::LocalSet;
 use tokio_stream::wrappers::UnixListenerStream;
 use tonic::{Code, Request, Response};
@@ -60,6 +61,8 @@ impl DaemonService for Script {
 struct Surroundings {
     channel: Channel,
     tried: Mutex<u32>,
+    /// An errand comes back when this says so.
+    come_back: Rc<Notify>,
 }
 
 #[tonic::async_trait(?Send)]
@@ -79,6 +82,11 @@ impl Outside for Surroundings {
 
     async fn sign_in(&self, _daemon: &Reached) -> SignIn {
         SignIn::As("octocat".to_owned())
+    }
+
+    async fn run_errand(&self, _daemon: &Reached, errand: &Errand) -> Result<u64, Trouble> {
+        self.come_back.notified().await;
+        Ok(errand.number + 100)
     }
 
     fn explain(&self, _what: &str, status: &Status) -> Trouble {
@@ -107,27 +115,79 @@ fn everything() -> Result<WatchResponse, Status> {
     })
 }
 
-#[tokio::test]
-async fn dmn_51_tui_25_it_starts_over_when_it_fell_behind_and_looks_for_a_daemon_that_went() {
+/// With a daemon that keeps to the script.
+async fn surroundings(script: VecDeque<Answers>) -> Surroundings {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("daemon.sock");
     let listener = UnixListener::bind(&socket).unwrap();
+    let service = DaemonServiceServer::new(Script(Mutex::new(script)));
+    let server = tonic::transport::Server::builder().add_service(service);
+    tokio::spawn(server.serve_with_incoming(UnixListenerStream::new(listener)));
+    Surroundings {
+        channel: fartlek_api::connect(&socket).await.unwrap(),
+        tried: Mutex::new(0),
+        come_back: Rc::default(),
+    }
+}
+
+/// Half of it may have happened, so that nobody but the errand can say how it ended.
+#[tokio::test]
+async fn tui_52_an_errand_comes_back_although_the_daemon_went_away() {
+    let script = VecDeque::from([vec![everything(), ended(Reason::DaemonStopping)]]);
+    let outside = surroundings(script).await;
+    let come_back = outside.come_back.clone();
+    let (tell, mut told) = mpsc::channel(1);
+    let (_wish, wishes) = watch::channel(Wishes::default());
+    let (send, errands) = mpsc::unbounded_channel();
+    let following = LocalSet::new();
+    following.spawn_local(async move { follow(&outside, tell, wishes, errands).await });
+    let mut is_sent = false;
+    loop {
+        match following.run_until(told.recv()).await.unwrap() {
+            Message::Reached { .. } if !is_sent => {
+                // More than are on their way at once.
+                for number in 1..=6 {
+                    let (runner, deed) = ("web".to_owned(), crate::Deed::Start);
+                    let errand = Errand {
+                        number,
+                        runner,
+                        deed,
+                    };
+                    send.send(errand).unwrap();
+                }
+                is_sent = true;
+            }
+            Message::Lost => break,
+            Message::CameBack { .. } => panic!("it is still out"),
+            _ => {}
+        }
+    }
+    let mut back = vec![];
+    while back.len() < 6 {
+        come_back.notify_one();
+        if let Message::CameBack { errand, answer } =
+            following.run_until(told.recv()).await.unwrap()
+        {
+            assert_eq!(answer, Ok(errand + 100));
+            back.push(errand);
+        }
+    }
+    back.sort_unstable();
+    assert_eq!(back, [1, 2, 3, 4, 5, 6]);
+}
+
+#[tokio::test]
+async fn dmn_51_tui_25_it_starts_over_when_it_fell_behind_and_looks_for_a_daemon_that_went() {
     let script = VecDeque::from([
         vec![everything(), ended(Reason::FellBehind)],
         vec![everything(), ended(Reason::DaemonStopping)],
     ]);
-    let service = DaemonServiceServer::new(Script(Mutex::new(script)));
-    let server = tonic::transport::Server::builder().add_service(service);
-    tokio::spawn(server.serve_with_incoming(UnixListenerStream::new(listener)));
-
-    let outside = Surroundings {
-        channel: fartlek_api::connect(&socket).await.unwrap(),
-        tried: Mutex::new(0),
-    };
+    let outside = surroundings(script).await;
     let (tell, mut told) = mpsc::channel(1);
     let following = LocalSet::new();
     let (_wish, wishes) = watch::channel(Wishes::default());
-    following.spawn_local(async move { follow(&outside, tell, wishes).await });
+    let (_send, errands) = mpsc::unbounded_channel();
+    following.spawn_local(async move { follow(&outside, tell, wishes, errands).await });
     let mut heard = vec![];
     let mut sign_ins = 0;
     while heard.len() < 8 {

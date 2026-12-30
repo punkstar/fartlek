@@ -3,12 +3,15 @@
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
-use fartlek_tui::{Options, Outside, Reached, SignIn, Trouble};
+use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRunnerRequest};
+use fartlek_tui::{Deed, Errand, Options, Outside, Reached, SignIn, Trouble};
 use tonic::Status;
 
+use crate::commands::running::{restart_one, start_one, stop_one};
 use crate::daemon::{self, Client, Machine};
 use crate::failure::{Exit, Failure};
 use crate::github;
+use crate::operation;
 use crate::output::{Output, Volume};
 use crate::terminal::When;
 
@@ -69,6 +72,41 @@ impl Outside for Program {
             Err(failure) if failure.exit == Exit::SignIn => SignIn::Missing(trouble(failure)),
             Err(failure) => SignIn::Unclear(trouble(failure)),
         }
+    }
+
+    async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<u64, Trouble> {
+        let channel = daemon.channel.clone();
+        let name = errand.runner.clone();
+        let what = |verb| format!("{verb} the runner `{name}`");
+        let started = match errand.deed {
+            Deed::Start => {
+                let what = what("start");
+                let request = StartRunnerRequest {
+                    name,
+                    ..Default::default()
+                };
+                operation::started(what, start_one(channel, request)).await
+            }
+            Deed::Stop { now } => {
+                let what = what("stop");
+                let request = StopRunnerRequest {
+                    name,
+                    now,
+                    ..Default::default()
+                };
+                operation::started(what, stop_one(channel, request)).await
+            }
+            Deed::Restart { now } => {
+                let what = what("restart");
+                let request = RestartRunnerRequest {
+                    name,
+                    now,
+                    ..Default::default()
+                };
+                operation::started(what, restart_one(channel, request)).await
+            }
+        };
+        started.map_err(trouble)
     }
 
     fn explain(&self, what: &str, status: &Status) -> Trouble {

@@ -6,6 +6,7 @@ use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use rustix::process::Signal;
 
 use crate::harness::{SimulatedDaemon, Window, fartlek};
+use crate::running::wait_until;
 
 #[test]
 fn tui_1_without_arguments_it_opens_and_shows_the_machine() {
@@ -232,6 +233,86 @@ async fn tui_33_a_runner_that_prints_100000_lines_is_kept_up_with() {
     window.wait_for("older ones: `fartlek logs web`");
     window.type_in("q");
     window.finish();
+}
+
+fn with_web() -> SimulatedDaemon {
+    let daemon = SimulatedDaemon::start_with_account();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    daemon
+}
+
+#[tokio::test]
+async fn tui_50_a_runner_is_stopped_started_and_restarted() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("s");
+    window.wait_for("● Stopped web.");
+    window.wait_for("○ stopped");
+    window.type_in("s");
+    window.wait_for("● Started web.");
+    window.wait_for("● idle");
+    window.type_in("r");
+    window.wait_for("● Restarted web.");
+    window.wait_for("● idle");
+
+    let job = Order::StartJob("build / test".to_owned());
+    daemon.tell("web", job).await;
+    window.wait_for("◆ busy");
+    window.type_in("s");
+    window.wait_for("web runs the job build / test.");
+    window.type_in("N");
+    window.wait_for("○ stopped");
+    window.type_in("q");
+    window.finish();
+}
+
+/// The daemon goes on with it, and so does the screen.
+#[tokio::test]
+async fn tui_50_tui_52_a_stop_that_waits_for_a_job_outlives_the_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
+    daemon.adopt_ci();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    let job = Order::StartJob("build / test".to_owned());
+    daemon.tell("web", job).await;
+    window.wait_for("◆ busy");
+    window.type_in("s");
+    window.wait_for("After this job");
+    window.type_in("a");
+    window.wait_for("Stopping web: Wait for its job to end");
+    drop(daemon);
+    window.wait_for("Stopping web goes on when the daemon is back.");
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    window.wait_for("Stopping web: Wait for its job to end");
+    daemon
+        .tell("web", Order::FinishJob("Succeeded".to_owned()))
+        .await;
+    window.wait_for("● Stopped web.");
+    window.wait_for("○ stopped");
+    window.type_in("q");
+    window.finish();
+}
+
+/// Whoever leaves at once has still pressed the key before.
+#[tokio::test]
+async fn tui_5_tui_50_what_was_asked_for_is_done_although_the_person_leaves() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("sq");
+    assert!(window.finish().status.success());
+    wait_until("a runner that is stopped", async || {
+        daemon
+            .run(&["status", "web"])
+            .stdout
+            .contains("stopped for")
+    })
+    .await;
 }
 
 /// The text with one space between two words, however it was laid out.

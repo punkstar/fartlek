@@ -27,7 +27,7 @@ expression: "both(|screen| open(screen, vec![failed()]))"
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ Tab next tab · j down · k up · ? help · q quit                                 │
+│ s start/stop · r restart · Tab next tab · j down · k up · ? help · q quit      │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -42,7 +42,7 @@ expression: "both(|screen| open(screen, vec![failed()]))"
 13  dim ‹Registered  ›
 14  dim ‹Mark        ›
 22  dim ‹─…›
-24  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -85,7 +85,7 @@ expression: "both(|screen| open(screen, vec![failed()]))"
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│                                                                         Tab next tab · j down · k up · ? help · q quit │
+│                                              s start/stop · r restart · Tab next tab · j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -100,4 +100,4 @@ expression: "both(|screen| open(screen, vec![failed()]))"
 13  dim ‹Registered  ›
 14  dim ‹Mark        ›
 39  dim ‹─…›
-40  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

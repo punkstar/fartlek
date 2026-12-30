@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use fartlek_api::accounts::v1::Account;
 use fartlek_api::daemon::v1::watch_response::Event;
-use fartlek_api::daemon::v1::{GetInfoResponse, WatchResponse};
+use fartlek_api::daemon::v1::{GetInfoResponse, Operation, WatchResponse};
 use fartlek_api::runners::v1::Runner;
 use fartlek_api::storage::v1::Storage;
 
@@ -49,6 +49,8 @@ pub struct Known {
     pub storage: Option<Storage>,
     pub runners: BTreeMap<String, Runner>,
     pub accounts: BTreeMap<String, Account>,
+    /// By their numbers, also the ones that ended in the last days.
+    pub operations: BTreeMap<u64, Operation>,
 }
 
 pub struct Machine {
@@ -147,7 +149,13 @@ impl Known {
                 self.accounts.remove(&name);
             }
             Event::Storage(storage) => self.storage = Some(storage),
-            Event::Operation(_) | Event::DeletedOperationId(_) | Event::SnapshotComplete(_) => {}
+            Event::Operation(operation) => {
+                self.operations.insert(operation.id, operation);
+            }
+            Event::DeletedOperationId(id) => {
+                self.operations.remove(&id);
+            }
+            Event::SnapshotComplete(_) => {}
         }
     }
 }

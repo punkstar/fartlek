@@ -1,0 +1,91 @@
+---
+source: crates/fartlek-tui/src/tests/acts.rs
+expression: "both(|screen|\n{\n    screen.connect(vec![with_job(\"web\", RunnerState::Draining)]);\n    screen.press(\"s n\"); screen.begin(1, 7);\n    screen.hear(at_step(7, \"Stop its service\"));\n})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│    STATE        NAME ↓  TARGET    ACCOUNT    JOB                        FOR    │
+│  ⠋ draining     web     acme/web  ci         build / test               1h     │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ ⠋ Stopping web: Stop its service                                               │
+│────────────────────────────────────────────────────────────────────────────────│
+│ 1 runner · 1 busy                                                              │
+│ Enter open · l logs · a add · s start/stop · r restart · ? help · q quit       │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
+ 4  reversed ‹  ›  blue+reversed ‹⠋›  reversed ‹ ›  blue+reversed ‹draining›  reversed ‹     ›  bold+reversed ‹web›  reversed ‹     acme/web  ci         build / test               1h     ›
+20  dim ‹─…›
+21  blue ‹⠋›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│    STATE        NAME ↓  TARGET    ACCOUNT    JOB                                                                FOR    │
+│  ⠋ draining     web     acme/web  ci         build / test                                                       1h     │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ ⠋ Stopping web: Stop its service                                                                                       │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ 1 runner · 1 busy   Enter open · l logs · a add · s start/stop · r restart · Space select · / filter · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
+ 4  reversed ‹  ›  blue+reversed ‹⠋›  reversed ‹ ›  blue+reversed ‹draining›  reversed ‹     ›  bold+reversed ‹web›  reversed ‹     acme/web  ci         build / test                                                       1h     ›
+37  dim ‹─…›
+38  blue ‹⠋›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

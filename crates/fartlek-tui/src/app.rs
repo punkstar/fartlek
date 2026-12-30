@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use crossterm::event::{Event, MouseButton, MouseEventKind};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use fartlek_api::daemon::v1::{GetInfoResponse, WatchResponse};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect, Size};
@@ -16,12 +16,16 @@ use crate::header;
 use crate::help::Help;
 use crate::keys::{EVERYWHERE, Everywhere, Key, action};
 use crate::machine::{Machine, SignIn, Trouble};
+use crate::orders::{Errand, Orders};
 use crate::theme;
 use crate::view::{Context, Next, View};
 use crate::wishes::{Answer, Wish, Wishes};
 
 /// The smallest window that everything fits in (TUI-7).
 const SMALLEST: Size = Size::new(60, 15);
+
+/// How many lines of a view stay, whatever there is to say about orders.
+const LEAST_BODY: u16 = 3;
 
 /// How many lines a turn of the mouse wheel is.
 const WHEEL: isize = 3;
@@ -48,6 +52,11 @@ pub enum Message {
     Answered {
         wish: Wish,
         answer: Answer,
+    },
+    /// An [`Errand`] came back, with the number of an operation that began, or with why none did.
+    CameBack {
+        errand: u64,
+        answer: Result<u64, Trouble>,
     },
     /// The daemon had more to say than was listened to. It starts over (DMN-51).
     FellBehind,
@@ -84,6 +93,7 @@ pub struct App {
     size: Size,
     now: SystemTime,
     machine: Machine,
+    orders: Orders,
     /// The one that is shown is last. There is always one.
     views: Vec<Box<dyn View>>,
     leaving: bool,
@@ -93,6 +103,8 @@ pub struct App {
 struct Layout {
     header: Rect,
     body: Rect,
+    /// What became of orders. Empty if there is nothing to say.
+    orders: Rect,
     footer: Rect,
 }
 
@@ -105,6 +117,7 @@ impl App {
             size,
             now,
             machine: Machine::new(),
+            orders: Orders::default(),
             views: vec![Box::new(Dashboard::default())],
             leaving: false,
         }
@@ -129,7 +142,9 @@ impl App {
         // Only work in progress moves (TUI-12).
         let spinner = header::is_working(&self.machine).then_some(theme::SPINNER_TURN);
         let view = self.view().moves_in(self.context());
-        spinner.into_iter().chain(view).min()
+        let orders = &self.orders;
+        let orders = orders.moves_in(self.view().about(), &self.machine, self.now);
+        spinner.into_iter().chain(view).chain(orders).min()
     }
 
     pub fn update(&mut self, message: Message) {
@@ -144,9 +159,16 @@ impl App {
             Message::SignIn(sign_in) => self.machine.sign_in = Some(sign_in),
             Message::Heard(said) => self.machine.heard(*said),
             Message::Answered { wish, answer } => self.answer(&wish, answer),
+            Message::CameBack { errand, answer } => self.orders.came_back(errand, answer),
             Message::FellBehind => self.machine.fell_behind(),
-            Message::Lost => self.machine.lost(),
-            Message::Unreachable(trouble) => self.machine.unreachable(trouble),
+            Message::Lost => {
+                self.machine.lost();
+                self.orders.daemon_left();
+            }
+            Message::Unreachable(trouble) => {
+                self.machine.unreachable(trouble);
+                self.orders.daemon_left();
+            }
         }
         self.refresh();
     }
@@ -161,10 +183,21 @@ impl App {
             return;
         }
         let takes_text = self.view().takes_text();
+        // The last thing that came is the first to go.
+        let about = self.views[self.views.len() - 1].about();
+        if key == Key::of(KeyCode::Esc) && !takes_text && self.orders.dismiss(about) {
+            return;
+        }
         match self.with_view(|view, cx| view.press(key, cx)) {
             Next::Stay => {}
             Next::Open(view) => self.views.push(view),
             Next::Back => self.back(),
+            Next::Do(order) => {
+                if self.view().is_question() {
+                    self.back();
+                }
+                self.orders.place(order, self.now);
+            }
             Next::NotMine if takes_text => {}
             Next::NotMine => match action(EVERYWHERE, key) {
                 Some(Everywhere::Help) => {
@@ -195,12 +228,24 @@ impl App {
 
     /// Also the views below the one that is shown, so that they miss nothing.
     fn refresh(&mut self) {
+        self.orders.refresh(&self.machine, self.now);
         if self.is_too_small() {
             return;
         }
         for index in 0..self.views.len() {
             self.with_view_at(index, |view, cx| view.refresh(cx));
         }
+    }
+
+    /// What is to be asked of the daemon for the orders since the last time. Whoever takes an errand has
+    /// to come back with an answer ([`Message::CameBack`]).
+    pub fn take_errands(&mut self) -> Vec<Errand> {
+        self.orders.take_errands()
+    }
+
+    /// Whether an errand is not back yet.
+    pub fn is_asking(&self) -> bool {
+        self.orders.is_asking()
     }
 
     /// What the daemon is to be asked now. Help on top of a view changes nothing about it.
@@ -262,7 +307,28 @@ impl App {
 
     fn layout(&self) -> Layout {
         let header = header::height(&self.machine);
-        Layout::new(Rect::from((Position::ORIGIN, self.size)), header)
+        let mut layout = Layout::new(Rect::from((Position::ORIGIN, self.size)), header);
+        let orders = match self.order_lines(layout.body).len() {
+            0 => 0,
+            // With a line above.
+            lines => lines as u16 + 1,
+        };
+        layout.body.height -= orders;
+        layout.orders = Rect {
+            y: layout.body.bottom(),
+            height: orders,
+            ..layout.body
+        };
+        layout
+    }
+
+    /// What became of the orders that the view is about, for the end of a body like this.
+    fn order_lines(&self, body: Rect) -> Vec<Line<'static>> {
+        let width = usize::from(body.width.saturating_sub(2));
+        let room = body.height.saturating_sub(LEAST_BODY + 1).into();
+        let about = self.view().about();
+        self.orders
+            .lines(about, &self.machine, self.now, width, room)
     }
 
     pub fn draw(&self, frame: &mut Buffer) {
@@ -271,11 +337,21 @@ impl App {
         } else {
             let layout = self.layout();
             header::draw(&self.host, &self.machine, self.now, layout.header, frame);
-            for y in [layout.header.bottom(), layout.footer.y - 1] {
+            let orders = layout.orders;
+            let above_orders = (orders.height > 0).then_some(orders.y);
+            let edges = [layout.header.bottom(), layout.footer.y - 1];
+            for y in edges.into_iter().chain(above_orders) {
                 let line = "─".repeat(self.size.width.into());
                 frame.set_string(0, y, line, theme::QUIET);
             }
             self.view().draw(self.context(), frame);
+            let body = Rect {
+                height: layout.body.height + orders.height,
+                ..layout.body
+            };
+            for (y, line) in (orders.y + 1..).zip(self.order_lines(body)) {
+                frame.set_line(orders.x + 1, y, &line, orders.width - 1);
+            }
             self.footer().draw(layout.footer, frame);
         }
         if !self.color {
@@ -312,6 +388,7 @@ impl Layout {
         Self {
             header,
             body,
+            orders: Rect::default(),
             footer,
         }
     }

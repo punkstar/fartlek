@@ -27,7 +27,7 @@ expression: screen.frame()
 │ line 78                                                                        │
 │────────────────────────────────────────────────────────────────────────────────│
 │ paused · /error                                                                │
-│ / search · n next · f follow · w wrap · Tab next tab · ? help · q quit         │
+│ / search · n next · f follow · w wrap · s start/stop · ? help · q quit         │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -35,4 +35,4 @@ expression: screen.frame()
 13  bold ‹▸›  reversed ‹Error›
 22  dim ‹─…›
 23  bold ‹/error›
-24  bold ‹/›  dim ‹ · ›  bold ‹n›  dim ‹ · ›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹/›  dim ‹ · ›  bold ‹n›  dim ‹ · ›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

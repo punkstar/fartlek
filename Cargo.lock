@@ -727,6 +727,7 @@ dependencies = [
  "crossterm",
  "fartlek-api",
  "fartlek-core",
+ "futures-util",
  "insta",
  "ratatui",
  "rustix",
