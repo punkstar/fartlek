@@ -104,10 +104,12 @@ async fn sto_2_everything_directly_inside_is_root_s_and_what_is_an_account_s_is_
     ] {
         let path = data.join(dir);
         assert_eq!(mode(&path), expected, "{dir}");
-        // Really giving something away takes root, so the machine only writes down that it did.
+        // Really giving something away takes root. Otherwise the machine only writes down that it did.
         let uid = fs::symlink_metadata(&path).unwrap().uid();
-        assert_eq!(uid, ProcessIds::current().uid, "{dir}");
         let given = machine.fake.owner(&path);
+        let me = ProcessIds::current();
+        let owner = given.filter(|_| me.is_root()).unwrap_or(me.uid);
+        assert_eq!(uid, owner, "{dir}");
         assert_eq!(given.is_some(), expected == 0o700, "{dir}");
     }
     // One that was loosened is put right before it is used.

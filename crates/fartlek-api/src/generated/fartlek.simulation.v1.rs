@@ -95,7 +95,7 @@ pub struct TellPretendRunnerRequest {
     pub name: ::prost::alloc::string::String,
     #[prost(
         oneof = "tell_pretend_runner_request::Order",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10"
     )]
     pub order: ::core::option::Option<tell_pretend_runner_request::Order>,
 }
@@ -129,6 +129,10 @@ pub mod tell_pretend_runner_request {
         /// not tell the fake GitHub anything.
         #[prost(message, tag = "9")]
         LoseRegistration(super::LoseRegistration),
+        /// Write a file with this name into its home, as a job that caches something does. It is 1 to 64
+        /// lower-case letters, digits, "-", "_" and ".", starting with a letter or a digit.
+        #[prost(string, tag = "10")]
+        Cache(::prost::alloc::string::String),
     }
 }
 #[allow(clippy::all)]

@@ -1,7 +1,10 @@
-//! What weakens the separation that accounts are for (ACC-43 to ACC-46).
+//! What is wrong with accounts: what weakens the separation that they are for (ACC-43 to ACC-46), and a
+//! home that fills another disk than the one that was chosen for runners (ACC-28).
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
+use super::storage::Answer;
 use super::{About, Finding, Home, Mode, Report, Unchecked};
 use crate::account::{Account, AccountName, Rights, UserName, excess_rights};
 use crate::name::{quoted, some_of};
@@ -18,6 +21,16 @@ pub struct Facts<'a> {
     /// The homes of the machine's administrators, root's included. `None` if the system did not say
     /// who they are.
     pub administrators_homes: Option<Vec<Home>>,
+    /// The homes of the accounts whose users somebody else made.
+    pub homes: Vec<AccountHome<'a>>,
+}
+
+/// The home of an account's user.
+#[derive(Clone, Debug)]
+pub struct AccountHome<'a> {
+    pub account: &'a Account,
+    pub path: PathBuf,
+    pub is_on_storage_volume: Answer<bool>,
 }
 
 /// What the operating system says now about an account's user.
@@ -36,6 +49,13 @@ pub enum UserFound {
 /// Judges all of it. The findings are in the order of the rules.
 pub fn judge(facts: &Facts<'_>) -> Report {
     let mut report = Report::default();
+    for home in &facts.homes {
+        let runners = facts.runners_of(home.account);
+        // Without runners, nothing fills it.
+        if !runners.is_empty() {
+            home_elsewhere(home, &runners, &mut report);
+        }
+    }
     for (account, found) in &facts.accounts {
         match found {
             UserFound::Present { rights, .. } => {
@@ -158,6 +178,57 @@ fn account_and_runners(account: &AccountName, runners: &[&Runner]) -> Vec<About>
         .into_iter()
         .chain(runners)
         .collect()
+}
+
+/// ACC-28: a home that is not on the storage volume.
+fn home_elsewhere(home: &AccountHome<'_>, runners: &[&Runner], report: &mut Report) {
+    let Account { name, user, .. } = home.account;
+    let about = account_and_runners(name, runners);
+    let names: Vec<_> = runners
+        .iter()
+        .map(|runner| runner.name().as_str())
+        .collect();
+    match &home.is_on_storage_volume {
+        Ok(true) => {}
+        Ok(false) => report.findings.push(Finding {
+            rule: "ACC-28",
+            about,
+            what: is_elsewhere(user.as_str(), &home.path),
+            why: format!(
+                "Jobs of {} run as `{user}`, so what they cache in that home fills another disk than \
+                 the one that was chosen for runners.",
+                some_of(&names)
+            ),
+            next: format!(
+                "If they need not run as `{user}`, remove these runners with `fartlek rm {}`, and add \
+                 them again with an account that `fartlek account create <name>` makes. Its home is in \
+                 the storage root. Otherwise, see to it that the other disk has room.",
+                names.join(" ")
+            ),
+            command: None,
+        }),
+        Err(why) => report.unchecked.push(Unchecked {
+            rules: vec!["ACC-28"],
+            about,
+            why: format!(
+                "Nobody knows whether the home of `{user}` is on the volume with the storage root. {why}"
+            ),
+        }),
+    }
+}
+
+fn is_elsewhere(user: &str, home: &Path) -> String {
+    format!("The home of `{user}`, {home:?}, is not on the volume with the storage root.")
+}
+
+/// The warning that goes with a user that becomes an account, if its home is not on the storage volume
+/// (ACC-28).
+pub fn warn_of_home(user: &str, home: &Path) -> String {
+    format!(
+        "{} What jobs cache there will fill that other disk. `fartlek account create <name>` makes an \
+         account whose home is in the storage root.",
+        is_elsewhere(user, home)
+    )
 }
 
 /// ACC-43: a runner's account that may do too much.

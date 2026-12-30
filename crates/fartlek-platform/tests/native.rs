@@ -142,3 +142,75 @@ fn gh_3_macos_does_not_save_a_token_yet() {
     assert_not_implemented(keychain.save(&token));
     assert_not_implemented(keychain.delete());
 }
+
+/// A managed account's home on a volume of its own (ACC-23, STO-3), and telling that volume from the
+/// Mac's own disk (ACC-28). The volume is a disk image. This makes a user, so it has to be root, and the
+/// machine has to be one that is thrown away.
+///
+/// Whoever writes the last of `ManagedUsers`, `Directories`, `Exec` and `Volumes` for macOS takes
+/// `ignore` away. Until then, `cargo test -p fartlek-platform -- --ignored macos_track` finds it, and it
+/// fails. It has never run.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "macOS track: users and volumes are not implemented on macOS yet"]
+async fn macos_track_acc_23_acc_28_sto_3_a_home_on_another_volume_is_the_account_s_alone() {
+    use std::fs;
+    use std::os::unix::fs::MetadataExt;
+
+    let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
+    assert!(allowed, "this changes the machine it runs on");
+    let hdiutil = |args: &[&str]| {
+        let status = std::process::Command::new("/usr/bin/hdiutil")
+            .args(args)
+            .status();
+        assert!(status.unwrap().success(), "{args:?}");
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("disk.dmg");
+    let image = image.to_str().unwrap();
+    let mounted_at = "/Volumes/fartlek-test";
+    let create = ["create", "-size", "64m", "-fs", "APFS"];
+    hdiutil(&[&create[..], &["-volname", "fartlek-test", image]].concat());
+    hdiutil(&["attach", image, "-owners", "on", "-mountpoint", mounted_at]);
+
+    let platform = native();
+    let home = Path::new(mounted_at).join("homes/test");
+    fs::create_dir(home.parent().unwrap()).unwrap();
+    let wanted = ManagedUser {
+        name: "_fartlek-test".to_owned(),
+        mark: Mark::new(1),
+        home: home.clone(),
+        uid: None,
+    };
+    let user = platform.managed_users.ensure(&wanted).await.unwrap();
+    assert_eq!(user.home, home);
+    platform.directories.give(&home, &user).await.unwrap();
+    let run = async |user: &str, program: &str, args: &[&str], working_dir: &Path| {
+        let command = Command {
+            user: RunAs::User(user.to_owned()),
+            program: program.into(),
+            args: args.iter().map(Into::into).collect(),
+            env: Environment::new(),
+            working_dir: working_dir.to_owned(),
+        };
+        platform.exec.run(command).await.unwrap().success()
+    };
+    let cache = home.join("cache");
+    let path = cache.to_str().unwrap();
+    assert!(run(&user.name, "/usr/bin/touch", &[path], &home).await);
+    assert_eq!(fs::metadata(&cache).unwrap().uid(), user.uid);
+    assert_eq!(fs::metadata(&home).unwrap().mode() & 0o7777, 0o700);
+    // Nobody else can read it, not even a file that everyone may read.
+    assert!(!run("nobody", "/bin/cat", &[path], Path::new("/")).await);
+
+    let volume = async |path: &Path| platform.volumes.holding(path).await.unwrap().unwrap().id;
+    assert_eq!(volume(&home).await, volume(Path::new(mounted_at)).await);
+    // People's homes and the default storage root are on one volume, and it is not this one.
+    let own = volume(Path::new("/Users")).await;
+    assert_eq!(volume(Path::new("/Library/Application Support")).await, own);
+    assert_ne!(volume(&home).await, own);
+
+    let deleted = platform.managed_users.delete(&wanted.name, &wanted.mark);
+    assert!(deleted.await.unwrap());
+    hdiutil(&["detach", mounted_at]);
+}

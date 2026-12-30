@@ -8,6 +8,7 @@ use fartlek_api::accounts::v1::{
     AdoptAccountRequest, CheckAccountDeletionRequest, CreateAccountRequest, DeleteAccountRequest,
     RemoveAccountRequest,
 };
+use fartlek_core::finding::accounts::warn_of_home;
 use fartlek_core::short_size;
 use serde::Serialize;
 
@@ -204,6 +205,13 @@ async fn adopt(output: &Output, client: &Client, args: &AdoptArgs) -> Result<(),
     let mut service = accounts::service(client);
     let adopted = answer(&what, service.adopt_account(request)).await?;
     let account = Entry::new(adopted.account.unwrap_or_default());
+    match adopted.home_is_on_storage_volume {
+        Some(true) => {}
+        Some(false) => output.warn(&warn_of_home(&account.user, Path::new(&adopted.home))),
+        None => {
+            output.detail("Nobody knows whether its home is on the volume with the storage root.")
+        }
+    }
     if account.administrator == Some(true) {
         output.warn(&format!(
             "`{}` is an administrator, so jobs that run as this account can change anything on \

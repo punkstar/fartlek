@@ -21,6 +21,9 @@ pub const RULES: [&str; 7] = [
     "STO-30", "STO-31", "STO-32", "STO-33", "STO-34", "STO-35", "ACC-43",
 ];
 
+/// Why nobody can find out anything about a storage root that is not there.
+pub const NOT_THERE: &str = "The storage root is not there now.";
+
 /// What somebody found out, or why nobody knows, in one whole sentence.
 pub type Answer<T> = Result<T, String>;
 
@@ -104,16 +107,7 @@ pub fn judge(facts: &Facts<'_>) -> Vec<Check> {
 pub fn report(checks: Vec<Check>) -> Report {
     let mut all = Report::default();
     for check in checks {
-        all.findings.extend(check.report.findings);
-        for unchecked in check.report.unchecked {
-            let mut known = all.unchecked.iter_mut();
-            let same =
-                known.find(|known| known.about == unchecked.about && known.why == unchecked.why);
-            match same {
-                Some(same) => same.rules.extend(unchecked.rules),
-                None => all.unchecked.push(unchecked),
-            }
-        }
+        all.add(check.report);
     }
     all
 }
@@ -132,7 +126,7 @@ impl<'a> Facts<'a> {
     /// All there is to know about one that is not there.
     pub fn unavailable(root: &'a StorageRoot, machine: MachineKind, why: Unavailable) -> Self {
         fn nothing<T>() -> Answer<T> {
-            Err("The storage root is not there now.".to_owned())
+            Err(NOT_THERE.to_owned())
         }
         Self {
             root,

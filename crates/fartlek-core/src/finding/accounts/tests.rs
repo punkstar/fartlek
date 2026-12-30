@@ -53,6 +53,7 @@ fn report(accounts: &[(&Account, UserFound)], runners: &[Runner]) -> Report {
         accounts: accounts.to_vec(),
         runners: runners.iter().collect(),
         administrators_homes: Some(vec![]),
+        homes: vec![],
     })
 }
 
@@ -296,4 +297,37 @@ fn acc_43_acc_45_acc_46_what_could_not_be_looked_at_is_said() {
     // A user who is gone is known to be gone, and the runner says so itself (ACC-13).
     let gone = self::report(&[(&ci, UserFound::Missing)], &web[..1]);
     assert_eq!(gone, Report::default());
+}
+
+#[test]
+fn acc_28_a_home_on_another_volume_is_found_once_a_runner_fills_it() {
+    let ci = adopted("ci");
+    let judged = |is_on_storage_volume, runners: &[Runner]| {
+        judge(&Facts {
+            accounts: vec![(&ci, user(501))],
+            runners: runners.iter().collect(),
+            administrators_homes: Some(vec![]),
+            homes: vec![AccountHome {
+                account: &ci,
+                path: "/Users/ci".into(),
+                is_on_storage_volume,
+            }],
+        })
+    };
+    let runners = [idle("web", "acme/web", "ci"), idle("api", "acme/web", "ci")];
+    let found = only(judged(Ok(false), &runners).findings, "ACC-28");
+    assert_eq!(about(&found), ["account ci", "runner web", "runner api"]);
+    assert!(found.what.contains("\"/Users/ci\""), "{found:?}");
+    for command in ["`fartlek rm web api`", "`fartlek account create <name>`"] {
+        assert!(found.next.contains(command), "{found:?}");
+    }
+    assert_eq!(judged(Ok(true), &runners), Report::default());
+    let doubt = judged(Err("It did not say.".to_owned()), &runners);
+    assert_eq!(doubt.findings, []);
+    assert_eq!(doubt.unchecked[0].rules, ["ACC-28"]);
+    assert!(doubt.unchecked[0].why.ends_with(" It did not say."));
+    // Nothing fills the home of an account that no runner uses.
+    for answer in [Ok(false), Err("It did not say.".to_owned())] {
+        assert_eq!(judged(answer, &[]), Report::default());
+    }
 }

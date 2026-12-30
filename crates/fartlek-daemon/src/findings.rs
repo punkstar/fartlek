@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use fartlek_api::daemon::v1 as api;
 use fartlek_api::daemon::v1::about::Kind;
-use fartlek_core::finding::accounts::{Facts, UserFound, judge};
+use fartlek_core::account::AccountName;
+use fartlek_core::finding::accounts::{AccountHome, Facts, UserFound, judge};
 use fartlek_core::finding::{About, Finding, Home, Mode, Report, Unchecked, storage};
 use fartlek_platform::Accounts;
 
@@ -69,18 +70,28 @@ impl Findings {
         }
     }
 
-    /// ACC-43 to ACC-46. The system is asked anew, and not what it said at the last look.
+    /// ACC-28, and ACC-43 to ACC-46. The system is asked anew, and not what it said at the last look.
     async fn accounts(&self) -> Report {
         let administrators_homes = self.administrators_homes().await;
         let known = self.hub.accounts();
-        let mut accounts = vec![];
+        let storage = &self.storage.storage;
+        let storage_is_there = storage.check().await.is_ok();
+        let (mut accounts, mut homes) = (vec![], vec![]);
         for known in &known {
             let account = &known.account;
             let found = match self.users.user(account.user.as_str()).await {
-                Ok(Some(user)) => UserFound::Present {
-                    uid: user.uid,
-                    rights: rights(&user),
-                },
+                Ok(Some(user)) => {
+                    let (uid, rights) = (user.uid, rights(&user));
+                    // The home of a managed one is in the storage root.
+                    if account.managed().is_none() && storage_is_there {
+                        homes.push(AccountHome {
+                            account,
+                            is_on_storage_volume: storage.shares_volume_with(&user.home).await,
+                            path: user.home,
+                        });
+                    }
+                    UserFound::Present { uid, rights }
+                }
                 Ok(None) => UserFound::Missing,
                 Err(error) => {
                     tracing::error!(account = %account.name, "{error}");
@@ -91,11 +102,30 @@ impl Findings {
         }
         // Last, so that one that was repaired meanwhile is not taken for one that needs it.
         let runners = self.hub.runners();
-        judge(&Facts {
+        let mut report = Report::default();
+        let existing = |name: &AccountName| {
+            let mut known = known.iter();
+            known.any(|known| known.account.name == *name && known.account.managed().is_none())
+        };
+        if !storage_is_there
+            && runners
+                .iter()
+                .any(|runner| existing(runner.identity().account()))
+        {
+            // Of all homes at once, and in the words that the checks of storage have for it.
+            report.unchecked.push(Unchecked {
+                rules: vec!["ACC-28"],
+                about: vec![About::Storage(storage.root().path().to_owned())],
+                why: storage::NOT_THERE.to_owned(),
+            });
+        }
+        report.add(judge(&Facts {
             accounts,
             runners: runners.iter().map(|runner| &**runner).collect(),
             administrators_homes,
-        })
+            homes,
+        }));
+        report
     }
 
     async fn administrators_homes(&self) -> Option<Vec<Home>> {

@@ -17,6 +17,7 @@ use fartlek_core::runner::{Runner, RunnerName};
 use fartlek_platform::User;
 use fartlek_store::{AccountAdded, AccountRemoved, Store};
 use tokio::sync::Mutex;
+use tokio::time::timeout;
 use tonic::{Request, Response, Status};
 
 use crate::api::requested_by;
@@ -28,6 +29,9 @@ use crate::runners::Runners;
 
 /// How often the daemon looks whether the users are still there.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
+
+/// How long whoever adopts a user waits to hear where its home is.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Every account of this daemon. Clones are the same ones.
 #[derive(Clone)]
@@ -389,6 +393,18 @@ pub struct Service {
     pub operations: Operations,
 }
 
+impl Service {
+    /// Where a user's home is, and whether that is on the storage volume, as far as either can be found
+    /// out.
+    async fn home_of(&self, user: &UserName) -> (String, Option<bool>) {
+        let Ok(Some(user)) = self.accounts.users.user(user.as_str()).await else {
+            return Default::default();
+        };
+        let shares = self.managed.storage().shares_volume_with(&user.home).await;
+        (user.home.to_string_lossy().into_owned(), shares.ok())
+    }
+}
+
 #[tonic::async_trait]
 impl AccountsService for Service {
     async fn list_accounts(
@@ -426,8 +442,13 @@ impl AccountsService for Service {
             Ok(known)
         });
         let known = adopted.await.map_err(|problem| problem.status(&what))?;
+        // The user is an account by now, whatever can be found out about its home (ACC-28).
+        let home = timeout(PATIENCE, self.home_of(&known.account.user)).await;
+        let (home, is_on_storage_volume) = home.unwrap_or_default();
         Ok(Response::new(api::AdoptAccountResponse {
             account: Some(to_api(&known)),
+            home,
+            home_is_on_storage_volume: is_on_storage_volume,
         }))
     }
 
