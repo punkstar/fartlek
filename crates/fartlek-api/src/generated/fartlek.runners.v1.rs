@@ -293,6 +293,21 @@ impl FailedReason {
         }
     }
 }
+/// Something that only one operation may know, such as a registration token. Every request
+/// that carries one uses this message, because code generated for it does not print its value.
+///
+/// It is here because runners' tokens are the only secrets there are. It cannot be in
+/// fartlek.daemon.v1, which imports this package, because packages may not import each other in
+/// a circle.
+///
+/// The daemon keeps it in memory until the operation no longer needs it, and nowhere else.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct Secret {
+    #[prost(string, tag = "1")]
+    pub value: ::prost::alloc::string::String,
+}
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListRunnersRequest {}
@@ -313,6 +328,29 @@ pub struct GetRunnerRequest {
 pub struct GetRunnerResponse {
     #[prost(message, optional, tag = "1")]
     pub runner: ::core::option::Option<Runner>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CreateRunnerRequest {
+    #[prost(message, optional, tag = "1")]
+    pub identity: ::core::option::Option<RunnerIdentity>,
+    /// `run` has to be RUN_STOPPED: this version cannot start a runner.
+    #[prost(message, optional, tag = "2")]
+    pub settings: ::core::option::Option<RunnerSettings>,
+    /// Whether to take the runner's name over if GitHub has a runner with that name for the
+    /// target. Without this, that is a failure.
+    #[prost(bool, tag = "3")]
+    pub replace: bool,
+    /// From GitHub, for this target, and requested just now. It is used for this operation alone.
+    #[prost(message, optional, tag = "4")]
+    pub registration_token: ::core::option::Option<Secret>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CreateRunnerResponse {
+    /// To be followed with WatchOperation in fartlek.daemon.v1.
+    #[prost(uint64, tag = "1")]
+    pub operation_id: u64,
 }
 /// Generated client implementations.
 pub mod runners_service_client {
@@ -451,6 +489,40 @@ pub mod runners_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Records a new runner and starts the operation that installs it and registers it with
+        /// GitHub. Once that has succeeded, the runner is stopped.
+        ///
+        /// If it fails, the runner stays, in the state RUNNER_STATE_FAILED, which says why.
+        ///
+        /// Fails, and changes nothing, with REASON_NO_SUCH_ACCOUNT, with REASON_NO_SUCH_USER if the
+        /// account's user is gone, and with REASON_USER_IS_ROOT or REASON_USER_CONTROLS_DAEMON if
+        /// the user got rights since that no account may have.
+        pub async fn create_runner(
+            &mut self,
+            request: impl tonic::IntoRequest<super::CreateRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CreateRunnerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/CreateRunner",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("fartlek.runners.v1.RunnersService", "CreateRunner"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -481,6 +553,21 @@ pub mod runners_service_server {
             request: tonic::Request<super::GetRunnerRequest>,
         ) -> std::result::Result<
             tonic::Response<super::GetRunnerResponse>,
+            tonic::Status,
+        >;
+        /// Records a new runner and starts the operation that installs it and registers it with
+        /// GitHub. Once that has succeeded, the runner is stopped.
+        ///
+        /// If it fails, the runner stays, in the state RUNNER_STATE_FAILED, which says why.
+        ///
+        /// Fails, and changes nothing, with REASON_NO_SUCH_ACCOUNT, with REASON_NO_SUCH_USER if the
+        /// account's user is gone, and with REASON_USER_IS_ROOT or REASON_USER_CONTROLS_DAEMON if
+        /// the user got rights since that no account may have.
+        async fn create_runner(
+            &self,
+            request: tonic::Request<super::CreateRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CreateRunnerResponse>,
             tonic::Status,
         >;
     }
@@ -652,6 +739,51 @@ pub mod runners_service_server {
                     };
                     Box::pin(fut)
                 }
+                "/fartlek.runners.v1.RunnersService/CreateRunner" => {
+                    #[allow(non_camel_case_types)]
+                    struct CreateRunnerSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::UnaryService<super::CreateRunnerRequest>
+                    for CreateRunnerSvc<T> {
+                        type Response = super::CreateRunnerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::CreateRunnerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::create_runner(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CreateRunnerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 _ => {
                     Box::pin(async move {
                         let mut response = http::Response::new(
@@ -691,19 +823,4 @@ pub mod runners_service_server {
     impl<T> tonic::server::NamedService for RunnersServiceServer<T> {
         const NAME: &'static str = SERVICE_NAME;
     }
-}
-/// Something that only one operation may know, such as a registration token. Every request
-/// that carries one uses this message, because code generated for it does not print its value.
-///
-/// It is here because runners' tokens are the only secrets there are. It cannot be in
-/// fartlek.daemon.v1, which imports this package, because packages may not import each other in
-/// a circle.
-///
-/// The daemon keeps it in memory until the operation no longer needs it, and nowhere else.
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct Secret {
-    #[prost(string, tag = "1")]
-    pub value: ::prost::alloc::string::String,
 }

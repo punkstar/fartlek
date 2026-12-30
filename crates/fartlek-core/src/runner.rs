@@ -14,8 +14,10 @@ use crate::account::AccountName;
 use crate::name::{plain_name, text};
 use crate::{Invalid, Target};
 
+mod adding;
 mod state;
 
+pub use adding::{default_name, registration_inputs};
 pub use state::{Blocked, Failed, Rec, State, WayOut};
 
 /// Far more than a real one has. It keeps a request that makes no sense out of the store.

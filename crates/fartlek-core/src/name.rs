@@ -2,7 +2,7 @@
 
 use crate::Invalid;
 
-const LONGEST: usize = 63;
+pub const LONGEST: usize = 63;
 
 /// Gives a type that holds checked text its two ways of being read.
 macro_rules! text {

@@ -1,21 +1,26 @@
 //! `fartlek.runners.v1`: the runners the daemon has a record of.
 //!
-//! Nothing here makes a runner of a record. A real daemon has no way to record one yet: only
-//! the simulation's service and a new pretend machine add any.
+//! What makes a runner of a record is in `adding.rs`. A record alone is something that only the
+//! simulation's service and a new pretend machine make.
+
+use std::time::SystemTime;
 
 use fartlek_api::runners::v1 as api;
 use fartlek_api::runners::v1::runners_service_server::RunnersService;
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_core::account::AccountName;
-use fartlek_core::operation::RequestedBy;
+use fartlek_core::operation::{Operation, RequestedBy};
 use fartlek_core::runner::{
     Blocked, Failed, GroupName, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
 };
-use fartlek_core::{Host, Invalid, Organisation, Repository, Target};
+use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
 use fartlek_store::{RunnerAdded, Store};
 use tonic::{Request, Response, Status};
 
+use crate::adding::Adder;
+use crate::api::requested_by;
 use crate::hub::Hub;
+use crate::operations::Operations;
 use crate::problem::Problem;
 
 /// Every runner of this daemon. Clones are the same ones.
@@ -32,6 +37,10 @@ impl Runners {
 
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    pub fn hub(&self) -> &Hub {
+        &self.hub
     }
 
     /// Records a new runner for someone. Its name must be free (RUN-1) and its account must
@@ -66,15 +75,83 @@ impl Runners {
         }
         Ok(added)
     }
+
+    /// The same, together with the operation that adds the runner.
+    pub async fn start_adding(
+        &self,
+        runner: Runner,
+        operation: &Operation,
+    ) -> Result<RunnerAdded, fartlek_store::Error> {
+        let added = self.store.start_adding_runner(&runner, operation).await?;
+        if added == RunnerAdded::Added {
+            self.hub.put_runner(runner);
+        }
+        Ok(added)
+    }
+
+    /// Stores what has changed about a runner and then announces it. The caller has a claim on
+    /// the runner.
+    pub async fn save(&self, runner: Runner) -> Result<(), fartlek_store::Error> {
+        if self.store.save_runner(&runner).await? {
+            self.hub.put_runner(runner);
+        }
+        Ok(())
+    }
+}
+
+/// What clients can ask of runners.
+pub struct Service {
+    pub runners: Runners,
+    pub adder: Adder,
+    pub operations: Operations,
+}
+
+impl Service {
+    async fn create(&self, request: Request<api::CreateRunnerRequest>) -> Result<u64, Problem> {
+        let requested_by = requested_by(&request)?;
+        let api::CreateRunnerRequest {
+            identity: who,
+            settings: wanted,
+            replace,
+            registration_token,
+        } = request.into_inner();
+        let identity = identity(&who.unwrap_or_default())?;
+        let settings = settings(&wanted.unwrap_or_default())?;
+        // Until F-016a.
+        if settings.run == Run::Running {
+            return Err(Problem::Invalid(Invalid {
+                field: "run",
+                why: "this version of Fartlek cannot start runners yet".to_owned(),
+                next: "Add it as one that is to be stopped.".to_owned(),
+            }));
+        }
+        let token = token(registration_token)?;
+        let now = SystemTime::now();
+        let runner = Runner::new(identity, settings, State::Installing, now, 0);
+        self.adder
+            .start(&self.operations, runner, replace, token, requested_by)
+            .await
+    }
+}
+
+/// Checks a registration token. What is wrong with it is not said, because it is a secret.
+fn token(token: Option<api::Secret>) -> Result<Secret, Invalid> {
+    let token = token.unwrap_or_default().value;
+    let token = parse_token(token.as_bytes()).ok().flatten();
+    token.ok_or_else(|| Invalid {
+        field: "registration_token",
+        why: "there is no registration token, or it is not one that GitHub makes".to_owned(),
+        next: "Ask GitHub for a new one, and send it as it is.".to_owned(),
+    })
 }
 
 #[tonic::async_trait]
-impl RunnersService for Runners {
+impl RunnersService for Service {
     async fn list_runners(
         &self,
         _request: Request<api::ListRunnersRequest>,
     ) -> Result<Response<api::ListRunnersResponse>, Status> {
-        let runners = self.hub.runners();
+        let runners = self.runners.hub.runners();
         Ok(Response::new(api::ListRunnersResponse {
             runners: runners.iter().map(|runner| to_api(runner)).collect(),
         }))
@@ -85,12 +162,24 @@ impl RunnersService for Runners {
         request: Request<api::GetRunnerRequest>,
     ) -> Result<Response<api::GetRunnerResponse>, Status> {
         let name = request.into_inner().name;
-        let runner = self.hub.runner(&name);
+        let runner = self.runners.hub.runner(&name);
         let runner = runner
             .ok_or_else(|| Problem::NoSuchRunner.status(&format!("find the runner {name:?}")))?;
         Ok(Response::new(api::GetRunnerResponse {
             runner: Some(to_api(&runner)),
         }))
+    }
+
+    async fn create_runner(
+        &self,
+        request: Request<api::CreateRunnerRequest>,
+    ) -> Result<Response<api::CreateRunnerResponse>, Status> {
+        let identity = request.get_ref().identity.as_ref();
+        let name = identity.map_or("", |identity| &identity.name);
+        let what = format!("add the runner {name:?}");
+        let started = self.create(request).await;
+        let operation_id = started.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::CreateRunnerResponse { operation_id }))
     }
 }
 

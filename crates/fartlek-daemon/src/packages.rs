@@ -480,15 +480,13 @@ impl Error {
             Self::NoPackage(_) | Self::NoChecksum { .. } | Self::TooLarge { .. } => {
                 OTHER_VERSION.into()
             }
-            Self::Mismatch { .. } => "Run the command again, which downloads it afresh. If it \
+            Self::Mismatch { .. } => "Trying again downloads it afresh. If it \
                  happens again, something between this machine and GitHub is changing the file, \
                  or GitHub published it wrongly. Do not install it by hand."
                 .into(),
             Self::Directory(crate::Error::Failed { next, .. }) => next.clone(),
-            Self::Directory(_) => "Run the command again.".into(),
-            Self::Disk { .. } => {
-                "Check that the disk works and has space, then run the command again.".into()
-            }
+            Self::Directory(_) => "Try again.".into(),
+            Self::Disk { .. } => "Check that the disk works and has space, then try again.".into(),
         }
     }
 }

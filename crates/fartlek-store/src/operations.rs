@@ -62,7 +62,7 @@ impl Store {
     }
 }
 
-fn save(t: &Transaction<'_>, operation: &Operation) -> rusqlite::Result<()> {
+pub fn save(t: &Transaction<'_>, operation: &Operation) -> rusqlite::Result<()> {
     let id = operation.id as i64;
     let failure = operation.failure.as_ref();
     t.execute(

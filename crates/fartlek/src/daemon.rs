@@ -121,6 +121,7 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::OperationInProgress
         | Reason::Internal
         | Reason::StepFailed
+        | Reason::OutcomeUnknown
         | Reason::SecretLost
         | Reason::UnknownOperation
         | Reason::FellBehind

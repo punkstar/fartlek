@@ -69,6 +69,9 @@ pub struct RequestedBy {
 pub enum Reason {
     /// A step could not do its work.
     StepFailed,
+    /// A step ended in a way that does not say whether it did its work. Undoing it is not
+    /// always possible.
+    OutcomeUnknown,
     /// The operation needed a secret, and the daemon that held it stopped (DMN-43).
     SecretLost,
     /// This daemon does not know the operation, so it can neither finish nor undo it.
@@ -78,8 +81,9 @@ pub enum Reason {
 }
 
 impl Reason {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::StepFailed,
+        Self::OutcomeUnknown,
         Self::SecretLost,
         Self::UnknownOperation,
         Self::Internal,
@@ -89,6 +93,7 @@ impl Reason {
     pub fn name(self) -> &'static str {
         match self {
             Self::StepFailed => "step-failed",
+            Self::OutcomeUnknown => "outcome-unknown",
             Self::SecretLost => "secret-lost",
             Self::UnknownOperation => "unknown-operation",
             Self::Internal => "internal",

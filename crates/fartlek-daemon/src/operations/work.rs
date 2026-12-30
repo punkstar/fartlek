@@ -26,6 +26,12 @@ pub trait Work: Send + Sync + 'static {
     ///
     /// The error completes "because …".
     async fn undo(&self, step: &str, because: &Failure) -> Result<(), String>;
+
+    /// What a person is told to do when the operation cannot go on because its secret was lost
+    /// (DMN-43), in whole sentences. `None` if it is enough to run the command again.
+    fn after_lost_secret(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Makes the work of an operation again from the request that was stored with it. `None` if
