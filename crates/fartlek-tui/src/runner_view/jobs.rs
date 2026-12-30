@@ -183,6 +183,7 @@ impl Jobs {
             Answer::Trouble(trouble) => return self.trouble = Some(trouble),
             Answer::Jobs(new) => new,
             Answer::Removal(_)
+            | Answer::Repair(_)
             | Answer::Targets(_)
             | Answer::Checked(_)
             | Answer::LogBegins

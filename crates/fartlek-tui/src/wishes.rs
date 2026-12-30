@@ -42,6 +42,8 @@ pub enum Wish {
         /// Tells a wish from an earlier one for the same.
         turn: u64,
     },
+    /// What it means to repair these runners, once. GitHub is asked about each.
+    Repair { runners: Vec<String> },
     /// What the person can add runners for, once.
     Targets { turn: u64 },
     /// Whether the person can add runners for this, once.
@@ -64,6 +66,8 @@ pub enum Answer {
     LogEnds,
     /// For each runner, what removing it means, step by step.
     Removal(Vec<Vec<String>>),
+    /// For each runner, what repairing it means, step by step. Nothing for one that needs no repair.
+    Repair(Vec<Vec<String>>),
     Targets(Targets),
     /// The person can.
     Checked(Checked),
@@ -127,6 +131,10 @@ async fn grant(outside: &dyn Outside, daemon: &Reached, wish: &Wish, tell: &Send
             Wish::Removal { runners, .. } => {
                 let seen = outside.look_at_removal(daemon, runners).await;
                 return say(seen.map_or_else(Answer::Trouble, Answer::Removal)).await;
+            }
+            Wish::Repair { runners } => {
+                let seen = outside.look_at_repair(daemon, runners).await;
+                return say(seen.map_or_else(Answer::Trouble, Answer::Repair)).await;
             }
             Wish::Jobs { runner, since, .. } => match jobs(channel, runner, *since).await {
                 Ok(jobs) => return say(Answer::Jobs(jobs)).await,

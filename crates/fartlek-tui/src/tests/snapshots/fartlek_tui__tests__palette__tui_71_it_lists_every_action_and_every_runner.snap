@@ -23,10 +23,10 @@ expression: "both(|screen|\n{\n    screen.connect([\"api\", \"docs\", \"web\"].m
 │    doctor      show what is wrong with this machine, and what to do about…  D  │
 │    help        show every key, or hide them again                           ?  │
 │    quit        leave. The daemon and the runners go on               q Ctrl-C  │
+│    repair      install the runner anew, and register it again. It asks fir…    │
 │  ● api         idle · acme/api                                                 │
-│  ● docs        idle · acme/docs                                                │
 │────────────────────────────────────────────────────────────────────────────────│
-│ 16 of 16                                                                       │
+│ 17 of 17                                                                       │
 │ Enter run · ↓ down · ↑ up · Esc close                                          │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
@@ -46,8 +46,8 @@ expression: "both(|screen|\n{\n    screen.connect([\"api\", \"docs\", \"web\"].m
 17  dim ‹show what is wrong with this machine, and what to do about…›  bold ‹D›
 18  dim ‹show every key, or hide them again›  bold ‹?›
 19  dim ‹leave. The daemon and the runners go on›  bold ‹q Ctrl-C›
-20  green ‹●›  dim ‹idle · acme/api›
-21  green ‹●›  dim ‹idle · acme/docs›
+20  dim ‹install the runner anew, and register it again. It asks fir…›
+21  green ‹●›  dim ‹idle · acme/api›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹↓›  dim ‹ · ›  bold ‹↑›  dim ‹ · ›  bold ‹Esc›
 
@@ -72,6 +72,7 @@ expression: "both(|screen|\n{\n    screen.connect([\"api\", \"docs\", \"web\"].m
 │    doctor      show what is wrong with this machine, and what to do about it                                        D  │
 │    help        show every key, or hide them again                                                                   ?  │
 │    quit        leave. The daemon and the runners go on                                                       q Ctrl-C  │
+│    repair      install the runner anew, and register it again. It asks first                                           │
 │  ● api         idle · acme/api                                                                                         │
 │  ● docs        idle · acme/docs                                                                                        │
 │  ● web         idle · acme/web                                                                                         │
@@ -90,9 +91,8 @@ expression: "both(|screen|\n{\n    screen.connect([\"api\", \"docs\", \"web\"].m
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
-│                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ 16 of 16                                                                         Enter run · ↓ down · ↑ up · Esc close │
+│ 17 of 17                                                                         Enter run · ↓ down · ↑ up · Esc close │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -111,8 +111,9 @@ expression: "both(|screen|\n{\n    screen.connect([\"api\", \"docs\", \"web\"].m
 17  dim ‹show what is wrong with this machine, and what to do about it›  bold ‹D›
 18  dim ‹show every key, or hide them again›  bold ‹?›
 19  dim ‹leave. The daemon and the runners go on›  bold ‹q Ctrl-C›
-20  green ‹●›  dim ‹idle · acme/api›
-21  green ‹●›  dim ‹idle · acme/docs›
-22  green ‹●›  dim ‹idle · acme/web›
+20  dim ‹install the runner anew, and register it again. It asks first›
+21  green ‹●›  dim ‹idle · acme/api›
+22  green ‹●›  dim ‹idle · acme/docs›
+23  green ‹●›  dim ‹idle · acme/web›
 39  dim ‹─…›
 40  bold ‹Enter›  dim ‹ · ›  bold ‹↓›  dim ‹ · ›  bold ‹↑›  dim ‹ · ›  bold ‹Esc›

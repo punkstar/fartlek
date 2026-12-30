@@ -19,6 +19,7 @@ use crate::keys::{EVERYWHERE, Everywhere, Key, action, shown};
 use crate::machine::{Machine, SignIn, Trouble};
 use crate::orders::{Begun, Errand, Orders};
 use crate::palette::{Choice, Palette};
+use crate::repairing::Repairing;
 use crate::runner_view::RunnerView;
 use crate::theme;
 use crate::view::{Context, Next, View};
@@ -258,6 +259,7 @@ impl App {
                 self.views.truncate(1);
                 self.press(key);
             }
+            Choice::Repair(runners) => self.views.push(Box::new(Repairing::new(runners))),
             Choice::Runner(name) => {
                 self.views.truncate(1);
                 self.views.push(Box::new(RunnerView::new(name)));

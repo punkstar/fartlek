@@ -31,6 +31,7 @@ mod outside;
 mod palette;
 mod prose;
 mod removing;
+mod repairing;
 mod run;
 mod runner;
 mod runner_view;

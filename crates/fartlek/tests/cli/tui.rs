@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
-use fartlek_api::simulation::v1::{GithubFault, PrintLines};
+use fartlek_api::simulation::v1::{GithubFault, LoseRegistration, PrintLines};
 use rustix::process::Signal;
 
 use crate::adding::app;
@@ -574,6 +574,32 @@ async fn tui_71_an_action_and_a_runner_are_found_by_a_few_letters() {
     window.wait_for("idle · pretend-person/app");
     window.type_in("\r");
     window.wait_for("Should be");
+    window.type_in("q");
+    window.finish();
+}
+
+/// GitHub forgot it, and has it again afterwards.
+#[tokio::test]
+async fn tui_71_run_42_a_runner_that_lost_its_registration_is_repaired_from_the_palette() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in(":repair\r");
+    window.wait_for("because nothing is wrong with it");
+    window.type_in("\x1b");
+    window.wait_for("● idle");
+    let known = daemon.github().runners(&app()).await.expect("the runners");
+    let forgotten = daemon.github().forget_runner(&app(), known[0].id).await;
+    forgotten.expect("gone");
+    let lose = Order::LoseRegistration(LoseRegistration {});
+    daemon.tell("web", lose).await;
+    window.wait_for("✗ failed");
+    window.type_in(":repair\r");
+    window.wait_for("register it with pretend-person/app again");
+    window.type_in("y");
+    window.wait_for("● Repaired web.");
+    window.wait_for("● idle");
+    assert_eq!(on_github(&daemon).await, ["web"]);
     window.type_in("q");
     window.finish();
 }
