@@ -3,12 +3,14 @@
 use std::collections::BTreeSet;
 
 use fartlek_api::daemon::v1::Reason;
-use fartlek_api::simulation::v1::GithubFault;
+use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
+use fartlek_api::simulation::v1::{GithubFault, RefuseToStop};
 use insta::assert_snapshot;
 use serde_json::{Value, json};
 
 use crate::adding::{app, create, error, request};
 use crate::harness::{Shown, SimulatedDaemon};
+use crate::running::wait_until;
 
 const APP: &str = "pretend-person/app";
 const TOKEN: &str = "POST /repos/{owner}/{repo}/actions/runners/registration-token";
@@ -32,9 +34,13 @@ fn names(daemon: &SimulatedDaemon) -> Vec<String> {
     names.collect()
 }
 
+/// The names that GitHub has, sorted. GitHub lists them as they registered, and runners that are added
+/// together do that in any order.
 async fn on_github(daemon: &SimulatedDaemon) -> Vec<String> {
     let known = daemon.github().runners(&app()).await.expect("the runners");
-    known.into_iter().map(|runner| runner.name).collect()
+    let mut names: Vec<_> = known.into_iter().map(|runner| runner.name).collect();
+    names.sort();
+    names
 }
 
 #[tokio::test]
@@ -178,4 +184,47 @@ async fn cfg_3_cli_30_a_name_that_is_taken_is_refused_before_anything_happens() 
     let mut more = request(&daemon, "web-3").await;
     more.identity.as_mut().unwrap().pool = "web".to_owned();
     create(&daemon, more).await.unwrap();
+}
+
+/// Of two runners the second one is done first, because the first one does not stop until the test says
+/// so. What a person reads is in the order of their names all the same. Adding and repairing several are
+/// followed and printed by the same code.
+#[tokio::test]
+async fn run_92_cli_40_what_is_printed_does_not_depend_on_which_runner_is_done_first() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let add = ["add", APP, "--name", "web", "--count", "2"];
+    assert_eq!(daemon.run(&add).code, 0);
+    let registrations = |name: &str| {
+        let shown = json(&daemon.run(&["status", name, "--json"]));
+        let web = &shown["runners"][0];
+        (web["state"] == "idle", web["registrations"].as_u64())
+    };
+    // Both have to be repaired then (RUN-49).
+    daemon.remove_user("ci").await;
+    daemon.set_user("ci", false, false).await;
+    for name in ["web-1", "web-2"] {
+        wait_until("idle", async || registrations(name).0).await;
+    }
+    let refuse = Order::RefuseToStop(RefuseToStop {});
+    daemon.tell("web-1", refuse).await;
+    let repair = daemon.command(&["repair", "web-1", "web-2", "--yes"]);
+    let repairing = repair.start();
+    wait_until("repaired", async || {
+        registrations("web-2") == (true, Some(2))
+    })
+    .await;
+    assert_eq!(registrations("web-1").1, Some(1), "it has not even begun");
+    daemon.tell("web-1", Order::End(0)).await;
+    let repaired = repairing.finish();
+    assert_eq!(repaired.code, 0, "{repaired}");
+    let rows = |text: &str, start: &str| -> Vec<String> {
+        let lines = text.lines().filter(|line| line.starts_with(start));
+        let name = |line: &str| line.rsplit(' ').next().expect("a name").to_owned();
+        lines.map(name).collect()
+    };
+    assert_eq!(rows(&repaired.stdout, "3 "), ["web-1"]);
+    assert_eq!(rows(&repaired.stdout, "4 "), ["web-2"]);
+    assert_eq!(rows(&repaired.stderr, "Operation "), ["web-1", "web-2"]);
+    let (one, two) = (repaired.stdout.find("web-1"), repaired.stdout.find("web-2"));
+    assert!(one < two, "{repaired}");
 }
