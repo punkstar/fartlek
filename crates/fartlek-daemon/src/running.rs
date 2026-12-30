@@ -838,6 +838,12 @@ impl Work for Changing {
         step == DRAIN
     }
 
+    /// Stopping at once must not queue behind installations. Starting again is work like any other, so
+    /// a restart does.
+    fn needs_no_place(&self) -> bool {
+        self.change == Change::Stop(When::Now)
+    }
+
     async fn run(&self, step: &str, _secret: Option<&Secret>) -> Result<(), Failure> {
         let (services, name) = (&self.services, &self.name);
         match (step, self.change.wait()) {
