@@ -46,10 +46,3 @@ jobs:
           java -XX:+UseParallelGC -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC \
             -workers auto -metadir "$RUNNER_TEMP/tlc" \
             -config lifecycle.cfg lifecycle.tla
-      # The next model waits here until the code has caught up with it (P-6, P-7).
-      - name: Check the next runner lifecycle
-        working-directory: specs/runners/next
-        run: |
-          java -XX:+UseParallelGC -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC \
-            -workers auto -metadir "$RUNNER_TEMP/tlc-next" \
-            -config lifecycle.cfg lifecycle.tla

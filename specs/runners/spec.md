@@ -55,18 +55,15 @@ A runner is in exactly one state.
 - **RUN-6** `blocked` is never an error. A blocked runner starts by itself as soon as the
   reason clears.
 
-The lifecycle is modelled in TLA+. The model checks that a runner never has two services;
-that a removed runner has no service, directory or local registration; that a
-registration is left on GitHub only when the person was told so; that a runner something
-else registered under the same name is never removed unless the person asked for the
-name; and that a person who keeps trying to remove a runner succeeds, whatever was
-interrupted. RUN-26 to RUN-28, RUN-44, RUN-45, RUN-68 and RUN-94 to RUN-97 came out of
-the model or out of building against it.
-
-There are two copies of the model until P-7. [next/lifecycle.tla](next/lifecycle.tla),
-explained in [next/lifecycle.md](next/lifecycle.md), shows the rules as they are written
-here. [lifecycle.tla](lifecycle.tla) shows removal as it was before P-6, with a token,
-and is the one the code was built against. It stays until F-022 has changed the code.
+The lifecycle is modelled in TLA+ in [lifecycle.tla](lifecycle.tla), explained in
+[lifecycle.md](lifecycle.md). The model checks that a runner never has two services; that
+a removed runner has no service, directory or local registration; that a registration is
+left on GitHub only when the person was told so; that a runner something else registered
+under the same name is never removed unless the person asked for the name; and that a
+person who keeps trying to remove a runner succeeds, whatever was interrupted. RUN-26 to
+RUN-28, RUN-44, RUN-45, RUN-68 and RUN-94 to RUN-97 came out of the model or out of
+building against it. [lifecycle.md](lifecycle.md) says which rule the model needs and
+why.
 
 ## Installing
 
