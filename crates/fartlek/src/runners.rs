@@ -120,7 +120,7 @@ pub fn counted(states: &BTreeMap<String, usize>) -> String {
 }
 
 /// Which runners a command is about (CLI-30).
-#[derive(Args, Default)]
+#[derive(Args)]
 pub struct NamesArgs {
     /// The runners. The name of several that were added together stands for all of them.
     #[arg(required_unless_present = "all", value_name = "NAME")]
