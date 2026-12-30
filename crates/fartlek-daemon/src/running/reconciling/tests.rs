@@ -5,7 +5,7 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use fartlek_core::runner::{Blocked, Failed, JobResult, Run, State};
+use fartlek_core::runner::{Blocked, Failed, JobResult, Run, Runner, State};
 use fartlek_platform::fake::When as At;
 use fartlek_platform::{ServiceName, ServiceSpec};
 
@@ -397,4 +397,128 @@ async fn run_40_when_nothing_is_wrong_it_only_looks() {
         assert!(machine.fake.forget_countdown(), "{state:?}");
         assert!(changes.try_recv().is_err(), "{state:?}");
     }
+}
+
+/// The same with launchd, once there is a macOS platform. It makes services in the system's domain,
+/// so it has to be root, and the machine has to be one that is thrown away. The runner is a script
+/// that waits, and `nobody` is who it runs as.
+///
+/// Whoever writes the macOS half of `Supervisor` takes `ignore` away. Until then,
+/// `cargo test -p fartlek-daemon -- --ignored macos_track` finds it, and it fails.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "macOS track: services are not implemented on macOS yet"]
+async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
+    use fartlek_core::runner::{Identity, Mark};
+    use fartlek_platform::{ServiceState, native};
+    use fartlek_store::Store;
+
+    use crate::hub::Hub;
+    use crate::runners::Runners;
+
+    let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
+    assert!(allowed, "this changes the machine it runs on");
+    let launchctl = |args: &[&str]| {
+        let status = Command::new("/bin/launchctl").args(args).status();
+        status.unwrap().success()
+    };
+
+    let dir = tempfile::tempdir_in("/private/tmp").unwrap();
+    let open = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    open(dir.path(), 0o711);
+    let program = dir.path().join("program");
+    fs::write(&program, "#!/bin/sh\nexec /bin/sleep 3600\n").unwrap();
+    open(&program, 0o755);
+
+    // A runner that is recorded as idle and has a directory, and no service.
+    let platform = native();
+    let user = platform.accounts.user("nobody").await.unwrap().unwrap();
+    let account = Account {
+        name: AccountName::parse("nobody").unwrap(),
+        kind: AccountKind::Existing,
+        user: UserName::parse("nobody").unwrap(),
+    };
+    let state = dir.path().join("state");
+    fs::create_dir(&state).unwrap();
+    let store = Store::open(&state).await.unwrap();
+    store.add_account(&account, false).await.unwrap();
+    let runners = fartlek_core::pretend::runners(SystemTime::now()).unwrap();
+    let web = runners.into_iter().find(|web| web.name().as_str() == "web");
+    let web = web.unwrap();
+    let identity = Identity::new(
+        web.name().clone(),
+        web.identity().target().clone(),
+        account.name.clone(),
+        None,
+        None,
+    );
+    let now = SystemTime::now();
+    let settings = web.settings.clone();
+    let mut web = Runner::new(
+        identity.unwrap(),
+        Mark::new(1),
+        settings,
+        State::Idle,
+        now,
+        1,
+    );
+    web.uid = Some(user.uid);
+    let hub = Hub::new(store.accounts().await.unwrap(), vec![]);
+    let runners = Runners::new(store.clone(), hub.clone());
+    runners.record(web).await.unwrap();
+    let root = dir.path().join("data");
+    fs::create_dir_all(root.join("runners")).unwrap();
+    open(&root, 0o711);
+    open(&root.join("runners"), 0o711);
+    let runner_dir = root.join("runners/web");
+    let given = platform.directories.give(&runner_dir, &user).await;
+    given.unwrap();
+
+    // Another program's service, and one of a runner that nobody knows.
+    let theirs = "com.example.fartlek-test";
+    let plist = dir.path().join("theirs.plist");
+    let text = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+         <key>Label</key><string>{theirs}</string>\
+         <key>ProgramArguments</key><array><string>/bin/sleep</string><string>3600</string></array>\
+         <key>RunAtLoad</key><true/></dict></plist>\n"
+    );
+    fs::write(&plist, text).unwrap();
+    assert!(launchctl(&["bootstrap", "system", plist.to_str().unwrap()]));
+    let supervisor = platform.supervisor.clone();
+    let ghost = ServiceSpec {
+        name: "ghost".parse().unwrap(),
+        user: "nobody".to_owned(),
+        program: program.clone(),
+        args: vec![],
+        env: Default::default(),
+        working_dir: "/".into(),
+        output: dir.path().join("ghost.log"),
+    };
+    supervisor.create(ghost).await.unwrap();
+
+    let kind = platform.hardware.kind().unwrap();
+    let services = Services::new(runners, platform, kind, root, program);
+    let operations = Operations::resume(store, hub, &services.kinds()).await;
+    let operations = operations.unwrap();
+    let service = self::web();
+    let ours = format!("system/{PREFIX}web");
+    // The first look makes the service. The second finds that launchd was told to forget it.
+    for _ in 0..2 {
+        services.look(&operations).await;
+        assert_eq!(supervisor.list().await.unwrap(), [self::web()]);
+        let status = supervisor.inspect(&service).await.unwrap().unwrap();
+        assert_eq!(status.state, ServiceState::Running);
+        assert!(launchctl(&["print", &format!("system/{theirs}")]));
+        assert!(launchctl(&["bootout", &ours]));
+    }
+    services.look(&operations).await;
+    supervisor.remove(&service).await.unwrap();
+    assert!(launchctl(&["bootout", &format!("system/{theirs}")]));
 }
