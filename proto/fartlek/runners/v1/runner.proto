@@ -84,7 +84,7 @@ message RunnerStatus {
   // When it entered its state.
   google.protobuf.Timestamp since = 2;
 
-  // The job it runs. Set while it is busy or draining.
+  // The job it runs. Set while it is busy or draining, unless `unsure_since` is.
   string job = 3;
 
   // Set while it is blocked.
@@ -103,6 +103,11 @@ message RunnerStatus {
   // while with OUTPUT_SEEN_UNRECOGNISED may print something else than this version of Fartlek
   // knows. Then its jobs are not seen.
   OutputSeen output_seen = 8;
+
+  // Set while nobody knows whether it runs a job, because part of what it printed was missed: since
+  // when that is so. It is busy or draining then, and `job` is empty, until it says that a job has
+  // started or ended, or that it listens for one.
+  google.protobuf.Timestamp unsure_since = 9;
 }
 
 enum OutputSeen {
@@ -137,7 +142,7 @@ enum RunnerState {
   // It is listening for jobs.
   RUNNER_STATE_IDLE = 5;
 
-  // It is running a job.
+  // It is running a job, or may be: see `unsure_since`.
   RUNNER_STATE_BUSY = 6;
 
   // It is running a job, and will stop when that ends.

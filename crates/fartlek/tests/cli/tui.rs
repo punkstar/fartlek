@@ -1,6 +1,8 @@
 //! The terminal interface in a real terminal. What each screen shows is tested in `fartlek-tui`, without
 //! one.
 
+use std::time::Duration;
+
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use fartlek_api::simulation::v1::{GithubFault, PrintLines};
 use rustix::process::Signal;
@@ -65,6 +67,16 @@ fn tui_25_it_connects_by_itself_once_the_daemon_is_there() {
     window.wait_for("daemon ●");
 }
 
+/// It says what it waited for, and what was there instead.
+#[test]
+#[should_panic(expected = "waited for the program to end:\n fartlek")]
+fn tui_81_a_test_does_not_wait_for_ever_for_a_program_to_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.wait_for("? help");
+    window.finish_within(Duration::from_millis(100));
+}
+
 /// A way for the program to end, and its name.
 type Ending<'a> = (&'a str, &'a dyn Fn(&Window));
 
@@ -96,6 +108,29 @@ fn tui_7_the_window_can_change_its_size() {
     window.resize(100, 30);
     window.wait_for("? help");
     window.wait_without("too small");
+    window.type_in("q");
+    window.finish();
+}
+
+/// The key opens the help and closes it again. Before F-073 about 7 in 200 did nothing until another key
+/// was pressed.
+#[test]
+fn tui_7_a_key_that_is_pressed_as_the_window_changes_its_size_is_acted_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.wait_for("? help");
+    for _ in 0..100 {
+        window.at_once(|| {
+            window.resize(100, 30);
+            window.type_in("?");
+        });
+        window.wait_for("show every key, or hide them again");
+        window.at_once(|| {
+            window.resize(80, 24);
+            window.type_in("?");
+        });
+        window.wait_without("show every key, or hide them again");
+    }
     window.type_in("q");
     window.finish();
 }
@@ -405,6 +440,33 @@ async fn run_63_tui_52_a_removal_that_github_refuses_leaves_the_runner() {
     window.wait_for("Esc dismisses this.");
     window.wait_for("● idle");
     assert_eq!(on_github(&daemon).await, ["web"]);
+    window.type_in("q");
+    window.finish();
+}
+
+/// All that `fartlek doctor` lists is on the page, and nothing that it does not.
+#[tokio::test]
+async fn tui_60_d_shows_what_doctor_finds() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    let found = daemon.run(&["doctor", "--json"]);
+    let found: serde_json::Value = serde_json::from_str(&found.stdout).unwrap();
+    let findings = found["findings"].as_array().unwrap();
+    assert!(!findings.is_empty(), "{found}");
+    let window = Window::open(daemon.command(&[]));
+    window.resize(200, 80);
+    // The dashboard says so by itself.
+    window.wait_for("D shows them");
+    window.type_in("D");
+    // The dashboard has the same count. These keys are drawn last.
+    window.wait_for("j down · k up · ? help");
+    window.wait_for(&format!("{} need you", findings.len()));
+    let shown = words(&window.text());
+    for finding in findings {
+        for part in ["rule", "what", "why", "next"] {
+            let text = words(finding[part].as_str().unwrap());
+            assert!(shown.contains(&text), "no {text:?}:\n{}", window.text());
+        }
+    }
     window.type_in("q");
     window.finish();
 }

@@ -1,0 +1,3 @@
+[tools]
+# The same as `rust-version` in Cargo.toml. `cargo xtask check` refuses any other.
+rust = "1.100.1"

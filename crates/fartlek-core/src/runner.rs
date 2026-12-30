@@ -19,6 +19,7 @@ use crate::{Invalid, Target};
 mod adding;
 mod deaths;
 mod draining;
+mod env_change;
 mod environment;
 mod heard;
 pub mod log;
@@ -31,13 +32,14 @@ mod state;
 pub use adding::{default_name, default_pool_name, registration_inputs};
 pub use deaths::Deaths;
 pub use draining::{DRAIN_LIMIT, drain_limit, drain_timed_out};
+pub use env_change::EnvChange;
 pub use environment::{LISTED_IN, default_path, environment, service_environment};
 pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, Lost, News, Output};
 pub use mark::Mark;
 pub use pool::{AT_ONCE, check_free, expand};
 pub use removing::{Mode, Refused as RemovalRefused};
 pub use repairing::Refused as RepairRefused;
-pub use state::{Blocked, Failed, Rec, State, WayOut};
+pub use state::{Blocked, Failed, Rec, State, WayOut, Work};
 
 /// Far more than a real one has. It keeps a request that makes no sense out of the store.
 const LONGEST_GROUP: usize = 256;
@@ -323,8 +325,13 @@ pub struct Runner {
     /// The id of the user that its directory was given to, which outlives the user (RUN-98). `None`
     /// if it never had a directory.
     pub uid: Option<u32>,
+    /// How often the storage root had gone when its service was last made. If it has gone since, the
+    /// process has lost what it had open (STO-24).
+    pub storage_losses: u32,
     /// What was made of its output since it was last started.
     pub output: Output,
+    /// Since when nobody has known whether it runs a job.
+    unsure_since: Option<SystemTime>,
 }
 
 impl Runner {
@@ -346,7 +353,9 @@ impl Runner {
             registrations,
             on_github: registrations > 0,
             uid: None,
+            storage_losses: 0,
             output: Output::default(),
+            unsure_since: None,
         }
     }
 
@@ -372,11 +381,28 @@ impl Runner {
         self.since
     }
 
+    /// Since when nobody has known whether it runs a job, because part of what it printed was missed
+    /// (RUN-99). `None` if that is known.
+    pub fn unsure_since(&self) -> Option<SystemTime> {
+        self.unsure_since
+    }
+
+    /// The same, as the store kept it.
+    pub fn with_unsure_since(self, unsure_since: Option<SystemTime>) -> Self {
+        Self {
+            unsure_since,
+            ..self
+        }
+    }
+
     /// Puts it in a state. One that is in it already has been since it was before.
     pub fn enter(&mut self, state: State, now: SystemTime) {
         if self.state != state {
             self.state = state;
             self.since = whole_milliseconds(now);
+            if !self.state.is_unsure() {
+                self.unsure_since = None;
+            }
         }
     }
 
@@ -449,12 +475,37 @@ impl Runner {
         if self.is_live() {
             let job = job.map(str::to_owned);
             self.state = match job {
-                Some(job) if draining => State::Draining { job },
-                Some(job) => State::Busy { job },
+                Some(_) if draining => State::Draining { job },
+                Some(_) => State::Busy { job },
                 None => State::Idle,
             };
             self.since = whole_milliseconds(since);
+            self.unsure_since = None;
             self.output = Output::Recognised;
+        }
+    }
+
+    /// Takes in that part of what it printed was missed, and that it has said nothing after that. So
+    /// nobody knows whether it runs a job, and it is taken to run one until it says something
+    /// (RUN-99).
+    pub fn missed(&mut self, now: SystemTime, draining: bool) {
+        if self.is_live() && !self.state.is_unsure() {
+            self.state = match draining {
+                true => State::Draining { job: None },
+                false => State::Busy { job: None },
+            };
+            self.since = whole_milliseconds(now);
+            self.unsure_since = Some(self.since);
+        }
+    }
+
+    /// Takes in that nothing was missed after all, so that it still does what it did `before`, since
+    /// then.
+    pub fn missed_nothing(&mut self, before: (State, SystemTime), draining: bool, now: SystemTime) {
+        if self.state.is_unsure() {
+            (self.state, self.since) = before;
+            self.unsure_since = None;
+            self.drains(draining, now);
         }
     }
 
@@ -573,7 +624,7 @@ mod tests {
     /// What a runner prints says what it does only while its service is meant to have a process.
     #[test]
     fn run_50_run_52_run_81_what_it_says_moves_it_between_the_states_it_runs_in() {
-        let job = || "build".to_owned();
+        let job = || Some("build".to_owned());
         let live = [
             State::Starting,
             State::Idle,
@@ -625,6 +676,64 @@ mod tests {
         }
     }
 
+    /// Whatever it ran before the gap, nobody knows what it runs after it.
+    #[test]
+    fn run_99_a_runner_of_whose_output_a_part_was_missed_is_busy_until_it_says_something() {
+        let at = |seconds| NOW + Duration::from_secs(seconds);
+        let job = || Some("build".to_owned());
+        let in_state = |state| {
+            let identity = identity("acme/web", None).unwrap();
+            let settings = settings(&[], &[]).unwrap();
+            Runner::new(identity, Mark::new(1), settings, state, NOW, 1)
+        };
+        for before in [
+            State::Starting,
+            State::Idle,
+            State::Busy { job: job() },
+            State::Draining { job: job() },
+        ] {
+            for draining in [false, true] {
+                let mut runner = in_state(before.clone());
+                assert_eq!(runner.unsure_since(), None);
+                runner.missed(at(1), draining);
+                let name = if draining { "draining" } else { "busy" };
+                assert_eq!((runner.state().name(), runner.state().job()), (name, None));
+                assert_eq!(runner.unsure_since(), Some(at(1)));
+                // It begins to be drained, or that ends. Another part is missed.
+                runner.drains(!draining, at(2));
+                runner.missed(at(3), draining);
+                assert_eq!(runner.unsure_since(), Some(at(1)));
+                assert!(runner.state().is_unsure());
+                for (says, state) in [
+                    (None, State::Idle),
+                    (Some("build"), State::Busy { job: job() }),
+                ] {
+                    let mut runner = runner.clone();
+                    runner.does(says, at(4), false);
+                    assert_eq!((runner.state(), runner.unsure_since()), (&state, None));
+                }
+
+                let mut runner = in_state(before.clone());
+                runner.missed(at(1), draining);
+                runner.missed_nothing((before.clone(), NOW), false, at(2));
+                let expected = match &before {
+                    State::Draining { .. } => &State::Busy { job: job() },
+                    before => before,
+                };
+                assert_eq!((runner.state(), runner.unsure_since()), (expected, None));
+            }
+        }
+        for state in [
+            State::Stopped,
+            State::Removing,
+            State::Blocked(Blocked::StorageUnavailable),
+        ] {
+            let mut runner = in_state(state.clone());
+            runner.missed(at(1), false);
+            assert_eq!(runner, in_state(state));
+        }
+    }
+
     #[test]
     fn run_2_only_an_organisation_s_runner_has_a_group() {
         assert_eq!(identity("acme/web", None).unwrap().group(), None);
@@ -665,7 +774,7 @@ mod tests {
     #[test]
     fn acc_13_a_runner_whose_user_is_gone_is_blocked_until_the_user_is_back() {
         let missing = State::Blocked(Blocked::AccountMissing);
-        let job = || "build".to_owned();
+        let job = || Some("build".to_owned());
         let runner = |state, run| {
             let settings = Settings::new([], [], run).unwrap();
             Runner::new(

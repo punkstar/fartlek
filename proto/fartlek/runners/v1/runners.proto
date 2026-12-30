@@ -59,9 +59,19 @@ service RunnersService {
   // A runner that is running keeps the ones it was started with until it is stopped and started, or
   // restarted.
   //
+  // Whoever read them first and changes some of them this way undoes what somebody else changed
+  // meanwhile. ChangeRunnerEnv does not.
+  //
   // Fails with REASON_NO_SUCH_RUNNER if there is none, and with REASON_OPERATION_IN_PROGRESS while
   // something else is changing it.
   rpc SetRunnerEnv(SetRunnerEnvRequest) returns (SetRunnerEnvResponse);
+
+  // Sets some of the extra environment variables of a runner's jobs, takes some away, and leaves the
+  // others as they are at that moment. Two of these for one runner at the same time both hold. A
+  // runner that is running keeps the ones it was started with, as with SetRunnerEnv.
+  //
+  // Fails as SetRunnerEnv does. One that waits for another of these is not refused.
+  rpc ChangeRunnerEnv(ChangeRunnerEnvRequest) returns (ChangeRunnerEnvResponse);
 
   // Records the labels of a runner, all of them, in place of the ones it has. A runner that is
   // registered again later gets them from there.
@@ -241,6 +251,28 @@ message SetRunnerEnvRequest {
 }
 
 message SetRunnerEnvResponse {
+  // The runner as it is recorded now.
+  Runner runner = 1;
+}
+
+message ChangeRunnerEnvRequest {
+  string name = 1;
+
+  // The variables to set. Written as in RunnerSettings.
+  map<string, string> set = 2;
+
+  // The names of variables to take away. One that is not there is no failure, and one that is in
+  // `set` too is.
+  repeated string unset = 3;
+
+  // Whether to take away all that are not in `set`.
+  bool clear = 4;
+
+  // Only check whether that would work now.
+  bool dry_run = 5;
+}
+
+message ChangeRunnerEnvResponse {
   // The runner as it is recorded now.
   Runner runner = 1;
 }

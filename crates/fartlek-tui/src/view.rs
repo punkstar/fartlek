@@ -9,6 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::Line;
 
+use crate::checkup::Checkup;
 use crate::keys::{Key, Shown};
 use crate::machine::Machine;
 use crate::orders::{About, Order, Orders};
@@ -19,6 +20,7 @@ use crate::wishes::{Answer, Wish, Wishes};
 pub struct Context<'a> {
     pub machine: &'a Machine,
     pub orders: &'a Orders,
+    pub checkup: &'a Checkup,
     /// The only clock there is.
     pub now: SystemTime,
     /// The part of the window that is the view's own.
@@ -82,6 +84,11 @@ pub trait View {
 
     /// Whether it asks about an order. It is left with the answer.
     fn is_question(&self) -> bool {
+        false
+    }
+
+    /// Whether it shows what is wrong with the machine. That is looked for anew when it opens.
+    fn is_checkup(&self) -> bool {
         false
     }
 

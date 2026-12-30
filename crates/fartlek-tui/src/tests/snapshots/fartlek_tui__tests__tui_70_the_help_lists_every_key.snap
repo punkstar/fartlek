@@ -17,6 +17,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 │   Space       select the runner, or take it out, and go to the next            │
 │   /           show only runners with what you type. Esc shows all again        │
 │   o           order by name, state, target or time                             │
+│   D           show what is wrong with this machine, and what to do about it    │
 │   j ↓         go to the next runner                                            │
 │   k ↑         go to the runner before                                          │
 │   g Home      go to the first runner                                           │
@@ -24,7 +25,6 @@ expression: "both(|screen| screen.press(\"?\"))"
 │                                                                                │
 │ Everywhere                                                                     │
 │   ?           show every key, or hide them again                               │
-│   Esc         go back one step                                                 │
 │────────────────────────────────────────────────────────────────────────────────│
 │ more below                                                                     │
 │ j down · k up · ? help · q quit                                                │
@@ -42,13 +42,13 @@ expression: "both(|screen| screen.press(\"?\"))"
 11  bold ‹  Space       ›
 12  bold ‹  /           ›
 13  bold ‹  o           ›
-14  bold ‹  j ↓         ›
-15  bold ‹  k ↑         ›
-16  bold ‹  g Home      ›
-17  bold ‹  G End       ›
-19  bold ‹Everywhere›
-20  bold ‹  ?           ›
-21  bold ‹  Esc         ›
+14  bold ‹  D           ›
+15  bold ‹  j ↓         ›
+16  bold ‹  k ↑         ›
+17  bold ‹  g Home      ›
+18  bold ‹  G End       ›
+20  bold ‹Everywhere›
+21  bold ‹  ?           ›
 22  dim ‹─…›
 24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
@@ -67,6 +67,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 │   Space       select the runner, or take it out, and go to the next                                                    │
 │   /           show only runners with what you type. Esc shows all again                                                │
 │   o           order by name, state, target or time                                                                     │
+│   D           show what is wrong with this machine, and what to do about it                                            │
 │   j ↓         go to the next runner                                                                                    │
 │   k ↑         go to the runner before                                                                                  │
 │   g Home      go to the first runner                                                                                   │
@@ -76,7 +77,6 @@ expression: "both(|screen| screen.press(\"?\"))"
 │   ?           show every key, or hide them again                                                                       │
 │   Esc         go back one step                                                                                         │
 │   q Ctrl-C    leave. The daemon and the runners go on                                                                  │
-│                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
@@ -108,13 +108,14 @@ expression: "both(|screen| screen.press(\"?\"))"
 11  bold ‹  Space       ›
 12  bold ‹  /           ›
 13  bold ‹  o           ›
-14  bold ‹  j ↓         ›
-15  bold ‹  k ↑         ›
-16  bold ‹  g Home      ›
-17  bold ‹  G End       ›
-19  bold ‹Everywhere›
-20  bold ‹  ?           ›
-21  bold ‹  Esc         ›
-22  bold ‹  q Ctrl-C    ›
+14  bold ‹  D           ›
+15  bold ‹  j ↓         ›
+16  bold ‹  k ↑         ›
+17  bold ‹  g Home      ›
+18  bold ‹  G End       ›
+20  bold ‹Everywhere›
+21  bold ‹  ?           ›
+22  bold ‹  Esc         ›
+23  bold ‹  q Ctrl-C    ›
 39  dim ‹─…›
 40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

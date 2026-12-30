@@ -8,7 +8,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::{Receiver, Sender, UnboundedSender, channel, unbounded_channel};
 use tokio::sync::watch;
 
-use crate::outside::{Outside, follow};
+use crate::outside::{Outside, Wanted, follow};
 use crate::terminal::Terminal;
 use crate::wishes::Wishes;
 use crate::{App, Errand, Message};
@@ -46,8 +46,10 @@ pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
     read_terminal(keyboard)?;
     let (tell, mut told) = channel(QUEUE);
     let (wish, wishes) = watch::channel(Wishes::default());
+    let (want, checkup) = watch::channel(None);
     let (send, errands) = unbounded_channel();
-    let mut following = pin!(follow(outside, tell, wishes, errands));
+    let wanted = Wanted { wishes, checkup };
+    let mut following = pin!(follow(outside, tell, wanted, errands));
 
     while !app.is_leaving() {
         let moves_in = app.moves_in();
@@ -78,6 +80,10 @@ pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
         wish.send_if_modified(|wishes| {
             let before = std::mem::replace(wishes, app.wishes());
             *wishes != before
+        });
+        want.send_if_modified(|wanted| {
+            let before = std::mem::replace(wanted, app.wants_checkup());
+            *wanted != before
         });
         send_errands(&mut app, &send);
     }

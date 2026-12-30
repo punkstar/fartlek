@@ -497,3 +497,100 @@ async fn run_92_cli_40_what_is_printed_does_not_depend_on_which_runner_is_done_f
     let (one, two) = (repaired.stdout.find("web-1"), repaired.stdout.find("web-2"));
     assert!(one < two, "{repaired}");
 }
+
+/// GitHub has the name of one runner of the pool, so that one failed when it was added.
+#[tokio::test]
+async fn cli_30_cli_15_stopping_all_leaves_alone_what_has_failed() {
+    let daemon = SimulatedDaemon::start_with_account();
+    daemon.add_github_runner(APP, "web-2").await;
+    let add = ["add", APP, "--name", "web", "--count", "3"];
+    assert_eq!(daemon.run(&add).code, 5);
+    assert_eq!(daemon.run(&["add", APP, "--name", "api"]).code, 0);
+    // In the order `api`, `web-1`, `web-2`, `web-3`.
+    let states = || {
+        let shown = json(&daemon.run(&["ls", "--json"]))["runners"].take();
+        let runners = shown.as_array().expect("a list").iter();
+        let state = |one: &Value| one["state"].as_str().expect("a state").to_owned();
+        runners.map(state).collect::<Vec<_>>()
+    };
+    let run = ["idle", "idle", "failed", "idle"];
+    let is = async |expected: [&str; 4]| {
+        wait_until(&expected.join(", "), async || states() == expected).await;
+    };
+    let mut story = String::new();
+    let mut does = |args: &[&str], code: i32| {
+        let shown = daemon.run(args).without_starts();
+        assert_eq!(shown.code, code, "{shown}");
+        story += &format!("{shown}\n");
+        shown
+    };
+
+    is(run).await;
+    let would = does(&["stop", "--all", "--dry-run"], 0);
+    assert!(!would.stdout.contains("web-2"), "{would}");
+    let web = does(&["stop", "web"], 0);
+    assert!(web.stdout.contains("\n2 stopped.\n"), "{web}");
+    is(["idle", "stopped", "failed", "stopped"]).await;
+    let all = daemon.run(&["stop", "--all", "--verbose"]);
+    assert_eq!(all.code, 0, "{all}");
+    let left = "Leaving `web-2` alone, because it has failed";
+    assert!(all.stderr.contains(left), "{all}");
+    is(["stopped", "stopped", "failed", "stopped"]).await;
+
+    // Whoever names it hears that it cannot be stopped, also next to its pool.
+    does(&["stop", "web-2"], 1);
+    assert_eq!(daemon.run(&["stop", "web-2", "web"]).code, 5);
+    // The others start, and are what the command was meant for as much as this one.
+    assert_eq!(daemon.run(&["start", "--all"]).code, 5);
+    is(run).await;
+
+    let rm = ["rm", "api", "web-1", "web-3", "--now", "--yes"];
+    assert_eq!(daemon.run(&rm).code, 0);
+    does(&["stop", "--all"], 0);
+    does(&["stop", "--all", "--dry-run"], 0);
+    assert_snapshot!("stop_failed", story);
+}
+
+/// Four runners are held in the middle of being added, which takes all places.
+#[tokio::test]
+async fn run_92_stopping_at_once_does_not_wait_for_installations() {
+    const REGISTER: &str = "POST /actions/runner-registration";
+    let daemon = SimulatedDaemon::start_with_account();
+    for name in ["web", "api"] {
+        assert_eq!(daemon.run(&["add", APP, "--name", name]).code, 0);
+    }
+    let state = |name: &str| {
+        let shown = json(&daemon.run(&["status", name, "--json"]));
+        shown["runners"][0]["state"].as_str().unwrap().to_owned()
+    };
+    let is = async |name: &str, expected: &str| {
+        wait_until(expected, async || state(name) == expected).await;
+    };
+    is("web", "idle").await;
+    is("api", "idle").await;
+    daemon.break_github(REGISTER, GithubFault::Hold).await;
+    let add = ["add", APP, "--name", "new", "--count", "4", "--stopped"];
+    let adding = daemon.run(&[&add[..], &["--no-wait"]].concat());
+    assert_eq!(adding.code, 0, "{adding}");
+    for number in 1..=4 {
+        is(&format!("new-{number}"), "registering").await;
+    }
+
+    let polite = daemon.run(&["stop", "api", "--no-wait"]);
+    assert_eq!(polite.code, 0, "{polite}");
+    // With `--no-wait`, so that this test ends if it does wait.
+    let now = daemon.run(&["stop", "web", "--now", "--no-wait"]);
+    assert_eq!(now.code, 0, "{now}");
+    is("web", "stopped").await;
+    assert_ne!(state("api"), "stopped");
+
+    daemon
+        .break_github(REGISTER, GithubFault::Unspecified)
+        .await;
+    let operations = adding.stdout.lines().chain(polite.stdout.lines());
+    for id in operations {
+        let followed = daemon.run(&["follow", id]);
+        assert_eq!(followed.code, 0, "{followed}");
+    }
+    assert_eq!(state("api"), "stopped");
+}

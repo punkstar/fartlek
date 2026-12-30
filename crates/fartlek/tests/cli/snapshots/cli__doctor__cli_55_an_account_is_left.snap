@@ -9,7 +9,7 @@ DMN-2: The daemon cannot be reached, because it is not installed. Nobody can add
 
 CLI-55: The daemon is gone, and this is still here: the user `_fartlek-builds`. Nothing looks after it any more. To remove it, run `fartlek daemon install --simulate --dir [DIR]` again. Then remove every runner with `fartlek rm` and every account with `fartlek account rm`, and run `fartlek daemon uninstall --simulate --dir [DIR]`.
 
-Its own files are still in [DIR]/state, as `fartlek daemon uninstall` leaves them: the history, and what it downloaded. If a runner was not removed first, its record is there too, and installing the daemon again brings it back. To delete all that, run `rm -r [DIR]/state`.
+Its own files are still in [DIR]/state. `fartlek daemon uninstall --simulate --dir [DIR]` deletes them, unless there is something of somebody's among them: a runner or an account that was not removed, or what Fartlek does not know. It says what that is and what removes it.
 --- standard error
 error: Could not say that all is well, because 2 things need attention.
   `fartlek doctor` lists each of them, with what to do.

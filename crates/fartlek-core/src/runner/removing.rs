@@ -7,7 +7,7 @@
 
 use std::time::SystemTime;
 
-use super::{Runner, State};
+use super::{Runner, State, Work};
 
 /// What a client says about the runner's registration when it asks for the removal: `Modes` in the
 /// model.
@@ -23,7 +23,7 @@ pub enum Mode {
 /// Why a runner cannot be removed right now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// It runs a job (RUN-65).
+    /// It runs a job (RUN-65), or may run one (RUN-99).
     Busy {
         /// Completes "because …".
         why: String,
@@ -36,12 +36,12 @@ pub enum Refused {
 impl Runner {
     /// Whether it runs no job, or its removal cannot wait for that (RUN-65).
     pub fn check_removal(&self, now: bool) -> Result<(), Refused> {
-        match self.state.job() {
-            Some(job) if !now => Err(Refused::Busy {
-                why: format!("it is running the job `{job}`"),
+        match self.state.work() {
+            Some(Work { why, over, end }) if !now => Err(Refused::Busy {
+                why,
                 next: format!(
-                    "Stop it after this job with `fartlek stop {name}`, then remove it. To cancel \
-                     the job and remove it at once, run `fartlek rm {name} --now`.",
+                    "Stop it {over} with `fartlek stop {name}`, then remove it. To {end} and \
+                     remove it at once, run `fartlek rm {name} --now`.",
                     name = self.name()
                 ),
             }),
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn run_65_only_a_job_stands_in_the_way_and_only_without_now() {
-        let job = || "build".to_owned();
+        let job = || Some("build".to_owned());
         for state in [State::Busy { job: job() }, State::Draining { job: job() }] {
             let busy = runner(state, 1);
             let Err(Refused::Busy { why, next }) = busy.check_removal(false) else {
@@ -102,6 +102,19 @@ mod tests {
         }
         for state in [State::Idle, State::Starting, State::Removing] {
             assert_eq!(runner(state, 1).check_removal(false), Ok(()));
+        }
+    }
+
+    #[test]
+    fn run_99_run_65_one_that_may_be_running_a_job_is_removed_only_with_now() {
+        for state in [State::Busy { job: None }, State::Draining { job: None }] {
+            let unsure = runner(state, 1);
+            let Err(Refused::Busy { why, next }) = unsure.check_removal(false) else {
+                panic!("it was not refused");
+            };
+            assert!(why.contains("missed"), "{why}");
+            assert!(next.contains("`fartlek rm web --now`"), "{next}");
+            assert_eq!(unsure.check_removal(true), Ok(()));
         }
     }
 

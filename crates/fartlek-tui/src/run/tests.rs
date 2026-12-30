@@ -13,7 +13,10 @@ use tonic::Status;
 
 use super::*;
 use crate::outside::Reached;
-use crate::{Begun, Checked, SignIn, Targets, Trouble};
+use crate::{Begun, Checked, Findings, SignIn, Targets, Trouble};
+
+/// How long the test below waits for its program (TUI-81).
+const LONGEST: Duration = Duration::from_secs(45);
 
 struct Panics;
 
@@ -44,6 +47,10 @@ impl Outside for Panics {
     }
 
     async fn check_target(&self, _daemon: &Reached, _target: &str) -> Result<Checked, Trouble> {
+        Err(Trouble::default())
+    }
+
+    async fn check_machine(&self, _daemon: &Reached) -> Result<Findings, Trouble> {
         Err(Trouble::default())
     }
 
@@ -82,9 +89,24 @@ fn tui_8_a_panic_leaves_the_terminal_as_it_was() {
         let _ = ours.read_to_end(&mut printed);
         printed
     });
-    let status = child.wait().unwrap();
+    let given_up = Instant::now() + LONGEST;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > given_up {
+            child.kill().unwrap();
+            panic!("waited for the program to end after its panic");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
     let after = modes(&tcgetattr(&theirs).unwrap());
     drop(theirs);
+    while !printed.is_finished() {
+        let waiting = Instant::now() < given_up;
+        assert!(waiting, "waited for the output to end");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let printed = printed.join().unwrap();
 
     assert!(!status.success());

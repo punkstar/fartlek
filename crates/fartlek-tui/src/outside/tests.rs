@@ -105,6 +105,10 @@ impl Outside for Surroundings {
         Err(Trouble::default())
     }
 
+    async fn check_machine(&self, _daemon: &Reached) -> Result<Findings, Trouble> {
+        Ok(Findings::default())
+    }
+
     fn explain(&self, _what: &str, status: &Status) -> Trouble {
         trouble(status.message())
     }
@@ -154,9 +158,11 @@ async fn tui_52_an_errand_comes_back_although_the_daemon_went_away() {
     let come_back = outside.come_back.clone();
     let (tell, mut told) = mpsc::channel(1);
     let (_wish, wishes) = watch::channel(Wishes::default());
+    let (_want, checkup) = watch::channel(Some(7));
+    let wanted = Wanted { wishes, checkup };
     let (send, errands) = mpsc::unbounded_channel();
     let following = LocalSet::new();
-    following.spawn_local(async move { follow(&outside, tell, wishes, errands).await });
+    following.spawn_local(async move { follow(&outside, tell, wanted, errands).await });
     let mut is_sent = false;
     loop {
         match following.run_until(told.recv()).await.unwrap() {
@@ -202,16 +208,23 @@ async fn dmn_51_tui_25_it_starts_over_when_it_fell_behind_and_looks_for_a_daemon
     let (tell, mut told) = mpsc::channel(1);
     let following = LocalSet::new();
     let (_wish, wishes) = watch::channel(Wishes::default());
+    let (_want, checkup) = watch::channel(Some(7));
+    let wanted = Wanted { wishes, checkup };
     let (_send, errands) = mpsc::unbounded_channel();
-    following.spawn_local(async move { follow(&outside, tell, wishes, errands).await });
+    following.spawn_local(async move { follow(&outside, tell, wanted, errands).await });
     let mut heard = vec![];
-    let mut sign_ins = 0;
+    let (mut sign_ins, mut checkups) = (0, 0);
     while heard.len() < 8 {
         heard.push(match following.run_until(told.recv()).await.unwrap() {
             Message::Unreachable(trouble) => trouble.why,
             Message::SignIn(sign_in) => {
                 assert_eq!(sign_in, SignIn::As("octocat".to_owned()));
                 sign_ins += 1;
+                continue;
+            }
+            Message::Found { turn, found } => {
+                assert_eq!((turn, found), (7, Ok(Findings::default())));
+                checkups += 1;
                 continue;
             }
             Message::Reached { .. } => "reached".to_owned(),
@@ -236,4 +249,6 @@ async fn dmn_51_tui_25_it_starts_over_when_it_fell_behind_and_looks_for_a_daemon
     );
     // Each time it reached the daemon, because that may be another one.
     assert!((1..=2).contains(&sign_ins), "{sign_ins}");
+    // One that is wanted is run once for each daemon, and not again and again.
+    assert!((1..=2).contains(&checkups), "{checkups}");
 }

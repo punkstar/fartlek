@@ -251,23 +251,30 @@ mod tests {
         assert_eq!(flags(&whole), flags(&offered));
     }
 
-    /// Every argument that takes the name of something. One that is new to this program has to be
-    /// added here, and to `names_for` if the daemon knows such names.
+    /// Every argument that takes a value, options among them, with the names that are offered for it.
+    /// One that is new to this program is seen here, and has to be added to `names_for` if it takes
+    /// names that the daemon knows.
     #[test]
     fn cli_31_each_argument_that_names_something_gets_names_of_that_kind() {
         fn check(command: &Command, path: &str, seen: &mut Vec<String>) {
+            for arg in command.get_arguments() {
+                let id = arg.get_id().as_str();
+                let names = names_for(path, id);
+                if !arg.get_action().takes_values() {
+                    assert_eq!(names, None, "{path} {id} takes no value");
+                    continue;
+                }
+                let shown = match arg.get_long() {
+                    Some(long) => format!("--{long}"),
+                    None => id.to_owned(),
+                };
+                let names = names.map_or("nothing".to_owned(), |names| format!("{names:?}"));
+                // The ones of `fartlek` itself go with every command.
+                seen.push(format!("{path} {shown}: {names}").trim_start().to_owned());
+            }
             for command in command.get_subcommands() {
                 let path = format!("{path} {}", command.get_name());
-                let path = path.trim_start();
-                check(command, path, seen);
-                for arg in command.get_arguments() {
-                    let id = arg.get_id().as_str();
-                    if let Some(names) = names_for(path, id) {
-                        seen.push(format!("{path} {id}: {names:?}"));
-                    } else if arg.is_positional() {
-                        seen.push(format!("{path} {id}: nothing"));
-                    }
-                }
+                check(command, path.trim_start(), seen);
             }
         }
         let mut seen = vec![];

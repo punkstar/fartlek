@@ -21,7 +21,6 @@ use crate::findings::{self, Finding, Findings, Unchecked};
 use crate::github;
 use crate::output::{Output, ResultArgs};
 use crate::runners;
-use crate::running::for_a_shell;
 use crate::table::printable;
 
 const WHAT: &str = "look at this machine";
@@ -65,8 +64,6 @@ struct Left {
     program: Option<PathBuf>,
     /// `null` if there is none.
     state_directory: Option<PathBuf>,
-    #[serde(skip)]
-    on_this_machine: bool,
 }
 
 /// How far the daemon was reached.
@@ -78,10 +75,34 @@ enum Daemon {
 }
 
 pub async fn run(output: &Output, socket: Option<&Path>, args: &DoctorArgs) -> Result<(), Failure> {
-    let target = Target::new(WHAT, &args.machine)?;
+    let (health, target) = examine(output, socket, &args.machine).await?;
+    output.page(&args.result, &health, |_| health.page(&target.machine))?;
+    match health.findings.in_short() {
+        None => Ok(()),
+        Some(counts) => Err(Failure {
+            exit: Exit::SomeFailed,
+            what: "say that all is well".to_owned(),
+            why: counts,
+            next: "`fartlek doctor` lists each of them, with what to do.".to_owned(),
+        }),
+    }
+}
+
+/// What `fartlek doctor` finds on this machine, for the terminal interface.
+pub async fn look(output: &Output, socket: Option<&Path>) -> Result<Findings, Failure> {
+    let (health, _) = examine(output, socket, &MachineArgs::default()).await?;
+    Ok(health.findings)
+}
+
+async fn examine(
+    output: &Output,
+    socket: Option<&Path>,
+    machine: &MachineArgs,
+) -> Result<(Health, Target), Failure> {
+    let target = Target::new(WHAT, machine)?;
     // As for `daemon status`: a socket that was named is another daemon's, and this machine's service
     // is not about that one.
-    let named = socket.filter(|_| !args.machine.is_pretend());
+    let named = socket.filter(|_| !machine.is_pretend());
     let socket = match named {
         Some(socket) => socket.to_owned(),
         None => target.socket()?,
@@ -138,16 +159,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &DoctorArgs) -> R
         left,
         findings,
     };
-    output.page(&args.result, &health, |_| health.page())?;
-    match health.findings.in_short() {
-        None => Ok(()),
-        Some(counts) => Err(Failure {
-            exit: Exit::SomeFailed,
-            what: "say that all is well".to_owned(),
-            why: counts,
-            next: "`fartlek doctor` lists each of them, with what to do.".to_owned(),
-        }),
-    }
+    Ok((health, target))
 }
 
 enum GitHubIs<'a> {
@@ -396,7 +408,6 @@ impl Left {
             users,
             program: there(paths.daemon_program),
             state_directory: there(paths.state_dir),
-            on_this_machine: matches!(target.machine, Machine::This),
         };
         findings.findings.extend(left.finding(&target.machine));
         Ok(left)
@@ -435,34 +446,32 @@ impl Left {
         self.services.as_ref().is_some_and(Vec::is_empty)
             && self.users.as_ref().is_some_and(Vec::is_empty)
             && self.program.is_none()
+            && self.state_directory.is_none()
     }
 
-    /// Says that nothing is left, if that is so. Fartlek's own files are no secret either.
-    fn sentences(&self) -> Option<String> {
-        let nothing = self.is_nothing().then(|| {
-            "Nothing of Fartlek's is left on this machine: no service, no program and no user that \
-             it made."
-                .to_owned()
-        });
-        let files = self.state_directory.as_ref().map(|dir| {
-            let sudo = if self.on_this_machine { "sudo " } else { "" };
-            format!(
-                "Its own files are still in {}, as `fartlek daemon uninstall` leaves them: the \
-                 history, and what it downloaded. If a runner was not removed first, its record is \
-                 there too, and installing the daemon again brings it back. To delete all that, run \
-                 `{sudo}rm -r {}`.",
-                dir.display(),
-                for_a_shell(&dir.to_string_lossy())
-            )
-        });
-        let sentences: Vec<_> = nothing.into_iter().chain(files).collect();
-        (!sentences.is_empty()).then(|| sentences.join(" "))
+    /// Says that nothing is left, if that is so, or that its own files are.
+    fn sentences(&self, machine: &Machine) -> Option<String> {
+        if self.is_nothing() {
+            return Some(
+                "Nothing of Fartlek's is left on this machine: no service, no program, no user that it \
+                 made and no directory."
+                    .to_owned(),
+            );
+        }
+        let dir = self.state_directory.as_ref()?;
+        Some(format!(
+            "Its own files are still in {}. `{}` deletes them, unless there is something of somebody's \
+             among them: a runner or an account that was not removed, or what Fartlek does not know. \
+             It says what that is and what removes it.",
+            dir.display(),
+            machine.command("uninstall")
+        ))
     }
 }
 
 impl Health {
-    fn page(&self) -> String {
-        let left = self.left.iter().filter_map(Left::sentences);
+    fn page(&self, machine: &Machine) -> String {
+        let left = self.left.iter().filter_map(|left| left.sentences(machine));
         let mut paragraphs: Vec<_> = self.findings.paragraphs().chain(left).collect();
         if paragraphs.is_empty() {
             paragraphs.push(self.all_is_well());

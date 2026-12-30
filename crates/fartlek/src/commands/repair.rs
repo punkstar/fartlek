@@ -251,7 +251,7 @@ impl Repairer<'_> {
             return Ok(false);
         }
         let all = runners::list(self.client).await?;
-        if runners::named(&all, name)?.job.is_none() {
+        if !runners::named(&all, name)?.is_busy() {
             return Ok(false);
         }
         runners::stop_now(self.output, self.client, &repairing(name), name).await?;
@@ -302,10 +302,7 @@ fn after_stop(mut failure: Failure, name: &str, run_again: bool) -> Failure {
 /// What there is to agree to.
 fn change(runner: &Entry, listed: Option<Listed>) -> Change {
     let Entry { name, target, .. } = runner;
-    let mut steps = vec![];
-    if let Some(job) = &runner.job {
-        steps.push(format!("cancel the job `{job}`, which it is running"));
-    }
+    let mut steps: Vec<_> = runner.cancels().into_iter().collect();
     match listed {
         None => {}
         Some(Listed::Own(_)) => steps.push(format!(

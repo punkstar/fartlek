@@ -339,10 +339,7 @@ impl Applying<'_> {
                     failures[index].extend(set.err());
                 }
                 if let Some(env) = &change.env {
-                    let env = env
-                        .iter()
-                        .map(|(name, value)| (name.to_string(), value.clone()));
-                    let set = env::set_env(self.client, name, env.collect()).await;
+                    let set = env::set_env(self.client, name, env).await;
                     failures[index].extend(set.err());
                 }
             }
