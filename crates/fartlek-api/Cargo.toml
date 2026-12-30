@@ -1,0 +1,12 @@
+[package]
+name = "fartlek-api"
+description = "Fartlek's API: generated types and the client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

@@ -165,6 +165,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - `fartlek --version` prints a version.
   - `.github/dependabot.yml`, which Nick added with its ecosystem left blank, covers
     Cargo and GitHub Actions.
+- **PR:** #3
 
 ### F-002 API definitions and generated code
 - **Goal:** The first Protobuf service and the machinery that keeps generated code up to date.
