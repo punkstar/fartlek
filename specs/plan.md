@@ -707,7 +707,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-041. **Verify:** macOS, then Mac mini.
 - **Done when:** each check reports correctly on a machine where its condition is true
   and one where it is false, and names the fix S-2 found.
-- **PR:** #70
+- **PR:** #70, #73
 
 ### F-043 Homes on storage
 - **Rules:** ACC-23, ACC-28, STO-3.

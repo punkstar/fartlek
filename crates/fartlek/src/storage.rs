@@ -4,9 +4,12 @@ use std::time::Duration;
 
 use anstyle::{AnsiColor, Style};
 use fartlek_api::storage::v1::storage_service_client::StorageServiceClient;
-use fartlek_api::storage::v1::{GetStorageRequest, MarkerState, Storage, Volume};
+use fartlek_api::storage::v1::{
+    CheckResult, CheckStorageRequest, GetStorageRequest, MarkerState, Storage, StorageCheck, Volume,
+};
 use serde::Serialize;
 use tonic::transport::Channel;
+use tonic::{Code, Response};
 
 use crate::accounts::answer_within;
 use crate::daemon::Client;
@@ -15,6 +18,9 @@ use crate::failure::{Exit, Failure};
 /// How long the daemon gets for a call about storage. A volume can be slow, and the daemon stops
 /// waiting for one before that.
 pub const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The same for checking it, which asks the system more than one thing.
+const CHECKING: Duration = Duration::from_secs(60);
 
 /// The storage root. The fields are what `--json` prints, so they are only ever added to (CLI-2).
 #[derive(Serialize)]
@@ -41,6 +47,83 @@ pub struct OnVolume {
     pub filesystem: String,
     pub network: bool,
     pub ignores_ownership: bool,
+}
+
+/// One of the checks of storage.
+#[derive(Serialize)]
+pub struct Check {
+    /// The rule that asks for it, such as `STO-31`.
+    pub rule: String,
+    pub title: String,
+    /// `passed`, `failed` or `not-checked`.
+    pub result: &'static str,
+    /// What came of it, in a few words.
+    pub answer: String,
+    pub problems: Vec<Problem>,
+    /// What could not be found out. While there is something, that nothing is wrong means nothing.
+    pub unchecked: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct Problem {
+    pub what: String,
+    pub why: String,
+    pub next: String,
+}
+
+impl Check {
+    fn new(check: StorageCheck) -> Self {
+        let result = check.result();
+        let problems = check.problems.into_iter().map(|problem| Problem {
+            what: problem.what,
+            why: problem.why,
+            next: problem.next,
+        });
+        Self {
+            result: match result {
+                CheckResult::Passed => "passed",
+                CheckResult::Failed => "failed",
+                // Whatever a newer daemon means, it is not that all is well.
+                CheckResult::NotChecked | CheckResult::Unspecified => "not-checked",
+            },
+            rule: check.rule,
+            title: check.title,
+            answer: check.answer,
+            problems: problems.collect(),
+            unchecked: check.unchecked,
+        }
+    }
+
+    pub fn style(&self) -> Style {
+        match self.result {
+            "passed" => AnsiColor::Green.on_default(),
+            "failed" => AnsiColor::Yellow.on_default(),
+            _ => Style::new(),
+        }
+    }
+}
+
+/// A paragraph for everything that is wrong, and one for each reason why something could not be checked.
+/// Each says which rules it is about, as findings do.
+pub fn paragraphs(checks: &[Check]) -> Vec<String> {
+    let mut paragraphs = vec![];
+    let mut unchecked: Vec<(&str, Vec<&str>)> = vec![];
+    for check in checks {
+        for Problem { what, why, next } in &check.problems {
+            paragraphs.push(format!("{}: {what} {why} {next}", check.rule));
+        }
+        for why in &check.unchecked {
+            match unchecked.iter_mut().find(|(known, _)| known == why) {
+                Some((_, rules)) => rules.push(&check.rule),
+                None => unchecked.push((why, vec![&check.rule])),
+            }
+        }
+    }
+    paragraphs.extend(unchecked.into_iter().map(|(why, rules)| {
+        let rules = rules.join(", ");
+        format!("{rules}: This could not be checked. {why}")
+    }));
+    paragraphs
 }
 
 impl OnVolume {
@@ -115,6 +198,19 @@ impl Entry {
 
 pub fn service(client: &Client) -> StorageServiceClient<Channel> {
     StorageServiceClient::new(client.channel.clone())
+}
+
+/// Has the daemon check storage. `None` if it is an older one that cannot.
+pub async fn check(client: &Client) -> Result<Option<Vec<Check>>, Failure> {
+    let mut service = service(client);
+    let call = async {
+        match service.check_storage(CheckStorageRequest {}).await {
+            Err(status) if status.code() == Code::Unimplemented => Ok(Response::new(None)),
+            answer => answer.map(|answer| Response::new(Some(answer.into_inner().checks))),
+        }
+    };
+    let checks = answer_within(CHECKING, "check the storage root", call).await?;
+    Ok(checks.map(|checks| checks.into_iter().map(Check::new).collect()))
 }
 
 /// Makes sure that the storage root is there, before anything is asked of GitHub for a command that

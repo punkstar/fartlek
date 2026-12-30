@@ -9,6 +9,51 @@ pub struct GetStorageResponse {
     pub storage: ::core::option::Option<Storage>,
 }
 #[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CheckStorageRequest {}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CheckStorageResponse {
+    /// In the order of their rules. There is one for each, whatever came of it.
+    #[prost(message, repeated, tag = "1")]
+    pub checks: ::prost::alloc::vec::Vec<StorageCheck>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StorageCheck {
+    /// The rule of the specs that asks for it, such as "STO-31". It is stable.
+    #[prost(string, tag = "1")]
+    pub rule: ::prost::alloc::string::String,
+    /// What it looks at, in a few words.
+    #[prost(string, tag = "2")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(enumeration = "CheckResult", tag = "3")]
+    pub result: i32,
+    /// What came of it, in a few words, such as "yes" or "412 GB".
+    #[prost(string, tag = "4")]
+    pub answer: ::prost::alloc::string::String,
+    /// What is wrong. There is at least one if the check failed.
+    #[prost(message, repeated, tag = "5")]
+    pub problems: ::prost::alloc::vec::Vec<StorageProblem>,
+    /// What could not be found out, each in whole sentences. A check that failed can have some too.
+    #[prost(string, repeated, tag = "6")]
+    pub unchecked: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Each text is made of whole sentences.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StorageProblem {
+    /// What is wrong.
+    #[prost(string, tag = "1")]
+    pub what: ::prost::alloc::string::String,
+    /// Why that matters.
+    #[prost(string, tag = "2")]
+    pub why: ::prost::alloc::string::String,
+    /// What to do.
+    #[prost(string, tag = "3")]
+    pub next: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InitStorageRequest {
     /// A whole path.
@@ -83,6 +128,42 @@ pub struct Volume {
     /// Whether it is mounted so that nobody pays attention to whose a file is.
     #[prost(bool, tag = "5")]
     pub ignores_ownership: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CheckResult {
+    Unspecified = 0,
+    /// All is well.
+    Passed = 1,
+    /// Something needs a person's attention.
+    Failed = 2,
+    /// Nobody knows whether all is well.
+    NotChecked = 3,
+}
+impl CheckResult {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "CHECK_RESULT_UNSPECIFIED",
+            Self::Passed => "CHECK_RESULT_PASSED",
+            Self::Failed => "CHECK_RESULT_FAILED",
+            Self::NotChecked => "CHECK_RESULT_NOT_CHECKED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CHECK_RESULT_UNSPECIFIED" => Some(Self::Unspecified),
+            "CHECK_RESULT_PASSED" => Some(Self::Passed),
+            "CHECK_RESULT_FAILED" => Some(Self::Failed),
+            "CHECK_RESULT_NOT_CHECKED" => Some(Self::NotChecked),
+            _ => None,
+        }
+    }
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -234,6 +315,34 @@ pub mod storage_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Checks whether the storage root is somewhere where runners can work, also after a restart. It changes
+        /// nothing. What is wrong is among the findings of the daemon too. This also says what is fine.
+        pub async fn check_storage(
+            &mut self,
+            request: impl tonic::IntoRequest<super::CheckStorageRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckStorageResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.storage.v1.StorageService/CheckStorage",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("fartlek.storage.v1.StorageService", "CheckStorage"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Makes a directory the storage root, in place of the one there is. The directory has to be there and
         /// has to be empty, or be a storage root of Fartlek's already. The old one is left as it is.
         /// If it is the storage root already, nothing happens.
@@ -290,6 +399,15 @@ pub mod storage_service_server {
             request: tonic::Request<super::GetStorageRequest>,
         ) -> std::result::Result<
             tonic::Response<super::GetStorageResponse>,
+            tonic::Status,
+        >;
+        /// Checks whether the storage root is somewhere where runners can work, also after a restart. It changes
+        /// nothing. What is wrong is among the findings of the daemon too. This also says what is fine.
+        async fn check_storage(
+            &self,
+            request: tonic::Request<super::CheckStorageRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckStorageResponse>,
             tonic::Status,
         >;
         /// Makes a directory the storage root, in place of the one there is. The directory has to be there and
@@ -414,6 +532,51 @@ pub mod storage_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = GetStorageSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.storage.v1.StorageService/CheckStorage" => {
+                    #[allow(non_camel_case_types)]
+                    struct CheckStorageSvc<T: StorageService>(pub Arc<T>);
+                    impl<
+                        T: StorageService,
+                    > tonic::server::UnaryService<super::CheckStorageRequest>
+                    for CheckStorageSvc<T> {
+                        type Response = super::CheckStorageResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::CheckStorageRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as StorageService>::check_storage(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CheckStorageSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

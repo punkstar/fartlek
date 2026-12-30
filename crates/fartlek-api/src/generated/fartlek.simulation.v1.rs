@@ -177,6 +177,39 @@ pub struct SetPretendVolumeRequest {
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetPretendVolumeResponse {}
+/// What is left out is as it is on a machine on which all is well.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetPretendVolumeConditionRequest {
+    /// How many bytes are free. 412 GB without this.
+    #[prost(uint64, optional, tag = "1")]
+    pub free_bytes: ::core::option::Option<u64>,
+    /// Whether a volume is only mounted after a restart when somebody signs in.
+    #[prost(bool, tag = "2")]
+    pub waits_for_sign_in: bool,
+    /// Whether a person has to unlock it after a restart.
+    #[prost(bool, tag = "3")]
+    pub needs_unlocking: bool,
+    /// Who cannot read and write there.
+    #[prost(message, repeated, tag = "4")]
+    pub refusals: ::prost::alloc::vec::Vec<PretendRefusal>,
+    /// Whether the machine says nothing about any of this, as a real one does until it is known how to ask.
+    #[prost(bool, tag = "5")]
+    pub is_silent: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PretendRefusal {
+    /// The name of a user. Empty for the daemon.
+    #[prost(string, tag = "1")]
+    pub user: ::prost::alloc::string::String,
+    /// What the system says. Empty if its privacy protection refuses.
+    #[prost(string, tag = "2")]
+    pub why: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendVolumeConditionResponse {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TakePretendVolumeAwayRequest {
@@ -685,6 +718,37 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Changes what the pretend machine says about its volumes when storage is checked. Whether they keep
+        /// ownership is said by SetPretendVolume. The machine forgets this when the daemon stops.
+        pub async fn set_pretend_volume_condition(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetPretendVolumeConditionRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendVolumeConditionResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/SetPretendVolumeCondition",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "SetPretendVolumeCondition",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Unplugs a volume of the pretend machine, with everything on it. Nothing is left where it was
         /// mounted. Returns once the daemon has seen that and has stopped the runners that need it. The
         /// volume stays away when the daemon stops, so that the next one starts without it.
@@ -928,6 +992,15 @@ pub mod simulation_service_server {
             request: tonic::Request<super::SetPretendVolumeRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetPretendVolumeResponse>,
+            tonic::Status,
+        >;
+        /// Changes what the pretend machine says about its volumes when storage is checked. Whether they keep
+        /// ownership is said by SetPretendVolume. The machine forgets this when the daemon stops.
+        async fn set_pretend_volume_condition(
+            &self,
+            request: tonic::Request<super::SetPretendVolumeConditionRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendVolumeConditionResponse>,
             tonic::Status,
         >;
         /// Unplugs a volume of the pretend machine, with everything on it. Nothing is left where it was
@@ -1425,6 +1498,60 @@ pub mod simulation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetPretendVolumeSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/SetPretendVolumeCondition" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetPretendVolumeConditionSvc<T: SimulationService>(
+                        pub Arc<T>,
+                    );
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<
+                        super::SetPretendVolumeConditionRequest,
+                    > for SetPretendVolumeConditionSvc<T> {
+                        type Response = super::SetPretendVolumeConditionResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                super::SetPretendVolumeConditionRequest,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::set_pretend_volume_condition(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetPretendVolumeConditionSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

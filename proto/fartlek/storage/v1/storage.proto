@@ -8,6 +8,10 @@ service StorageService {
   // unplugged.
   rpc GetStorage(GetStorageRequest) returns (GetStorageResponse);
 
+  // Checks whether the storage root is somewhere where runners can work, also after a restart. It changes
+  // nothing. What is wrong is among the findings of the daemon too. This also says what is fine.
+  rpc CheckStorage(CheckStorageRequest) returns (CheckStorageResponse);
+
   // Makes a directory the storage root, in place of the one there is. The directory has to be there and
   // has to be empty, or be a storage root of Fartlek's already. The old one is left as it is.
   // If it is the storage root already, nothing happens.
@@ -22,6 +26,57 @@ message GetStorageRequest {}
 
 message GetStorageResponse {
   Storage storage = 1;
+}
+
+message CheckStorageRequest {}
+
+message CheckStorageResponse {
+  // In the order of their rules. There is one for each, whatever came of it.
+  repeated StorageCheck checks = 1;
+}
+
+message StorageCheck {
+  // The rule of the specs that asks for it, such as "STO-31". It is stable.
+  string rule = 1;
+
+  // What it looks at, in a few words.
+  string title = 2;
+
+  CheckResult result = 3;
+
+  // What came of it, in a few words, such as "yes" or "412 GB".
+  string answer = 4;
+
+  // What is wrong. There is at least one if the check failed.
+  repeated StorageProblem problems = 5;
+
+  // What could not be found out, each in whole sentences. A check that failed can have some too.
+  repeated string unchecked = 6;
+}
+
+enum CheckResult {
+  CHECK_RESULT_UNSPECIFIED = 0;
+
+  // All is well.
+  CHECK_RESULT_PASSED = 1;
+
+  // Something needs a person's attention.
+  CHECK_RESULT_FAILED = 2;
+
+  // Nobody knows whether all is well.
+  CHECK_RESULT_NOT_CHECKED = 3;
+}
+
+// Each text is made of whole sentences.
+message StorageProblem {
+  // What is wrong.
+  string what = 1;
+
+  // Why that matters.
+  string why = 2;
+
+  // What to do.
+  string next = 3;
 }
 
 message InitStorageRequest {

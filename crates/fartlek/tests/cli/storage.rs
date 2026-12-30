@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use fartlek_api::simulation::v1::{PretendRefusal, SetPretendVolumeConditionRequest};
 use fartlek_api::storage::v1::Volume;
 use insta::assert_snapshot;
 use rustix::process::Signal;
@@ -104,12 +105,108 @@ async fn cli_2_sto_11_each_prints_one_json_document() {
     let chosen = json(&daemon.run(&init));
     assert_eq!(chosen["changed"], true);
     assert_eq!(chosen["previous_path"], before["path"]);
-    assert_eq!(chosen["storage"], status());
+    let mut now = status();
+    now.as_object_mut().unwrap().remove("checks");
+    assert_eq!(chosen["storage"], now);
     assert_eq!(chosen["storage"]["path"], path);
     assert_eq!(chosen["storage"]["recorded_volume"], "5E1F");
     let again = json(&daemon.run(&init));
     assert_eq!(again["changed"], false);
     assert_eq!(again["previous_path"], Value::Null);
+}
+
+/// Everything that can be wrong, all at once, then nothing that anybody could find out, as on a real
+/// machine for now, and then without the volume.
+#[tokio::test]
+async fn sto_30_to_sto_35_acc_43_status_shows_every_check_and_what_to_do() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let path = mkdir(&daemon, "Data/fartlek");
+    daemon.set_volume(volume(&daemon)).await;
+    assert_eq!(daemon.run(&["storage", "init", &path, "--yes"]).code, 0);
+    let add = ["add", APP, "--name", "web", "--stopped"];
+    assert_eq!(daemon.run(&add).code, 0);
+    let id = json(&daemon.run(&["storage", "status", "--json"]))["id"].take();
+    let id = id.as_str().unwrap();
+    let mut story = String::new();
+    // The summary of the machine says the same, as `doctor` will.
+    let mut tell = |heading: &str| {
+        for command in [&["storage", "status"][..], &["status"]] {
+            let shown = daemon.run(command);
+            assert_eq!(shown.code, 0, "{shown}");
+            let shown = named(&daemon, &shown).replace(id, "[ID]");
+            story += &format!("# {heading}\n{shown}\n");
+        }
+    };
+    tell("All is well");
+    daemon
+        .set_volume(Volume {
+            ignores_ownership: true,
+            ..volume(&daemon)
+        })
+        .await;
+    let refusal = |user: &str, why: &str| PretendRefusal {
+        user: user.to_owned(),
+        why: why.to_owned(),
+    };
+    daemon
+        .set_volume_condition(SetPretendVolumeConditionRequest {
+            free_bytes: Some(3_100_000_000),
+            waits_for_sign_in: true,
+            needs_unlocking: true,
+            refusals: vec![refusal("", ""), refusal("ci", "Read-only file system")],
+            is_silent: false,
+        })
+        .await;
+    tell("Everything is wrong");
+    daemon.set_volume(volume(&daemon)).await;
+    daemon
+        .set_volume_condition(SetPretendVolumeConditionRequest {
+            is_silent: true,
+            ..Default::default()
+        })
+        .await;
+    tell("Nobody knows");
+    daemon.set_volume_condition(Default::default()).await;
+    daemon.plug("away");
+    tell("The volume is not there");
+    assert_snapshot!(story);
+}
+
+#[tokio::test]
+async fn cli_2_sto_30_to_sto_35_the_checks_are_in_the_json() {
+    let daemon = SimulatedDaemon::start();
+    let checks = || json(&daemon.run(&["storage", "status", "--json"]))["checks"].take();
+    let results = |checks: &Value| -> Vec<String> {
+        let checks = checks.as_array().unwrap().iter();
+        checks
+            .map(|check| format!("{} {}", check["rule"], check["result"]).replace('"', ""))
+            .collect()
+    };
+    let rules = ["STO-30", "STO-31", "STO-32", "STO-33", "STO-34", "STO-35"];
+    let all = |result: &str| rules.map(|rule| format!("{rule} {result}"));
+    assert_eq!(results(&checks()), all("passed"));
+    daemon
+        .set_volume_condition(SetPretendVolumeConditionRequest {
+            free_bytes: Some(1),
+            ..Default::default()
+        })
+        .await;
+    let found = checks();
+    assert_eq!(results(&found)[4], "STO-34 failed");
+    assert_eq!(found[4]["answer"], "1 byte");
+    let problems = found[4]["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 1);
+    for text in ["what", "why", "next"] {
+        assert!(problems[0][text].as_str().unwrap().ends_with('.'));
+    }
+    daemon.plug("away");
+    let found = checks();
+    assert_eq!(results(&found)[0], "STO-30 failed");
+    assert_eq!(results(&found)[1..], all("not-checked")[1..]);
+    assert_eq!(
+        found[1]["unchecked"][0],
+        "The storage root is not there now."
+    );
 }
 
 /// As a person reads each. What makes a volume unsuitable is in `fartlek-core`.

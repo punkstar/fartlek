@@ -6,7 +6,8 @@ use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceCli
 use fartlek_api::simulation::v1::{
     AddGithubRunnerRequest, AddPretendRunnerRequest, GithubFault, RemovePretendServiceRequest,
     RemovePretendUserRequest, SetGithubFaultRequest, SetPretendPaceRequest, SetPretendUserRequest,
-    SetPretendVolumeRequest, TellPretendRunnerRequest, tell_pretend_runner_request::Order,
+    SetPretendVolumeConditionRequest, SetPretendVolumeRequest, TellPretendRunnerRequest,
+    tell_pretend_runner_request::Order,
 };
 use fartlek_api::storage::v1::Volume;
 use fartlek_github::GitHub;
@@ -231,6 +232,13 @@ impl SimulatedDaemon {
         let mut client = SimulationServiceClient::new(self.connect().await);
         let set = client.set_pretend_volume(SetPretendVolumeRequest { volume });
         set.await.expect("a volume set");
+    }
+
+    /// Changes what its machine says about volumes when storage is checked.
+    pub async fn set_volume_condition(&self, condition: SetPretendVolumeConditionRequest) {
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        let set = client.set_pretend_volume_condition(condition);
+        set.await.expect("a condition set");
     }
 
     /// Unplugs the volume that its storage root is on, or plugs it in again.

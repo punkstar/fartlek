@@ -18,11 +18,11 @@ use fartlek_core::pretend::{
     Order, github_call, github_slowness, runner_status, unknown_repository,
 };
 use fartlek_core::runner::{Runner, RunnerName};
-use fartlek_core::storage::{StorageRoot, Volume};
+use fartlek_core::storage::{Access, StorageRoot, Volume};
 use fartlek_core::{Invalid, Repository};
 use fartlek_github::Releases;
 use fartlek_github::fake::{Call, FakeGitHub, Fault};
-use fartlek_platform::fake::{FakePlatform, Pace};
+use fartlek_platform::fake::{Condition, FakePlatform, Pace};
 use fartlek_platform::{Paths, ServiceName, User};
 use tokio::net::UnixListener;
 use tokio::task::AbortHandle;
@@ -252,6 +252,35 @@ impl SimulationService for Service {
             ignores_ownership: volume.ignores_ownership,
         });
         Ok(Response::new(api::SetPretendVolumeResponse {}))
+    }
+
+    async fn set_pretend_volume_condition(
+        &self,
+        request: Request<api::SetPretendVolumeConditionRequest>,
+    ) -> Result<Response<api::SetPretendVolumeConditionResponse>, Status> {
+        let request = request.into_inner();
+        let usual = Condition::default();
+        let refused = request.refusals.into_iter().map(|refusal| {
+            let user = (!refusal.user.is_empty()).then_some(refusal.user);
+            let access = match refusal.why.is_empty() {
+                true => Access::RefusedByPrivacy,
+                false => Access::Refused(refusal.why),
+            };
+            (user, access)
+        });
+        self.machine.set_condition(Condition {
+            free: request.free_bytes.unwrap_or(usual.free),
+            mounts_by_itself: !request.waits_for_sign_in,
+            needs_unlocking: request.needs_unlocking,
+            refused: refused.collect(),
+        });
+        for call in Condition::CALLS {
+            match request.is_silent {
+                true => self.machine.fail_always(call),
+                false => self.machine.recover(call),
+            }
+        }
+        Ok(Response::new(api::SetPretendVolumeConditionResponse {}))
     }
 
     async fn take_pretend_volume_away(

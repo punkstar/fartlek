@@ -5,11 +5,17 @@ expression: story
 $ fartlek storage status
 exit code 0
 --- standard output
-PART    STATUS
-Path    [DIR]/state/data
-Id      [ID]
-Volume  /, apfs, pretend-disk
-Marker  there, and matches
+PART                           STATUS
+Path                           [DIR]/state/data
+Id                             [ID]
+Volume                         /, apfs, pretend-disk
+Marker                         there, and matches
+Is there                       yes
+Keeps ownership                yes
+Mounts before anyone signs in  yes
+Can be read and written        yes
+Free space                     412 GB
+Unlocks without a person       yes
 --- standard error: nothing
 
 $ fartlek storage init [DIR]/Volumes/Data/fartlek --dry-run
@@ -44,11 +50,17 @@ Go ahead? [y/N]
 $ fartlek storage status
 exit code 0
 --- standard output
-PART    STATUS
-Path    [DIR]/Volumes/Data/fartlek
-Id      [ID]
-Volume  [DIR]/Volumes/Data, apfs, 5E1F
-Marker  there, and matches
+PART                           STATUS
+Path                           [DIR]/Volumes/Data/fartlek
+Id                             [ID]
+Volume                         [DIR]/Volumes/Data, apfs, 5E1F
+Marker                         there, and matches
+Is there                       yes
+Keeps ownership                yes
+Mounts before anyone signs in  yes
+Can be read and written        yes
+Free space                     412 GB
+Unlocks without a person       yes
 --- standard error: nothing
 
 $ fartlek storage init [DIR]/Volumes/Data/fartlek
@@ -60,9 +72,18 @@ exit code 0
 $ fartlek storage status
 exit code 0
 --- standard output
-PART    STATUS
-Path    [DIR]/Volumes/Data/fartlek
-Volume  [DIR]/Volumes/Data, apfs, 5E1F
-Marker  missing
---- standard error
-warning: What is at [DIR]/Volumes/Data/fartlek now is not the storage root, because there is no marker file. If it is on a volume of its own, make sure that this is mounted where it was. Fartlek puts nothing there until then.
+PART                           STATUS
+Path                           [DIR]/Volumes/Data/fartlek
+Volume                         [DIR]/Volumes/Data, apfs, 5E1F
+Marker                         missing
+Is there                       no
+Keeps ownership                not checked
+Mounts before anyone signs in  not checked
+Can be read and written        not checked
+Free space                     not checked
+Unlocks without a person       not checked
+
+STO-30: Fartlek's storage root, "[DIR]/Volumes/Data/fartlek", is not there now. Everything that runners have is there, so none can run. If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there.
+
+STO-31, STO-32, STO-33, STO-34, STO-35: This could not be checked. The storage root is not there now.
+--- standard error: nothing

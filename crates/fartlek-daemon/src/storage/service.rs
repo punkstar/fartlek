@@ -2,6 +2,8 @@
 
 use fartlek_api::storage::v1 as api;
 use fartlek_api::storage::v1::storage_service_server::StorageService;
+use fartlek_core::finding::Finding;
+use fartlek_core::finding::storage::{Check, Outcome};
 use fartlek_core::storage::{Marker, StorageId, Unavailable, Volume};
 use fartlek_platform::Platform;
 use fartlek_store::Store;
@@ -12,6 +14,7 @@ use super::{Checks, Found, Storage};
 use crate::accounts::to_the_end;
 use crate::api::requested_by;
 use crate::hub::Hub;
+use crate::problem::Problem;
 
 /// What clients can ask of storage.
 pub struct Service {
@@ -43,6 +46,18 @@ impl StorageService for Service {
         }))
     }
 
+    async fn check_storage(
+        &self,
+        _request: Request<api::CheckStorageRequest>,
+    ) -> Result<Response<api::CheckStorageResponse>, Status> {
+        let checks = self.checks().look().await;
+        let checks =
+            checks.map_err(|error| Problem::from(error).status("check the storage root"))?;
+        Ok(Response::new(api::CheckStorageResponse {
+            checks: checks.into_iter().map(check_to_api).collect(),
+        }))
+    }
+
     async fn init_storage(
         &self,
         request: Request<api::InitStorageRequest>,
@@ -67,6 +82,28 @@ impl StorageService for Service {
         });
         let choice = chosen.await.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(choice_to_api(choice)))
+    }
+}
+
+fn check_to_api(check: Check) -> api::StorageCheck {
+    let result = match check.outcome() {
+        Outcome::Passed => api::CheckResult::Passed,
+        Outcome::Failed => api::CheckResult::Failed,
+        Outcome::NotChecked => api::CheckResult::NotChecked,
+    };
+    let problem = |finding: Finding| api::StorageProblem {
+        what: finding.what,
+        why: finding.why,
+        next: finding.next,
+    };
+    let unchecked = check.report.unchecked.into_iter();
+    api::StorageCheck {
+        rule: check.rule.to_owned(),
+        title: check.title.to_owned(),
+        result: result.into(),
+        answer: check.answer,
+        problems: check.report.findings.into_iter().map(problem).collect(),
+        unchecked: unchecked.map(|unchecked| unchecked.why).collect(),
     }
 }
 
