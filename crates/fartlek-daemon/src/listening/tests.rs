@@ -9,6 +9,7 @@ use fartlek_store::{JobsWanted, Store};
 use super::*;
 use crate::adding::tests::{Daemon, Machine, machine, web};
 use crate::logs::Writer;
+use crate::problem::Problem;
 
 /// Two runners would not show more: each has a log and an ear of its own.
 pub struct Heard {
@@ -51,7 +52,7 @@ pub fn ended(job: &str) -> String {
 
 pub fn busy(job: &str) -> State {
     State::Busy {
-        job: job.to_owned(),
+        job: Some(job.to_owned()),
     }
 }
 
@@ -194,6 +195,7 @@ async fn run_70_run_80_jobs_are_found_across_files_and_after_some_were_deleted()
         web.listen().await;
     }
     assert_eq!(web.listen().await, busy("c"));
+    assert_eq!(web.daemon.runner().unsure_since(), None);
     let unknown = ("b".to_owned(), Some(JobResult::Unknown));
     let expected = [succeeded("a"), unknown, ("c".to_owned(), None)];
     assert_eq!(web.jobs().await, expected);
@@ -300,7 +302,210 @@ async fn run_82_a_log_that_cannot_be_read_does_not_keep_the_runner_from_stopping
     let file = log(&web.machine).join(file_name(1));
     fs::remove_file(&file).unwrap();
     std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
-    assert_eq!(web.listen().await, State::Starting);
+    assert_eq!(web.listen().await, UNSURE);
     web.daemon.stop_now().await;
     assert_eq!(*web.daemon.runner().state(), State::Stopped);
+}
+
+/// Nobody knows whether it runs a job.
+const UNSURE: State = State::Busy { job: None };
+
+/// The writer that the shim has, with files that are full after a few lines, so that a gap needs no
+/// more than that. The real size is `LARGEST_FILE`, which only a test can change.
+fn with_small_files(machine: &Machine) -> Writer {
+    Writer::with_largest(&log(machine), 1000).unwrap()
+}
+
+/// More than all the small files hold together, and nothing that is known.
+fn noise() -> String {
+    format!("{}\n", "x".repeat(90)).repeat(80)
+}
+
+impl Heard {
+    /// Kills the daemon, lets the runner print this and then so much that it is deleted, and starts
+    /// the next daemon.
+    async fn missed(self, text: impl AsRef<[u8]>) -> Self {
+        let Self {
+            machine, daemon, ..
+        } = self;
+        daemon.die().await;
+        let mut writer = with_small_files(&machine);
+        writer.take(text.as_ref(), SystemTime::now());
+        writer.take(noise().as_bytes(), SystemTime::now());
+        let daemon = machine.daemon().await;
+        Self {
+            machine,
+            daemon,
+            writer,
+        }
+    }
+
+    /// Keeps the log from being read. What this returns is what was in the way of that.
+    fn hide_log(&self) -> [PathBuf; 2] {
+        let file = log(&self.machine).join(file_name(1));
+        let aside = self.machine.dir.path().join("aside");
+        fs::rename(&file, &aside).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
+        [file, aside]
+    }
+}
+
+fn show_log([file, aside]: [PathBuf; 2]) {
+    fs::remove_file(&file).unwrap();
+    fs::rename(aside, file).unwrap();
+}
+
+/// The lines that say what a runner does, what it does after them, and whether that is a job that
+/// somebody heard start.
+fn lines_that_settle_it() -> [(String, State); 3] {
+    [
+        (line("Listening for Jobs"), State::Idle),
+        (started("c"), busy("c")),
+        (ended("b"), State::Idle),
+    ]
+}
+
+#[tokio::test]
+async fn run_99_a_job_whose_start_was_rotated_away_keeps_its_runner_busy() {
+    let idle = line("Listening for Jobs");
+    // The last daemon had heard nothing at all, that it was idle, or that it ran another job.
+    for (before, job) in [
+        ("", None),
+        (&*idle, None),
+        (&*(idle.clone() + &started("a")), Some("a")),
+    ] {
+        for (settles, state) in lines_that_settle_it() {
+            let mut web = heard().await;
+            if !before.is_empty() {
+                web.hear(before).await;
+            }
+            let begun = SystemTime::now() - Duration::from_millis(1);
+            let mut web = web.missed(started("b")).await;
+            assert_eq!(web.listen().await, UNSURE);
+            let since = web.daemon.runner().unsure_since().unwrap();
+            assert!(since >= begun);
+            assert_eq!(web.daemon.runner().since(), since);
+            // Nothing that it prints but one of the three lines changes that, and no other daemon
+            // does.
+            assert_eq!(web.hear("whatever\n").await, UNSURE);
+            let mut web = web.meanwhile("whatever\n").await;
+            assert_eq!(web.listen().await, UNSURE);
+            assert_eq!(web.daemon.runner().unsure_since(), Some(since));
+
+            assert_eq!(web.hear(&settles).await, state, "{settles}");
+            assert_eq!(web.daemon.runner().unsure_since(), None);
+            // Nobody heard `b` start.
+            let known = job.map(|job| (job.to_owned(), Some(JobResult::Unknown)));
+            let next = state.job().map(|job| (job.to_owned(), None));
+            let expected: Vec<_> = known.into_iter().chain(next).collect();
+            assert_eq!(web.jobs().await, expected, "{settles}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn run_99_a_runner_whose_log_cannot_be_read_is_busy() {
+    for (settles, state) in lines_that_settle_it() {
+        for by_the_next_daemon in [false, true] {
+            let mut web = heard().await;
+            assert_eq!(web.hear(line("Listening for Jobs")).await, State::Idle);
+            let hidden = web.hide_log();
+            if by_the_next_daemon {
+                web = web.meanwhile("").await;
+            }
+            assert_eq!(web.listen().await, UNSURE);
+            let since = web.daemon.runner().unsure_since();
+            assert!(since.is_some());
+            assert_eq!(web.listen().await, UNSURE);
+            assert_eq!(web.daemon.runner().unsure_since(), since);
+            show_log(hidden);
+            assert_eq!(web.hear(&settles).await, state, "{settles}");
+            assert_eq!(web.daemon.runner().unsure_since(), None);
+        }
+    }
+}
+
+/// Everything that was printed is there, so nothing was missed, and RUN-81 says what it does.
+#[tokio::test]
+async fn run_99_run_81_a_log_that_can_be_read_again_and_lacks_nothing_has_no_gap() {
+    let idle = line("Listening for Jobs");
+    for (before, state) in [
+        ("", State::Starting),
+        (&*idle, State::Idle),
+        (&*started("a"), busy("a")),
+    ] {
+        let mut web = heard().await;
+        assert_eq!(web.hear(before).await, state);
+        let since = web.daemon.runner().since();
+        let hidden = web.hide_log();
+        assert_eq!(web.listen().await, UNSURE);
+        show_log(hidden);
+        assert_eq!(web.listen().await, state);
+        assert_eq!(web.daemon.runner().since(), since);
+
+        // There is a gap from before that, and it is still there.
+        let mut web = web.missed(started("b")).await;
+        assert_eq!(web.listen().await, UNSURE);
+        let hidden = web.hide_log();
+        assert_eq!(web.listen().await, UNSURE);
+        show_log(hidden);
+        assert_eq!(web.hear("whatever\n").await, UNSURE);
+    }
+}
+
+/// What one daemon has heard is not missing because the next one does not find it any more.
+#[tokio::test]
+async fn run_99_run_80_what_was_heard_before_it_was_deleted_was_not_missed() {
+    let mut web = heard().await;
+    web.writer = with_small_files(&web.machine);
+    assert_eq!(web.hear(started("a")).await, busy("a"));
+    for text in noise().split_inclusive('\n') {
+        assert_eq!(web.hear(text).await, busy("a"));
+    }
+    let mut web = web.meanwhile("whatever\n").await;
+    assert_eq!(web.listen().await, busy("a"));
+    assert_eq!(web.hear(ended("a")).await, State::Idle);
+    assert_eq!(web.jobs().await, [succeeded("a")]);
+}
+
+/// What was missed is about the process that is gone.
+#[tokio::test]
+async fn run_99_a_runner_that_is_started_anew_has_missed_nothing() {
+    let mut web = heard().await;
+    web.hear(line("Listening for Jobs")).await;
+    // Without its file, everything is missing.
+    fs::remove_file(log(&web.machine).join(file_name(1))).unwrap();
+    assert_eq!(web.listen().await, UNSURE);
+    web.daemon.stop_now().await;
+    assert_eq!(web.daemon.runner().unsure_since(), None);
+    web.daemon.start_again().await;
+    assert_eq!(web.listen().await, State::Starting);
+    assert!(web.jobs().await.is_empty());
+
+    let web = web.missed(started("b")).await;
+    assert_eq!(web.listen().await, UNSURE);
+    assert!(web.machine.fake.kill_service(&self::web()));
+    web.daemon.look().await;
+    assert_eq!(web.listen().await, State::Starting);
+}
+
+#[tokio::test]
+async fn run_99_run_65_removing_it_is_refused_without_now() {
+    for rotated_away in [true, false] {
+        let mut web = heard().await;
+        web.hear(line("Listening for Jobs")).await;
+        // Nobody has listened since.
+        let web = match rotated_away {
+            true => web.missed(started("b")).await,
+            false => {
+                web.hide_log();
+                web
+            }
+        };
+        let refused = web.daemon.look_at_removal(false).await;
+        let is_busy = matches!(refused, Err(Problem::RunnerBusy { .. }));
+        assert!(is_busy, "{rotated_away}");
+        assert!(web.machine.runs().await);
+        web.daemon.look_at_removal(true).await.unwrap();
+    }
 }

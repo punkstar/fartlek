@@ -70,10 +70,10 @@ fn run_5_a_runner_that_waits_for_somebody_is_found() {
         State::Starting,
         State::Idle,
         State::Busy {
-            job: "build".into(),
+            job: Some("build".into()),
         },
         State::Draining {
-            job: "build".into(),
+            job: Some("build".into()),
         },
         // The storage root is a finding, and one is enough.
         State::Blocked(Blocked::StorageUnavailable),

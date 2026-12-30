@@ -801,6 +801,7 @@ fn status(runner: &Runner) -> api::RunnerStatus {
         state: in_api.into(),
         since: Some(runner.since().into()),
         job: state.job().unwrap_or_default().to_owned(),
+        unsure_since: runner.unsure_since().map(Into::into),
         blocked_reason: blocked_reason.into(),
         failed_reason: failed_reason.into(),
         why: state.why().unwrap_or_default().to_owned(),

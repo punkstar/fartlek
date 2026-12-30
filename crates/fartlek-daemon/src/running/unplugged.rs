@@ -61,12 +61,18 @@ impl Services {
 
     /// Says in the log which job is lost with the storage (STO-24).
     pub(super) fn say_lost_job(&self, name: &RunnerName) -> Result<(), Failure> {
-        if let Some(job) = self.runner(name)?.state().job() {
-            tracing::warn!(
+        let runner = self.runner(name)?;
+        match runner.state().job() {
+            Some(job) => tracing::warn!(
                 runner = %name,
                 job,
                 "A job is lost, because the storage root is not available any more."
-            );
+            ),
+            None if runner.state().is_unsure() => tracing::warn!(
+                runner = %name,
+                "A job may be lost, because the storage root is not available any more."
+            ),
+            None => {}
         }
         Ok(())
     }

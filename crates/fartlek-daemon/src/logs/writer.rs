@@ -29,7 +29,8 @@ impl Writer {
         Self::with_largest(log, LARGEST_FILE)
     }
 
-    pub(super) fn with_largest(log: &Path, largest: u64) -> io::Result<Self> {
+    /// The same with files of another size. Only tests want that.
+    pub(crate) fn with_largest(log: &Path, largest: u64) -> io::Result<Self> {
         let (files, open_line) = Files::open(log, largest)?;
         let cutter = match open_line {
             true => Cutter::after_open_line(),
