@@ -2,10 +2,11 @@
 //! spikes in `specs/spikes/`.
 
 use async_trait::async_trait;
+use fartlek_core::Secret;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Layout, Output, Paths, Result, ServiceName, ServiceSpec,
-    ServiceStatus, Supervisor, User,
+    Accounts, Command, Error, Exec, Group, Keychain, Layout, Output, Paths, Place, Result,
+    ServiceName, ServiceSpec, ServiceStatus, Supervisor, User,
 };
 
 pub struct MacOs;
@@ -20,6 +21,24 @@ fn not_implemented<T>(what: &'static str) -> Result<T> {
 impl Layout for MacOs {
     fn paths(&self) -> Result<Paths> {
         not_implemented("say where its files go")
+    }
+}
+
+impl Keychain for MacOs {
+    fn place(&self) -> Result<Place> {
+        not_implemented("use the keychain")
+    }
+
+    fn load(&self) -> Result<Option<Secret>> {
+        not_implemented("use the keychain")
+    }
+
+    fn save(&self, _token: &Secret) -> Result<()> {
+        not_implemented("use the keychain")
+    }
+
+    fn delete(&self) -> Result<bool> {
+        not_implemented("use the keychain")
     }
 }
 

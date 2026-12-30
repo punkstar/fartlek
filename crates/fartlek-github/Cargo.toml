@@ -14,12 +14,13 @@ workspace = true
 [dependencies]
 axum = { workspace = true, features = ["http1", "json", "query", "tokio"] }
 fartlek-core = { path = "../fartlek-core" }
+fartlek-platform = { path = "../fartlek-platform" }
 reqwest = { workspace = true, features = ["json", "rustls"] }
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["net", "time"] }
+tokio = { workspace = true, features = ["io-util", "net", "process", "time"] }
 
 [dev-dependencies]
 insta.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "rt", "test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: "status(&dot_com).env(\"PATH\", &path).run()"
+---
+$ fartlek auth status
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not ask GitHub who you are, because GitHub does not accept the token from the gh tool, which may have expired.
+  Sign in again with `gh auth login`.

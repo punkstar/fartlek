@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: status(&dot_com).run()
+---
+$ fartlek auth status
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not ask GitHub who you are, because GitHub does not accept the token from the file [HOME]/.config/fartlek/github-token, which may have expired.
+  Make a new token at https://github.com/settings/tokens and pipe it into `fartlek auth login --with-token`.

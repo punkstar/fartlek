@@ -1,0 +1,269 @@
+//! `fartlek auth status`, `login` and `logout`. They need no daemon.
+
+use std::io::{IsTerminal, Read};
+use std::path::{Path, PathBuf};
+
+use clap::{Args, Subcommand};
+use fartlek_core::{Host, Secret, parse_token};
+use fartlek_github::{GitHub, Source, variable_in_use};
+use fartlek_platform::{Error, Keychain, Place, keychain};
+use serde::Serialize;
+
+use crate::failure::{Exit, Failure};
+use crate::output::{Output, Report, ResultArgs};
+use crate::table::{Cell, Column, Table};
+use crate::{daemon, github};
+
+/// More than a token has.
+const MOST_READ: u64 = 64 * 1024;
+
+#[derive(Subcommand)]
+pub enum AuthCommand {
+    /// Show who you are on GitHub, and where your token was found.
+    Status(StatusArgs),
+    /// Check a GitHub token and save it for you.
+    Login(LoginArgs),
+    /// Delete the token that `login` saved.
+    Logout(LogoutArgs),
+}
+
+#[derive(Args)]
+pub struct StatusArgs {
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+#[derive(Args)]
+pub struct LoginArgs {
+    /// Read the token from standard input.
+    #[arg(long, required = true)]
+    with_token: bool,
+
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+#[derive(Args)]
+pub struct LogoutArgs {
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+pub async fn run(
+    output: &Output,
+    socket: Option<&Path>,
+    command: &AuthCommand,
+) -> Result<(), Failure> {
+    // Only a daemon that was named can be a simulated one. This machine's own never is, so it
+    // need not even run.
+    let client = match socket {
+        Some(_) => Some(daemon::connect(output, socket).await?),
+        None => None,
+    };
+    match command {
+        AuthCommand::Status(args) => status(output, client.as_ref(), args).await,
+        AuthCommand::Login(args) => {
+            not_in_simulation("sign in", client.as_ref())?;
+            login(output, args).await
+        }
+        AuthCommand::Logout(args) => {
+            not_in_simulation("sign out", client.as_ref())?;
+            logout(output, args)
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Status {
+    login: String,
+    /// `environment`, `file`, `keychain`, `gh` or `simulation`.
+    token_from: &'static str,
+    /// The environment variable, if it came from one.
+    variable: Option<&'static str>,
+    /// The file, if it came from one.
+    file: Option<PathBuf>,
+    #[serde(skip)]
+    shown: String,
+}
+
+impl Status {
+    fn new(login: String, source: Option<&Source>) -> Self {
+        let (token_from, variable, file) = match source {
+            Some(Source::Variable(name)) => ("environment", Some(*name), None),
+            Some(Source::Saved(place)) => {
+                let (kind, file) = kind_of(place);
+                (kind, None, file)
+            }
+            Some(Source::Gh) => ("gh", None, None),
+            None => ("simulation", None, None),
+        };
+        let shown = source.map_or("the simulation".to_owned(), Source::to_string);
+        Self {
+            login,
+            token_from,
+            variable,
+            file,
+            shown,
+        }
+    }
+}
+
+impl Report<2> for Status {
+    fn table(&self) -> Table<2> {
+        Table {
+            columns: [Column::new("LOGIN", 2), Column::new("TOKEN FROM", 1)],
+            rows: vec![[Cell::new(&self.login), Cell::new(&self.shown)]],
+        }
+    }
+}
+
+async fn status(
+    output: &Output,
+    client: Option<&daemon::Client>,
+    args: &StatusArgs,
+) -> Result<(), Failure> {
+    const WHAT: &str = "ask GitHub who you are";
+    let connection = github::connect(output, client, WHAT).await?;
+    let me = connection.github.who_am_i().await;
+    let me = me.map_err(|error| connection.failure(WHAT, &error))?;
+    let status = Status::new(me.login, connection.source.as_ref());
+    output.result(&args.result, &status)
+}
+
+#[derive(Serialize)]
+struct SignedIn {
+    login: String,
+    /// `file` or `keychain`.
+    saved_in: &'static str,
+    file: Option<PathBuf>,
+}
+
+async fn login(output: &Output, args: &LoginArgs) -> Result<(), Failure> {
+    const WHAT: &str = "sign in";
+    let keychain = keychain();
+    // Before the token is read, so that nobody gives one for nothing.
+    let place = keychain.place().map_err(|error| keychain_failure(&error))?;
+    let token = read_token()?;
+
+    output.detail("Asking GitHub whose token this is.");
+    let to_check = Secret::new(token.expose().to_owned()).ok_or_else(no_token_given)?;
+    let github = GitHub::new(Host::GitHubCom, to_check);
+    let github = github.map_err(|error| github::failure(WHAT, &error))?;
+    let me = github.who_am_i().await;
+    let login = me.map_err(|error| github::failure(WHAT, &error))?.login;
+
+    let saved = keychain.save(&token);
+    saved.map_err(|error| keychain_failure(&error))?;
+    let note = match &place {
+        Place::Keychain => "",
+        Place::File(_) => ", which only you can read",
+    };
+    let text = format!("Signed in as {login}. The token is saved in {place}{note}.");
+    let (saved_in, file) = kind_of(&place);
+    let signed_in = SignedIn {
+        login,
+        saved_in,
+        file,
+    };
+    output.outcome(&args.result, &signed_in, &text)?;
+    if let Some(name) = variable_in_use(&|name| std::env::var_os(name)) {
+        output.warn(&format!(
+            "{name} is set, so Fartlek uses the token in it and not the one just saved."
+        ));
+    }
+    Ok(())
+}
+
+fn read_token() -> Result<Secret, Failure> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        // What is typed at a terminal can be seen.
+        return Err(Failure {
+            exit: Exit::WrongCommandLine,
+            ..no_token_given()
+        });
+    }
+    let mut text = Vec::new();
+    let read = stdin.lock().take(MOST_READ).read_to_end(&mut text);
+    read.map_err(|error| Failure {
+        why: format!("standard input could not be read: {error}"),
+        ..no_token_given()
+    })?;
+    let token = parse_token(&text).map_err(|_| Failure {
+        why: "what came in on standard input is not a token".to_owned(),
+        ..no_token_given()
+    })?;
+    token.ok_or_else(no_token_given)
+}
+
+fn no_token_given() -> Failure {
+    Failure {
+        exit: Exit::SignIn,
+        what: "sign in".to_owned(),
+        why: "no token came in on standard input".to_owned(),
+        next: "Pipe one in, such as from a file with `fartlek auth login --with-token < file`."
+            .to_owned(),
+    }
+}
+
+#[derive(Serialize)]
+struct SignedOut {
+    /// Whether there was a saved token.
+    deleted: bool,
+}
+
+fn logout(output: &Output, args: &LogoutArgs) -> Result<(), Failure> {
+    let deleted = match keychain().delete() {
+        // Where nothing can be saved, nothing was.
+        Err(Error::NotImplemented { .. }) => false,
+        deleted => deleted.map_err(|error| Failure {
+            next: "Put that right, then run the command again.".to_owned(),
+            ..github::cannot_use_keychain("sign out", &error)
+        })?,
+    };
+    let text = if deleted {
+        "Deleted the saved token."
+    } else {
+        "There was no saved token to delete."
+    };
+    output.outcome(&args.result, &SignedOut { deleted }, text)
+}
+
+/// The fake GitHub knows one token, which its clients always send. So there is nothing to sign
+/// in to, and the person's real token stays out of it.
+fn not_in_simulation(what: &str, client: Option<&daemon::Client>) -> Result<(), Failure> {
+    match client {
+        Some(client) if client.info.simulated => Err(Failure {
+            exit: Exit::CommandFailed,
+            what: what.to_owned(),
+            why: "the daemon is simulated, and a simulation is always signed in to its own fake \
+                  GitHub"
+                .to_owned(),
+            next: "For the real GitHub, leave out `--socket` and `FARTLEK_SOCKET`.".to_owned(),
+        }),
+        _ => Ok(()),
+    }
+}
+
+fn kind_of(place: &Place) -> (&'static str, Option<PathBuf>) {
+    match place {
+        Place::Keychain => ("keychain", None),
+        Place::File(path) => ("file", Some(path.clone())),
+    }
+}
+
+fn keychain_failure(error: &Error) -> Failure {
+    match error {
+        Error::NotImplemented { platform, .. } => Failure {
+            exit: Exit::CommandFailed,
+            what: "sign in".to_owned(),
+            why: format!(
+                "Fartlek cannot use the {platform} keychain yet, and does not save a token in a \
+                 plain file here"
+            ),
+            next: "Put the token in `FARTLEK_GITHUB_TOKEN`, or sign in with `gh auth login`."
+                .to_owned(),
+        },
+        error => github::cannot_use_keychain("sign in", error),
+    }
+}

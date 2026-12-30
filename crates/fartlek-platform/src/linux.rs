@@ -1,11 +1,14 @@
-//! The Linux platform. Nothing here is implemented yet: macOS comes first
+//! The Linux platform. Only saving a token is implemented yet: macOS comes first
 //! (D-002).
 
+use std::path::PathBuf;
+
 use async_trait::async_trait;
+use fartlek_core::Secret;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Layout, Output, Paths, Result, ServiceName, ServiceSpec,
-    ServiceStatus, Supervisor, User,
+    Accounts, Command, Error, Exec, Group, Keychain, Layout, Output, Paths, Place, Result,
+    ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, token_file::TokenFile,
 };
 
 pub struct Linux;
@@ -20,6 +23,40 @@ fn not_implemented<T>(what: &'static str) -> Result<T> {
 impl Layout for Linux {
     fn paths(&self) -> Result<Paths> {
         not_implemented("say where its files go")
+    }
+}
+
+/// Linux may have no keychain, so a token is saved in a file only the user can read (GH-3).
+impl Keychain for Linux {
+    fn place(&self) -> Result<Place> {
+        token_file()?.place()
+    }
+
+    fn load(&self) -> Result<Option<Secret>> {
+        token_file()?.load()
+    }
+
+    fn save(&self, token: &Secret) -> Result<()> {
+        token_file()?.save(token)
+    }
+
+    fn delete(&self) -> Result<bool> {
+        token_file()?.delete()
+    }
+}
+
+/// In the user's own configuration directory, as the XDG Base Directory Specification says. It
+/// also says to ignore a path that is not absolute.
+fn token_file() -> Result<TokenFile> {
+    let named = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    let home = || std::env::home_dir().map(|home| home.join(".config"));
+    let config = named.filter(|path| path.is_absolute()).or_else(home);
+    match config.filter(|path| path.is_absolute()) {
+        Some(config) => Ok(TokenFile::at(config.join("fartlek/github-token"))),
+        None => Err(Error::Failed {
+            what: "find the saved token".to_owned(),
+            why: "this user has no home directory".to_owned(),
+        }),
     }
 }
 

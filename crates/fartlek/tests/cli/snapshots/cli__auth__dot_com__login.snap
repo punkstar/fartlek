@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/auth.rs
+expression: dot_com.command(&LOGIN).stdin(&given).run()
+---
+$ fartlek auth login --with-token
+exit code 0
+--- standard output
+Signed in as pretend-person. The token is saved in the file [HOME]/.config/fartlek/github-token, which only you can read.
+--- standard error: nothing

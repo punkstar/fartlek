@@ -16,6 +16,7 @@ anstyle.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 fartlek-api = { path = "../fartlek-api" }
+fartlek-core = { path = "../fartlek-core" }
 fartlek-daemon = { path = "../fartlek-daemon" }
 fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
@@ -31,7 +32,9 @@ unicode-width.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
+rcgen.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "pty"] }
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tokio-rustls.workspace = true
 tokio-stream = { workspace = true, features = ["net"] }
 tonic = { workspace = true, features = ["router", "server"] }
