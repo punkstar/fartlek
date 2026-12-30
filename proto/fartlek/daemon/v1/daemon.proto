@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package fartlek.daemon.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// The daemon itself, apart from what it manages.
+service DaemonService {
+  // Says which daemon this is and what it runs on (DMN-60).
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  // The version of the running daemon, as `fartlek --version` prints it, such as "0.1.0".
+  string version = 1;
+
+  // The version of the API the daemon serves: the last part of its package names, such
+  // as "v1".
+  string api_version = 2;
+
+  // The operating system the daemon runs on, also when it is simulated.
+  Platform platform = 3;
+
+  // Whether the daemon is in simulation mode, with a fake platform and a fake GitHub.
+  bool simulated = 4;
+
+  // When this daemon process started.
+  google.protobuf.Timestamp started_at = 5;
+}
+
+// An operating system Fartlek runs on.
+enum Platform {
+  // Never sent. The daemon always knows which system it runs on.
+  PLATFORM_UNSPECIFIED = 0;
+  PLATFORM_MACOS = 1;
+  PLATFORM_LINUX = 2;
+}

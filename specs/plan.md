@@ -176,6 +176,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - `cargo xtask gen` regenerates `fartlek-api`, and the generated code is committed.
   - `cargo xtask check` fails when generated code is stale, when a definition breaks lint,
     and when a change is incompatible with `main`.
+- **PR:** #4
 
 ### F-003 Daemon skeleton
 - **Goal:** A daemon that starts, serves `GetInfo` over a local socket to the right

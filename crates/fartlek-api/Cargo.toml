@@ -8,5 +8,14 @@ repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[dependencies]
+prost.workspace = true
+prost-types.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+
 [lints]
 workspace = true

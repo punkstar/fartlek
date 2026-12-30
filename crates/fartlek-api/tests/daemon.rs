@@ -1,0 +1,38 @@
+//! The generated client and server agree with each other, without a socket between them.
+
+use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
+use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
+use fartlek_api::daemon::v1::{GetInfoRequest, GetInfoResponse, Platform};
+use prost_types::Timestamp;
+use tonic::{Request, Response, Status};
+
+struct Daemon(GetInfoResponse);
+
+#[tonic::async_trait]
+impl DaemonService for Daemon {
+    async fn get_info(
+        &self,
+        _request: Request<GetInfoRequest>,
+    ) -> Result<Response<GetInfoResponse>, Status> {
+        Ok(Response::new(self.0.clone()))
+    }
+}
+
+#[tokio::test]
+async fn dmn_30_get_info_is_answered_over_grpc() {
+    let info = GetInfoResponse {
+        version: "0.1.0".to_owned(),
+        api_version: "v1".to_owned(),
+        platform: Platform::Macos.into(),
+        simulated: true,
+        started_at: Some(Timestamp {
+            seconds: 1_800_000_000,
+            nanos: 0,
+        }),
+    };
+    let mut client = DaemonServiceClient::new(DaemonServiceServer::new(Daemon(info.clone())));
+
+    let answer = client.get_info(GetInfoRequest {}).await.unwrap();
+
+    assert_eq!(answer.into_inner(), info);
+}
