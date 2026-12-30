@@ -431,6 +431,7 @@ On the Mac mini, with an existing account and the default storage root:
   GitHub's runner does when its registration is gone; F-022 is in this plan.
 - **Result:** the model holds with 245,571 distinct states. It no longer needs RUN-45,
   which stays for a reason [runners/lifecycle.md](runners/lifecycle.md) gives.
+- **PR:** #39
 
 ### F-022 Removal through the API only
 - **Goal:** A runner is removed without the daemon ever holding a token, and Fartlek
