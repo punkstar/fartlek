@@ -62,6 +62,15 @@ impl Machine {
         shown
     }
 
+    /// Has somebody choose another storage root, and returns it.
+    fn choose_storage(&self) -> String {
+        let chosen = self.dir.path().join("Volumes/Data/fartlek");
+        fs::create_dir_all(&chosen).expect("a directory");
+        let chosen = chosen.to_str().expect("text").to_owned();
+        self.run(&["storage", "init", &chosen, "--yes"]);
+        chosen
+    }
+
     /// The runners that have a service.
     fn running(&self) -> Vec<String> {
         let records = fs::read_dir(self.dir.path().join("services"));
@@ -267,15 +276,11 @@ fn dmn_14_uninstalling_waits_until_every_runner_is_stopped() {
     assert_eq!(machine.running().len(), 2);
 }
 
-/// What it says it left is where the runners' files really are. Without a daemon nobody knows, and it
-/// does not guess.
+/// What it says it left is where the runners' files really are, also when no daemon says so any more.
 #[test]
 fn dmn_14_sto_1_uninstalling_names_the_storage_root_that_is_in_use() {
     let machine = Machine::installed_with_account();
-    let chosen = machine.dir.path().join("Volumes/Data/fartlek");
-    fs::create_dir_all(&chosen).unwrap();
-    let chosen = chosen.to_str().unwrap();
-    machine.run(&["storage", "init", chosen, "--yes"]);
+    let chosen = machine.choose_storage();
     let default = machine.dir.path().join("state/data");
     let default = default.to_str().unwrap();
 
@@ -283,14 +288,122 @@ fn dmn_14_sto_1_uninstalling_names_the_storage_root_that_is_in_use() {
     let line = format!("leave the storage root {chosen}\n");
     assert!(would.stdout.contains(&line), "{would}");
     assert!(!would.stdout.contains(default), "{would}");
-    let removed = json(&machine.does(&["uninstall", "--yes", "--json"]));
-    assert_eq!(removed["left"]["storage_root"], chosen);
+    for args in [
+        ["uninstall", "--yes", "--json"],
+        ["uninstall", "--yes", "--json"],
+    ] {
+        let removed = json(&machine.does(&args));
+        assert_eq!(removed["left"]["storage_root"], *chosen);
+        assert_eq!(removed["left"]["accounts"], serde_json::json!(["ci"]));
+        assert_eq!(removed["deleted"], serde_json::json!([]));
+    }
+}
 
-    let again = machine.does(&["uninstall"]);
-    let guess = format!("which is {default} unless another one was chosen");
-    assert!(again.stdout.contains(&guess), "{again}");
-    let again = json(&machine.does(&["uninstall", "--json"]));
-    assert_eq!(again["left"]["storage_root"], Value::Null);
+/// A stopped runner, an account and a directory that belongs to no runner. Each goes the way that is
+/// named, and then so does the rest.
+#[test]
+fn dmn_15_cli_55_what_keeps_the_state_directory_is_named_with_what_removes_it() {
+    let machine = Machine::installed_with_account();
+    machine.run(&["add", "pretend-person/app", "--name", "web", "--stopped"]);
+    let state = machine.dir.path().join("state");
+    let ghost = state.join("data/runners/ghost");
+    fs::create_dir(&ghost).unwrap();
+    fs::write(ghost.join("work"), "precious").unwrap();
+    let mut story = String::new();
+    let mut does = |args: &[&str]| {
+        let shown = machine.does(args);
+        story += &format!("{}\n", machine.named(&shown));
+        shown
+    };
+    does(&["uninstall", "--dry-run"]);
+    does(&["uninstall", "--yes"]);
+    assert!(state.join("store.db").exists());
+    assert_eq!(fs::read_to_string(ghost.join("work")).unwrap(), "precious");
+
+    machine.does(&["install"]);
+    machine.run(&["rm", "web", "--yes"]);
+    does(&["uninstall", "--yes"]);
+    machine.does(&["install"]);
+    machine.run(&["account", "rm", "ci", "--yes"]);
+    does(&["uninstall", "--yes"]);
+    // Nothing is left to be done, so nobody is asked.
+    does(&["uninstall"]);
+
+    fs::remove_dir_all(&ghost).unwrap();
+    does(&["uninstall", "--dry-run"]);
+    let asks = machine.command(&["uninstall"]).run();
+    assert_eq!(asks.code, 7, "{asks}");
+    assert!(state.exists());
+    does(&["uninstall", "--yes"]);
+    assert!(!state.exists());
+    does(&["uninstall"]);
+    assert_snapshot!(story);
+}
+
+#[test]
+fn dmn_15_a_storage_root_somewhere_else_is_emptied_or_named() {
+    for is_there in [true, false] {
+        let machine = Machine::with_nothing();
+        machine.does(&["install"]);
+        let chosen = machine.choose_storage();
+        let away = machine.dir.path().join("away");
+        if !is_there {
+            fs::rename(&chosen, &away).unwrap();
+        }
+        let would = machine.does(&["uninstall", "--dry-run"]);
+        let done = machine.does(&["uninstall", "--yes"]);
+        let story = format!("{}\n{}", machine.named(&would), machine.named(&done));
+        assert_snapshot!(format!("dmn_15_storage_{is_there}"), story);
+        assert!(!machine.dir.path().join("state").exists());
+        match is_there {
+            true => assert_eq!(fs::read_dir(&chosen).unwrap().count(), 0),
+            false => {
+                assert!(away.join(".fartlek-storage").exists());
+                assert!(!PathBuf::from(&chosen).exists());
+            }
+        }
+    }
+}
+
+/// Nobody has agreed to more than what was shown, and what comes meanwhile is seen.
+#[test]
+fn dmn_15_cli_20_what_changes_during_the_question_deletes_nothing() {
+    for is_there_at_first in [true, false] {
+        let machine = Machine::with_nothing();
+        machine.does(&["install"]);
+        let state = machine.dir.path().join("state");
+        let ghost = state.join("data/runners/ghost");
+        if is_there_at_first {
+            fs::create_dir(&ghost).unwrap();
+        }
+        let uninstall = machine.command(&["uninstall"]).stdin_on_terminal().start();
+        uninstall.wait_for_note("Go ahead?");
+        match is_there_at_first {
+            true => fs::remove_dir(&ghost).unwrap(),
+            false => fs::create_dir(&ghost).unwrap(),
+        }
+        uninstall.type_in("y\n");
+        let shown = uninstall.finish();
+        assert_eq!(shown.code, 0, "{shown}");
+        assert!(shown.stdout.contains("Left as they were"), "{shown}");
+        assert!(state.join("store.db").exists());
+        assert!(!machine.copy().exists());
+    }
+}
+
+/// It uses the state directory, and `uninstall` stops only the service.
+#[test]
+fn dmn_15_dmn_5_a_daemon_that_was_started_by_hand_keeps_its_files() {
+    let machine = Machine::new();
+    let by_hand = SimulatedDaemon::start_in(machine.dir.path());
+    let shown = machine.does(&["uninstall"]);
+    let why = "because a daemon that was started by hand is using it";
+    assert!(shown.stdout.contains(why), "{shown}");
+    by_hand.run(&["ls"]);
+    let ended = by_hand.end(Signal::TERM);
+    assert!(ended.status.success(), "{}", ended.log);
+    machine.does(&["uninstall", "--yes"]);
+    assert!(!machine.dir.path().join("state").exists());
 }
 
 /// The answer can take a while, and somebody else may use Fartlek meanwhile.
