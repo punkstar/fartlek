@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/repairing.rs
+expression: "daemon.run(&[\"repair\", \"web\", \"--yes\"])"
+---
+$ fartlek repair web --yes
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not repair the runner `web`, because GitHub lists a runner called `web` for pretend-person/app that does not have the label `[MARK]`, and so something else registered it.
+  It was left alone. To take its name over, which stops that runner from working, run `fartlek repair web --replace`. To give this one up, run `fartlek rm web`.

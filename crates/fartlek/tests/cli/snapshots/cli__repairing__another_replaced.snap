@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/repairing.rs
+expression: dry_run
+---
+$ fartlek repair web --replace --dry-run
+exit code 0
+--- standard output
+This would repair the runner `web`:
+  - take the name `web` from the runner that GitHub lists by it for pretend-person/app, which something else registered, and which stops working
+  - delete its directory with all that its jobs left there, and install GitHub's runner anew
+  - register it with pretend-person/app again
+Nothing was changed.
+--- standard error: nothing

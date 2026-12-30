@@ -1,6 +1,7 @@
 //! Adding a runner: unpacking GitHub's runner, registering it with GitHub (RUN-14, RUN-20 to
-//! RUN-25) and, if it is to run, starting it. Repairing one that has failed is the same again, with
-//! a fresh token and in place of whatever there was (RUN-42).
+//! RUN-29) and, if it is to run, starting it. Repairing one that has failed is the same again, with
+//! a fresh token and in place of whatever there was on this machine (RUN-29, RUN-42). What there was
+//! on GitHub, the client has removed by then (RUN-28).
 //!
 //! The steps have the names they have in `specs/runners/lifecycle.tla`, and end as they do
 //! there. The model's `secret` is the registration token, `dir` the runner's directory, `creds`
@@ -87,10 +88,10 @@ impl Adder {
                 let name = RunnerName::parse(&request.name).ok()?;
                 let how = match kind {
                     REPAIR => How::Repair,
-                    _ if request.replace => How::AddAndReplace,
                     _ => How::Add,
                 };
-                Some(Arc::new(this.adding(name, how, request.start)) as Arc<dyn Work>)
+                let work = this.adding(name, how, request.replace, request.start);
+                Some(Arc::new(work) as Arc<dyn Work>)
             };
             (kind, Box::new(restore) as _)
         };
@@ -107,11 +108,7 @@ impl Adder {
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
         let start = runner.settings.run == Run::Running;
-        let how = match replace {
-            true => How::AddAndReplace,
-            false => How::Add,
-        };
-        let work = self.adding(runner.name().clone(), how, start);
+        let work = self.adding(runner.name().clone(), How::Add, replace, start);
         // Not to leave a runner behind that failed for a reason that was known before.
         work.files.user(&runner).await?;
         let runners = self.runners.clone();
@@ -133,23 +130,24 @@ impl Adder {
         let runner = self.runners.hub().runner(name);
         let runner = runner.ok_or(Problem::NoSuchRunner)?;
         repairable(&runner)?;
-        let files = self.adding(runner.name().clone(), How::Repair, false).files;
-        files.user(&runner).await?;
+        let work = self.adding(runner.name().clone(), How::Repair, false, false);
+        work.files.user(&runner).await?;
         Ok(runner)
     }
 
-    /// Starts to register a runner again that has failed (RUN-25, RUN-42).
+    /// Starts to register a runner again that has failed (RUN-28, RUN-42).
     pub async fn repair(
         &self,
         operations: &Operations,
         name: &str,
+        replace: bool,
         token: Secret,
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
         let runner = self.check_repair(name).await?;
         let name = runner.name().clone();
         let start = runner.settings.run == Run::Running;
-        let work = self.adding(name.clone(), How::Repair, start);
+        let work = self.adding(name.clone(), How::Repair, replace, start);
         let runners = self.runners.clone();
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
@@ -165,7 +163,7 @@ impl Adder {
             .await
     }
 
-    fn adding(&self, name: RunnerName, how: How, start: bool) -> Adding {
+    fn adding(&self, name: RunnerName, how: How, replace: bool, start: bool) -> Adding {
         let files = RunnerFiles {
             runners: self.runners.clone(),
             platform: self.platform.clone(),
@@ -178,6 +176,7 @@ impl Adder {
             files,
             name,
             how,
+            replace,
             start,
         }
     }
@@ -191,11 +190,9 @@ fn repairable(runner: &Runner) -> Result<(), Problem> {
 /// What becomes of what there is already.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum How {
-    /// There is nothing here, and a name that GitHub has is somebody else's.
+    /// There is nothing.
     Add,
-    /// There is nothing here, and a name that GitHub has is taken over (RUN-22).
-    AddAndReplace,
-    /// All of it is replaced, here and on GitHub.
+    /// All of it is deleted first (RUN-29).
     Repair,
 }
 
@@ -216,6 +213,9 @@ struct Adding {
     adder: Adder,
     name: RunnerName,
     how: How,
+    /// Whether the name may be taken from something else that GitHub has under it: the model's
+    /// `replace`. Only if the person said so (RUN-22, RUN-28).
+    replace: bool,
     start: bool,
     files: RunnerFiles,
 }
@@ -291,7 +291,7 @@ impl Adding {
         self.change(|runner| runner.start_registering(SystemTime::now()))
             .await?;
         let mut inputs = Environment::new();
-        for (name, value) in registration_inputs(&*self.runner()?, self.how != How::Add) {
+        for (name, value) in registration_inputs(&*self.runner()?, self.replace) {
             inputs.set(name, value);
         }
         inputs.set("ACTIONS_RUNNER_INPUT_TOKEN", token.expose());
@@ -326,8 +326,8 @@ impl Adding {
             return Err(Failure {
                 why: format!("GitHub already has a runner called `{name}` for {target}"),
                 next: format!(
-                    "To take its name over, run `fartlek repair {name}`. To leave it alone, run \
-                     `fartlek rm {name}` and add this runner with another name."
+                    "To take its name over, run `fartlek repair {name} --replace`. To leave it \
+                     alone, run `fartlek rm {name}` and add this runner with another name."
                 ),
                 ..self.files.failed(String::new())
             });
@@ -391,7 +391,7 @@ impl Adding {
         }
     }
 
-    /// What helps when GitHub may or may not have registered the runner (RUN-25).
+    /// What helps when GitHub may or may not have registered the runner (RUN-27).
     fn after_interruption(&self) -> String {
         let name = &self.name;
         format!(
@@ -424,7 +424,7 @@ impl Work for Adding {
                 "Install GitHub's runner anew",
                 "Register it with GitHub again",
             ),
-            How::Add | How::AddAndReplace => (
+            How::Add => (
                 ADD,
                 "add",
                 "Download and unpack GitHub's runner",
@@ -448,7 +448,7 @@ impl Work for Adding {
         }
         let request = Request {
             name: self.name.to_string(),
-            replace: self.how != How::Add,
+            replace: self.replace,
             start: self.start,
         };
         Plan {
@@ -494,8 +494,8 @@ impl Work for Adding {
                 self.fail(reason, why).await;
                 Ok(())
             }
-            // The directory may hold the only thing that can take the registration back, so it
-            // stays (RUN-25).
+            // GitHub may have registered it, and nobody has looked yet, so nothing is lost
+            // (RUN-27).
             (
                 UNPACK,
                 State::Failed {
