@@ -14,6 +14,11 @@ daemon holds no GitHub credential (D-007).
   3. a token saved by `fartlek auth login`;
   4. the `gh` tool, if it is installed and signed in (`gh auth token`).
 - **GH-2** Fartlek never requires the `gh` tool. Without it, sources 1 to 3 work.
+- **GH-8** A token that GitHub rejects is reported, with the source it came from. The
+  next source is not tried in its place.
+- **GH-9** Talking to a simulated daemon, the client uses none of these sources. It sends
+  a fixed pretend token to the fake GitHub and never looks for the person's own.
+  `fartlek auth login` and `logout` refuse there: nothing real would be signed in to.
 - **GH-3** `fartlek auth login --with-token` reads a token from standard input, checks it
   with GitHub, and saves it in the operating system's keychain for the current user. It
   is never saved in a plain file on macOS. On Linux, where there may be no keychain, it
@@ -61,19 +66,24 @@ Fartlek makes these calls and no others. Paths are for repositories; organisatio
 | Forget a runner | `DELETE /repos/{owner}/{repo}/actions/runners/{id}` |
 | Repositories and organisations to choose from | `GET /user/repos`, `GET /user/orgs` |
 | Newest runner release (no token; the daemon also makes this call) | `GET /repos/actions/runner/releases/latest` |
+| One runner release by its version, for a pinned runner (no token; the daemon makes this call) | `GET /repos/actions/runner/releases/tags/{tag}` |
+| The package itself (no token; the daemon makes this call) | The address the release gives for the asset. It may send the caller on to another host, which is safe because RUN-11 checks what arrives |
 
 - **GH-20** Every call sends the API version header and a `User-Agent` naming Fartlek
   and its version.
 - **GH-21** Lists are followed to their last page.
 - **GH-22** A call that fails for a reason that may pass (a network error, a 5xx, a rate
-  limit) is tried again up to 3 times, waiting as long as GitHub asks. Anything else
-  fails at once.
+  limit) is tried again up to 3 times, waiting as long as GitHub asks, but never more
+  than a minute. Anything else fails at once.
 - **GH-23** A registration token is requested immediately before it is used and is used
   once. Fartlek asks GitHub for no other kind of token: a runner is removed with the
   "Forget a runner" call (RUN-95).
 - **GH-24** The runners call returns each runner's labels. A registration is one of
   Fartlek's when its custom labels include the runner's mark (RUN-26, RUN-96).
-- **GH-25** Forgetting a runner that GitHub no longer has counts as done.
+- **GH-25** Forgetting a runner that GitHub no longer has counts as done. "Not found" in
+  answer to that call is not enough to know, because GitHub says the same to a token
+  that may not see the runner (GH-34). It counts as done once GitHub no longer lists the
+  runner.
 
 ## Explaining refusals
 
@@ -91,6 +101,8 @@ GitHub refuses with little detail. Fartlek turns a refusal into what the person 
   that, and gives the link GitHub returns.
 - **GH-34** GitHub answers "not found" both when a target does not exist and when the
   token cannot see it. The message says both are possible.
+- **GH-35** A command that stops because a target was not found ends with exit code 6.
+  One that stops for any other refusal by GitHub ends with exit code 4.
 
 ## The fake GitHub
 

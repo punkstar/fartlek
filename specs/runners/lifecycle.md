@@ -92,6 +92,10 @@ half changed. That is reasoning, not something the model shows.
 - Labels. The mark is modelled only as the difference between "this runner's
   registration" and "another runner under the same name". Somebody stripping the mark
   from a registration on GitHub's website is not modelled.
+- A local registration that disappears by itself, as when a job deletes it. The model's
+  reconciler starts a runner only when the machine holds its local registration. The
+  code cannot look (RUN-47), so it starts the runner anyway, GitHub's runner ends at
+  once, and the runner is marked as having lost its registration (RUN-42).
 
 ## Running it
 

@@ -105,35 +105,51 @@ The stack is built in this order. Planning items are part of it.
 23. P-6 Removal without a token
 24. F-022 Removal through the API only
 25. P-7 The model follows the code
-25. F-020 Reconciling
-26. F-021a The daemon commands
-27. F-030a Managed accounts
-28. F-031 A runner's environment
-29. F-032a Account findings in doctor
-30. F-040 The storage root
-31. F-041a Availability
-32. F-042a Storage checks
-33. F-043a Homes on storage
-34. F-050 Organisations
-35. F-051 Pools and parallel work
-36. F-052 Labels
-37. F-053 The file: reading and planning
-38. F-054 The file: applying and exporting
-39. F-055 Doctor
-40. F-056 Setup
-41. F-057 CLI delights
-42. F-060 The shell of the TUI
-43. F-061 Dashboard
-44. F-062 Runner view: overview and jobs
-45. F-063 Runner view: logs
-46. F-064 Actions
-47. F-065 Adding a runner
-48. F-066 Doctor and the palette
-49. F-067 Demos and the README
+26. F-020 Reconciling
+27. F-021a The daemon commands
+28. P-8 Clarifications from M1
+29. F-023 Tests named for what P-8 wrote down
+30. F-024 The daemon runs an installed copy
+31. F-030a Managed accounts
+32. F-031 A runner's environment
+33. F-032a Account findings in doctor
+34. F-040 The storage root
+35. F-041a Availability
+36. F-042a Storage checks
+37. F-043a Homes on storage
+38. F-050 Organisations
+39. F-051 Pools and parallel work
+40. F-052 Labels
+41. F-053 The file: reading and planning
+42. F-054 The file: applying and exporting
+43. F-055 Doctor
+44. F-056 Setup
+45. F-057 CLI delights
+46. F-060 The shell of the TUI
+47. F-061 Dashboard
+48. F-062 Runner view: overview and jobs
+49. F-063 Runner view: logs
+50. F-064 Actions
+51. F-065 Adding a runner
+52. F-066 Doctor and the palette
+53. F-067 Demos and the README
 
-The macOS track follows, in this order, once its spikes have reported: F-016b, F-021b,
-F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to C-4 come after
-the parts of the macOS track they use.
+The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
+F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
+C-4 come after the parts of the macOS track they use.
+
+Building the stack showed three things the macOS track has to do that no item owned:
+
+- **F-014b** Looking up real users and groups on macOS: the `Accounts` trait.
+- **F-015b** Running a program as an account or under a bare user id, and making a
+  directory or a file that belongs to one: the `Exec` and `Directories` traits. A
+  process under a bare id drops every group, takes the system's group for nobody, and
+  is refused for the id 0 (RUN-98). `give` goes by the id and group it is handed.
+- **F-016b** also has to: keep `Supervisor::list` cheap, because it is called every 5
+  seconds, and have it return only labels of runners; take `ignore` off
+  `macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store`; find out
+  whether the shim can tell that no job is running when no end line was printed
+  (RUN-81).
 
 ## Milestones
 
@@ -165,6 +181,10 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - CI builds and tests on macOS only when `crates/fartlek-platform/` or the workflows
     change, and when started by hand. The repository is private and macOS minutes cost
     ten times Linux minutes, so macOS runs where it can find something.
+  - Added by P-8: that was not enough. Two tests from F-018 failed only on macOS, because
+    a Mac is faster, and went unseen for seven pull requests. The planner now also starts
+    the macOS workflow by hand on the top of the stack at the end of each milestone, and
+    before the stack is reported finished.
   - A newer push to a branch cancels the run for the older one.
   - The toolchain is pinned in the repository.
   - `fartlek --version` prints a version.
@@ -357,9 +377,10 @@ On the Mac mini, with an existing account and the default storage root:
   anything.
 - **Rules:** RUN-1 to RUN-6, RUN-90, RUN-91, RUN-93; the registration count of RUN-68.
 - **Depends on:** F-007. **Verify:** anywhere.
-- **Done when:** `fartlek.runners.v1` has create, get, list and watch; every validation
-  rule has a test in `fartlek-core`; `fartlek ls` and `fartlek status` show simulated
-  runners as tables and as JSON.
+- **Done when:** `fartlek.runners.v1` has get, list and watch; every validation rule has
+  a test in `fartlek-core`; `fartlek ls` and `fartlek status` show simulated runners as
+  tables and as JSON. Creating a record without installing anything is in the
+  simulation service; `CreateRunner` came with F-015.
 - **PR:** #20
 
 ### F-014 Existing accounts
@@ -495,6 +516,43 @@ On the Mac mini, with an existing account and the default storage root:
   running across `daemon restart`; a build can be installed on a Mac with one command.
 - **PR:** #47, #48
 
+### P-8 Clarifications from M1
+- **Goal:** What building M1 showed the specs left open, written down.
+- **Depends on:** F-021a.
+- **Done when:** each reading an implementer had to take from F-010 to F-022 is a rule or
+  a clearer sentence in a spec; what the macOS track has to pick up is in this plan; what
+  has not been proven is listed.
+- **Result:** new rules DMN-8, DMN-9, DMN-45, CLI-9, CLI-57, GH-8, GH-9, GH-35, RUN-46,
+  RUN-47, RUN-74 to RUN-77 and ACC-5 say what was already built. ACC-45 is new work, for
+  F-032a. D-014 and DMN-13 answer the question F-021a asked, and F-024 builds them. No
+  rule was withdrawn.
+
+### F-023 Tests named for what P-8 wrote down
+- **Goal:** Every rule P-8 numbered has a test that names it, and every sentence P-8 made
+  clearer is true of the code.
+- **Rules:** DMN-8, DMN-9, DMN-45, CLI-9, CLI-57, GH-8, GH-9, GH-35, RUN-46, RUN-47,
+  RUN-74 to RUN-77, ACC-5.
+- **Depends on:** P-8. **Verify:** anywhere.
+- **Done when:** each of those rules has a test with its number in its name, by renaming
+  a test that already proves it or by adding one; each sentence P-8 added to DMN-7,
+  CLI-20, CLI-52, GH-22, GH-25, RUN-5, RUN-10, RUN-11, RUN-13, RUN-26, RUN-27, RUN-30, RUN-31,
+  RUN-35, RUN-36, RUN-40, RUN-51, RUN-52, RUN-63, RUN-65, RUN-70, RUN-80, RUN-81, RUN-83,
+  RUN-98, ACC-4, ACC-11 and ACC-13 is checked against the code and has a test; where the
+  code does something else than P-8 wrote, the pull request says so and changes
+  nothing, because then the spec is wrong and changes first.
+
+### F-024 The daemon runs an installed copy
+- **Goal:** Nothing that anybody but root can change is ever run as root, and Fartlek
+  can still be installed with Homebrew or from a home directory.
+- **Rules:** DMN-13.
+- **Depends on:** F-021a, P-8. **Verify:** anywhere; the real place on macOS in F-021b.
+- **Done when:** `daemon install` copies the program through the platform seam to the
+  place `Layout` names, and the installed service runs the copy; the fake platform does
+  so inside its directory; installing again replaces the copy and restarts the daemon;
+  `uninstall` deletes the copy; `install` no longer refuses a program that others can
+  change, and does refuse when the place for the copy can be changed by others;
+  `daemon status` shows the installed copy's path and version beside the client's.
+
 ### C-1 The first real runner
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Done when:** on the Mac mini, a runner added to a scratch repository with
@@ -519,13 +577,14 @@ On the Mac mini, with an existing account and the default storage root:
   job that prints it; nothing from the daemon's or the caller's environment appears.
 
 ### F-032 Isolation, proven
-- **Rules:** ACC-40 to ACC-44.
+- **Rules:** ACC-40 to ACC-45.
 - **Depends on:** F-030. **Verify:** macOS.
 - **Done when:** on a throwaway Mac, a process running as a runner's account fails to
   read another account's runner directory, the daemon's state and the daemon's socket,
   and fails to use `sudo`; `doctor` reports each weakness in ACC-43 when one is planted;
   `fartlek add` warns, and `doctor` reports, when runners for different targets share an
-  account (ACC-44, in part `a`).
+  account (ACC-44, in part `a`); `doctor` reports a runner whose directory belongs to
+  another user id than its account's user now has (ACC-45, in part `a`).
 
 ### C-2 A real job under a managed account
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -541,14 +600,19 @@ On the Mac mini, with an existing account and the default storage root:
 - **Rules:** STO-1 to STO-4, STO-10 to STO-14.
 - **Depends on:** F-013. **Verify:** anywhere, with the fake platform's volumes.
 - **Done when:** `fartlek storage init` and `status` work; each refusal in STO-12 has a
-  test; the layout matches the spec.
+  test; the layout matches the spec; the storage root's directories are made by this
+  item's code and never by a package download, which makes `data` today (STO-21);
+  `daemon uninstall` names the storage root that is in use when it says what it left.
 
 ### F-041 Availability
 - **Rules:** STO-20 to STO-25, RUN-36.
 - **Depends on:** F-040, F-020, S-2 and its P-2. **Verify:** anywhere for the rules;
   macOS for mount events.
 - **Done when:** with the volume absent, runners are `blocked` and nothing is created at
-  its path; when it appears they start; when it disappears they are stopped and marked.
+  its path; when it appears they start; when it disappears they are stopped and marked;
+  availability is known before the daemon first reconciles, so that a runner whose
+  volume is absent is `blocked` and never `registration-lost`, and it is checked before
+  a service is started.
 
 ### F-042 Storage checks
 - **Rules:** STO-30 to STO-35.
@@ -583,7 +647,8 @@ On the Mac mini, with an existing account and the default storage root:
 - **Rules:** RUN-92, CFG-3, CLI-30.
 - **Depends on:** F-015. **Verify:** anywhere.
 - **Done when:** `--count 3` adds three runners that share one download; a pool's name
-  works wherever a runner's does; a failure in one does not stop the others.
+  works wherever a runner's does; a failure in one does not stop the others; `fartlek rm
+  --all` removes every runner, which the removal steps of CLI-55 need.
 
 ### F-052 Labels
 - **Rules:** RUN-3 for labels; the labels call in [github/spec.md](github/spec.md).
@@ -605,10 +670,11 @@ On the Mac mini, with an existing account and the default storage root:
   finishes when run again; `export` then `plan` shows no changes.
 
 ### F-055 Doctor
-- **Rules:** CLI-53, CLI-55, RUN-82, ACC-43, STO-30 to STO-35.
+- **Rules:** CLI-53, CLI-55, RUN-46, RUN-82, ACC-43, STO-30 to STO-35.
 - **Depends on:** F-032, F-042. **Verify:** anywhere, with planted faults; once on Mac mini.
 - **Done when:** every check has a healthy and an unhealthy test, and each finding names
-  its rule and its fix; after the removal steps in CLI-55, `doctor` reports that nothing
+  its rule and its fix; a client and an installed daemon of different versions are a
+  finding that names `sudo fartlek daemon install` (D-014); after the removal steps in CLI-55, `doctor` reports that nothing
   of Fartlek's is left.
 
 ### F-056 Setup
@@ -621,7 +687,8 @@ On the Mac mini, with an existing account and the default storage root:
 - **Rules:** the MVP list under "Delights" in [cli/spec.md](cli/spec.md); CLI-31, CLI-42.
 - **Depends on:** F-054. **Verify:** anywhere.
 - **Done when:** each delight has a snapshot test; completion completes live names within
-  half a second.
+  half a second; `fartlek add`, `auth login` and `auth logout` accept `--dry-run`
+  (CLI-22); `add --replace` asks first (CLI-20).
 
 ---
 
@@ -689,6 +756,22 @@ Each becomes a milestone with its own specs and items when its turn comes.
 | M8 | Linux: systemd, accounts, storage | Specs for the Linux half of the platform seam |
 | Later | Scale sets and one-job runners; signing in through the browser; clean-up of workspaces and caches; pausing on a schedule; notifications; job statistics; a machine view in the TUI; an MCP server; reporting into Takumi | Decisions of their own |
 
+## Not proven yet
+
+The stack proves the product against a fake platform and a fake GitHub. These have never
+run for real, and nothing in CI stands in for them.
+
+| What | First proven by |
+|---|---|
+| The GitHub client against the real GitHub: every call in [github/spec.md](github/spec.md) | C-1 |
+| That a release reports a digest for each asset, and a real package download | The "Real release" workflow, started by hand once it is on `main` |
+| GitHub's real configuration script, run as an account | F-015b, then C-1 |
+| Removing a real registration through the API, and what GitHub answers for a busy runner | C-1 |
+| A program run under a user id that has no user | F-015b |
+| Services under launchd, and reconciling against it | F-016b |
+| The daemon installed as a system service | F-021b |
+| Anything on an external volume | F-041b, C-3 |
+
 ## What only Nick can do
 
 | | Step | When |
@@ -715,3 +798,9 @@ Each has what the planner would do. Merging the plan accepts these; a comment ch
    macOS is `admin`. Managed users are named `_fartlek-<name>`.
 4. **Which macOS.** The MVP supports the macOS version on the Mac mini and promises
    nothing about older ones until someone tests them.
+5. **Where the daemon's program lives.** Decided in D-014 while you were away:
+   `fartlek daemon install` copies the program to a place only root can change and the
+   daemon runs the copy. Without that, a Homebrew installation, which belongs to you and
+   not to root, would let anything running as you become root. The cost is that an
+   upgrade needs `sudo fartlek daemon install` again. Say so if you would rather have it
+   another way.
