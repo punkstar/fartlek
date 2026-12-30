@@ -182,15 +182,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
         target: &target,
         identity: RunnerIdentity {
             name: String::new(),
-            target: Some(ApiTarget {
-                host: target.host().name().to_owned(),
-                kind: Some(match &target {
-                    Target::Repository(repository) => Kind::Repository(repository.to_string()),
-                    Target::Organisation(organisation) => {
-                        Kind::Organisation(organisation.to_string())
-                    }
-                }),
-            }),
+            target: Some(api_target(&target)),
             account,
             group: group.as_ref().map(ToString::to_string).unwrap_or_default(),
             pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
@@ -258,6 +250,57 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let names: Vec<_> = names.iter().map(ToString::to_string).collect();
     let warned = runners::warn_of_blocked(output, &client, &names).await;
     added.and(warned)
+}
+
+/// Begins to add one runner, with a token that is asked for right before (GH-23, CFG-35). Returns the
+/// operation's number.
+pub async fn begin(
+    client: &Client,
+    connection: &Connection,
+    identity: &runner::Identity,
+    settings: Settings,
+) -> Result<u64, Failure> {
+    let what = format!("add the runner `{}`", identity.name());
+    let text = |text: Option<String>| text.unwrap_or_default();
+    let adding = Adding {
+        client,
+        connection,
+        target: identity.target(),
+        identity: RunnerIdentity {
+            name: String::new(),
+            target: Some(api_target(identity.target())),
+            account: identity.account().to_string(),
+            group: text(identity.group().map(ToString::to_string)),
+            pool: text(identity.pool().map(ToString::to_string)),
+        },
+        settings: api_settings(settings),
+        replace: false,
+    };
+    let request = adding.request_with_token(identity.name(), &what).await?;
+    operation::started(what, adding.start(request)).await
+}
+
+fn api_target(target: &Target) -> ApiTarget {
+    ApiTarget {
+        host: target.host().name().to_owned(),
+        kind: Some(match target {
+            Target::Repository(repository) => Kind::Repository(repository.to_string()),
+            Target::Organisation(organisation) => Kind::Organisation(organisation.to_string()),
+        }),
+    }
+}
+
+fn api_settings(settings: Settings) -> RunnerSettings {
+    let env = settings.env.into_iter();
+    let run = match settings.run {
+        runner::Run::Running => Run::Running,
+        runner::Run::Stopped => Run::Stopped,
+    };
+    RunnerSettings {
+        labels: settings.labels.iter().map(ToString::to_string).collect(),
+        env: env.map(|(name, value)| (name.to_string(), value)).collect(),
+        run: run.into(),
+    }
 }
 
 /// What the runners that are being added have in common.
@@ -351,18 +394,13 @@ fn settings(what: &str, args: &AddArgs) -> Result<RunnerSettings, Failure> {
         })?);
     }
     let labels = args.labels.iter().map(String::as_str);
-    let (wanted, run) = match args.stopped {
-        true => (runner::Run::Stopped, Run::Stopped),
-        false => (runner::Run::Running, Run::Running),
+    let run = match args.stopped {
+        true => runner::Run::Stopped,
+        false => runner::Run::Running,
     };
-    let settings = Settings::new(labels, env, wanted);
+    let settings = Settings::new(labels, env, run);
     let settings = settings.map_err(|invalid| Failure::invalid(what, invalid))?;
-    let env = settings.env.into_iter();
-    Ok(RunnerSettings {
-        labels: settings.labels.iter().map(ToString::to_string).collect(),
-        env: env.map(|(name, value)| (name.to_string(), value)).collect(),
-        run: run.into(),
-    })
+    Ok(api_settings(settings))
 }
 
 /// The account that was named, or the only one there is. With more than one, nobody is guessed

@@ -118,6 +118,14 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RmArgs) -> Resul
     batch.see_through(output, &client, wait, result, left).await
 }
 
+/// Begins to remove one runner as `fartlek rm <name>` does, for a command that has asked already. Returns
+/// the operation's number.
+pub async fn begin(output: &Output, client: &Client, name: &str) -> Result<u64, Failure> {
+    let remover = Remover::new(output, client, How::default());
+    let look = remover.look(name).await?;
+    remover.remove(look, false).await
+}
+
 /// The step that leaves these directories as they are (STO-26).
 pub fn leave(paths: &[String]) -> String {
     format!(
