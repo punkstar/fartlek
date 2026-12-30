@@ -8,6 +8,11 @@ Everything they make is called `fartlek-spike`, but for a directory `fartlek-spi
 home of the user the jobs run as. They touch no runner that is on the machine already. Every step that
 changes something says what, and waits for `yes`.
 
+**Steps 1, 2, 7 and 10 ran on GitHub's own Mac on 30 December 2026**, and a UI test of a Mac app
+passed from a service that root had put into the desktop session. That Mac has nobody at the screen,
+allows UI tests without a password and has its one user signed in, so it says nothing about the other
+steps or about the mini.
+
 ## Before you begin
 
 - The jobs run as an existing user who can sign in and is no administrator. The steps call it `runner`.

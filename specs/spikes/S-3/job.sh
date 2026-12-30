@@ -47,7 +47,7 @@ SWIFT
 
   if [ "$3" != mac ]; then
     device=''
-    # The newest first. Not every kind can be made with the iOS that is installed.
+    # Whichever can be made. Not every kind can, with the iOS that is installed.
     for kind in $(xcrun simctl list devicetypes | sed -n 's/.*(\(com.apple.CoreSimulator.SimDeviceType.iPhone[^)]*\)).*/\1/p' | tail -r); do
       device=$(xcrun simctl create fartlek-spike "$kind" 2>/dev/null) && break
       device=''
