@@ -310,8 +310,9 @@ why.
 - **RUN-73** The runner's own diagnostic logs stay where the runner writes them. Fartlek
   does not parse them.
 - **RUN-74** A log's directory belongs to root. The runner's log files in it belong to
-  the runner's account, which writes them; `service.log` does not. A job can therefore put anything into the logs of its own account's
-  runners, and nothing into another account's.
+  the runner's account, which writes them. So does `service.log`, because launchd opens it
+  with no more rights than the account has. A job can therefore put anything into the logs
+  of its own account's runners, and nothing into another account's.
 - **RUN-75** `--since` goes by the time Fartlek received a line, not by a time printed in
   it.
 - **RUN-76** On a terminal and with `--json`, whatever could take over the terminal of
