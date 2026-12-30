@@ -4,6 +4,7 @@
 //! daemon starts, before anything else is done, whenever a volume is mounted or unmounted, every
 //! 10 seconds, and before anything is done that needs it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
@@ -98,8 +99,9 @@ impl Storage {
         }
     }
 
-    /// Goes on looking for as long as the daemon runs. `then` comes after each time.
-    pub fn keep_looking<W>(&self, operations: &Operations, then: impl Fn() -> W + Send + 'static)
+    /// Goes on looking for as long as the daemon runs. `news` comes each time that the storage root is
+    /// there and was not when this looked before, or the other way round.
+    pub fn keep_looking<W>(&self, operations: &Operations, news: impl Fn() -> W + Send + 'static)
     where
         W: Future<Output = ()> + Send,
     {
@@ -109,12 +111,14 @@ impl Storage {
             tracing::warn!("Only looking for the storage root every {every} seconds. {error}");
         });
         let this = self.clone();
+        let before = Arc::new(AtomicBool::new(self.is_available()));
         operations.now_and_every_or_when(LOOK_EVERY, changes.ok(), move || {
-            let looking = this.clone();
-            let then = then();
+            let (this, before, news) = (this.clone(), before.clone(), news());
             async move {
-                looking.look().await;
-                then.await;
+                let is_there = this.look().await.availability().is_ok();
+                if before.swap(is_there, Ordering::Relaxed) != is_there {
+                    news.await;
+                }
             }
         });
     }

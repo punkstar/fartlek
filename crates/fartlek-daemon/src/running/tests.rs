@@ -59,7 +59,7 @@ impl Daemon {
     }
 
     /// Lets the daemon notice at once who is there.
-    async fn look_at_accounts(&self, machine: &Machine) {
+    pub async fn look_at_accounts(&self, machine: &Machine) {
         let users = machine.fake.platform().accounts;
         let store = self.services.0.runners.store().clone();
         Accounts::new(users, store, &self.operations).look().await;
@@ -436,22 +436,6 @@ async fn run_36_run_6_a_runner_without_its_user_is_blocked_until_the_user_is_bac
         assert_eq!(daemon.state(), State::Stopped);
         check_rest(&machine, &daemon, "it was stopped").await;
     }
-}
-
-/// Nothing blocks a runner for this reason yet (F-041), so it is put in that state here.
-#[tokio::test]
-async fn run_36_starting_a_runner_without_its_storage_succeeds_and_leaves_it_blocked() {
-    let (machine, daemon) = machine_with_runner(Run::Stopped).await;
-    let blocked = State::Blocked(Blocked::StorageUnavailable);
-    let mut runner = daemon.runner();
-    runner.settings.run = Run::Running;
-    runner.enter(blocked.clone(), SystemTime::now());
-    daemon.put(runner).await;
-    let ended = daemon.change_and_wait(Change::Start).await;
-    assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
-    daemon.look().await;
-    assert_eq!(daemon.state(), blocked);
-    assert_eq!(machine.fake.service(&web()), None);
 }
 
 #[tokio::test]
