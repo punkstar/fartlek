@@ -28,6 +28,7 @@ mod running;
 mod storage;
 mod table;
 mod terminal;
+mod tui;
 mod watch;
 
 use commands::account::{self, AccountCommand};
@@ -349,8 +350,10 @@ fn main() -> ExitCode {
             wait_for(doctor::run(&output, cli.global.socket.as_deref(), args))
         }
         Some(Command::Completions(args)) => completions::run(&output, args),
-        // The TUI opens here, on a terminal, once it exists.
-        None => output.help(&mut Cli::command()),
+        None => match tui::screen(&output) {
+            Some(color) => wait_for(tui::run(color, cli.global.socket.as_deref())),
+            None => output.help(&mut Cli::command()),
+        },
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
