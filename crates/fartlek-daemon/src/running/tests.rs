@@ -141,7 +141,7 @@ async fn run_30_run_31_run_33_a_service_runs_the_shim_as_the_account_with_a_clea
 }
 
 #[tokio::test]
-async fn run_70_a_log_is_the_account_s_to_write_in_a_directory_that_is_not() {
+async fn run_70_run_74_a_log_is_the_account_s_to_write_in_a_directory_that_is_not() {
     let (machine, daemon) = machine_with_runner(Run::Running).await;
     let logs = machine.dir.path().join("data/logs");
     let log = logs.join("web");
@@ -188,7 +188,7 @@ async fn run_3_a_changed_variable_is_there_after_the_next_start() {
 }
 
 #[tokio::test]
-async fn run_44_starting_and_stopping_twice_is_the_same_as_once() {
+async fn run_30_run_44_starting_and_stopping_twice_is_the_same_as_once() {
     let (machine, daemon) = machine_with_runner(Run::Stopped).await;
     check_rest(&machine, &daemon, "added").await;
     for change in changes() {
@@ -436,6 +436,22 @@ async fn run_36_run_6_a_runner_without_its_user_is_blocked_until_the_user_is_bac
         assert_eq!(daemon.state(), State::Stopped);
         check_rest(&machine, &daemon, "it was stopped").await;
     }
+}
+
+/// Nothing blocks a runner for this reason yet (F-041), so it is put in that state here.
+#[tokio::test]
+async fn run_36_starting_a_runner_without_its_storage_succeeds_and_leaves_it_blocked() {
+    let (machine, daemon) = machine_with_runner(Run::Stopped).await;
+    let blocked = State::Blocked(Blocked::StorageUnavailable);
+    let mut runner = daemon.runner();
+    runner.settings.run = Run::Running;
+    runner.enter(blocked.clone(), SystemTime::now());
+    daemon.put(runner).await;
+    let ended = daemon.change_and_wait(Change::Start).await;
+    assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+    daemon.look().await;
+    assert_eq!(daemon.state(), blocked);
+    assert_eq!(machine.fake.service(&web()), None);
 }
 
 #[tokio::test]

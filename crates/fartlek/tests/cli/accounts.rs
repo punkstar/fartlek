@@ -71,7 +71,7 @@ fn acc_26_a_user_is_adopted_and_listed() {
 }
 
 #[test]
-fn acc_26_an_account_needs_a_free_name_and_a_user_of_its_own() {
+fn acc_5_acc_26_an_account_needs_a_free_name_and_a_user_of_its_own() {
     let daemon = SimulatedDaemon::start_with_account();
     let adopt = |name, user| daemon.run(&["account", "adopt", name, "--user", user]);
     assert_snapshot!("name_taken", adopt("ci", "desktop"));

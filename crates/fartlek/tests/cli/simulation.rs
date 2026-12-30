@@ -1,5 +1,7 @@
 //! Simulation mode, end to end (D-011, DMN-4, GH-40).
 
+use std::os::unix::fs::FileTypeExt;
+
 use fartlek_api::simulation::v1::GithubFault;
 use insta::assert_snapshot;
 use rustix::process::Signal;
@@ -9,7 +11,7 @@ use crate::harness::{SimulatedDaemon, fartlek};
 const WHO_AM_I: &str = "GET /user";
 
 #[test]
-fn dmn_4_one_command_makes_a_machine_says_how_to_reach_it_and_cleans_up() {
+fn dmn_4_dmn_8_one_command_makes_a_machine_says_how_to_reach_it_and_cleans_up() {
     for signal in [Signal::INT, Signal::TERM] {
         let parent = tempfile::tempdir().unwrap();
         let daemon = SimulatedDaemon::start_without_dir(parent.path());
@@ -36,7 +38,7 @@ fn dmn_4_one_command_makes_a_machine_says_how_to_reach_it_and_cleans_up() {
 }
 
 #[test]
-fn dmn_4_a_directory_that_was_given_is_kept_and_used_again() {
+fn dmn_4_dmn_8_a_directory_that_was_given_is_kept_and_used_again() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = SimulatedDaemon::start_in(dir.path());
     let shown = daemon.run(&["pretend", "thing", "--step-time", "0"]);
@@ -50,7 +52,7 @@ fn dmn_4_a_directory_that_was_given_is_kept_and_used_again() {
 
 /// Only a new machine gets runners, whether or not it was started empty.
 #[test]
-fn dmn_4_a_machine_that_was_started_empty_stays_empty() {
+fn dmn_4_dmn_9_a_machine_that_was_started_empty_stays_empty() {
     let dir = tempfile::tempdir().unwrap();
     let empty = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
     let shown = empty.run(&["ls"]).stdout;
@@ -62,6 +64,23 @@ fn dmn_4_a_machine_that_was_started_empty_stays_empty() {
 
     let again = SimulatedDaemon::start_with(dir.path(), &[]);
     assert_eq!(again.run(&["ls"]).stdout, shown);
+}
+
+#[test]
+fn dmn_8_a_daemon_that_is_killed_leaves_its_temporary_directory_behind() {
+    let parent = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_without_dir(parent.path());
+    let dir = daemon.dir().to_owned();
+    daemon.kill();
+    assert!(dir.join("state").exists());
+}
+
+#[test]
+fn dmn_9_a_new_machine_has_six_runners_to_look_at() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    let shown = daemon.run(&["ls", "--json"]);
+    let shown: serde_json::Value = serde_json::from_str(&shown.stdout).expect("one JSON document");
+    assert_eq!(shown["runners"].as_array().unwrap().len(), 6);
 }
 
 /// The message a person gets where Fartlek does not work yet names a command. It has to be
@@ -79,17 +98,23 @@ fn the_command_suggested_where_nothing_is_implemented_can_be_run() {
 }
 
 #[test]
-fn gh_40_a_client_of_a_simulated_daemon_uses_the_fake_github() {
+fn dmn_9_gh_9_gh_40_a_client_of_a_simulated_daemon_uses_the_fake_github() {
     let daemon = SimulatedDaemon::start();
     assert_snapshot!(daemon.run(&["auth", "status"]));
     let shown = daemon.run(&["auth", "status", "--json"]);
     let me: serde_json::Value = serde_json::from_str(&shown.stdout).expect("one JSON document");
     assert_eq!(me["login"], "pretend-person");
+    // It is a Unix socket beside the daemon's, and that is where the client was sent.
+    let beside = daemon.socket().with_file_name("github.sock");
+    let found = std::fs::symlink_metadata(&beside).unwrap();
+    assert!(found.file_type().is_socket());
+    let shown = daemon.run(&["auth", "status", "--verbose"]);
+    assert!(shown.stderr.contains(beside.to_str().unwrap()), "{shown}");
 }
 
 /// The fake refuses every token but its own, so this fails if the person's is sent.
 #[test]
-fn gh_40_the_person_s_own_token_and_proxy_are_not_used() {
+fn gh_9_gh_40_the_person_s_own_token_and_proxy_are_not_used() {
     let daemon = SimulatedDaemon::start();
     let mut command = daemon.command(&["auth", "status", "--verbose"]);
     for name in ["FARTLEK_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] {

@@ -517,6 +517,8 @@ mod tests {
         for error in [broken, limited] {
             assert_eq!(wait(error(), Some(30), 2), Some(30));
             assert_eq!(wait(error(), Some(30), 3), None);
+            assert_eq!(wait(error(), Some(60), 0), Some(60));
+            assert_eq!(wait(error(), Some(61), 0), None);
             // Never sooner than it was asked to. Then it is for the person to try again.
             assert_eq!(wait(error(), Some(3600), 0), None);
         }

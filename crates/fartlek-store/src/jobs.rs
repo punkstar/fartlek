@@ -382,9 +382,17 @@ mod tests {
         assert_eq!(names(&store, all()).await, ["a2", "w3", "a1"]);
     }
 
+    #[test]
+    fn run_83_as_many_jobs_are_kept_as_the_spec_says() {
+        let spec = include_str!("../../../specs/runners/spec.md");
+        let spec = spec.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(MOST_PER_RUNNER, 100_000);
+        assert!(spec.contains("At most 100,000 jobs are kept for one runner."));
+    }
+
     /// A job can make up as many as it likes.
     #[tokio::test]
-    async fn run_84_a_made_up_history_does_not_grow_for_ever() {
+    async fn run_83_run_84_a_made_up_history_does_not_grow_for_ever() {
         let dir = TempDir::new().unwrap();
         let store = store(&dir).await;
         let jobs = (0..10).map(|n| ended(&format!("{n}"), n, n, JobResult::Failed));

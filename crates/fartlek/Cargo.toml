@@ -35,7 +35,7 @@ unicode-width.workspace = true
 insta.workspace = true
 rcgen.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "pty"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util", "time"] }
 tokio-rustls.workspace = true
 tokio-stream = { workspace = true, features = ["net"] }
 tonic = { workspace = true, features = ["router", "server"] }

@@ -116,7 +116,7 @@ async fn run_71_run_72_a_client_gets_what_the_runner_printed_byte_for_byte() {
 }
 
 #[tokio::test]
-async fn run_71_since_and_lines_choose_where_to_start() {
+async fn run_71_run_75_since_and_lines_choose_where_to_start() {
     let daemon = SimulatedDaemon::start_with_account();
     add_web(&daemon).await;
     daemon.tell("web", print("early\n")).await;
@@ -150,7 +150,8 @@ async fn run_71_since_and_lines_choose_where_to_start() {
 /// More than all files hold, as fast as the runner can print it. One client keeps up. The other
 /// does not read, which holds up neither the runner nor the daemon.
 #[tokio::test]
-async fn run_70_run_71_dmn_51_following_survives_rotation_and_a_slow_client_holds_up_nobody() {
+async fn run_70_run_71_run_77_dmn_51_following_survives_rotation_and_a_slow_client_holds_up_nobody()
+{
     const COUNT: u32 = 100_000;
     let daemon = SimulatedDaemon::start_with_account();
     add_web(&daemon).await;
@@ -347,7 +348,7 @@ mod command {
     }
 
     #[tokio::test]
-    async fn run_72_a_job_cannot_take_over_the_terminal_of_whoever_reads_its_log() {
+    async fn run_72_run_76_a_job_cannot_take_over_the_terminal_of_whoever_reads_its_log() {
         let daemon = SimulatedDaemon::start_with_account();
         add_web(&daemon).await;
         // It clears the screen, changes the title, hides what it says and rings.
@@ -361,7 +362,7 @@ mod command {
     }
 
     #[tokio::test]
-    async fn run_71_it_follows_until_the_daemon_stops_and_says_how_to_go_on() {
+    async fn cli_9_run_71_it_follows_until_the_daemon_stops_and_says_how_to_go_on() {
         let daemon = SimulatedDaemon::start_with_account();
         add_web(&daemon).await;
         has_printed(&daemon, "before\n").await;

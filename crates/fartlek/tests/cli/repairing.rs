@@ -79,7 +79,7 @@ async fn run_42_a_runner_that_github_forgot_is_repaired_with_one_command() {
 
 /// The way out that `status` names for each of these.
 #[tokio::test]
-async fn run_5_run_42_a_runner_whose_files_are_gone_is_repaired_too() {
+async fn run_5_run_42_run_47_a_runner_whose_files_are_gone_is_repaired_too() {
     let daemon = SimulatedDaemon::start_with_account();
     let added = daemon.run(&["add", APP, "--name", "web", "--stopped"]);
     assert_eq!(added.code, 0, "{added}");

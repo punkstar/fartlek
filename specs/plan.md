@@ -541,6 +541,7 @@ On the Mac mini, with an existing account and the default storage root:
   RUN-98, ACC-4, ACC-11 and ACC-13 is checked against the code and has a test; where the
   code does something else than P-8 wrote, the pull request says so and changes
   nothing, because then the spec is wrong and changes first.
+- **PR:** #50
 
 ### F-024 The daemon runs an installed copy
 - **Goal:** Nothing that anybody but root can change is ever run as root, and Fartlek

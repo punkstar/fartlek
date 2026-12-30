@@ -279,7 +279,7 @@ fn run_70_the_beginning_of_a_line_is_seen_before_its_end() {
 /// A job can write to the log's files, and to nothing else there: it cannot put a link in the place
 /// of one. Whoever is not root owns the directory in these tests, so for them it cannot be shown.
 #[test]
-fn run_70_a_job_can_put_nothing_in_the_place_of_a_log_file() {
+fn run_70_run_74_a_job_can_put_nothing_in_the_place_of_a_log_file() {
     if !geteuid().is_root() {
         return;
     }

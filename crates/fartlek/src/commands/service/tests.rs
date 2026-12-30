@@ -143,10 +143,15 @@ async fn cli_20_replacing_another_program_is_a_change_that_says_so() {
     assert!(changes[0].steps.contains(&replaces));
 }
 
-#[tokio::test]
-async fn cli_10_a_daemon_that_never_answers_is_a_failure_that_names_the_log() {
+/// The time passes by itself, because there is nothing else to wait for.
+#[tokio::test(start_paused = true)]
+async fn cli_10_cli_52_a_daemon_that_never_answers_is_a_failure_that_names_the_log() {
     let (dir, _fake, target) = machine();
-    let failure = target.answers(Duration::ZERO).await.unwrap_err();
+    let asked = Instant::now();
+    let failure = target.answers(START).await.unwrap_err();
+    let waited = asked.elapsed();
+    let limit = Duration::from_secs(30);
+    assert!(waited >= limit && waited < limit + Duration::from_secs(1));
     assert_eq!(failure.exit, Exit::DaemonUnreachable);
     let log = dir.path().join("daemon.log");
     assert!(failure.next.contains(&*log.to_string_lossy()));
@@ -163,7 +168,7 @@ async fn cli_10_restarting_what_is_not_installed_names_the_command_that_installs
 
 /// The parser lets neither through, and if it did, the real machine would still be out of reach.
 #[test]
-fn dmn_4_half_a_pretend_machine_is_never_the_real_one() {
+fn cli_57_dmn_4_half_a_pretend_machine_is_never_the_real_one() {
     for (simulate, dir) in [(true, None), (false, Some("/tmp".into()))] {
         let args = MachineArgs { simulate, dir };
         let refused = Target::new("do it", &args).err().expect("a failure");

@@ -362,6 +362,17 @@ mod tests {
     }
 
     #[test]
+    fn run_5_the_reasons_of_a_failure_are_the_ones_in_the_spec() {
+        let spec = include_str!("../../../../specs/runners/spec.md");
+        let (_, list) = spec
+            .split_once("A failed runner's reason is one of ")
+            .unwrap();
+        let (list, _) = list.split_once('.').unwrap();
+        let in_spec: Vec<_> = list.split('`').skip(1).step_by(2).collect();
+        assert_eq!(in_spec, Failed::ALL.map(Failed::name));
+    }
+
+    #[test]
     fn run_5_every_state_has_its_place_in_the_model() {
         let model = include_str!("../../../../specs/runners/lifecycle.tla");
         let states = model.lines().find(|line| line.starts_with("RecStates =="));
