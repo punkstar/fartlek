@@ -25,6 +25,7 @@ The package work item confirms this before relying on it.
 | Configure accepts the inputs `url`, `token`, `name`, `labels`, `work`, `runnergroup` and the flags `--unattended`, `--replace`, `--ephemeral`, `--disableupdate`, `--no-default-labels` | `src/Runner.Listener/CommandSettings.cs` |
 | Remove accepts `token` and the flag `--local` | `src/Runner.Listener/CommandSettings.cs` |
 | `remove --local` deletes the runner's local credentials and settings and does not contact GitHub | `src/Runner.Listener/Runner.cs`, `Configuration/ConfigurationManager.cs` |
+| `remove` with a token, in a directory that no longer holds the local registration, prints `Cannot connect to server, because config files are missing. Skipping removing runner from the server.`, removes nothing on GitHub and succeeds | `src/Runner.Listener/Configuration/ConfigurationManager.cs` |
 | A configured runner keeps `.runner`, `.credentials` and `.credentials_rsaparams` in its directory | `src/Runner.Common/HostContext.cs` |
 
 ## Running
@@ -52,6 +53,23 @@ The listener writes these lines to standard output. `<time>` is UTC in the form
 The runner can also report job starts and ends to a TCP "monitor socket". Fartlek does not
 use it: the start message includes the job's access token
 (`src/Runner.Common/JobNotification.cs`).
+
+## When GitHub no longer has the registration
+
+A registration disappears when someone removes it on GitHub, when Fartlek removes it
+through the API, or when GitHub drops a runner that has not connected for a long time.
+The listener writes these lines to standard error.
+
+| Line | When | Source |
+|---|---|---|
+| `Failed to create a session. The runner registration has been deleted from the server, please re-configure. Runner registrations are automatically deleted for runners that have not connected to the service recently.` | At start. The listener cannot open a session and ends | `src/Runner.Listener/MessageListener.cs`, `BrokerMessageListener.cs` |
+| `The runner no longer exists on the server. Cleaning up local configuration.` | While it is listening. The listener then deletes its own local registration, the same files `remove --local` deletes, and ends | `src/Runner.Listener/Runner.cs` |
+| `An error occurred: Not configured. Run config.(sh/cmd) to configure the runner.` | At start, when the directory holds no local registration | `src/Runner.Listener/Configuration/ConfigurationManager.cs` |
+
+So a runner that was listening when its registration went away is left with no local
+registration, and the next start of its service prints the third line.
+
+Fartlek does not use the runner's `remove` command (RUN-95).
 
 ## The runner's own macOS service
 

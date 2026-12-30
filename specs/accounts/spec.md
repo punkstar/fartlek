@@ -83,6 +83,17 @@ An existing account is the way to give jobs a desktop session
 - **ACC-43** `fartlek doctor` reports anything on the machine that weakens these, where it
   can tell: a world-readable home belonging to an administrator, a runner account with
   administrator rights, a storage volume that ignores ownership.
+- **ACC-44** Runners that share an account are not kept apart at all. `fartlek add` says
+  so when the account it is given already has a runner for a different target, and
+  `fartlek doctor` reports every account whose runners have different targets.
+
+Runners that share an account trust each other completely. A job on one can read and
+change the other's directory, can interfere with its processes, and can read the token
+the other is handed while it is being registered. With that token it could register
+runners of its own for the other's repository or organisation. An account shared by
+runners of one repository gives a job nothing it did not have. An account shared by
+runners of different repositories, or of a repository and an organisation, lets a job
+from one reach the other. Different accounts are the way to keep them apart (ACC-3).
 
 A separate account is a separation of files and rights. It is not a sandbox or a virtual
 machine. Jobs share the machine's network, processor and memory, can see which processes

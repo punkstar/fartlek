@@ -102,31 +102,33 @@ The stack is built in this order. Planning items are part of it.
 20. F-017 Logs
 21. F-018 Jobs, live state and draining
 22. F-019 Removing and repairing
-23. F-020 Reconciling
-24. F-021a The daemon commands
-25. F-030a Managed accounts
-26. F-031 A runner's environment
-27. F-032a Account findings in doctor
-28. F-040 The storage root
-29. F-041a Availability
-30. F-042a Storage checks
-31. F-043a Homes on storage
-32. F-050 Organisations
-33. F-051 Pools and parallel work
-34. F-052 Labels
-35. F-053 The file: reading and planning
-36. F-054 The file: applying and exporting
-37. F-055 Doctor
-38. F-056 Setup
-39. F-057 CLI delights
-40. F-060 The shell of the TUI
-41. F-061 Dashboard
-42. F-062 Runner view: overview and jobs
-43. F-063 Runner view: logs
-44. F-064 Actions
-45. F-065 Adding a runner
-46. F-066 Doctor and the palette
-47. F-067 Demos and the README
+23. P-6 Removal without a token
+24. F-022 Removal through the API only
+25. F-020 Reconciling
+26. F-021a The daemon commands
+27. F-030a Managed accounts
+28. F-031 A runner's environment
+29. F-032a Account findings in doctor
+30. F-040 The storage root
+31. F-041a Availability
+32. F-042a Storage checks
+33. F-043a Homes on storage
+34. F-050 Organisations
+35. F-051 Pools and parallel work
+36. F-052 Labels
+37. F-053 The file: reading and planning
+38. F-054 The file: applying and exporting
+39. F-055 Doctor
+40. F-056 Setup
+41. F-057 CLI delights
+42. F-060 The shell of the TUI
+43. F-061 Dashboard
+44. F-062 Runner view: overview and jobs
+45. F-063 Runner view: logs
+46. F-064 Actions
+47. F-065 Adding a runner
+48. F-066 Doctor and the palette
+49. F-067 Demos and the README
 
 The macOS track follows, in this order, once its spikes have reported: F-016b, F-021b,
 F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to C-4 come after
@@ -267,7 +269,8 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   amended wherever the model found a hole.
 - **Result:** the model holds, and it added RUN-25, RUN-44, RUN-45 and RUN-67 to RUN-69.
   [runners/lifecycle.md](runners/lifecycle.md) says what it found. CI checks the model
-  whenever it changes.
+  whenever it changes. P-6 later changed the model and withdrew RUN-25, RUN-67 and
+  RUN-69.
 - **PR:** #5
 
 ### P-5 Clarifications from M0
@@ -412,12 +415,53 @@ On the Mac mini, with an existing account and the default storage root:
   failure halfway; with GitHub unreachable it stops before deleting anything; `--local`
   prints what it left on GitHub; a symbolic link planted in a runner's directory is not
   followed by root, proven by a test.
+- **Changed by:** P-6 and F-022. Building this item showed that the removal token was
+  handed to a script a job could have changed. RUN-25, RUN-60, RUN-61, RUN-67 and RUN-69
+  are withdrawn, and F-022 rebuilds removal on what this item made.
 - **PR:** #35, #36, #37, #38
+
+### P-6 Removal without a token
+- **Goal:** The daemon is never handed a token to remove a runner, and Fartlek can tell
+  a registration it made from anything else under the same name.
+- **Depends on:** F-019, which found the hole.
+- **Done when:** D-013 is recorded; RUN-94 to RUN-98 replace RUN-60, RUN-61, RUN-67 and
+  RUN-69; RUN-26 to RUN-29 replace RUN-25 and say how a registration is marked and made
+  again; the TLA+ model follows the new order and checks that a runner something else
+  registered is never removed; [runners/upstream.md](runners/upstream.md) says what
+  GitHub's runner does when its registration is gone; F-022 is in this plan.
+- **Result:** the model holds with 245,571 distinct states. It no longer needs RUN-45,
+  which stays for a reason [runners/lifecycle.md](runners/lifecycle.md) gives.
+
+### F-022 Removal through the API only
+- **Goal:** A runner is removed without the daemon ever holding a token, and Fartlek
+  never removes a registration it did not make.
+- **Rules:** RUN-26 to RUN-29, RUN-94 to RUN-98, GH-23 to GH-25. RUN-62 to RUN-66 and
+  RUN-68 are proven again under the new order.
+- **Depends on:** F-019, P-6. **Verify:** anywhere; directory deletion on macOS.
+- **Done when:**
+  - every registration carries the runner's mark, the record keeps it and `status` shows
+    it; a label that starts with `fartlek-` is refused wherever labels are given;
+  - `fartlek rm` finds the registration by name and mark, removes it through the API and
+    only then asks the daemon for the rest;
+  - the daemon's removal takes no token and starts no program from the runner's
+    directory; its steps are named as the model's are; the API has no removal token, and
+    neither the GitHub client nor the fake GitHub knows the removal-token call;
+  - a runner of the same name without the mark is left alone by `rm` and by `repair`, and
+    each says so; `repair --replace` takes the name over;
+  - `repair` removes the runner's own earlier registration through the API before it
+    registers again;
+  - a busy runner removed with `--now` is stopped before its registration is removed; a
+    refusal from GitHub leaves the runner as it was;
+  - a runner whose account's user no longer exists is removed, with and without
+    `--local`; the platform seam can run a program under a user id that has no user, and
+    the fake platform does;
+  - a removal interrupted at any step is finished by running `fartlek rm` again; the
+    cases match the TLA+ model, `ForeignUntouched` included.
 
 ### F-020 Reconciling
 - **Goal:** The daemon makes the machine match the store, at start and continuously.
 - **Rules:** DMN-7, RUN-40, RUN-41, RUN-43, RUN-45.
-- **Depends on:** F-016, F-019, P-1. **Verify:** anywhere; once on macOS.
+- **Depends on:** F-016, F-019, F-022, P-1. **Verify:** anywhere; once on macOS.
 - **Done when:** a runner whose service was removed behind the daemon's back is started
   again; a service with no runner is removed; a service Fartlek did not create is left
   alone; the cases match the TLA+ model.
@@ -454,11 +498,13 @@ On the Mac mini, with an existing account and the default storage root:
   job that prints it; nothing from the daemon's or the caller's environment appears.
 
 ### F-032 Isolation, proven
-- **Rules:** ACC-40 to ACC-43.
+- **Rules:** ACC-40 to ACC-44.
 - **Depends on:** F-030. **Verify:** macOS.
 - **Done when:** on a throwaway Mac, a process running as a runner's account fails to
   read another account's runner directory, the daemon's state and the daemon's socket,
-  and fails to use `sudo`; `doctor` reports each weakness in ACC-43 when one is planted.
+  and fails to use `sudo`; `doctor` reports each weakness in ACC-43 when one is planted;
+  `fartlek add` warns, and `doctor` reports, when runners for different targets share an
+  account (ACC-44, in part `a`).
 
 ### C-2 A real job under a managed account
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -522,7 +568,8 @@ On the Mac mini, with an existing account and the default storage root:
 - **Rules:** RUN-3 for labels; the labels call in [github/spec.md](github/spec.md).
 - **Depends on:** F-015. **Verify:** anywhere.
 - **Done when:** `fartlek label` changes a runner's labels on GitHub and in the store
-  without registering it again.
+  without registering it again; the runner's mark (RUN-26) is still among its labels on
+  GitHub after every change.
 
 ### F-053 The file: reading and planning
 - **Rules:** CFG-1 to CFG-7, CFG-10, CFG-20 to CFG-25.

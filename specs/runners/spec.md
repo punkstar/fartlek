@@ -58,9 +58,12 @@ A runner is in exactly one state.
 The lifecycle is modelled in TLA+ in [lifecycle.tla](lifecycle.tla), explained in
 [lifecycle.md](lifecycle.md). The model checks that a runner never has two services; that
 a removed runner has no service, directory or local registration; that a registration is
-left on GitHub only when the person was told so; and that a person who keeps trying to
-remove a runner succeeds, whatever was interrupted. RUN-25, RUN-44, RUN-45 and RUN-67 to
-RUN-69 are here because the model showed they were needed.
+left on GitHub only when the person was told so; that a runner something else registered
+under the same name is never removed unless the person asked for the name; and that a
+person who keeps trying to remove a runner succeeds, whatever was interrupted. RUN-26 to
+RUN-28, RUN-44, RUN-45, RUN-68 and RUN-94 to RUN-97 came out of the model or out of
+building against it. [lifecycle.md](lifecycle.md) says which rule the model needs and
+why.
 
 ## Installing
 
@@ -92,11 +95,31 @@ RUN-69 are here because the model showed they were needed.
   shows `failed` with GitHub's reason. Nothing is left registered.
 - **RUN-24** The runner is registered to update itself, as GitHub's runner does by
   default. Fartlek does not manage runner versions after installation in the MVP.
-- **RUN-25** If the daemon dies while a runner is being registered, it cannot know whether
+- ~~**RUN-25** If the daemon dies while a runner is being registered, it cannot know whether
   GitHub registered it. The runner is marked `failed` with the reason
   `registration-interrupted` and its directory is kept. `fartlek repair` registers it
   again and takes the name over. `fartlek rm` removes it, including whatever GitHub holds
-  (RUN-67).
+  (RUN-67).~~
+  Replaced by RUN-27 and RUN-28. Taking the name over without looking could remove a
+  runner that another machine had registered under it in the meantime.
+- **RUN-26** Every registration carries the runner's mark: a label made of `fartlek-` and
+  16 lower-case hexadecimal digits. The mark is chosen at random when the runner is
+  created, kept in its record, shown by `status`, and never changed. It is how Fartlek
+  tells a registration it made from one that something else made under the same name. A
+  person's own labels never start with `fartlek-`.
+- **RUN-27** If the daemon dies while a runner is being registered, it cannot know whether
+  GitHub registered it. The runner is marked `failed` with the reason
+  `registration-interrupted` and its directory is kept. `fartlek repair` and `fartlek rm`
+  find out from GitHub what became of the registration (RUN-28, RUN-96).
+- **RUN-28** Before a runner is registered again, the client looks at what GitHub lists
+  under the runner's name for its target. A registration that carries the runner's mark
+  is the runner's own earlier one, and the client removes it through GitHub's API first.
+  One that does not carry the mark was made by something else, and the repair is refused
+  unless `--replace` is given. GitHub's runner is told to replace an existing
+  registration only when the person gave `--replace`.
+- **RUN-29** Before a runner is registered again, everything in its directory is deleted
+  and its package is unpacked anew. The script that is handed the token is then the one
+  from the verified package, not one a job may have changed.
 
 ## Running
 
@@ -154,10 +177,14 @@ RUN-69 are here because the model showed they were needed.
 
 ## Removing
 
-- **RUN-60** Removing a runner stops it, removes its registration from GitHub, deletes its
-  service, deletes its directory, and deletes its record, in that order.
-- **RUN-61** Deregistration uses a removal token the client passed in, under the same
-  rules as RUN-20 and RUN-21.
+- ~~**RUN-60** Removing a runner stops it, removes its registration from GitHub, deletes its
+  service, deletes its directory, and deletes its record, in that order.~~
+  Replaced by RUN-94. The registration now goes first, because the client removes it and
+  the daemon does the rest.
+- ~~**RUN-61** Deregistration uses a removal token the client passed in, under the same
+  rules as RUN-20 and RUN-21.~~
+  Replaced by RUN-95. The token was handed to a script in the runner's directory, which a
+  job can change. A removal token removes any runner of its repository or organisation.
 - **RUN-62** If GitHub no longer knows the runner, removal carries on.
 - **RUN-63** If GitHub cannot be reached, removal stops before anything is deleted and
   the runner is left as it was. `--local` removes everything on this machine anyway and
@@ -167,18 +194,42 @@ RUN-69 are here because the model showed they were needed.
   inside a directory that a job could write to.
 - **RUN-65** Removing a runner that is busy is refused unless `--now` is given.
 - **RUN-66** Removal can be run again after any failure and picks up where it stopped.
-- **RUN-67** The runner's own removal script can deregister it only while the runner's
+- ~~**RUN-67** The runner's own removal script can deregister it only while the runner's
   directory holds its local registration. When it does not, and GitHub still lists the
   runner, the client removes the registration through GitHub's API, finding it by name,
-  before it asks the daemon to remove the rest.
+  before it asks the daemon to remove the rest.~~
+  Replaced by RUN-95 and RUN-96. The API is now the only way, and a name alone is not
+  enough to know whose registration it is.
 - **RUN-68** A runner's record counts its registrations, and `status` reports the count.
   A removal request says which registration it was based on. If the runner has been
   registered again since the client looked, the daemon refuses and the client looks
   again.
-- **RUN-69** Until a removal has dealt with the registration, it changes nothing that
+- ~~**RUN-69** Until a removal has dealt with the registration, it changes nothing that
   cannot be put back: the runner is stopped, and if the removal gives up, the reconciler
   starts it again. Once the registration is dealt with, the removal cannot go back, and
-  the runner shows `removing` until it is gone.
+  the runner shows `removing` until it is gone.~~
+  Replaced by RUN-97.
+- **RUN-94** Removing a runner removes its registration from GitHub, stops it and deletes
+  its service, deletes its directory and its log, and deletes its record, in that order.
+  A busy runner that is removed with `--now` is stopped before its registration is
+  removed.
+- **RUN-95** The client removes the registration through GitHub's API, as the person
+  running the command, before it asks the daemon to remove the rest. The daemon never
+  runs the removal script of GitHub's runner and is never given a token to remove a
+  runner.
+- **RUN-96** The client finds the registration by the runner's name and its mark
+  (RUN-26). A runner that GitHub lists under the name without the mark was registered by
+  something else. Removing a runner never removes it: `rm` says that it is there and that
+  it was left alone. Only `--replace` takes a name from it (RUN-22, RUN-28).
+- **RUN-97** Removing the registration is the point after which a removal cannot go back.
+  Before it, nothing has changed, except that a busy runner removed with `--now` has been
+  stopped, which `fartlek start` puts back. After it, running `fartlek rm` again finishes
+  the removal, whatever interrupted it. Once the daemon has accepted a removal, the
+  runner shows `removing` until it is gone.
+- **RUN-98** A runner's record keeps the numeric user id that its directory was given to
+  when the runner was created. The directory is deleted by a process running under that
+  id (RUN-64), whether or not a user with that id still exists. A runner can therefore be
+  removed after its account's user has been deleted.
 
 ## Logs
 

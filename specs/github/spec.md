@@ -56,8 +56,7 @@ Fartlek makes these calls and no others. Paths are for repositories; organisatio
 | Does the repository exist, can I administer it | `GET /repos/{owner}/{repo}` |
 | Does the organisation exist | `GET /orgs/{org}` |
 | Token to register a runner | `POST /repos/{owner}/{repo}/actions/runners/registration-token` |
-| Token to remove a runner | `POST /repos/{owner}/{repo}/actions/runners/remove-token` |
-| The runners GitHub knows | `GET /repos/{owner}/{repo}/actions/runners` |
+| The runners GitHub knows, all of them or those with one name | `GET /repos/{owner}/{repo}/actions/runners`, with `name` |
 | Replace a runner's custom labels | `PUT /repos/{owner}/{repo}/actions/runners/{id}/labels` |
 | Forget a runner | `DELETE /repos/{owner}/{repo}/actions/runners/{id}` |
 | Repositories and organisations to choose from | `GET /user/repos`, `GET /user/orgs` |
@@ -69,8 +68,12 @@ Fartlek makes these calls and no others. Paths are for repositories; organisatio
 - **GH-22** A call that fails for a reason that may pass (a network error, a 5xx, a rate
   limit) is tried again up to 3 times, waiting as long as GitHub asks. Anything else
   fails at once.
-- **GH-23** A registration or removal token is requested immediately before it is used
-  and is used once.
+- **GH-23** A registration token is requested immediately before it is used and is used
+  once. Fartlek asks GitHub for no other kind of token: a runner is removed with the
+  "Forget a runner" call (RUN-95).
+- **GH-24** The runners call returns each runner's labels. A registration is one of
+  Fartlek's when its custom labels include the runner's mark (RUN-26, RUN-96).
+- **GH-25** Forgetting a runner that GitHub no longer has counts as done.
 
 ## Explaining refusals
 
@@ -104,6 +107,12 @@ GitHub refuses with little detail. Fartlek turns a refusal into what the person 
 
 ## To be checked
 
+- Whether GitHub refuses to forget a runner while it is running a job. Its documentation
+  lists a "validation failed" answer (422) for the call and does not say when. Fartlek
+  does not depend on the answer: a busy runner is stopped first (RUN-94), and any refusal
+  is reported with nothing deleted. The first real removal, in C-1, records what GitHub
+  does.
+- The longest label GitHub accepts. The mark is 24 characters.
 - The exact scopes and fine-grained permissions each call needs, against GitHub's current
   documentation, when GH-30 to GH-32 are written. At the time of planning: registration
   tokens last one hour; organisation calls need an owner and, for fine-grained tokens,
