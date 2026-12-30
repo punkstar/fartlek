@@ -386,6 +386,16 @@ pub struct Shown {
     pub stderr: String,
 }
 
+impl Shown {
+    /// Leaves out the lines that say that a step has started. A step may be over before the command
+    /// sees that.
+    pub fn without_starts(mut self) -> Self {
+        let lines = self.stderr.lines().filter(|line| !line.starts_with("  … "));
+        self.stderr = lines.map(|line| format!("{line}\n")).collect();
+        self
+    }
+}
+
 impl fmt::Display for Shown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let show = |text: &str| {
