@@ -324,7 +324,8 @@ impl Services {
             }
             let heard_all = listener.listen(name).await;
             let runner = self.runner(name)?;
-            if heard_all && runner.state().job().is_none() {
+            // One of which something was missed may run a job, and is waited for (RUN-99).
+            if heard_all && !runner.state().is_busy() {
                 return Ok(());
             }
             if matches!(runner.state(), State::Busy { .. }) {

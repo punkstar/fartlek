@@ -94,7 +94,7 @@ pub struct RunnerStatus {
     /// When it entered its state.
     #[prost(message, optional, tag = "2")]
     pub since: ::core::option::Option<::prost_types::Timestamp>,
-    /// The job it runs. Set while it is busy or draining.
+    /// The job it runs. Set while it is busy or draining, unless `unsure_since` is.
     #[prost(string, tag = "3")]
     pub job: ::prost::alloc::string::String,
     /// Set while it is blocked.
@@ -114,6 +114,11 @@ pub struct RunnerStatus {
     /// knows. Then its jobs are not seen.
     #[prost(enumeration = "OutputSeen", tag = "8")]
     pub output_seen: i32,
+    /// Set while nobody knows whether it runs a job, because part of what it printed was missed: since
+    /// when that is so. It is busy or draining then, and `job` is empty, until it says that a job has
+    /// started or ended, or that it listens for one.
+    #[prost(message, optional, tag = "9")]
+    pub unsure_since: ::core::option::Option<::prost_types::Timestamp>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -208,7 +213,7 @@ pub enum RunnerState {
     Starting = 4,
     /// It is listening for jobs.
     Idle = 5,
-    /// It is running a job.
+    /// It is running a job, or may be: see `unsure_since`.
     Busy = 6,
     /// It is running a job, and will stop when that ends.
     Draining = 7,

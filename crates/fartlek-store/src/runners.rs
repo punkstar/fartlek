@@ -186,7 +186,8 @@ pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let state = runner.state();
     let saved = t.execute(
         "UPDATE runners SET run = ?2, state = ?3, reason = ?4, why = ?5, job = ?6, since = ?7,
-                            registrations = ?8, on_github = ?9, uid = ?10
+                            registrations = ?8, on_github = ?9, uid = ?10,
+                            unsure_since = ?11
          WHERE name = ?1",
         params![
             runner.name().as_str(),
@@ -199,6 +200,7 @@ pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             runner.registrations,
             runner.on_github,
             runner.uid,
+            runner.unsure_since().map(milliseconds),
         ],
     )?;
     // Without a row nothing was read, and so nothing seen.
@@ -228,7 +230,8 @@ fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Runner>> {
     t.prepare(
         "SELECT name, host, target_kind, target, account, runner_group, pool, run, state,
                 reason, why, job, since, registrations,
-                (SELECT seen FROM runner_output WHERE runner = runners.name), on_github, mark, uid
+                (SELECT seen FROM runner_output WHERE runner = runners.name), on_github, mark, uid,
+                unsure_since
          FROM runners ORDER BY name",
     )?
     .query_map([], |row| {
@@ -287,7 +290,8 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
     if let Some(output) = maybe(14)? {
         runner.output = Output::from_name(&output).ok_or_else(|| unknown(14, &output))?;
     }
-    Ok(runner)
+    let unsure_since: Option<i64> = row.get(18)?;
+    Ok(runner.with_unsure_since(unsure_since.map(time)))
 }
 
 #[cfg(test)]
@@ -434,7 +438,7 @@ mod tests {
 
     #[tokio::test]
     async fn run_5_run_68_a_runner_in_any_state_survives_the_daemon() {
-        let job = || "build / test".to_owned();
+        let job = || Some("build / test".to_owned());
         let mut states = vec![
             State::Installing,
             State::Registering,
@@ -443,6 +447,7 @@ mod tests {
             State::Idle,
             State::Busy { job: job() },
             State::Draining { job: job() },
+            State::Busy { job: None },
             State::Removing,
         ];
         states.extend(Blocked::ALL.map(State::Blocked));
@@ -463,6 +468,25 @@ mod tests {
         }
         drop(before);
         assert_eq!(store(&dir).await.runners().await.unwrap(), runners);
+    }
+
+    #[tokio::test]
+    async fn run_99_what_nobody_knows_of_a_runner_is_still_unknown_to_the_next_daemon() {
+        let dir = TempDir::new().unwrap();
+        let store = store_with_account(&dir).await;
+        let mut web = runner("web", "acme/web", State::Idle);
+        store.add_runner(&web).await.unwrap();
+        let later = web.since() + Duration::from_secs(5);
+        web.missed(later, false);
+        assert_eq!(store.save_runner(&web).await, Ok(true));
+        drop(store);
+        let store = self::store(&dir).await;
+        let kept = store.runners().await.unwrap();
+        assert_eq!(kept[0].unsure_since(), Some(later));
+        assert_eq!(kept, [web.clone()]);
+        web.enter(State::Idle, later);
+        assert_eq!(store.save_runner(&web).await, Ok(true));
+        assert_eq!(store.runners().await.unwrap(), [web]);
     }
 
     #[tokio::test]
