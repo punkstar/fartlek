@@ -732,7 +732,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-015. **Verify:** anywhere.
 - **Done when:** `fartlek add <org>` registers an organisation runner in simulation; a
   token without the needed permission gets the message in GH-31.
-- **PR:** #79
+- **PR:** #79, #81
 
 ### F-051 Pools and parallel work
 - **Rules:** RUN-92, CFG-3, CLI-30.
