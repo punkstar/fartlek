@@ -52,15 +52,17 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.managed_users.find(&ci.name, &ci.mark).await);
     assert_not_implemented(platform.managed_users.list().await);
     assert_not_implemented(platform.managed_users.delete(&ci.name, &ci.mark).await);
-    for user in [RunAs::User("ci".to_owned()), RunAs::Id(501)] {
-        let command = Command {
-            user,
-            program: "/usr/bin/true".into(),
-            args: vec![],
-            env: Environment::new(),
-            working_dir: "/".into(),
-        };
-        assert_not_implemented(platform.exec.run(command).await);
+    if cfg!(target_os = "linux") {
+        for user in [RunAs::User("ci".to_owned()), RunAs::Id(501)] {
+            let command = Command {
+                user,
+                program: "/usr/bin/true".into(),
+                args: vec![],
+                env: Environment::new(),
+                working_dir: "/".into(),
+            };
+            assert_not_implemented(platform.exec.run(command).await);
+        }
     }
     let service = ServiceSpec {
         name: name.clone(),
@@ -77,9 +79,11 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.supervisor.remove(&name).await);
     assert_not_implemented(platform.supervisor.inspect(&name).await);
     assert_not_implemented(platform.supervisor.list().await);
-    assert_not_implemented(platform.volumes.holding(Path::new("/")).await);
     let root = Path::new("/");
-    assert_not_implemented(platform.volumes.free_space(root).await);
+    if cfg!(target_os = "linux") {
+        assert_not_implemented(platform.volumes.holding(root).await);
+        assert_not_implemented(platform.volumes.free_space(root).await);
+    }
     assert_not_implemented(platform.volumes.mounts_by_itself(root).await);
     assert_not_implemented(platform.volumes.needs_unlocking(root).await);
     assert_not_implemented(platform.volumes.access(root, None).await);

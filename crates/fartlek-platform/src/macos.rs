@@ -1,6 +1,7 @@
 //! The macOS platform. What is not implemented yet says so. It is built in the order that
 //! `specs/plan.md` gives for the macOS track.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -9,6 +10,7 @@ use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::{Access, Volume};
 
+use crate::error::require_absolute;
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
     Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
@@ -17,6 +19,9 @@ use crate::{
 };
 
 mod accounts;
+mod directories;
+mod exec;
+mod volumes;
 
 pub struct MacOs;
 
@@ -24,6 +29,21 @@ fn not_implemented<T>(what: &'static str) -> Result<T> {
     Err(Error::NotImplemented {
         platform: "macOS",
         what,
+    })
+}
+
+/// A volume can keep whoever asks waiting for as long as it likes, when it is failing.
+async fn ask_of_volume<T: Send + 'static>(
+    path: &Path,
+    question: fn(&Path) -> io::Result<T>,
+) -> Result<T> {
+    require_absolute(path)?;
+    let asked = path.to_owned();
+    let answer = tokio::task::spawn_blocking(move || question(&asked)).await;
+    let answer = answer.unwrap_or_else(|gone| Err(io::Error::other(gone)));
+    answer.map_err(|error| Error::Failed {
+        what: format!("look at the volume that {path:?} is on"),
+        why: error.to_string(),
     })
 }
 
@@ -108,23 +128,44 @@ impl ManagedUsers for MacOs {
 
 #[async_trait]
 impl Directories for MacOs {
-    async fn give(&self, _path: &Path, _user: &User) -> Result<()> {
-        not_implemented("give a directory to a user")
+    async fn give(&self, path: &Path, user: &User) -> Result<()> {
+        require_absolute(path)?;
+        if user.is_root() {
+            return Err(Error::RunsAsRoot(user.name.clone()));
+        }
+        directories::give(path, user).map_err(|error| Error::Failed {
+            what: format!("give {path:?} to {:?}", user.name),
+            why: error.to_string(),
+        })
     }
 
-    async fn give_file(&self, _path: &Path, _user: &str) -> Result<()> {
-        not_implemented("give a file to a user")
+    async fn give_file(&self, path: &Path, user: &str) -> Result<()> {
+        require_absolute(path)?;
+        let Some(user) = self.user(user).await? else {
+            return Err(Error::NoSuchUser(user.to_owned()));
+        };
+        if user.is_root() {
+            return Err(Error::RunsAsRoot(user.name));
+        }
+        directories::give_file(path, &user).map_err(|error| Error::Failed {
+            what: format!("give {path:?} to {:?}", user.name),
+            why: error.to_string(),
+        })
     }
 
-    async fn remove_empty(&self, _path: &Path) -> Result<bool> {
-        not_implemented("remove a user's directory")
+    async fn remove_empty(&self, path: &Path) -> Result<bool> {
+        require_absolute(path)?;
+        directories::remove_empty(path).map_err(|error| Error::Failed {
+            what: format!("remove {path:?}"),
+            why: error.to_string(),
+        })
     }
 }
 
 #[async_trait]
 impl Exec for MacOs {
-    async fn run(&self, _command: Command) -> Result<Output> {
-        not_implemented("run programs as another user")
+    async fn run(&self, command: Command) -> Result<Output> {
+        exec::run(command).await
     }
 }
 
@@ -157,12 +198,12 @@ impl Supervisor for MacOs {
 
 #[async_trait]
 impl Volumes for MacOs {
-    async fn holding(&self, _path: &Path) -> Result<Option<Volume>> {
-        not_implemented("say which volume a directory is on")
+    async fn holding(&self, path: &Path) -> Result<Option<Volume>> {
+        ask_of_volume(path, volumes::holding).await
     }
 
-    async fn free_space(&self, _path: &Path) -> Result<u64> {
-        not_implemented("say how much space is free")
+    async fn free_space(&self, path: &Path) -> Result<u64> {
+        ask_of_volume(path, volumes::free_space).await
     }
 
     async fn mounts_by_itself(&self, _path: &Path) -> Result<bool> {

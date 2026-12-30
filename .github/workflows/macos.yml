@@ -54,3 +54,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # This installs buf with npm. GitHub's machines come with Node.js.
       - run: cargo xtask check
+      # What makes services, or runs programs as another user, needs root and changes the machine. This
+      # one is thrown away. Only the tests themselves run as root, not cargo.
+      - name: Tests that change the machine
+        env:
+          CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: "sudo -E FARTLEK_TEST_DESTRUCTIVE=1"
+        run: cargo test -p fartlek-platform --test macos -- --ignored destructive --test-threads=1

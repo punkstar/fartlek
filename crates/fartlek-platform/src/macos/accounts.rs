@@ -84,6 +84,14 @@ pub fn administrators() -> io::Result<Vec<User>> {
 /// On a Mac it is also what makes somebody an administrator.
 pub fn control_group() -> io::Result<Group> {
     let name = OperatingSystem::MacOs.control_group();
+    Ok(Group {
+        name: name.to_owned(),
+        gid: group_id(name)?,
+        makes_administrators: true,
+    })
+}
+
+pub fn group_id(name: &str) -> io::Result<gid_t> {
     let asked = CString::new(name)?;
     let mut size = FIRST_BUFFER;
     loop {
@@ -106,13 +114,7 @@ pub fn control_group() -> io::Result<Group> {
             0 if found.is_null() => {
                 return Err(io::Error::other(format!("there is no group {name}")));
             }
-            0 => {
-                return Ok(Group {
-                    name: name.to_owned(),
-                    gid: entry.gr_gid,
-                    makes_administrators: true,
-                });
-            }
+            0 => return Ok(entry.gr_gid),
             libc::ERANGE if size < LARGEST_BUFFER => size *= 4,
             libc::EINTR => {}
             error => return Err(io::Error::from_raw_os_error(error)),
