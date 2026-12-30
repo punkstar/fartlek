@@ -69,7 +69,7 @@ impl Storage {
         let volume = volume_of(platform, &root).await?;
         let machine = platform.hardware.kind()?;
         volume.check(machine).map_err(Problem::UnsuitableVolume)?;
-        let there = blocking(&root, |root| look_at(root)).await??;
+        let there = blocking(&root, look_at).await??;
         let now = self.record();
         let id = there.clone();
         let choice = |id, previous| Choice {
@@ -85,7 +85,7 @@ impl Storage {
         if dry_run {
             return Ok(choice(id, Some(now)));
         }
-        let id = blocking(&root, |root| take(root)).await??;
+        let id = blocking(&root, take).await??;
         let record = StorageRecord {
             id: id.clone(),
             root: root.clone(),
