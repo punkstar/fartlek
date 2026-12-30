@@ -5,12 +5,13 @@
 //! gets them from here, and the daemon after that. So the record never claims labels that GitHub
 //! refused, and whoever compares it with what is wanted sees that something is left to do.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use clap::{ArgGroup, Args};
 use fartlek_api::runners::v1::SetRunnerLabelsRequest;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
-use fartlek_core::runner::{Run, Settings};
+use fartlek_core::runner::{Label, Run, Settings};
 use fartlek_github::Listed;
 use serde::Serialize;
 
@@ -118,6 +119,21 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &LabelArgs) -> Re
     all_done(output, "set the labels of", looks.len(), failures)
 }
 
+/// Sets the labels of one runner as `fartlek label <name>` does.
+pub async fn set(
+    output: &Output,
+    client: &Client,
+    name: &str,
+    labels: &BTreeSet<Label>,
+) -> Result<(), Failure> {
+    let wanted = Settings {
+        labels: labels.clone(),
+        env: BTreeMap::new(),
+        run: Run::Stopped,
+    };
+    set_wanted(output, client, name, wanted).await.map(drop)
+}
+
 /// Sets the labels of one runner, for the terminal interface. That GitHub does not have them now is a
 /// failure here, because nobody would see a warning.
 pub async fn set_one(
@@ -126,22 +142,11 @@ pub async fn set_one(
     name: &str,
     labels: &[String],
 ) -> Result<(), Failure> {
-    let what = labelling(name);
     let wanted = Settings::new(labels.iter().map(String::as_str), [], Run::Stopped);
-    let wanted = wanted.map_err(|invalid| Failure::invalid(&what, invalid))?;
-    let all = runners::list(client).await?;
-    let runner = runners::named(&all, name)?;
-    record(client, runner, &wanted, true).await?;
-    let labeller = Labeller {
-        connection: github::connect(output, Some(client), &what).await?,
-        output,
-        client,
-        wanted,
-    };
-    let look = labeller.look(runner).await?;
-    labeller.set(&look).await?;
+    let wanted = wanted.map_err(|invalid| Failure::invalid(&labelling(name), invalid))?;
+    let (runner, listed) = set_wanted(output, client, name, wanted).await?;
     let target = &runner.target;
-    let why = match look.listed {
+    let why = match listed {
         Some(Listed::Own(_)) => return Ok(()),
         Some(Listed::Another) => format!(
             "the runner that GitHub lists as `{name}` for {target} was registered by something else"
@@ -154,6 +159,27 @@ pub async fn set_one(
         why,
         next: recorded_only(name),
     })
+}
+
+/// Sets the labels of one runner. Returns the runner as it is then, and what GitHub lists by its name.
+async fn set_wanted(
+    output: &Output,
+    client: &Client,
+    name: &str,
+    wanted: Settings,
+) -> Result<(Entry, Option<Listed>), Failure> {
+    let all = runners::list(client).await?;
+    let runner = runners::named(&all, name)?;
+    record(client, runner, &wanted, true).await?;
+    let labeller = Labeller {
+        connection: github::connect(output, Some(client), &labelling(name)).await?,
+        output,
+        client,
+        wanted,
+    };
+    let look = labeller.look(runner).await?;
+    let runner = labeller.set(&look).await?;
+    Ok((runner, look.listed))
 }
 
 fn labelling(name: &str) -> String {

@@ -8,7 +8,8 @@ use fartlek_api::accounts::v1::{
     AdoptAccountRequest, CheckAccountDeletionRequest, CreateAccountRequest, DeleteAccountRequest,
     RemoveAccountRequest, SetAccountPathRequest,
 };
-use fartlek_core::account::SearchPath;
+use fartlek_core::account::{AccountName, SearchPath};
+use fartlek_core::config::{self, User};
 use fartlek_core::finding::accounts::warn_of_home;
 use fartlek_core::short_size;
 use serde::Serialize;
@@ -55,7 +56,7 @@ pub struct LsArgs {
     result: ResultArgs,
 }
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct CreateArgs {
     /// What to call the account.
     name: String,
@@ -74,7 +75,7 @@ pub struct CreateArgs {
     result: ResultArgs,
 }
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct AdoptArgs {
     /// What to call the account.
     name: String,
@@ -100,7 +101,7 @@ pub struct AdoptArgs {
     result: ResultArgs,
 }
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct PathArgs {
     /// The account.
     name: String,
@@ -120,7 +121,7 @@ pub struct PathArgs {
     result: ResultArgs,
 }
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct RmArgs {
     /// The account to remove.
     name: String,
@@ -157,6 +158,68 @@ pub async fn run(
         AccountCommand::Path(args) => path(output, &client, args).await,
         AccountCommand::Rm(args) => rm(output, &client, args).await,
     }
+}
+
+/// Creates or adopts an account that a file describes, as the commands do that a person would type.
+pub async fn make(
+    output: &Output,
+    client: &Client,
+    wanted: &config::Account,
+) -> Result<(), Failure> {
+    let name = wanted.name.to_string();
+    let path = wanted.path.as_ref().map(ToString::to_string);
+    let User::Existing(user) = &wanted.user else {
+        let args = CreateArgs {
+            name,
+            path,
+            ..Default::default()
+        };
+        return create(output, client, &args).await;
+    };
+    let args = AdoptArgs {
+        name,
+        user: user.to_string(),
+        path,
+        ..Default::default()
+    };
+    let adopted = adopt(output, client, &args).await;
+    adopted.map_err(|mut failure| {
+        // The file cannot say it. Whoever wants that has to do it, and see the warning.
+        failure.next = failure.next.replace(
+            "add `--allow-admin`",
+            &format!(
+                "run `fartlek account adopt {} --user {user} --allow-admin`",
+                wanted.name
+            ),
+        );
+        failure
+    })
+}
+
+/// Sets the `PATH` of an account, or goes back to the default one.
+pub async fn set_path(
+    output: &Output,
+    client: &Client,
+    name: &AccountName,
+    to: Option<&SearchPath>,
+) -> Result<(), Failure> {
+    let args = PathArgs {
+        name: name.to_string(),
+        path: to.map(ToString::to_string),
+        default: to.is_none(),
+        ..Default::default()
+    };
+    path(output, client, &args).await
+}
+
+/// Removes an account, for a command that has asked already.
+pub async fn remove(output: &Output, client: &Client, name: &AccountName) -> Result<(), Failure> {
+    let args = RmArgs {
+        name: name.to_string(),
+        ask: AskArgs::yes(),
+        ..Default::default()
+    };
+    rm(output, client, &args).await
 }
 
 #[derive(Serialize)]

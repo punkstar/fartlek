@@ -5,13 +5,16 @@ mod harness;
 
 mod accounts;
 mod adding;
+mod applying;
 mod auth;
 mod completions;
+mod config;
 mod daemon;
 mod delights;
 mod doctor;
 mod environment;
 mod errors;
+mod exporting;
 mod findings;
 mod following;
 mod homes;

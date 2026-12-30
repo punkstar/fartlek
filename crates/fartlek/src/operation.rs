@@ -23,7 +23,7 @@ use crate::table::{Cell, Column, Table};
 /// How long the daemon gets to say that an operation has started.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct WaitArgs {
     /// Return as soon as the operation has started, and print its number.
     #[arg(long)]
@@ -42,6 +42,11 @@ impl Interrupt {
             next: "Close some programs, then run the command again.".to_owned(),
         })?;
         Ok(Self(interrupt))
+    }
+
+    /// Waits for it.
+    pub async fn pressed(&mut self) {
+        self.0.recv().await;
     }
 }
 
