@@ -14,6 +14,7 @@ mod delights;
 mod doctor;
 mod environment;
 mod errors;
+mod exporting;
 mod findings;
 mod following;
 mod homes;

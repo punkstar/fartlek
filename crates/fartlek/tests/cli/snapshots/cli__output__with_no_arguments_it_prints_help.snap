@@ -25,6 +25,7 @@ Commands:
   jobs         Show the jobs that runners have run
   plan         Show what would make this machine as `fartlek.toml` says
   apply        Make this machine as `fartlek.toml` says
+  export       Print a `fartlek.toml` that describes this machine as it is
   follow       Follow an operation until it has ended, and show its result
   account      Manage the accounts that runners run as
   storage      Show or choose where runners' files are
