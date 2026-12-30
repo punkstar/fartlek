@@ -94,6 +94,20 @@ impl Checkup {
         self.found.as_ref()
     }
 
+    /// How many things there are that need a person, beside the runners that say so themselves, and how many
+    /// could not be looked at. Both are zero until somebody has looked.
+    pub fn counts(&self) -> (usize, usize) {
+        match &self.found {
+            None => (0, 0),
+            Some(Err(_)) => (0, 1),
+            Some(Ok(found)) => {
+                let findings = found.findings.iter();
+                let of_machine = findings.filter(|finding| !finding.is_state_of_runner);
+                (of_machine.count(), found.unchecked.len())
+            }
+        }
+    }
+
     /// The number of the checkup that is wanted. Each is run once.
     pub fn wanted(&self) -> Option<u64> {
         self.is_out.then_some(self.turn)

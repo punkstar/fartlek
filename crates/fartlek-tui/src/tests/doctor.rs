@@ -103,7 +103,6 @@ fn tui_60_without_a_daemon_nothing_old_is_shown() {
 fn tui_81_every_key_of_the_doctor_does_what_it_says() {
     let mut screen = Screen::new(80, 15);
     screen.connect(vec![named("web")]);
-    let dashboard = screen.text();
     screen.press("D");
     screen.find(Ok(found()));
     let first = |screen: &Screen| {
@@ -124,7 +123,7 @@ fn tui_81_every_key_of_the_doctor_does_what_it_says() {
         assert_eq!(first(&screen), top);
     }
     screen.press("esc");
-    assert_eq!(screen.text(), dashboard);
+    assert!(screen.text().contains("1 runner"));
 }
 
 /// It begins by itself, once all is known, and each time something changes that the checks are about.
@@ -213,4 +212,72 @@ fn tui_60_opening_it_looks_anew_and_shows_what_was_known_meanwhile() {
     assert!(screen.text().contains("looking again"));
     screen.find(Ok(Findings::default()));
     assert!(screen.text().contains("All is well."));
+}
+
+/// The runner that waits is one of the things, and is not counted twice.
+#[test]
+fn tui_60_the_dashboard_counts_what_the_machine_needs() {
+    let blocked = |name| in_state(name, RunnerState::Blocked, Duration::from_secs(60));
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![named("api"), blocked("web")]);
+        screen.find(Ok(found()));
+    }));
+}
+
+fn status(screen: &Screen) -> String {
+    let text = screen.text();
+    let lines: Vec<_> = text.lines().collect();
+    lines[lines.len() - 2].trim().to_owned()
+}
+
+#[test]
+fn tui_60_a_dashboard_that_looks_well_hides_nothing() {
+    let some = |findings: &[Finding], unchecked: &[Unchecked]| {
+        Ok(Findings {
+            findings: findings.to_vec(),
+            unchecked: unchecked.to_vec(),
+        })
+    };
+    let Findings {
+        findings,
+        unchecked,
+    } = found();
+    let trouble = Err(Trouble::default());
+    for (found, expected) in [
+        (some(&[], &[]), ""),
+        // The list says this one.
+        (some(&findings[2..], &[]), ""),
+        (some(&findings[..1], &[]), "1 needs you · D shows it"),
+        (some(&findings, &unchecked), "2 need you · D shows them"),
+        (some(&[], &unchecked), "1 not checked · D shows it"),
+        (trouble, "1 not checked · D shows it"),
+    ] {
+        let mut screen = Screen::new(80, 24);
+        screen.connect(vec![]);
+        screen.find(found.clone());
+        assert_eq!(status(&screen), expected);
+        let mut screen = Screen::new(80, 24);
+        screen.connect(vec![named("web")]);
+        screen.find(found);
+        let expected = format!("1 runner · {expected}");
+        let expected = expected.trim_end_matches(" · ");
+        assert_eq!(status(&screen), expected);
+    }
+}
+
+/// In the narrowest window, what is at work goes first.
+#[test]
+fn tui_60_the_count_is_there_at_every_width() {
+    let mut screen = Screen::new(60, 24);
+    let busy = |name: &str| in_state(name, RunnerState::Busy, Duration::ZERO);
+    let many = (10..40).map(|number| busy(&format!("web-{number}")));
+    screen.connect(many.collect());
+    let mut found = found();
+    found.findings = vec![found.findings[0].clone(); 10];
+    screen.find(Ok(found));
+    let wide = "30 runners · 30 busy · 10 need you · D shows them";
+    assert_eq!(status(&screen), wide);
+    screen.press("space space");
+    let narrow = "30 runners · 2 selected · 10 need you · D shows them";
+    assert_eq!(status(&screen), narrow);
 }
