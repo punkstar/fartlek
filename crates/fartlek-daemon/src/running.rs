@@ -280,10 +280,6 @@ impl Services {
                 self.save(name, Runner::died).await?;
             }
             let spec = self.describe(&runner, service.clone(), &user).await?;
-            if runner.storage_losses != losses {
-                self.save(name, |runner, _| runner.storage_losses = losses)
-                    .await?;
-            }
             supervisor.create(spec).await.map_err(failed)?;
             self.watched().insert(
                 name.clone(),
@@ -294,7 +290,15 @@ impl Services {
             );
             supervisor.start(&service).await.map_err(failed)?;
         }
-        self.save(name, Runner::started).await
+        // Together, so that whoever watches is told once. A daemon that dies before this makes the next
+        // one start the runner once more, and nothing worse.
+        let started = |runner: &mut Runner, now| {
+            runner.started(now);
+            if !runs {
+                runner.storage_losses = losses;
+            }
+        };
+        self.save(name, started).await
     }
 
     /// Makes sure that a runner has no service.

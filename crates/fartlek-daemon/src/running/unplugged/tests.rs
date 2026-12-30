@@ -486,7 +486,7 @@ async fn sto_24_a_process_that_ran_when_the_storage_went_is_stopped_also_if_it_i
                 states.push(runner.state().clone());
             }
         }
-        states.dedup();
+        // Each is a change, and none is told twice (DMN-50).
         assert_eq!(states, [WAITS, State::Starting], "{next:?}");
 
         // Whatever was started after the storage came back is left alone, by the next daemon too.
@@ -502,6 +502,26 @@ async fn sto_24_a_process_that_ran_when_the_storage_went_is_stopped_also_if_it_i
             writer,
         };
         assert_eq!(web.jobs().await, lost("a"));
+    }
+}
+
+/// Whoever watches is told of what changes, and that the storage went once more is nothing to them.
+#[tokio::test]
+async fn sto_24_dmn_50_a_runner_whose_storage_goes_and_comes_back_is_told_of_twice() {
+    let (machine, daemon) = machine_with_runner(Run::Running).await;
+    for _ in 0..2 {
+        let mut changes = daemon.operations.hub().subscribe().changes;
+        machine.unplug();
+        daemon.look().await;
+        machine.plug_in();
+        daemon.look().await;
+        let mut states = vec![];
+        while let Ok(change) = changes.try_recv() {
+            if let crate::hub::Change::Runner(runner) = change {
+                states.push(runner.state().clone());
+            }
+        }
+        assert_eq!(states, [WAITS, State::Starting]);
     }
 }
 
