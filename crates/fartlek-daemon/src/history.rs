@@ -131,7 +131,7 @@ mod tests {
     use crate::adding::tests::{Machine, machine};
     use crate::runners::word;
 
-    /// A machine whose runner `web` ran so many jobs, one a day, the last one just now.
+    /// A machine whose runner `web` ran so many jobs, one a day, the last one a second ago.
     async fn after_jobs(count: u32) -> (Machine, Store) {
         let machine = Machine {
             run: Run::Stopped,
@@ -139,9 +139,10 @@ mod tests {
         };
         let daemon = machine.daemon().await;
         daemon.add_and_wait(&machine, false).await;
-        let now = SystemTime::now();
+        // Not now: a job that ended 90 days ago to the millisecond is still kept.
+        let last = SystemTime::now() - Duration::from_secs(1);
         let jobs = (0..count).rev().map(|days| {
-            let at = now - Duration::from_secs(86_400) * days;
+            let at = last - Duration::from_secs(86_400) * days;
             Job {
                 name: days.to_string(),
                 started_at: at,
