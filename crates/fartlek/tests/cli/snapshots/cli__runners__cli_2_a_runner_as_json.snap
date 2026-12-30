@@ -32,7 +32,8 @@ exit code 0
         "advice": "Its log, `fartlek logs shared`, may say what is wrong. To start it again, run `fartlek start shared`.",
         "command": "fartlek start shared"
       },
-      "registrations": 2
+      "registrations": 2,
+      "mark": "[MARK]"
     }
   ]
 }

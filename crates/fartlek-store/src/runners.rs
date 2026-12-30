@@ -5,7 +5,8 @@ use std::time::SystemTime;
 use fartlek_core::account::AccountName;
 use fartlek_core::operation::Operation;
 use fartlek_core::runner::{
-    GroupName, Identity, JobResult, Output, PoolName, Run, Runner, RunnerName, Settings, State,
+    GroupName, Identity, JobResult, Mark, Output, PoolName, Run, Runner, RunnerName, Settings,
+    State,
 };
 use fartlek_core::{Host, Organisation, Repository, Target};
 use rusqlite::{Row, Transaction, params};
@@ -123,8 +124,8 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let state = runner.state();
     let added = t.execute(
         "INSERT INTO runners (name, host, target_kind, target, account, runner_group, pool, run,
-                              state, reason, why, job, since, registrations)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                              state, reason, why, job, since, registrations, mark)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT (name) DO NOTHING",
         params![
             identity.name().as_str(),
@@ -141,6 +142,7 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             state.job(),
             milliseconds(runner.since()),
             runner.registrations,
+            runner.mark().as_str(),
         ],
     )?;
     Ok(added > 0)
@@ -192,7 +194,7 @@ fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Runner>> {
     t.prepare(
         "SELECT name, host, target_kind, target, account, runner_group, pool, run, state,
                 reason, why, job, since, registrations,
-                (SELECT seen FROM runner_output WHERE runner = runners.name), on_github
+                (SELECT seen FROM runner_output WHERE runner = runners.name), on_github, mark
          FROM runners ORDER BY name",
     )?
     .query_map([], |row| {
@@ -237,8 +239,10 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
         let reason = reason.unwrap_or_default();
         unknown(8, format!("{state} {reason}").trim_end())
     });
+    let mark = text(16)?;
     let mut runner = Runner::new(
         identity.map_err(|error| wrong(5, &error))?,
+        Mark::parse(&mark).ok_or_else(|| unknown(16, &mark))?,
         Settings::new(labels, env, run).map_err(|error| wrong(0, &error))?,
         state?,
         time(row.get(12)?),
@@ -276,7 +280,37 @@ mod tests {
         );
         let settings = Settings::new(["xcode", "gpu"], [("A", "1"), ("B", "")], Run::Running);
         let since = SystemTime::UNIX_EPOCH + Duration::from_millis(1_234);
-        Runner::new(identity.unwrap(), settings.unwrap(), state, since, 3)
+        // Each has its own.
+        let mark = Mark::new(
+            name.bytes()
+                .fold(0, |mark, byte| mark << 8 | u64::from(byte)),
+        );
+        Runner::new(identity.unwrap(), mark, settings.unwrap(), state, since, 3)
+    }
+
+    /// Keeps one as it was done before runners had a mark.
+    fn insert_old(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<()> {
+        let (identity, state) = (runner.identity(), runner.state());
+        let text = |text: Option<&str>| text.map(str::to_owned);
+        t.execute(
+            "INSERT INTO runners (name, host, target_kind, target, account, runner_group, pool,
+                                  run, state, reason, why, since, registrations)
+             VALUES (?1, 'github.com', 'repository', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                runner.name().as_str(),
+                identity.target().to_string(),
+                identity.account().as_str(),
+                text(identity.group().map(GroupName::as_str)),
+                text(identity.pool().map(PoolName::as_str)),
+                runner.settings.run.name(),
+                state.name(),
+                state.reason(),
+                state.why(),
+                milliseconds(runner.since()),
+                runner.registrations,
+            ],
+        )?;
+        Ok(())
     }
 
     async fn store(dir: &TempDir) -> Store {
@@ -337,14 +371,21 @@ mod tests {
         let web = runner("web", "acme/web", State::Idle);
         let old = web.clone();
         let insert = store.write("insert it", move |t| {
-            insert(t, &old)?;
+            insert_old(t, &old)?;
             insert_settings(t, &old)
         });
         insert.await.unwrap();
         drop(store);
 
         let store = self::store(&dir).await;
-        assert_eq!(store.runners().await.unwrap(), [web]);
+        let kept = store.runners().await.unwrap();
+        let now = &kept[0];
+        assert_eq!(
+            (now.identity(), &now.settings),
+            (web.identity(), &web.settings)
+        );
+        assert_eq!((now.state(), now.since()), (web.state(), web.since()));
+        assert_eq!(now.registrations, web.registrations);
         let accounts = store.accounts().await.unwrap();
         assert_eq!(accounts.len(), 1);
         assert_eq!(accounts[0].name.as_str(), "ci");
@@ -527,7 +568,7 @@ mod tests {
         ];
         let insert = store.write("insert them", move |t| {
             t.execute("INSERT INTO accounts VALUES ('ci', 'existing', 'ci')", [])?;
-            old.iter().try_for_each(|old| insert(t, old).map(drop))
+            old.iter().try_for_each(|old| insert_old(t, old))
         });
         insert.await.unwrap();
         drop(store);
@@ -536,8 +577,37 @@ mod tests {
         assert_eq!(on_github, [true, false, true]);
     }
 
+    /// Runners from before there were marks get one each, and labels that could be taken for a mark
+    /// go.
     #[tokio::test]
-    async fn run_2_the_store_refuses_to_change_what_a_runner_is() {
+    async fn run_26_dmn_71_runners_from_before_there_were_marks_get_one_each() {
+        let dir = TempDir::new().unwrap();
+        let before = &crate::schema::MIGRATIONS[..6];
+        let store = Store::open_with(dir.path(), before).await.unwrap();
+        let old = ["a", "b"].map(|name| runner(name, "acme/web", State::Idle));
+        let insert = store.write("insert them", move |t| {
+            t.execute("INSERT INTO accounts VALUES ('ci', 'existing', 'ci')", [])?;
+            old.iter().try_for_each(|old| insert_old(t, old))?;
+            t.execute(
+                "INSERT INTO runner_labels VALUES ('a', 'Fartlek-mini'), ('a', 'fartlek')",
+                [],
+            )
+        });
+        insert.await.unwrap();
+        drop(store);
+        let store = self::store(&dir).await;
+        let runners = store.runners().await.unwrap();
+        assert_ne!(runners[0].mark(), runners[1].mark());
+        let labels: Vec<_> = runners[0].settings.labels.iter().collect();
+        assert_eq!(labels.len(), 1);
+        assert_eq!(labels[0].as_str(), "fartlek");
+        drop(store);
+        // They keep it.
+        assert_eq!(self::store(&dir).await.runners().await.unwrap(), runners);
+    }
+
+    #[tokio::test]
+    async fn run_2_run_26_the_store_refuses_to_change_what_a_runner_is() {
         let dir = TempDir::new().unwrap();
         let store = store_with_account(&dir).await;
         let web = runner("web", "acme/web", State::Idle);
@@ -550,7 +620,7 @@ mod tests {
             .unwrap();
         assert_eq!(store.runners().await.unwrap(), std::slice::from_ref(&web));
 
-        for column in ["name", "target", "account", "runner_group", "pool"] {
+        for column in ["name", "target", "account", "runner_group", "pool", "mark"] {
             let change = format!("UPDATE runners SET {column} = 'x'");
             let changed = store.write("change it", move |t| t.execute(&change, []));
             let error = changed.await.unwrap_err().to_string();

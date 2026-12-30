@@ -2,7 +2,8 @@
 //!
 //! A [`Runner`] is the record the daemon keeps. Its parts differ in who may change them:
 //!
-//! - [`Identity`] never changes (RUN-2). A record gives it out only to be read.
+//! - [`Identity`] and [`Mark`] never change (RUN-2, RUN-26). A record gives them out only to be
+//!   read.
 //! - [`Settings`] are what a person wants, and can change at any time (RUN-3).
 //! - The rest is what the daemon found out: the [`State`], and how often the runner has been
 //!   registered (RUN-68).
@@ -20,6 +21,7 @@ mod draining;
 mod environment;
 mod heard;
 pub mod log;
+mod mark;
 mod removing;
 mod state;
 
@@ -28,6 +30,7 @@ pub use deaths::Deaths;
 pub use draining::{DRAIN_LIMIT, drain_limit, drain_timed_out};
 pub use environment::{LISTED_IN, environment, service_environment};
 pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, Lost, News, Output};
+pub use mark::Mark;
 pub use removing::{Held, Mode, Refused as RemovalRefused, Way};
 pub use state::{Blocked, Failed, Rec, State, WayOut};
 
@@ -102,6 +105,16 @@ impl GroupName {
 
 impl Label {
     pub fn parse(text: &str) -> Result<Self, Invalid> {
+        if Self::is_reserved(text) {
+            return Err(Invalid {
+                field: "labels",
+                why: format!(
+                    "labels that start with `fartlek-` are the ones Fartlek knows its own runners \
+                     by, and {text:?} does"
+                ),
+                next: "Give it another label.".to_owned(),
+            });
+        }
         let unusable = |c: char| c == ',' || c.is_whitespace() || c.is_control();
         if !text.is_empty() && !text.contains(unusable) {
             return Ok(Self(text.to_owned()));
@@ -272,6 +285,7 @@ impl Settings {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Runner {
     identity: Identity,
+    mark: Mark,
     pub settings: Settings,
     state: State,
     since: SystemTime,
@@ -289,6 +303,7 @@ impl Runner {
     /// A runner that has been in this state since then.
     pub fn new(
         identity: Identity,
+        mark: Mark,
         settings: Settings,
         state: State,
         since: SystemTime,
@@ -296,6 +311,7 @@ impl Runner {
     ) -> Self {
         Self {
             identity,
+            mark,
             settings,
             state,
             since: whole_milliseconds(since),
@@ -311,6 +327,11 @@ impl Runner {
 
     pub fn name(&self) -> &RunnerName {
         &self.identity.name
+    }
+
+    /// What its registrations on GitHub are known by.
+    pub fn mark(&self) -> &Mark {
+        &self.mark
     }
 
     pub fn state(&self) -> &State {
@@ -559,7 +580,7 @@ mod tests {
         let in_state = |state: &State| {
             let identity = identity("acme/web", None).unwrap();
             let settings = settings(&[], &[]).unwrap();
-            Runner::new(identity, settings, state.clone(), NOW, 1)
+            Runner::new(identity, Mark::new(1), settings, state.clone(), NOW, 1)
         };
         for state in &live {
             for (job, draining, name) in [
@@ -611,7 +632,14 @@ mod tests {
     fn run_2_run_3_settings_and_state_change_and_the_identity_stays() {
         let identity = identity("acme/web", None).unwrap();
         let before = settings(&["xcode"], &[("LANG", "C")]).unwrap();
-        let mut runner = Runner::new(identity.clone(), before, State::Stopped, NOW, 1);
+        let mut runner = Runner::new(
+            identity.clone(),
+            Mark::new(1),
+            before,
+            State::Stopped,
+            NOW,
+            1,
+        );
 
         runner.settings = Settings::new(["gpu"], [("CI_FAST", "1")], Run::Stopped).unwrap();
         let later = NOW + Duration::from_secs(60);
@@ -630,7 +658,14 @@ mod tests {
         let job = || "build".to_owned();
         let runner = |state, run| {
             let settings = Settings::new([], [], run).unwrap();
-            Runner::new(identity("acme/web", None).unwrap(), settings, state, NOW, 1)
+            Runner::new(
+                identity("acme/web", None).unwrap(),
+                Mark::new(1),
+                settings,
+                state,
+                NOW,
+                1,
+            )
         };
         for state in [
             State::Starting,
@@ -669,7 +704,7 @@ mod tests {
         let settings = settings(&[], &[]).unwrap();
         let runner = |state| {
             let identity = identity("acme/web", None).unwrap();
-            Runner::new(identity, settings.clone(), state, NOW, 1)
+            Runner::new(identity, Mark::new(1), settings.clone(), state, NOW, 1)
         };
         let failed = |reason| State::Failed {
             reason,
@@ -708,6 +743,22 @@ mod tests {
             let invalid = settings(&["fine", label], &[]).unwrap_err();
             assert_eq!(invalid.field, "labels", "{label:?}");
         }
+    }
+
+    #[test]
+    fn run_26_a_person_s_label_never_starts_as_a_mark_does() {
+        for label in [
+            "fartlek-",
+            "fartlek-mini",
+            "Fartlek-0000000000000001",
+            Mark::new(1).as_str(),
+        ] {
+            let invalid = settings(&["fine", label], &[]).unwrap_err();
+            assert_eq!(invalid.field, "labels", "{label:?}");
+            assert!(invalid.why.contains("`fartlek-`"), "{}", invalid.why);
+        }
+        let fine = ["fartlek", "my-fartlek-mini", "fartleké"];
+        assert_eq!(settings(&fine, &[]).unwrap().labels.len(), 3);
     }
 
     #[test]

@@ -14,6 +14,11 @@ pub struct Runner {
     /// number it was based on, and is refused if it is no longer the current one.
     #[prost(uint32, tag = "4")]
     pub registrations: u32,
+    /// The label that each of its registrations with GitHub carries, and nothing else's. A runner
+    /// that GitHub lists by the same name without it was registered by something else. It is chosen
+    /// when the runner is created and never changes. "fartlek-" and 16 lower-case hexadecimal digits.
+    #[prost(string, tag = "5")]
+    pub mark: ::prost::alloc::string::String,
 }
 /// What makes a runner this one and not another. It never changes. A request that changes a
 /// runner holds its name and what it changes, and never this.
@@ -63,8 +68,8 @@ pub mod target {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunnerSettings {
-    /// On top of the ones GitHub's runner adds by itself. No commas and no whitespace. Their
-    /// order means nothing.
+    /// On top of the ones GitHub's runner adds by itself. No commas and no whitespace, and
+    /// none starts with "fartlek-", as the runner's mark does. Their order means nothing.
     #[prost(string, repeated, tag = "1")]
     pub labels: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// Extra environment variables for its jobs. Names are letters, digits and "_", and do not

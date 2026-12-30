@@ -91,6 +91,7 @@ fn table(runner: &Entry) -> Table<2> {
         ("Environment", env.map(Cell::new)),
         ("Should be", Some(Cell::new(&runner.run))),
         ("Registered", Some(Cell::new(registered))),
+        ("Mark", Some(Cell::new(&runner.mark))),
     ];
     let rows = rows.into_iter();
     Table {

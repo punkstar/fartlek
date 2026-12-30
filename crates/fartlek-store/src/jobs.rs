@@ -198,7 +198,7 @@ mod tests {
     use std::time::Duration;
 
     use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
-    use fartlek_core::runner::{Identity, Output, Run, Settings, State};
+    use fartlek_core::runner::{Identity, Mark, Output, Run, Settings, State};
     use fartlek_core::{Repository, Target};
     use tempfile::TempDir;
 
@@ -221,7 +221,8 @@ mod tests {
             None,
         );
         let settings = Settings::new([], [], Run::Running).unwrap();
-        Runner::new(identity.unwrap(), settings, State::Starting, at(0), 1)
+        let mark = Mark::new(1);
+        Runner::new(identity.unwrap(), mark, settings, State::Starting, at(0), 1)
     }
 
     fn running(name: &str, start: u64) -> Job {

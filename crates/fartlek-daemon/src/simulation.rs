@@ -309,7 +309,15 @@ fn runner(request: api::AddPretendRunnerRequest) -> Result<Runner, Problem> {
         SystemTime::now(),
     )?;
     let registrations = request.registrations;
-    Ok(Runner::new(identity, settings, state, since, registrations))
+    let mark = runners::new_mark()?;
+    Ok(Runner::new(
+        identity,
+        mark,
+        settings,
+        state,
+        since,
+        registrations,
+    ))
 }
 
 fn order(order: Option<api::tell_pretend_runner_request::Order>) -> Result<Order, Problem> {

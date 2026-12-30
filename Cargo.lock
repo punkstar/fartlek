@@ -507,6 +507,7 @@ dependencies = [
  "fartlek-github",
  "fartlek-platform",
  "fartlek-store",
+ "getrandom 0.4.4",
  "http",
  "prost-types",
  "rustix",

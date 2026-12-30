@@ -108,7 +108,7 @@ mod tests {
     use super::*;
     use crate::Target;
     use crate::account::AccountName;
-    use crate::runner::{Failed, Identity, Run, RunnerName, Settings};
+    use crate::runner::{Failed, Identity, Mark, Run, RunnerName, Settings};
 
     const NOW: SystemTime = SystemTime::UNIX_EPOCH;
 
@@ -121,7 +121,8 @@ mod tests {
             None,
         );
         let settings = Settings::new([], [], Run::Running).unwrap();
-        Runner::new(identity.unwrap(), settings, state, NOW, registrations)
+        let mark = Mark::new(1);
+        Runner::new(identity.unwrap(), mark, settings, state, NOW, registrations)
     }
 
     /// The model's conditions for each mode of `ReqRemove`, and for `ClientApiDelete`.

@@ -58,6 +58,8 @@ pub struct Entry {
     pub way_out: Option<WayOut>,
     /// How many times it has been registered with GitHub.
     pub registrations: u32,
+    /// The label that its registrations on GitHub are known by.
+    pub mark: String,
     #[serde(skip)]
     known_state: RunnerState,
     #[serde(skip)]
@@ -179,6 +181,7 @@ impl Entry {
                 command: way_out.command,
             }),
             registrations: runner.registrations,
+            mark: runner.mark,
             known_state,
             // A clock that was put back is no reason to fail.
             in_state_for: since.map(|since| now.duration_since(since).unwrap_or_default()),

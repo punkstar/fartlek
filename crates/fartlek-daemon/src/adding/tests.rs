@@ -17,6 +17,7 @@ use tokio::net::UnixListener;
 use super::*;
 use crate::hub::{Change, Hub};
 use crate::removing::Remover;
+use crate::runners::new_mark;
 use crate::{pretend_runner, running};
 
 /// A pretend machine with the account `ci`, and a pretend GitHub. Both outlive a daemon. Its
@@ -82,7 +83,8 @@ fn runner(run: Run) -> Runner {
     );
     let settings = Settings::new(["xcode"], [("A", "1")], run).unwrap();
     let now = SystemTime::now();
-    Runner::new(identity.unwrap(), settings, State::Installing, now, 0)
+    let mark = new_mark().unwrap();
+    Runner::new(identity.unwrap(), mark, settings, State::Installing, now, 0)
 }
 
 impl Machine {

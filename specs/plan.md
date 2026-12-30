@@ -458,6 +458,7 @@ On the Mac mini, with an existing account and the default storage root:
     the fake platform does;
   - a removal interrupted at any step is finished by running `fartlek rm` again; the
     cases match the TLA+ model, `ForeignUntouched` included.
+- **PR:** #40
 
 ### F-020 Reconciling
 - **Goal:** The daemon makes the machine match the store, at start and continuously.

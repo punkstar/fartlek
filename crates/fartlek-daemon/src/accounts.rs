@@ -387,6 +387,7 @@ mod tests {
     use super::*;
     use crate::hub::Change;
     use crate::operations::Kinds;
+    use crate::runners::new_mark;
 
     struct Machine {
         fake: FakePlatform,
@@ -444,7 +445,14 @@ mod tests {
             );
             let settings = Settings::new([], [], Run::Running).unwrap();
             let now = SystemTime::now();
-            let runner = Runner::new(identity.unwrap(), settings, State::Idle, now, 1);
+            let runner = Runner::new(
+                identity.unwrap(),
+                new_mark().unwrap(),
+                settings,
+                State::Idle,
+                now,
+                1,
+            );
             let hub = self.operations.hub().clone();
             let runners = Runners::new(self.accounts.store.clone(), hub);
             runners.record(runner).await.unwrap();

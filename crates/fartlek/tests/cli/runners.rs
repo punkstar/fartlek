@@ -226,7 +226,7 @@ async fn run_1_dmn_31_a_name_that_is_taken_changes_nothing() {
 async fn run_2_run_4_dmn_31_a_wrong_field_is_named_and_nothing_is_recorded() {
     type Change = fn(&mut RunnerIdentity, &mut RunnerSettings);
     let daemon = SimulatedDaemon::start_with_account();
-    let wrong: [(&str, Change); 11] = [
+    let wrong: [(&str, Change); 12] = [
         ("name", |identity, _| identity.name = "../web".to_owned()),
         ("target", |identity, _| identity.target = None),
         ("host", |identity, _| {
@@ -243,6 +243,9 @@ async fn run_2_run_4_dmn_31_a_wrong_field_is_named_and_nothing_is_recorded() {
         ("pool", |identity, _| identity.pool = "A B".to_owned()),
         ("labels", |_, settings| {
             settings.labels = vec!["a,b".to_owned()]
+        }),
+        ("labels", |_, settings| {
+            settings.labels = vec!["fartlek-mini".to_owned()]
         }),
         ("env", |_, settings| {
             settings.env = [("GITHUB_TOKEN".to_owned(), String::new())].into();

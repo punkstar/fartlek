@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, spawn};
 use std::time::{Duration, Instant};
 
+use fartlek_core::runner::Mark;
 use fartlek_core::runner::log::{HEADER, Piece, file_names, read_header};
 use rustix::fs::{Mode, OFlags};
 use rustix::process::{Pid, Signal, kill_process};
@@ -376,8 +377,8 @@ pub fn read_log(dir: &Path) -> String {
 
 /// What a command printed, and how it ended.
 ///
-/// As a snapshot, it names the version and some paths instead of showing them, and shows
-/// the start of an escape sequence as `␛`.
+/// As a snapshot, it names the version, runners' marks and some paths instead of showing them, and
+/// shows the start of an escape sequence as `␛`.
 pub struct Shown {
     line: String,
     named: Vec<(PathBuf, &'static str)>,
@@ -396,6 +397,20 @@ impl Shown {
     }
 }
 
+/// Names the marks of runners, which are random.
+fn without_marks(text: &str) -> String {
+    let mut shown = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("fartlek-") {
+        let (before, from) = rest.split_at(at);
+        shown += before;
+        let mark = from.get(..24).filter(|mark| Mark::parse(mark).is_some());
+        shown += mark.map_or("fartlek-", |_| "[MARK]");
+        rest = &from[mark.map_or("fartlek-".len(), str::len)..];
+    }
+    shown + rest
+}
+
 impl fmt::Display for Shown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let show = |text: &str| {
@@ -403,7 +418,7 @@ impl fmt::Display for Shown {
             for (path, name) in &self.named {
                 text = text.replace(&*path.to_string_lossy(), name);
             }
-            text.replace(env!("CARGO_PKG_VERSION"), "[VERSION]")
+            without_marks(&text.replace(env!("CARGO_PKG_VERSION"), "[VERSION]"))
         };
         writeln!(f, "{}\nexit code {}", self.line, self.code)?;
         for (name, text) in [
