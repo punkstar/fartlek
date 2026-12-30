@@ -13,7 +13,7 @@ use fartlek_core::account::AccountName;
 use fartlek_core::operation::{Failure, Operation, Reason, RequestedBy};
 use fartlek_core::runner::log::LATEST;
 use fartlek_core::runner::{
-    Blocked, Failed, GroupName, Held, Identity, Job, Mode, Output, PoolName, Run, Runner,
+    Blocked, Failed, GroupName, Held, Identity, Job, Mark, Mode, Output, PoolName, Run, Runner,
     RunnerName, Settings, State, drain_limit,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
@@ -220,7 +220,7 @@ impl Service {
         let settings = settings(&wanted.unwrap_or_default())?;
         let token = token("registration_token", registration_token)?;
         let now = SystemTime::now();
-        let runner = Runner::new(identity, settings, State::Installing, now, 0);
+        let runner = Runner::new(identity, new_mark()?, settings, State::Installing, now, 0);
         self.adder
             .start(&self.operations, runner, replace, token, requested_by)
             .await
@@ -332,6 +332,16 @@ impl Service {
             .start(&self.operations, &request.name, removal, requested_by)
             .await
     }
+}
+
+/// Chooses the mark of a new runner (RUN-26). The system fails to give a random number only if
+/// it is broken.
+pub fn new_mark() -> Result<Mark, Problem> {
+    let random = getrandom::u64().map_err(|error| {
+        tracing::error!("The operating system gave no random number: {error}");
+        Problem::Mistake
+    })?;
+    Ok(Mark::new(random))
 }
 
 /// Checks when a runner is to be stopped (RUN-50, RUN-51).
@@ -604,6 +614,7 @@ pub fn to_api(runner: &Runner) -> api::Runner {
         }),
         status: Some(status(runner)),
         registrations: runner.registrations,
+        mark: runner.mark().to_string(),
     }
 }
 
@@ -701,7 +712,7 @@ mod tests {
             let text = || Some("text".to_owned());
             let state = State::from_parts(name, reason, text(), text()).unwrap();
             let now = std::time::SystemTime::now();
-            let runner = Runner::new(web.clone(), wanted.clone(), state, now, 0);
+            let runner = Runner::new(web.clone(), Mark::new(1), wanted.clone(), state, now, 0);
             let status = to_api(&runner).status.unwrap();
             assert_eq!(word(status.state().as_str_name(), "RUNNER_STATE_"), name);
             let reasons = [

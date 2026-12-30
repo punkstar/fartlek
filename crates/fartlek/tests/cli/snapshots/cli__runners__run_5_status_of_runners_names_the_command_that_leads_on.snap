@@ -12,6 +12,7 @@ Group       the default one
 Account     ci
 Should be   stopped
 Registered  once
+Mark        [MARK]
 
 To start it, run `fartlek start shared`.
 
@@ -24,6 +25,7 @@ Pool        ios-app
 Labels      xcode
 Should be   running
 Registered  once
+Mark        [MARK]
 
 To stop it after this job, run `fartlek stop ios-app-1`.
 
@@ -33,6 +35,7 @@ Target      acme/api
 Account     ci
 Should be   running
 Registered  once
+Mark        [MARK]
 
 api has failed, because GitHub does not know its registration any more. To register it again, run `fartlek repair api`.
 --- standard error: nothing

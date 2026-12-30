@@ -464,6 +464,7 @@ On the Mac mini, with an existing account and the default storage root:
     the fake platform does;
   - a removal interrupted at any step is finished by running `fartlek rm` again; the
     cases match the model in `specs/runners/next/`, `ForeignUntouched` included.
+- **PR:** #40, #41, #42, #43
 
 ### P-7 The model follows the code
 - **Goal:** One model again, showing removal as it is built.

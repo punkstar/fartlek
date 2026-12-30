@@ -13,6 +13,7 @@ use fartlek_api::runners::v1::{
     RunnerSettings, RunnerState, Secret, Target,
 };
 use fartlek_core::Repository;
+use fartlek_core::runner::Mark;
 use tonic::{Code, Status};
 
 use crate::harness::SimulatedDaemon;
@@ -314,7 +315,7 @@ mod command {
     }
 
     #[tokio::test]
-    async fn run_4_what_was_asked_for_reaches_the_runner_and_github() {
+    async fn run_4_run_26_what_was_asked_for_reaches_the_runner_and_github() {
         let daemon = SimulatedDaemon::start_with_account();
         let shown = daemon.run(&[
             "add",
@@ -337,7 +338,22 @@ mod command {
         let known = daemon.github().runners(&app()).await.unwrap();
         let labels = known[0].labels.iter().filter(|label| label.custom);
         let labels: Vec<_> = labels.map(|label| &*label.name).collect();
-        assert_eq!(labels, ["fast", "gpu", "xcode"]);
+        // GitHub knows the runner by its mark, which `status` shows, and which stays.
+        let mark = mini["mark"].as_str().unwrap();
+        assert!(Mark::parse(mark).is_some(), "{mark}");
+        assert_eq!(labels, ["fast", "gpu", "xcode", mark]);
+        let shown = daemon.run(&["status", "mini"]).stdout;
+        assert!(shown.contains(mark), "{shown}");
+        assert_eq!(daemon.run(&["stop", "mini"]).code, 0);
+        assert_eq!(
+            json(&daemon, &["status", "mini"])["runners"][0]["mark"],
+            mark
+        );
+
+        let second = daemon.run(&["add", APP, "--stopped"]);
+        assert_eq!(second.code, 0, "{second}");
+        let app = json(&daemon, &["status", "app"])["runners"][0].take();
+        assert_ne!(app["mark"], mark);
     }
 
     #[tokio::test]
@@ -429,6 +445,7 @@ mod command {
         for wrong in [
             &["--name", "A B"][..],
             &["--labels", "a b"],
+            &["--labels", "fartlek-mini"],
             &["--env", "GITHUB_TOKEN=hush"],
             &["--env", "hush"],
         ] {

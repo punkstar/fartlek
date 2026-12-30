@@ -15,6 +15,7 @@ fartlek-core = { path = "../fartlek-core" }
 fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
 fartlek-store = { path = "../fartlek-store" }
+getrandom.workspace = true
 http.workspace = true
 prost-types.workspace = true
 rustix = { workspace = true, features = ["fs", "process"] }

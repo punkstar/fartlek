@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::account::AccountName;
 use crate::runner::{
-    Blocked, Failed, Identity, Job, JobEnded, JobResult, PoolName, Run, Runner, RunnerName,
+    Blocked, Failed, Identity, Job, JobEnded, JobResult, Mark, PoolName, Run, Runner, RunnerName,
     Settings, State,
 };
 use crate::{Invalid, Repository, Target};
@@ -236,7 +236,7 @@ pub fn runners(now: SystemTime) -> Result<Vec<Runner>, Invalid> {
         };
         let settings = Settings::new(pool.map(|_| "xcode"), [], run)?;
         let since = now - Duration::from_secs(seconds);
-        Ok(Runner::new(identity, settings, state, since, 1))
+        Ok(move |mark| Runner::new(identity, mark, settings, state, since, 1))
     };
     let busy = State::Busy {
         job: "build-and-test / ios".to_owned(),
@@ -255,6 +255,9 @@ pub fn runners(now: SystemTime) -> Result<Vec<Runner>, Invalid> {
         runner("web", "acme/web", "ci", State::Idle, 2 * HOUR),
     ]
     .into_iter()
+    .zip(1..)
+    // They were never registered, so nothing has to tell their marks from others.
+    .map(|(runner, number)| Ok(runner?(Mark::new(number))))
     .collect()
 }
 

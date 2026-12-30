@@ -47,17 +47,17 @@ pub fn default_name<'a>(target: &Target, taken: impl IntoIterator<Item = &'a str
 /// It is told nothing about updating itself, which it then does (RUN-24).
 pub fn registration_inputs(runner: &Runner, replace: bool) -> Vec<(&'static str, String)> {
     let identity = runner.identity();
-    let labels: Vec<_> = runner.settings.labels.iter().map(|l| l.as_str()).collect();
+    let labels = runner.settings.labels.iter().map(|label| label.as_str());
+    // Every registration carries the mark (RUN-26).
+    let labels: Vec<_> = labels.chain([runner.mark().as_str()]).collect();
     let mut inputs = vec![
         // Without this it would ask, and wait for an answer.
         ("ACTIONS_RUNNER_INPUT_UNATTENDED", "true".to_owned()),
         ("ACTIONS_RUNNER_INPUT_URL", identity.target().page()),
         ("ACTIONS_RUNNER_INPUT_NAME", identity.name().to_string()),
         ("ACTIONS_RUNNER_INPUT_WORK", WORK.to_owned()),
+        ("ACTIONS_RUNNER_INPUT_LABELS", labels.join(",")),
     ];
-    if !labels.is_empty() {
-        inputs.push(("ACTIONS_RUNNER_INPUT_LABELS", labels.join(",")));
-    }
     if let Some(group) = identity.group().map(GroupName::as_str) {
         inputs.push(("ACTIONS_RUNNER_INPUT_RUNNERGROUP", group.to_owned()));
     }
@@ -83,7 +83,7 @@ impl Runner {
 mod tests {
     use super::*;
     use crate::account::AccountName;
-    use crate::runner::{Identity, Run, Settings};
+    use crate::runner::{Identity, Mark, Run, Settings};
 
     fn name(target: &str, taken: &[&str]) -> String {
         let name = default_name(&Target::parse(target).unwrap(), taken.iter().copied());
@@ -122,6 +122,7 @@ mod tests {
         let now = SystemTime::UNIX_EPOCH;
         Runner::new(
             identity.unwrap(),
+            Mark::new(1),
             settings.unwrap(),
             State::Installing,
             now,
@@ -130,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn run_21_run_22_github_s_runner_is_told_what_it_would_ask() {
+    fn run_21_run_22_run_26_github_s_runner_is_told_what_it_would_ask() {
         let plain = registration_inputs(&runner("acme/web", None, &[]), false);
         assert_eq!(
             plain,
@@ -142,6 +143,10 @@ mod tests {
                 ),
                 ("ACTIONS_RUNNER_INPUT_NAME", "web".to_owned()),
                 ("ACTIONS_RUNNER_INPUT_WORK", "_work".to_owned()),
+                (
+                    "ACTIONS_RUNNER_INPUT_LABELS",
+                    "fartlek-0000000000000001".to_owned()
+                ),
             ]
         );
         let shared = runner("acme", Some("Mac minis"), &["xcode", "gpu"]);
@@ -149,7 +154,10 @@ mod tests {
         assert_eq!(
             all[4..],
             [
-                ("ACTIONS_RUNNER_INPUT_LABELS", "gpu,xcode".to_owned()),
+                (
+                    "ACTIONS_RUNNER_INPUT_LABELS",
+                    "gpu,xcode,fartlek-0000000000000001".to_owned()
+                ),
                 ("ACTIONS_RUNNER_INPUT_RUNNERGROUP", "Mac minis".to_owned()),
                 ("ACTIONS_RUNNER_INPUT_REPLACE", "true".to_owned()),
             ]
