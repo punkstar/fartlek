@@ -27,7 +27,7 @@ pub use adding::{default_name, registration_inputs};
 pub use deaths::Deaths;
 pub use draining::{DRAIN_LIMIT, drain_limit, drain_timed_out};
 pub use environment::{LISTED_IN, environment, service_environment};
-pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, News, Output};
+pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, Lost, News, Output};
 pub use removing::{Held, Mode, Refused as RemovalRefused, Way};
 pub use state::{Blocked, Failed, Rec, State, WayOut};
 
@@ -371,6 +371,21 @@ impl Runner {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Whether it can be registered again. The error is why not, to complete "because …", and what
+    /// to do.
+    pub fn check_repair(&self) -> Result<(), (String, String)> {
+        let why = match &self.state {
+            State::Failed { .. } => return Ok(()),
+            State::Installing | State::Registering => "it is still being added",
+            State::Removing => "it is being removed",
+            _ => {
+                let next = format!("To see how it is, run `fartlek status {}`.", self.name());
+                return Err(("nothing is wrong with it".to_owned(), next));
+            }
+        };
+        Err((why.to_owned(), self.way_out().advice))
     }
 
     /// Takes in that its service has been started. One that was meant to be running already

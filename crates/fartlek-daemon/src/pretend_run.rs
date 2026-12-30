@@ -77,7 +77,7 @@ async fn listen(script: &Path) -> io::Result<u8> {
         .iter()
         .all(|file| dir.join(file).exists())
     {
-        say("Not configured. Run config.(sh/cmd) to configure the runner.")?;
+        say("An error occurred: Not configured. Run config.(sh/cmd) to configure the runner.")?;
         say("Runner listener exit with terminated error, stop the service, no retry needed.")?;
         say("Exiting runner...")?;
         return Ok(0);
@@ -136,13 +136,23 @@ async fn listen(script: &Path) -> io::Result<u8> {
                 }
                 stdout.flush()?;
             }
+            Some(Order::LoseRegistration) => {
+                say("The runner no longer exists on the server. Cleaning up local configuration.")?;
+                for file in LOCAL_REGISTRATION {
+                    fs::remove_file(dir.join(file))?;
+                }
+                say("Runner listener exit with 0 return code, stop the service, no retry needed.")?;
+                say("Exiting runner...")?;
+            }
             Some(Order::End(_)) => {}
             None => say("It does not know that order.")?,
         }
         // Last, because it says that the order was carried out.
         fs::remove_file(orders)?;
-        if let Some(Order::End(code)) = order {
-            return Ok(code);
+        match order {
+            Some(Order::End(code)) => return Ok(code),
+            Some(Order::LoseRegistration) => return Ok(0),
+            _ => {}
         }
     }
 }

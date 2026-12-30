@@ -1,0 +1,163 @@
+//! `fartlek repair`, and runners that lose their registration, on a simulated daemon in a process of
+//! its own.
+
+use std::fs;
+
+use fartlek_api::daemon::v1::Reason;
+use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
+use fartlek_api::runners::v1::{FailedReason, RepairRunnerRequest, RunnerState, RunnerStatus};
+use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
+use fartlek_api::simulation::v1::{GithubFault, LoseRegistration};
+use insta::assert_snapshot;
+use tonic::Status;
+
+use crate::adding::{app, error, runner};
+use crate::harness::SimulatedDaemon;
+use crate::running::wait_until;
+
+const APP: &str = "pretend-person/app";
+/// What GitHub's runner asks when it registers.
+const REGISTER: &str = "POST /actions/runner-registration";
+
+async fn status(daemon: &SimulatedDaemon) -> RunnerStatus {
+    let web = runner(daemon, "web").await.expect("a runner");
+    web.status.expect("a status")
+}
+
+async fn wait_for_state(daemon: &SimulatedDaemon, state: RunnerState) {
+    let is_so = async || status(daemon).await.state() == state;
+    wait_until(state.as_str_name(), is_so).await;
+}
+
+/// The runner `web`, which GitHub refused to register.
+async fn refused() -> SimulatedDaemon {
+    let daemon = SimulatedDaemon::start_with_account();
+    daemon.break_github(REGISTER, GithubFault::Hide).await;
+    assert_eq!(daemon.run(&["add", APP, "--name", "web"]).code, 1);
+    daemon
+        .break_github(REGISTER, GithubFault::Unspecified)
+        .await;
+    daemon
+}
+
+#[tokio::test]
+async fn run_42_a_runner_that_github_forgot_is_repaired_with_one_command() {
+    let daemon = SimulatedDaemon::start_with_account();
+    assert_eq!(daemon.run(&["add", APP, "--name", "web"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    let known = daemon.github().runners(&app()).await.unwrap();
+    let forgotten = daemon.github().forget_runner(&app(), known[0].id).await;
+    forgotten.unwrap();
+    let lose = Order::LoseRegistration(LoseRegistration {});
+    daemon.tell("web", lose).await;
+
+    wait_for_state(&daemon, RunnerState::Failed).await;
+    let lost = status(&daemon).await;
+    assert_eq!(lost.failed_reason(), FailedReason::RegistrationLost);
+    let shown = daemon.run(&["status", "web"]).stdout;
+    let why = "web has failed, because GitHub does not know its registration any more. To register \
+               it again, run `fartlek repair web`.";
+    assert!(shown.contains(why), "{shown}");
+
+    let repair = ["repair", "web"];
+    assert_snapshot!("cli_21", daemon.run(&repair));
+    assert_snapshot!(
+        "cli_22",
+        daemon.run(&[&repair[..], &["--dry-run"]].concat())
+    );
+    assert_eq!(daemon.command(&repair).typed("n\n").run().code, 7);
+    assert_eq!(status(&daemon).await.state(), RunnerState::Failed);
+    assert_snapshot!("cli_20_yes", daemon.command(&repair).typed("y\n").run());
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    assert_eq!(runner(&daemon, "web").await.unwrap().registrations, 2);
+    let known = daemon.github().runners(&app()).await.unwrap();
+    assert_eq!(known.len(), 1);
+}
+
+/// The way out that `status` names for each of these.
+#[tokio::test]
+async fn run_5_run_42_a_runner_whose_files_are_gone_is_repaired_too() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let added = daemon.run(&["add", APP, "--name", "web", "--stopped"]);
+    assert_eq!(added.code, 0, "{added}");
+    let files = daemon.dir().join("state/data/runners/web");
+    fs::remove_file(files.join(".credentials")).unwrap();
+    assert_eq!(daemon.run(&["start", "web"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Failed).await;
+    let lost = status(&daemon).await;
+    assert_eq!(lost.failed_reason(), FailedReason::RegistrationLost);
+    assert_eq!(lost.why, "its registration is gone from this machine");
+    assert_eq!(daemon.run(&["repair", "web", "--yes"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+}
+
+#[tokio::test]
+async fn run_22_run_42_a_repair_takes_the_name_over() {
+    let daemon = SimulatedDaemon::start_with_account();
+    daemon.add_github_runner(APP, "web").await;
+    let taken = daemon.run(&["add", APP, "--name", "web", "--stopped"]);
+    assert!(taken.stderr.contains("`fartlek repair web`"), "{taken}");
+    assert_eq!(daemon.run(&["repair", "web", "--yes"]).code, 0);
+    assert_eq!(status(&daemon).await.state(), RunnerState::Stopped);
+    assert_eq!(daemon.github().runners(&app()).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn run_42_what_cannot_be_repaired_is_said_before_anybody_is_asked() {
+    let daemon = refused().await;
+    let added = daemon.run(&["add", APP, "--name", "api"]);
+    assert_eq!(added.code, 0, "{added}");
+    // Nothing happens to the one that could be.
+    assert_snapshot!("not_failed", daemon.run(&["repair", "web", "api"]));
+    let repo = "GET /repos/{owner}/{repo}";
+    daemon.break_github(repo, GithubFault::Refuse).await;
+    let shown = daemon.run(&["repair", "web", "--yes"]);
+    assert_eq!(shown.code, 4, "{shown}");
+    assert_eq!(daemon.run(&["repair", "wbe"]).code, 6);
+    assert_eq!(status(&daemon).await.state(), RunnerState::Failed);
+}
+
+#[tokio::test]
+async fn dmn_31_a_repair_without_a_token_changes_nothing() {
+    let daemon = refused().await;
+    let repair = async |dry_run| -> Result<u64, Status> {
+        let mut client = RunnersServiceClient::new(daemon.connect().await);
+        let request = RepairRunnerRequest {
+            name: "web".to_owned(),
+            registration_token: None,
+            dry_run,
+        };
+        let answer = client.repair_runner(request).await?;
+        Ok(answer.into_inner().operation_id)
+    };
+    assert_eq!(repair(true).await.unwrap(), 0);
+    let wrong = error(&repair(false).await.unwrap_err());
+    assert_eq!(wrong.reason(), Reason::InvalidField);
+    assert_eq!(wrong.field, "registration_token");
+    assert_eq!(status(&daemon).await.state(), RunnerState::Failed);
+}
+
+/// One person looks and sees that GitHub does not list the runner. Then another repairs it. The
+/// first one's removal would leave the new registration there, so it looks again (RUN-68).
+#[tokio::test]
+async fn run_68_a_removal_looks_again_when_the_runner_was_repaired_meanwhile() {
+    let daemon = SimulatedDaemon::start_with_account();
+    assert_eq!(daemon.run(&["add", APP, "--name", "web"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    let lose = Order::LoseRegistration(LoseRegistration {});
+    daemon.tell("web", lose).await;
+    wait_for_state(&daemon, RunnerState::Failed).await;
+    // GitHub still lists it, and this machine has nothing to take it back with. While the first one
+    // has GitHub delete it, the second one is at work.
+    let forget = "DELETE /repos/{owner}/{repo}/actions/runners/{id}";
+    daemon.slow_github(forget, 5_000).await;
+    let first = daemon.command(&["rm", "web", "--yes", "--verbose"]);
+    let removed = first.run_with("GitHub is the fake one", || {
+        let repaired = daemon.run(&["repair", "web", "--yes"]);
+        assert_eq!(repaired.code, 0, "{repaired}");
+    });
+    assert_eq!(removed.code, 0, "{removed}");
+    assert!(removed.stderr.contains("Looking again."), "{removed}");
+    assert_eq!(daemon.github().runners(&app()).await.unwrap(), []);
+    assert_eq!(daemon.run(&["status", "web"]).code, 6);
+}

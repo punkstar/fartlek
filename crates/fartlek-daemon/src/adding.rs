@@ -1,5 +1,6 @@
 //! Adding a runner: unpacking GitHub's runner, registering it with GitHub (RUN-14, RUN-20 to
-//! RUN-25) and, if it is to run, starting it.
+//! RUN-25) and, if it is to run, starting it. Repairing one that has failed is the same again, with
+//! a fresh token and in place of whatever there was (RUN-42).
 //!
 //! The steps have the names they have in `specs/runners/lifecycle.tla`, and end as they do
 //! there. The model's `secret` is the registration token, `dir` the runner's directory, `creds`
@@ -27,7 +28,9 @@ use crate::runner_files::{LONGEST_WRITING, MOMENT, Ran, RunnerFiles, last_words}
 use crate::runners::Runners;
 use crate::running::{Services, subject};
 
-const KIND: &str = "add-runner";
+/// They are stored, so they never change.
+const ADD: &str = "add-runner";
+const REPAIR: &str = "repair-runner";
 
 const UNPACK: &str = "add.unpack";
 const REGISTER: &str = "add.register";
@@ -77,14 +80,21 @@ impl Adder {
     }
 
     pub fn kinds(&self) -> Kinds {
-        let this = self.clone();
-        let restore = move |request: &str| {
-            let request: Request = serde_json::from_str(request).ok()?;
-            let name = RunnerName::parse(&request.name).ok()?;
-            let adding = this.adding(name, request.replace, request.start);
-            Some(Arc::new(adding) as Arc<dyn Work>)
+        let kind = |kind: &'static str| {
+            let this = self.clone();
+            let restore = move |request: &str| {
+                let request: Request = serde_json::from_str(request).ok()?;
+                let name = RunnerName::parse(&request.name).ok()?;
+                let how = match kind {
+                    REPAIR => How::Repair,
+                    _ if request.replace => How::AddAndReplace,
+                    _ => How::Add,
+                };
+                Some(Arc::new(this.adding(name, how, request.start)) as Arc<dyn Work>)
+            };
+            (kind, Box::new(restore) as _)
         };
-        Kinds::from([(KIND, Box::new(restore) as _)])
+        Kinds::from([ADD, REPAIR].map(kind))
     }
 
     /// Records a new runner and starts to add it. Both happen or neither.
@@ -97,7 +107,11 @@ impl Adder {
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
         let start = runner.settings.run == Run::Running;
-        let work = self.adding(runner.name().clone(), replace, start);
+        let how = match replace {
+            true => How::AddAndReplace,
+            false => How::Add,
+        };
+        let work = self.adding(runner.name().clone(), how, start);
         // Not to leave a runner behind that failed for a reason that was known before.
         work.files.user(&runner).await?;
         let runners = self.runners.clone();
@@ -114,7 +128,44 @@ impl Adder {
             .await
     }
 
-    fn adding(&self, name: RunnerName, replace: bool, start: bool) -> Adding {
+    /// Whether a runner can be repaired now.
+    pub async fn check_repair(&self, name: &str) -> Result<Arc<Runner>, Problem> {
+        let runner = self.runners.hub().runner(name);
+        let runner = runner.ok_or(Problem::NoSuchRunner)?;
+        repairable(&runner)?;
+        let files = self.adding(runner.name().clone(), How::Repair, false).files;
+        files.user(&runner).await?;
+        Ok(runner)
+    }
+
+    /// Starts to register a runner again that has failed (RUN-25, RUN-42).
+    pub async fn repair(
+        &self,
+        operations: &Operations,
+        name: &str,
+        token: Secret,
+        requested_by: RequestedBy,
+    ) -> Result<u64, Problem> {
+        let runner = self.check_repair(name).await?;
+        let name = runner.name().clone();
+        let start = runner.settings.run == Run::Running;
+        let work = self.adding(name.clone(), How::Repair, start);
+        let runners = self.runners.clone();
+        // Asked once nothing else can be changing it.
+        let save = async move |operation: Operation| {
+            let begin = |runner: &mut Runner| {
+                repairable(runner)?;
+                runner.enter(State::Installing, SystemTime::now());
+                Ok(())
+            };
+            runners.start_changing(&name, begin, &operation).await
+        };
+        operations
+            .start_with(Arc::new(work), Some(token), requested_by, save)
+            .await
+    }
+
+    fn adding(&self, name: RunnerName, how: How, start: bool) -> Adding {
         let files = RunnerFiles {
             runners: self.runners.clone(),
             platform: self.platform.clone(),
@@ -126,10 +177,26 @@ impl Adder {
             adder: self.clone(),
             files,
             name,
-            replace,
+            how,
             start,
         }
     }
+}
+
+fn repairable(runner: &Runner) -> Result<(), Problem> {
+    let ready = runner.check_repair();
+    ready.map_err(|(why, next)| Problem::NotReady { why, next })
+}
+
+/// What becomes of what there is already.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// There is nothing here, and a name that GitHub has is somebody else's.
+    Add,
+    /// There is nothing here, and a name that GitHub has is taken over (RUN-22).
+    AddAndReplace,
+    /// All of it is replaced, here and on GitHub.
+    Repair,
 }
 
 /// The request, as it is stored with the operation. What the runner is, is in its own record. A
@@ -148,7 +215,7 @@ struct Request {
 struct Adding {
     adder: Adder,
     name: RunnerName,
-    replace: bool,
+    how: How,
     start: bool,
     files: RunnerFiles,
 }
@@ -181,6 +248,10 @@ impl Adding {
             self.files
                 .failed(format!("{:?} cannot be used", self.adder.dir))
         })?;
+        if self.how == How::Repair {
+            // One that has failed has no service. If there is one after all, it is in the way.
+            self.adder.services.remove(&self.name).await?;
+        }
         let directories = &self.adder.platform.directories;
         let given = directories.give(&self.files.dir, &user.name).await;
         given.map_err(|error| {
@@ -188,6 +259,11 @@ impl Adding {
             self.files
                 .failed(format!("its directory {:?} cannot be used", self.files.dir))
         })?;
+        if self.how == How::Repair {
+            // Nothing of it is trusted or needed. The script refuses to register where there is a
+            // registration, and jobs could have changed the script that gets the token.
+            self.files.empty().await?;
+        }
         // A runner that was unpacked may have updated itself since, so it is not done again.
         if self.files.has(UNPACKED).await? {
             return Ok(());
@@ -215,7 +291,7 @@ impl Adding {
         self.change(|runner| runner.start_registering(SystemTime::now()))
             .await?;
         let mut inputs = Environment::new();
-        for (name, value) in registration_inputs(&*self.runner()?, self.replace) {
+        for (name, value) in registration_inputs(&*self.runner()?, self.how != How::Add) {
             inputs.set(name, value);
         }
         inputs.set("ACTIONS_RUNNER_INPUT_TOKEN", token.expose());
@@ -342,9 +418,23 @@ impl Work for Adding {
             can_undo,
             settles: false,
         };
+        let (kind, verb, unpack, register) = match self.how {
+            How::Repair => (
+                REPAIR,
+                "repair",
+                "Install GitHub's runner anew",
+                "Register it with GitHub again",
+            ),
+            How::Add | How::AddAndReplace => (
+                ADD,
+                "add",
+                "Download and unpack GitHub's runner",
+                "Register it with GitHub",
+            ),
+        };
         let mut steps = vec![
-            step(UNPACK, "Download and unpack GitHub's runner", true),
-            step(REGISTER, "Register it with GitHub", true),
+            step(UNPACK, unpack, true),
+            step(REGISTER, register, true),
             StepPlan {
                 // From here on it is a runner like any other, also if it cannot be started.
                 settles: true,
@@ -359,14 +449,14 @@ impl Work for Adding {
         }
         let request = Request {
             name: self.name.to_string(),
-            replace: self.replace,
+            replace: self.how != How::Add,
             start: self.start,
         };
         Plan {
-            kind: KIND,
+            kind,
             // It holds only a text and a yes or no, which always become JSON.
             request: serde_json::to_string(&request).unwrap_or_default(),
-            what: format!("add the runner {}", self.name),
+            what: format!("{verb} the runner {}", self.name),
             subject: subject(&self.name),
             steps,
         }
@@ -434,5 +524,7 @@ impl Work for Adding {
     }
 }
 
+#[cfg(test)]
+mod repairing;
 #[cfg(test)]
 pub mod tests;

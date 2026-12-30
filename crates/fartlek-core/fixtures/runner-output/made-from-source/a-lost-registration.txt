@@ -1,0 +1,13 @@
+
+√ Connected to GitHub
+
+Current runner version: '2.339.0'
+2026-12-29 17:18:00Z: Listening for Jobs
+2026-12-29 17:22:00Z: Running job: build
+2026-12-29 17:29:10Z: Job build completed with result: Succeeded
+The runner no longer exists on the server. Cleaning up local configuration.
+Runner listener exit with 0 return code, stop the service, no retry needed.
+Exiting runner...
+An error occurred: Not configured. Run config.(sh/cmd) to configure the runner.
+Runner listener exit with terminated error, stop the service, no retry needed.
+Exiting runner...

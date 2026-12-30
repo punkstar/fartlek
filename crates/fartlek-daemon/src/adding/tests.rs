@@ -241,7 +241,7 @@ impl Daemon {
 
     fn work(&self) -> Adding {
         self.adder
-            .adding(RunnerName::parse("web").unwrap(), false, false)
+            .adding(RunnerName::parse("web").unwrap(), How::Add, false)
     }
 }
 

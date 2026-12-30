@@ -187,7 +187,7 @@ impl Entry {
 
     /// Whether it counts towards what the machine has to do. One that is on its way out does
     /// not.
-    fn should_run(&self) -> bool {
+    pub fn should_run(&self) -> bool {
         self.run == word(Run::Running.as_str_name(), "RUN_")
             && self.known_state != RunnerState::Removing
     }

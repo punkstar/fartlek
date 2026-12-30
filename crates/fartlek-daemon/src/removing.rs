@@ -461,4 +461,4 @@ impl Work for Removing {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

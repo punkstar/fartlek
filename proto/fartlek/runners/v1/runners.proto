@@ -55,6 +55,14 @@ service RunnersService {
   // does. One that is stopped is only started.
   rpc RestartRunner(RestartRunnerRequest) returns (RestartRunnerResponse);
 
+  // Starts the operation that registers a runner again that has failed: it deletes all that is in the
+  // runner's directory, installs GitHub's runner anew, registers it, in place of any runner that
+  // GitHub has by its name, and starts it if its settings say that it should run.
+  //
+  // It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if the runner has not failed,
+  // and otherwise for the same reasons as CreateRunner.
+  rpc RepairRunner(RepairRunnerRequest) returns (RepairRunnerResponse);
+
   // Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
   //
   // The daemon cannot ask GitHub anything, so whoever wants to remove a runner does this first,
@@ -172,6 +180,22 @@ message RestartRunnerRequest {
 
 message RestartRunnerResponse {
   // To be followed with WatchOperation in fartlek.daemon.v1.
+  uint64 operation_id = 1;
+}
+
+message RepairRunnerRequest {
+  string name = 1;
+
+  // From GitHub, for the runner's target, and requested just now. It is used for this operation
+  // alone. Not needed with `dry_run`.
+  Secret registration_token = 2;
+
+  // Only check whether it can be repaired now.
+  bool dry_run = 3;
+}
+
+message RepairRunnerResponse {
+  // To be followed with WatchOperation in fartlek.daemon.v1. Zero with `dry_run`.
   uint64 operation_id = 1;
 }
 

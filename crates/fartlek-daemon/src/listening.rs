@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use fartlek_core::runner::log::{FILES, LARGEST_FILE, Position};
-use fartlek_core::runner::{Hearing, Job, News, Output, Runner, RunnerName};
+use fartlek_core::runner::{Hearing, Job, Lost, News, Output, Runner, RunnerName};
 use fartlek_store::Heard;
 
 use crate::draining::Drains;
@@ -142,6 +142,18 @@ impl Listener {
         let mut heeding = ear.lock().await;
         self.catch_up(name, &mut heeding, TURNS_TO_THE_END).await;
         self.end_job(name, &mut heeding, |_| {}).await;
+        if let Some(place) = &mut heeding.place {
+            place.hearing.is_stopped();
+        }
+    }
+
+    /// Why a runner whose process has ended cannot work with its registration any more, if that is
+    /// the last that it said (RUN-42).
+    pub async fn lost(&self, name: &RunnerName) -> Option<Lost> {
+        let ear = self.ear(name);
+        let mut heeding = ear.lock().await;
+        self.catch_up(name, &mut heeding, TURNS_TO_THE_END).await;
+        heeding.place.as_ref()?.hearing.lost()
     }
 
     /// The same for one whose service starts it again. `is_dead` says whether that has not

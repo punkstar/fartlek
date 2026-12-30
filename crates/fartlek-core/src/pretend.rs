@@ -102,6 +102,8 @@ pub enum Order {
     End(u8),
     /// From now on, go on when asked to stop.
     RefuseToStop,
+    /// Notice that GitHub does not know it any more.
+    LoseRegistration,
     /// Print its environment, as a job could.
     PrintEnvironment,
     /// Print exactly this.
@@ -118,6 +120,7 @@ impl Order {
             Self::FinishJob(result) => format!("finish-job {result}"),
             Self::End(code) => format!("end {code}"),
             Self::RefuseToStop => "refuse-to-stop".to_owned(),
+            Self::LoseRegistration => "lose-registration".to_owned(),
             Self::PrintEnvironment => "print-environment".to_owned(),
             Self::Print(bytes) => {
                 let bytes = bytes.iter().map(|byte| format!("{byte:02x}"));
@@ -135,6 +138,7 @@ impl Order {
             "finish-job" => Self::FinishJob(text()?),
             "end" => Self::End(rest.parse().ok()?),
             "refuse-to-stop" => Self::RefuseToStop,
+            "lose-registration" => Self::LoseRegistration,
             "print-environment" => Self::PrintEnvironment,
             "print" => Self::Print(from_hex(rest)?),
             "print-lines" => {
@@ -365,6 +369,7 @@ mod tests {
             Order::FinishJob("Succeeded".to_owned()),
             Order::End(3),
             Order::RefuseToStop,
+            Order::LoseRegistration,
             Order::PrintEnvironment,
             Order::Print(b"\x1b[2J\n\xff\0".to_vec()),
             Order::Print(vec![]),

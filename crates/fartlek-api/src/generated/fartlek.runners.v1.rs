@@ -514,6 +514,26 @@ pub struct RestartRunnerResponse {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RepairRunnerRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// From GitHub, for the runner's target, and requested just now. It is used for this operation
+    /// alone. Not needed with `dry_run`.
+    #[prost(message, optional, tag = "2")]
+    pub registration_token: ::core::option::Option<Secret>,
+    /// Only check whether it can be repaired now.
+    #[prost(bool, tag = "3")]
+    pub dry_run: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RepairRunnerResponse {
+    /// To be followed with WatchOperation in fartlek.daemon.v1. Zero with `dry_run`.
+    #[prost(uint64, tag = "1")]
+    pub operation_id: u64,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CheckRemovalRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
@@ -951,6 +971,38 @@ pub mod runners_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Starts the operation that registers a runner again that has failed: it deletes all that is in the
+        /// runner's directory, installs GitHub's runner anew, registers it, in place of any runner that
+        /// GitHub has by its name, and starts it if its settings say that it should run.
+        ///
+        /// It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if the runner has not failed,
+        /// and otherwise for the same reasons as CreateRunner.
+        pub async fn repair_runner(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RepairRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RepairRunnerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/RepairRunner",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("fartlek.runners.v1.RunnersService", "RepairRunner"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
         ///
         /// The daemon cannot ask GitHub anything, so whoever wants to remove a runner does this first,
@@ -1180,6 +1232,19 @@ pub mod runners_service_server {
             request: tonic::Request<super::RestartRunnerRequest>,
         ) -> std::result::Result<
             tonic::Response<super::RestartRunnerResponse>,
+            tonic::Status,
+        >;
+        /// Starts the operation that registers a runner again that has failed: it deletes all that is in the
+        /// runner's directory, installs GitHub's runner anew, registers it, in place of any runner that
+        /// GitHub has by its name, and starts it if its settings say that it should run.
+        ///
+        /// It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if the runner has not failed,
+        /// and otherwise for the same reasons as CreateRunner.
+        async fn repair_runner(
+            &self,
+            request: tonic::Request<super::RepairRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RepairRunnerResponse>,
             tonic::Status,
         >;
         /// Says what has to be known before a runner is removed, and whether it can be. It changes nothing.
@@ -1589,6 +1654,51 @@ pub mod runners_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RestartRunnerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/RepairRunner" => {
+                    #[allow(non_camel_case_types)]
+                    struct RepairRunnerSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::UnaryService<super::RepairRunnerRequest>
+                    for RepairRunnerSvc<T> {
+                        type Response = super::RepairRunnerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RepairRunnerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::repair_runner(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RepairRunnerSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

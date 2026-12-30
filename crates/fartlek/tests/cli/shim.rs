@@ -418,7 +418,9 @@ mod pretend {
         fs::remove_file(service.dir.path().join(".runner")).unwrap();
         assert_eq!(service.start().code(), Some(0));
         assert!(
-            service.log().starts_with("Not configured."),
+            service
+                .log()
+                .starts_with("An error occurred: Not configured."),
             "{}",
             service.log()
         );
