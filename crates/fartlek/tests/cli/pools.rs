@@ -370,6 +370,7 @@ async fn cli_30_run_72_the_logs_of_several_runners_say_whose_each_line_is() {
     assert_eq!(daemon.run(&["rm", "web", "--now", "--yes"]).code, 0);
     let ended = following.finish();
     assert_eq!(ended.code, 0, "{ended}");
+}
 
 /// Of two runners the second one is done first, because the first one does not stop until the test says
 /// so. What a person reads is in the order of their names all the same. Adding and repairing several are
