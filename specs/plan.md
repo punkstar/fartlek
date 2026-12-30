@@ -877,6 +877,7 @@ On the Mac mini, with an existing account and the default storage root:
   is changing and for a name that does not exist; a daemon too old to answer that is
   told apart, as `add --dry-run` does it; the pull request lists every other command
   that takes `--dry-run`, says whether it asks the daemon, and changes none of them.
+- **PR:** #121
 
 ### F-069 Stopping what has nothing to stop, and what cannot wait
 - **Goal:** `stop --all` succeeds when everything that ran was stopped, and `--now` is
