@@ -84,7 +84,9 @@ fn dmn_9_a_new_machine_has_six_runners_to_look_at() {
 }
 
 /// The message a person gets where Fartlek does not work yet names a command. It has to be
-/// one that works.
+/// one that works. On macOS nobody gets this message when they ask for a version: it knows where the
+/// daemon would be.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_command_suggested_where_nothing_is_implemented_can_be_run() {
     let shown = fartlek(&["version"]).run();
