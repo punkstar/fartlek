@@ -1,6 +1,8 @@
 //! The terminal interface in a real terminal. What each screen shows is tested in `fartlek-tui`, without
 //! one.
 
+use std::time::Duration;
+
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use fartlek_api::simulation::v1::{GithubFault, PrintLines};
 use rustix::process::Signal;
@@ -63,6 +65,16 @@ fn tui_25_it_connects_by_itself_once_the_daemon_is_there() {
     window.wait_for("The runners go on without the daemon.");
     let _daemon = SimulatedDaemon::start_in(dir.path());
     window.wait_for("daemon ●");
+}
+
+/// It says what it waited for, and what was there instead.
+#[test]
+#[should_panic(expected = "waited for the program to end:\n fartlek")]
+fn tui_81_a_test_does_not_wait_for_ever_for_a_program_to_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.wait_for("? help");
+    window.finish_within(Duration::from_millis(100));
 }
 
 /// A way for the program to end, and its name.

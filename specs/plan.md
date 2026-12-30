@@ -972,7 +972,7 @@ On the Mac mini, with an existing account and the default storage root:
   arrives with it); every test that drives a terminal fails within a minute, saying what
   it was waiting for, in place of waiting for ever; the Linux and macOS checks have a
   time limit of 20 minutes in the workflow.
-- **PR:** #128
+- **PR:** #128, #132
 
 ### F-074 The TUI and a runner that may be busy
 - **Goal:** The TUI says what `status` says about a runner whose output was partly
