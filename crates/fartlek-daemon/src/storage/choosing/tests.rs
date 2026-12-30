@@ -149,6 +149,19 @@ async fn sto_10_what_is_no_empty_directory_is_refused_and_left_alone() {
     assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
 }
 
+/// Systems list a directory in orders of their own, and a person gets the same sentence from each. The
+/// name that comes first is made neither first nor last, and is one of many, so that no such order is
+/// likely to begin with it.
+#[tokio::test]
+async fn sto_10_a_directory_that_is_not_empty_is_refused_with_the_name_that_comes_first() {
+    let setting = setting().await;
+    for number in (50..100).chain(10..50) {
+        fs::write(setting.other().join(format!("file-{number}")), "").unwrap();
+    }
+    let invalid = setting.refuses_path(&setting.other()).await;
+    assert!(invalid.why.ends_with("it holds \"file-10\""), "{invalid:?}");
+}
+
 /// The person who made it can put nothing into it any more. Only root can take it from them.
 #[tokio::test]
 async fn sto_2_the_directory_of_a_person_becomes_root_s() {

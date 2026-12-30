@@ -161,11 +161,18 @@ fn look_at(root: &StorageRoot) -> Result<Option<StorageId>, Problem> {
         }
         Marker::Absent => {}
     }
-    let mut entries = fs::read_dir(path).map_err(failed("look into", root))?;
-    let Some(first) = entries.next() else {
+    let entries = fs::read_dir(path).and_then(|entries| {
+        let names = entries.map(|entry| entry.map(|entry| entry.file_name()));
+        names.collect::<io::Result<Vec<_>>>()
+    });
+    // By name, because each system lists them in an order of its own.
+    let first = entries
+        .map_err(failed("look into", root))?
+        .into_iter()
+        .min();
+    let Some(first) = first else {
         return Ok(None);
     };
-    let first = first.map_err(failed("look into", root))?.file_name();
     Err(unusable(
         format!("{path:?} is not empty, and is no storage root of Fartlek's: it holds {first:?}"),
         "Choose an empty directory. If you meant to use the whole volume, make a directory on it.",
