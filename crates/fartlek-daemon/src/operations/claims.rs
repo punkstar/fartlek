@@ -34,6 +34,10 @@ impl Claims {
         })
     }
 
+    pub fn is_free(&self, subject: &Subject) -> bool {
+        !self.held().contains_key(subject)
+    }
+
     fn held(&self) -> MutexGuard<'_, HashMap<Subject, Option<u64>>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }

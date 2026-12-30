@@ -90,4 +90,12 @@ enum Reason {
   // The runner is not registered, or it is being removed, so it can be neither started nor
   // stopped.
   REASON_RUNNER_NOT_READY = 18;
+
+  // The operation waited for as long as it was allowed to, such as for a job to end. What it was
+  // about is as it was before.
+  REASON_TIMED_OUT = 19;
+
+  // While the operation waited, somebody asked for something that cannot wait, such as stopping a
+  // runner at once. That happened instead.
+  REASON_REPLACED = 20;
 }

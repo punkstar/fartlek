@@ -478,14 +478,36 @@ pub struct StartRunnerResponse {
 pub struct StopRunnerRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    /// Whether to stop it at once, which cancels its job. This has to be true: this version cannot
-    /// wait for a job to end.
+    /// Whether to stop it at once, which cancels its job.
     #[prost(bool, tag = "2")]
     pub now: bool,
+    /// How long to wait for its job to end, at most 30 days. 6 hours without this. Not together with
+    /// `now`.
+    #[prost(message, optional, tag = "3")]
+    pub timeout: ::core::option::Option<::prost_types::Duration>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct StopRunnerResponse {
+    /// To be followed with WatchOperation in fartlek.daemon.v1.
+    #[prost(uint64, tag = "1")]
+    pub operation_id: u64,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RestartRunnerRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// As in StopRunnerRequest.
+    #[prost(bool, tag = "2")]
+    pub now: bool,
+    /// As in StopRunnerRequest.
+    #[prost(message, optional, tag = "3")]
+    pub timeout: ::core::option::Option<::prost_types::Duration>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RestartRunnerResponse {
     /// To be followed with WatchOperation in fartlek.daemon.v1.
     #[prost(uint64, tag = "1")]
     pub operation_id: u64,
@@ -763,6 +785,14 @@ pub mod runners_service_client {
         /// Starts the operation that stops a runner. Its settings say from then on that it is to be
         /// stopped. For a runner that is stopped, nothing changes.
         ///
+        /// Without `now` it first waits for the runner's job to end, and the runner is
+        /// RUNNER_STATE_DRAINING meanwhile. If that takes too long, the operation fails with
+        /// REASON_TIMED_OUT, and the runner goes on as if nobody had asked. GitHub cannot be told to send
+        /// no more jobs, so if another one comes in the moment after the last, it is waited for too.
+        ///
+        /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
+        /// That one fails with REASON_REPLACED.
+        ///
         /// Fails with REASON_RUNNER_NOT_READY as StartRunner does.
         pub async fn stop_runner(
             &mut self,
@@ -787,6 +817,34 @@ pub mod runners_service_client {
             req.extensions_mut()
                 .insert(
                     GrpcMethod::new("fartlek.runners.v1.RunnersService", "StopRunner"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Starts the operation that stops a runner as StopRunner does, and then starts it as StartRunner
+        /// does. One that is stopped is only started.
+        pub async fn restart_runner(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RestartRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RestartRunnerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/RestartRunner",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("fartlek.runners.v1.RunnersService", "RestartRunner"),
                 );
             self.inner.unary(req, path, codec).await
         }
@@ -922,12 +980,29 @@ pub mod runners_service_server {
         /// Starts the operation that stops a runner. Its settings say from then on that it is to be
         /// stopped. For a runner that is stopped, nothing changes.
         ///
+        /// Without `now` it first waits for the runner's job to end, and the runner is
+        /// RUNNER_STATE_DRAINING meanwhile. If that takes too long, the operation fails with
+        /// REASON_TIMED_OUT, and the runner goes on as if nobody had asked. GitHub cannot be told to send
+        /// no more jobs, so if another one comes in the moment after the last, it is waited for too.
+        ///
+        /// With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
+        /// That one fails with REASON_REPLACED.
+        ///
         /// Fails with REASON_RUNNER_NOT_READY as StartRunner does.
         async fn stop_runner(
             &self,
             request: tonic::Request<super::StopRunnerRequest>,
         ) -> std::result::Result<
             tonic::Response<super::StopRunnerResponse>,
+            tonic::Status,
+        >;
+        /// Starts the operation that stops a runner as StopRunner does, and then starts it as StartRunner
+        /// does. One that is stopped is only started.
+        async fn restart_runner(
+            &self,
+            request: tonic::Request<super::RestartRunnerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RestartRunnerResponse>,
             tonic::Status,
         >;
         /// Server streaming response type for the ReadLog method.
@@ -1256,6 +1331,51 @@ pub mod runners_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = StopRunnerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/RestartRunner" => {
+                    #[allow(non_camel_case_types)]
+                    struct RestartRunnerSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::UnaryService<super::RestartRunnerRequest>
+                    for RestartRunnerSvc<T> {
+                        type Response = super::RestartRunnerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RestartRunnerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::restart_runner(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RestartRunnerSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

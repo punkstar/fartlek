@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: "daemon.run(&[\"stop\", \"web\"])"
+---
+$ fartlek stop web
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not stop the runner "web", because operation 3 is changing the same thing.
+  Follow it with `fartlek follow 3`, and run the command again when it has finished.

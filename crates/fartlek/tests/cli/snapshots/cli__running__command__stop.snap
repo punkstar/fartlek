@@ -8,6 +8,6 @@ exit code 0
 OPERATION  STATE      WHAT
 4          succeeded  stop the runner web
 --- standard error
-warning: Stopping at once, because this version of Fartlek cannot wait for a job to end yet. A job that is running is cancelled.
 Operation 4: stop the runner web
+  ✓ Wait for its job to end
   ✓ Stop its service

@@ -274,7 +274,7 @@ mod tests {
         let mut web = runner("web");
         assert_eq!(store.heard(web.name()).await, Ok(None));
 
-        web.does(Some("a"), at(10));
+        web.does(Some("a"), at(10), false);
         let first = heard(40, Some(running("a", 10)));
         assert_eq!(
             store.save_heard(&web, vec![], first.clone()).await,
@@ -282,7 +282,7 @@ mod tests {
         );
         assert_eq!(store.heard(web.name()).await, Ok(Some(first)));
 
-        web.does(Some("c"), at(30));
+        web.does(Some("c"), at(30), false);
         let jobs = vec![
             ended("a", 10, 20, JobResult::Succeeded),
             ended("b", 20, 30, JobResult::Unknown),
@@ -313,7 +313,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let store = store(&dir).await;
         let mut web = runner("web");
-        web.does(None, at(1));
+        web.does(None, at(1), false);
         store
             .save_heard(&web, vec![], heard(1, None))
             .await

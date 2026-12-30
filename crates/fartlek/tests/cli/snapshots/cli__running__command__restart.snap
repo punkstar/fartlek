@@ -1,0 +1,14 @@
+---
+source: crates/fartlek/tests/cli/running.rs
+expression: without_starts(restarting.finish())
+---
+$ fartlek restart web
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+3          succeeded  restart the runner web
+--- standard error
+Operation 3: restart the runner web
+  ✓ Wait for its job to end
+  ✓ Stop its service
+  ✓ Start its service

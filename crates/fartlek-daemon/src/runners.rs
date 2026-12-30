@@ -3,7 +3,7 @@
 //! What makes a runner of a record is in `adding.rs`. A record alone is something that only the
 //! simulation's service and a new pretend machine make.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use fartlek_api::runners::v1 as api;
 use fartlek_api::runners::v1::runners_service_server::RunnersService;
@@ -13,7 +13,7 @@ use fartlek_core::operation::{Operation, RequestedBy};
 use fartlek_core::runner::log::LATEST;
 use fartlek_core::runner::{
     Blocked, Failed, GroupName, Identity, Job, Output, PoolName, Run, Runner, RunnerName, Settings,
-    State,
+    State, drain_limit,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
 use fartlek_store::{Heard, RunnerAdded, Store};
@@ -28,7 +28,7 @@ use crate::hub::Hub;
 use crate::logs::{Wanted, milliseconds, read_log};
 use crate::operations::Operations;
 use crate::problem::Problem;
-use crate::running::{Change, Services};
+use crate::running::{Change, Services, Wait, When};
 
 /// Every runner of this daemon. Clones are the same ones.
 #[derive(Clone)]
@@ -176,19 +176,47 @@ impl Service {
 
     async fn stop(&self, request: Request<api::StopRunnerRequest>) -> Result<u64, Problem> {
         let requested_by = requested_by(&request)?;
-        let api::StopRunnerRequest { name, now } = request.get_ref();
-        // Until F-018.
-        if !now {
-            return Err(Problem::Invalid(Invalid {
-                field: "now",
-                why: "this version of Fartlek cannot wait for a job to end".to_owned(),
-                next: "Stop it at once, which cancels its job.".to_owned(),
-            }));
-        }
+        let api::StopRunnerRequest { name, now, timeout } = request.get_ref();
+        let change = Change::Stop(when(*now, *timeout)?);
         self.services
-            .change(&self.operations, name, Change::Stop, requested_by)
+            .change(&self.operations, name, change, requested_by)
             .await
     }
+
+    async fn restart(&self, request: Request<api::RestartRunnerRequest>) -> Result<u64, Problem> {
+        let requested_by = requested_by(&request)?;
+        let api::RestartRunnerRequest { name, now, timeout } = request.get_ref();
+        let change = Change::Restart(when(*now, *timeout)?);
+        self.services
+            .change(&self.operations, name, change, requested_by)
+            .await
+    }
+}
+
+/// Checks when a runner is to be stopped (RUN-50, RUN-51).
+fn when(now: bool, timeout: Option<prost_types::Duration>) -> Result<When, Invalid> {
+    let invalid = |why: &str, next: &str| Invalid {
+        field: "timeout",
+        why: why.to_owned(),
+        next: next.to_owned(),
+    };
+    if now {
+        return match timeout {
+            None => Ok(When::Now),
+            Some(_) => Err(invalid(
+                "a runner that is stopped at once is not waited for",
+                "Leave out one of the two.",
+            )),
+        };
+    }
+    let asked = timeout.map(Duration::try_from).transpose();
+    let asked = asked.map_err(|_| {
+        invalid(
+            "it is not a length of time",
+            "Give one that is not negative, or none.",
+        )
+    })?;
+    Ok(When::AfterItsJob(Wait::starting_now(drain_limit(asked)?)))
 }
 
 /// Checks a time from which a client wants something.
@@ -278,6 +306,16 @@ impl RunnersService for Service {
         let started = self.stop(request).await;
         let operation_id = started.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::StopRunnerResponse { operation_id }))
+    }
+
+    async fn restart_runner(
+        &self,
+        request: Request<api::RestartRunnerRequest>,
+    ) -> Result<Response<api::RestartRunnerResponse>, Status> {
+        let what = format!("restart the runner {:?}", request.get_ref().name);
+        let started = self.restart(request).await;
+        let operation_id = started.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::RestartRunnerResponse { operation_id }))
     }
 
     type ReadLogStream = Messages<api::ReadLogResponse>;

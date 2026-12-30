@@ -5,6 +5,7 @@ package fartlek.runners.v1;
 import "fartlek/runners/v1/job.proto";
 import "fartlek/runners/v1/runner.proto";
 import "fartlek/runners/v1/secret.proto";
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 // The runners on this machine. To follow them as they change, use Watch in
@@ -39,8 +40,20 @@ service RunnersService {
   // Starts the operation that stops a runner. Its settings say from then on that it is to be
   // stopped. For a runner that is stopped, nothing changes.
   //
+  // Without `now` it first waits for the runner's job to end, and the runner is
+  // RUNNER_STATE_DRAINING meanwhile. If that takes too long, the operation fails with
+  // REASON_TIMED_OUT, and the runner goes on as if nobody had asked. GitHub cannot be told to send
+  // no more jobs, so if another one comes in the moment after the last, it is waited for too.
+  //
+  // With `now`, this also ends a stop or restart of the same runner that is waiting for a job.
+  // That one fails with REASON_REPLACED.
+  //
   // Fails with REASON_RUNNER_NOT_READY as StartRunner does.
   rpc StopRunner(StopRunnerRequest) returns (StopRunnerResponse);
+
+  // Starts the operation that stops a runner as StopRunner does, and then starts it as StartRunner
+  // does. One that is stopped is only started.
+  rpc RestartRunner(RestartRunnerRequest) returns (RestartRunnerResponse);
 
   // What a runner has printed, oldest first. That is in files that are limited in size, so the
   // oldest of it is gone after a while.
@@ -108,12 +121,30 @@ message StartRunnerResponse {
 message StopRunnerRequest {
   string name = 1;
 
-  // Whether to stop it at once, which cancels its job. This has to be true: this version cannot
-  // wait for a job to end.
+  // Whether to stop it at once, which cancels its job.
   bool now = 2;
+
+  // How long to wait for its job to end, at most 30 days. 6 hours without this. Not together with
+  // `now`.
+  google.protobuf.Duration timeout = 3;
 }
 
 message StopRunnerResponse {
+  // To be followed with WatchOperation in fartlek.daemon.v1.
+  uint64 operation_id = 1;
+}
+
+message RestartRunnerRequest {
+  string name = 1;
+
+  // As in StopRunnerRequest.
+  bool now = 2;
+
+  // As in StopRunnerRequest.
+  google.protobuf.Duration timeout = 3;
+}
+
+message RestartRunnerResponse {
   // To be followed with WatchOperation in fartlek.daemon.v1.
   uint64 operation_id = 1;
 }

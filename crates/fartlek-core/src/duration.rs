@@ -1,5 +1,8 @@
 use std::time::Duration;
 
+/// The units that a duration is written in, and how many seconds each has.
+const UNITS: [(char, u64); 4] = [('d', 86_400), ('h', 3600), ('m', 60), ('s', 1)];
+
 /// How long something has gone on, as short as a person needs it: `42s`, `3m 12s`, `41m`,
 /// `2h` or `5d`. Seconds count only in the first minutes.
 pub fn short_duration(duration: Duration) -> String {
@@ -19,7 +22,7 @@ pub fn parse_duration(text: &str) -> Option<Duration> {
     let mut rest = text;
     let mut seconds: u64 = 0;
     // From the largest unit to the smallest, each at most once.
-    for (unit, length) in [('d', 86_400), ('h', 3600), ('m', 60), ('s', 1)] {
+    for (unit, length) in UNITS {
         let Some((number, after)) = rest.split_once(unit) else {
             continue;
         };
@@ -31,6 +34,23 @@ pub fn parse_duration(text: &str) -> Option<Duration> {
         rest = after;
     }
     (rest.is_empty() && !text.is_empty()).then(|| Duration::from_secs(seconds))
+}
+
+/// The same the other way round, in whole seconds: `1h30m`.
+pub fn exact_duration(duration: Duration) -> String {
+    let mut rest = duration.as_secs();
+    let mut text = String::new();
+    for (unit, length) in UNITS {
+        if rest >= length {
+            text += &format!("{}{unit}", rest / length);
+            rest %= length;
+        }
+    }
+    if text.is_empty() {
+        "0s".to_owned()
+    } else {
+        text
+    }
 }
 
 #[cfg(test)]
@@ -68,8 +88,12 @@ mod tests {
             ("1d1h1m1s", 90_061),
         ];
         for (text, seconds) in cases {
-            assert_eq!(parse_duration(text), Some(Duration::from_secs(seconds)));
+            let duration = Duration::from_secs(seconds);
+            assert_eq!(parse_duration(text), Some(duration));
+            let again = parse_duration(&exact_duration(duration));
+            assert_eq!(again, Some(duration), "{}", exact_duration(duration));
         }
+        assert_eq!(exact_duration(Duration::from_secs(5400)), "1h30m");
         let wrong = [
             "",
             "10",

@@ -16,6 +16,7 @@ use crate::{Invalid, Target};
 
 mod adding;
 mod deaths;
+mod draining;
 mod environment;
 mod heard;
 pub mod log;
@@ -23,6 +24,7 @@ mod state;
 
 pub use adding::{default_name, registration_inputs};
 pub use deaths::Deaths;
+pub use draining::{DRAIN_LIMIT, drain_limit, drain_timed_out};
 pub use environment::{LISTED_IN, environment, service_environment};
 pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, News, Output};
 pub use state::{Blocked, Failed, Rec, State, WayOut};
@@ -381,18 +383,29 @@ impl Runner {
     }
 
     /// Takes in what it says: that it runs this job, or that it is ready for one, and since when
-    /// (RUN-81). Whatever else it is, its output does not change that.
-    pub fn does(&mut self, job: Option<&str>, since: SystemTime) {
+    /// (RUN-81). Whatever else it is, its output does not change that. `draining` is whether it is
+    /// to stop when it runs none, which goes for a job that came just now too (RUN-52).
+    pub fn does(&mut self, job: Option<&str>, since: SystemTime, draining: bool) {
         if self.is_live() {
+            let job = job.map(str::to_owned);
             self.state = match job {
-                Some(job) => State::Busy {
-                    job: job.to_owned(),
-                },
+                Some(job) if draining => State::Draining { job },
+                Some(job) => State::Busy { job },
                 None => State::Idle,
             };
             self.since = whole_milliseconds(since);
             self.output = Output::Recognised;
         }
+    }
+
+    /// Takes in that it is to stop when its job ends, or that it is not any more (RUN-50).
+    pub fn drains(&mut self, draining: bool, now: SystemTime) {
+        let state = match &self.state {
+            State::Busy { job } if draining => State::Draining { job: job.clone() },
+            State::Draining { job } if !draining => State::Busy { job: job.clone() },
+            _ => return,
+        };
+        self.enter(state, now);
     }
 
     /// Takes in that it has printed something, whatever that is (RUN-82).
@@ -495,6 +508,61 @@ mod tests {
         let taken = RunnerName::parse("web").unwrap().taken();
         assert_eq!(taken.field, "name");
         assert!(taken.why.contains("`web`"), "{}", taken.why);
+    }
+
+    /// What a runner prints says what it does only while its service is meant to have a process.
+    #[test]
+    fn run_50_run_52_run_81_what_it_says_moves_it_between_the_states_it_runs_in() {
+        let job = || "build".to_owned();
+        let live = [
+            State::Starting,
+            State::Idle,
+            State::Busy { job: job() },
+            State::Draining { job: job() },
+        ];
+        let others = [
+            State::Stopped,
+            State::Registering,
+            State::Removing,
+            State::Blocked(Blocked::AccountMissing),
+        ];
+        let later = NOW + Duration::from_secs(1);
+        let in_state = |state: &State| {
+            let identity = identity("acme/web", None).unwrap();
+            let settings = settings(&[], &[]).unwrap();
+            Runner::new(identity, settings, state.clone(), NOW, 1)
+        };
+        for state in &live {
+            for (job, draining, name) in [
+                (None, false, "idle"),
+                (None, true, "idle"),
+                (Some("build"), false, "busy"),
+                (Some("build"), true, "draining"),
+            ] {
+                let mut runner = in_state(state);
+                runner.does(job, later, draining);
+                assert_eq!((runner.state().name(), runner.since()), (name, later));
+                assert_eq!(
+                    (runner.state().job(), runner.output),
+                    (job, Output::Recognised)
+                );
+                runner.drains(!draining, later);
+                let other = if draining { "busy" } else { "draining" };
+                let expected = if job.is_some() { other } else { "idle" };
+                assert_eq!(runner.state().name(), expected);
+                runner.died(later);
+                assert_eq!(runner.state(), &State::Starting);
+                assert_eq!(runner.output, Output::Nothing);
+            }
+        }
+        for state in &others {
+            let mut runner = in_state(state);
+            runner.does(Some("build"), later, true);
+            runner.drains(true, later);
+            runner.has_printed();
+            runner.died(later);
+            assert_eq!(runner, in_state(state));
+        }
     }
 
     #[test]

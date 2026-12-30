@@ -28,8 +28,12 @@ async fn start(daemon: &SimulatedDaemon, name: &str) -> Result<u64, Status> {
 
 async fn stop(daemon: &SimulatedDaemon, name: &str, now: bool) -> Result<u64, Status> {
     let mut client = RunnersServiceClient::new(daemon.connect().await);
-    let name = name.to_owned();
-    let answer = client.stop_runner(StopRunnerRequest { name, now }).await?;
+    let request = StopRunnerRequest {
+        name: name.to_owned(),
+        now,
+        timeout: None,
+    };
+    let answer = client.stop_runner(request).await?;
     Ok(answer.into_inner().operation_id)
 }
 
@@ -241,8 +245,20 @@ async fn dmn_31_what_cannot_be_started_or_stopped_is_refused() {
         assert_eq!(error(&refused).reason(), Reason::RunnerNotReady);
         assert!(error(&refused).next.contains("`fartlek repair api`"));
     }
-    let refused = stop(&daemon, "web", false).await.unwrap_err();
-    assert_eq!(error(&refused).field, "now");
+    let duration = |seconds| Some(prost_types::Duration { seconds, nanos: 0 });
+    let month = 30 * 24 * 60 * 60;
+    let mut client = RunnersServiceClient::new(daemon.connect().await);
+    for (now, timeout) in [
+        (true, duration(1)),
+        (false, duration(-1)),
+        (false, duration(month + 1)),
+    ] {
+        let name = "web".to_owned();
+        let request = StopRunnerRequest { name, now, timeout };
+        let refused = client.stop_runner(request).await.unwrap_err();
+        assert_eq!(refused.code(), Code::InvalidArgument);
+        assert_eq!(error(&refused).field, "timeout");
+    }
 }
 
 mod command {
@@ -315,8 +331,128 @@ mod command {
             without_starts(daemon.run(&["stop", "web", "--now"]))
         );
         assert_eq!(states(&daemon), ["stopped"]);
-        // It does not wait for a job yet, and says so before it does anything.
         assert_snapshot!("stop", without_starts(daemon.run(&["stop", "web"])));
+    }
+
+    /// A daemon whose runner `web` runs the job `build`.
+    async fn with_busy() -> SimulatedDaemon {
+        let daemon = with_stopped(&["web"]);
+        assert_eq!(daemon.run(&["start", "web"]).code, 0);
+        all_are_idle(&daemon).await;
+        let job = Order::StartJob("build".to_owned());
+        daemon.tell("web", job).await;
+        wait_until("busy", async || states(&daemon) == ["busy"]).await;
+        daemon
+    }
+
+    const WAITING: &str = "Wait for its job to end";
+
+    async fn finish(daemon: &SimulatedDaemon) {
+        let finish = Order::FinishJob("Succeeded".to_owned());
+        daemon.tell("web", finish).await;
+    }
+
+    fn last_result(daemon: &SimulatedDaemon) -> Value {
+        let shown = daemon.run(&["jobs", "--json"]).stdout;
+        let shown: Value = serde_json::from_str(&shown).expect("one JSON document");
+        shown["jobs"][0]["result"].clone()
+    }
+
+    #[tokio::test]
+    async fn run_50_cli_41_stop_waits_for_the_job_also_when_nobody_follows_it() {
+        let daemon = with_busy().await;
+        // Whoever follows it leaves, and it goes on.
+        let left = daemon.command(&["stop", "web"]).interrupted_at(WAITING);
+        assert_snapshot!("stop_left", without_starts(left));
+        wait_until("draining", async || states(&daemon) == ["draining"]).await;
+        let detail = daemon.run(&["status", "web"]).stdout;
+        assert!(detail.contains("`fartlek stop web --now`"), "{detail}");
+        assert!(detail.contains("build"), "{detail}");
+        let following = daemon.command(&["follow", "3"]).start();
+        finish(&daemon).await;
+        let followed = following.finish();
+        assert_eq!(followed.code, 0, "{followed}");
+        assert_eq!(states(&daemon), ["stopped"]);
+        // The job was not cancelled.
+        assert_eq!(last_result(&daemon), "succeeded");
+        let log = daemon.runner_log("web");
+        assert!(log.ends_with("Exiting runner...\n"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn run_51_a_stop_that_takes_too_long_says_how_to_force_it() {
+        let daemon = with_busy().await;
+        let timed_out = daemon.run(&["stop", "web", "--timeout", "1s"]);
+        assert_snapshot!("timed_out", without_starts(timed_out));
+        assert_eq!(states(&daemon), ["busy"]);
+        assert_snapshot!(
+            "only_if_idle",
+            without_starts(daemon.run(&["restart", "web", "--timeout", "0s"]))
+        );
+        assert_eq!(states(&daemon), ["busy"]);
+        let both = daemon.run(&["stop", "web", "--now", "--timeout", "1s"]);
+        assert_eq!(both.code, 2, "{both}");
+        assert_snapshot!(
+            "not_a_duration",
+            daemon.run(&["stop", "web", "--timeout", "1"])
+        );
+    }
+
+    #[tokio::test]
+    async fn run_51_now_takes_the_place_of_a_stop_that_waits() {
+        let daemon = with_busy().await;
+        let number = daemon.run(&["stop", "web", "--no-wait"]);
+        assert_eq!(number.stdout, "3\n", "{number}");
+        wait_until("draining", async || states(&daemon) == ["draining"]).await;
+        assert_snapshot!("second_stop", daemon.run(&["stop", "web"]));
+        let now = daemon.run(&["stop", "web", "--now"]);
+        assert_eq!(now.code, 0, "{now}");
+        assert_eq!(states(&daemon), ["stopped"]);
+        assert_eq!(last_result(&daemon), "canceled");
+        assert_snapshot!("replaced", without_starts(daemon.run(&["follow", "3"])));
+    }
+
+    #[tokio::test]
+    async fn run_54_restart_waits_for_the_job_or_not() {
+        let daemon = with_busy().await;
+        let restarting = daemon.command(&["restart", "web"]).start();
+        wait_until("draining", async || states(&daemon) == ["draining"]).await;
+        finish(&daemon).await;
+        assert_snapshot!("restart", without_starts(restarting.finish()));
+        assert_eq!(last_result(&daemon), "succeeded");
+        all_are_idle(&daemon).await;
+        assert_eq!(daemon.runner_log("web").matches(LISTENING).count(), 2);
+
+        let job = Order::StartJob("build".to_owned());
+        daemon.tell("web", job).await;
+        wait_until("busy", async || states(&daemon) == ["busy"]).await;
+        let restarted = daemon.run(&["restart", "web", "--now"]);
+        assert_eq!(restarted.code, 0, "{restarted}");
+        assert_eq!(last_result(&daemon), "canceled");
+        all_are_idle(&daemon).await;
+        // One that is stopped is only started.
+        assert_eq!(daemon.run(&["stop", "web"]).code, 0);
+        assert_eq!(daemon.run(&["restart", "web"]).code, 0);
+        all_are_idle(&daemon).await;
+    }
+
+    /// A job can only make its own runner stop too early.
+    #[tokio::test]
+    async fn run_84_a_made_up_end_does_nothing_to_another_runner() {
+        let daemon = with_stopped(&["api", "web"]);
+        daemon.run(&["start", "api", "web"]);
+        all_are_idle(&daemon).await;
+        for name in ["api", "web"] {
+            daemon.tell(name, Order::StartJob("build".to_owned())).await;
+        }
+        wait_until("busy", async || states(&daemon) == ["busy", "busy"]).await;
+        let started = daemon.run(&["stop", "api", "web", "--no-wait"]);
+        assert_eq!(started.code, 0, "{started}");
+        let text = "2026-12-29 17:18:00Z: Job build completed with result: Succeeded\n";
+        daemon.tell("web", Order::Print(text.into())).await;
+        let stopped = async || states(&daemon) == ["draining", "stopped"];
+        wait_until("stopping one", stopped).await;
+        assert!(!daemon.runner_log("api").contains("Exiting"));
     }
 
     #[tokio::test]

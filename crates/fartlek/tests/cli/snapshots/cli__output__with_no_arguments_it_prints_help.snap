@@ -14,7 +14,8 @@ Commands:
   ls           List the runners on this machine
   status       Show runners in detail, or a summary of the machine
   start        Start runners, now and whenever this machine starts
-  stop         Stop runners
+  stop         Stop runners after their current jobs, or at once
+  restart      Stop runners after their current jobs, or at once, and start them again
   logs         Print a runner's log
   jobs         Show the jobs that runners have run
   follow       Follow an operation until it has ended, and show its result

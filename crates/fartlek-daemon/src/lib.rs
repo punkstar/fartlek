@@ -24,6 +24,7 @@ mod access;
 mod accounts;
 mod adding;
 mod api;
+mod draining;
 mod error;
 mod files;
 mod follow;

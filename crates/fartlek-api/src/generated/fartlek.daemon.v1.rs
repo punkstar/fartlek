@@ -76,6 +76,12 @@ pub enum Reason {
     /// The runner is not registered, or it is being removed, so it can be neither started nor
     /// stopped.
     RunnerNotReady = 18,
+    /// The operation waited for as long as it was allowed to, such as for a job to end. What it was
+    /// about is as it was before.
+    TimedOut = 19,
+    /// While the operation waited, somebody asked for something that cannot wait, such as stopping a
+    /// runner at once. That happened instead.
+    Replaced = 20,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -103,6 +109,8 @@ impl Reason {
             Self::UserControlsDaemon => "REASON_USER_CONTROLS_DAEMON",
             Self::OutcomeUnknown => "REASON_OUTCOME_UNKNOWN",
             Self::RunnerNotReady => "REASON_RUNNER_NOT_READY",
+            Self::TimedOut => "REASON_TIMED_OUT",
+            Self::Replaced => "REASON_REPLACED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -127,6 +135,8 @@ impl Reason {
             "REASON_USER_CONTROLS_DAEMON" => Some(Self::UserControlsDaemon),
             "REASON_OUTCOME_UNKNOWN" => Some(Self::OutcomeUnknown),
             "REASON_RUNNER_NOT_READY" => Some(Self::RunnerNotReady),
+            "REASON_TIMED_OUT" => Some(Self::TimedOut),
+            "REASON_REPLACED" => Some(Self::Replaced),
             _ => None,
         }
     }
