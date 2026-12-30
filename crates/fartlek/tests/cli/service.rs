@@ -96,6 +96,14 @@ impl Machine {
             .replace(&*self.dir.path().to_string_lossy(), "[DIR]")
     }
 
+    /// A machine without a daemon, accounts and runners. One that is all new gets pretend runners from
+    /// its first daemon (DMN-9), so this one has had a daemon, which left nothing but its own files.
+    pub fn with_nothing() -> Self {
+        let machine = Self::new();
+        SimulatedDaemon::start_in(machine.dir.path()).end(Signal::TERM);
+        machine
+    }
+
     /// A machine whose daemon is installed, with the account `ci` and no runners.
     pub fn installed_with_account() -> Self {
         let machine = Self::new();

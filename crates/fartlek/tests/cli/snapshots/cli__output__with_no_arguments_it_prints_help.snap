@@ -10,6 +10,7 @@ A terminal-based manager for self-hosted GitHub Actions runners
 Usage: fartlek [OPTIONS] [COMMAND]
 
 Commands:
+  setup        Set this machine up, step by step. It can be run again at any time
   add          Add a runner for a repository
   ls           List the runners on this machine
   status       Show runners in detail, or a summary of the machine

@@ -234,6 +234,13 @@ impl Entry {
         matches!(self.known_state, RunnerState::Blocked | RunnerState::Failed)
     }
 
+    /// Whether it has failed so that `fartlek repair` is the way out.
+    pub fn needs_repair(&self) -> bool {
+        let command = self.way_out.as_ref().map(|way_out| &way_out.command);
+        self.known_state == RunnerState::Failed
+            && command.is_some_and(|command| command.starts_with("fartlek repair "))
+    }
+
     /// How long it has been in its state.
     pub fn in_state_for(&self) -> String {
         self.in_state_for

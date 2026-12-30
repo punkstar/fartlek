@@ -16,6 +16,7 @@ pub mod repair;
 pub mod rm;
 pub mod running;
 pub mod service;
+pub mod setup;
 pub mod status;
 pub mod storage;
 pub mod version;

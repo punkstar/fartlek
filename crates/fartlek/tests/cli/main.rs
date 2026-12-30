@@ -25,6 +25,7 @@ mod repairing;
 mod runners;
 mod running;
 mod service;
+mod setup;
 mod shim;
 mod simulation;
 mod storage;

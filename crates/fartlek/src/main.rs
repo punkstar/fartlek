@@ -42,6 +42,7 @@ use commands::repair::{self, RepairArgs};
 use commands::rm::{self, RmArgs};
 use commands::running::{self as start_stop, RestartArgs, StartArgs, StopArgs};
 use commands::service;
+use commands::setup::{self, SetupArgs};
 use commands::status::{self, StatusArgs};
 use commands::storage::{self as storage_command, StorageCommand};
 use commands::version::{self, VersionArgs};
@@ -62,6 +63,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Set this machine up, step by step. It can be run again at any time.
+    Setup(SetupArgs),
     /// Add a runner for a repository.
     Add(AddArgs),
     /// List the runners on this machine.
@@ -260,6 +263,12 @@ fn main() -> ExitCode {
         Some(Command::Version(args)) => {
             wait_for(version::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Setup(setup)) => wait_for(setup::run(
+            &output,
+            cli.global.socket.as_deref(),
+            setup,
+            &words(&args),
+        )),
         Some(Command::Add(args)) => wait_for(add::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Ls(args)) => wait_for(ls::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Status(args)) => {
@@ -325,6 +334,12 @@ fn main() -> ExitCode {
     }
 }
 
+/// A command line as text.
+fn words(args: &[OsString]) -> Vec<String> {
+    let words = args.iter().map(|arg| arg.to_string_lossy().into_owned());
+    words.collect()
+}
+
 /// Runs a command that manages the daemon's service. `args` is the whole command line.
 async fn manage(
     output: &Output,
@@ -332,10 +347,7 @@ async fn manage(
     command: &DaemonCommand,
     args: &[OsString],
 ) -> Result<(), Failure> {
-    let typed: Vec<_> = args
-        .iter()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
+    let typed = words(args);
     match command {
         DaemonCommand::Install(args) => service::install(output, socket, args, &typed).await,
         DaemonCommand::Uninstall(args) => service::uninstall(output, socket, args, &typed).await,

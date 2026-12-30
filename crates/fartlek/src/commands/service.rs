@@ -444,7 +444,7 @@ impl Target {
         Self::new(what, args)
     }
 
-    fn require_root(&self, what: &str, typed: &[String]) -> Result<(), Failure> {
+    pub(super) fn require_root(&self, what: &str, typed: &[String]) -> Result<(), Failure> {
         if self.platform.daemon_service.caller_is_root() {
             return Ok(());
         }
@@ -465,7 +465,7 @@ impl Target {
         Ok(self.paths(STATUS)?.socket)
     }
 
-    async fn look(&self, what: &str) -> Result<Option<DaemonServiceStatus>, Failure> {
+    pub(super) async fn look(&self, what: &str) -> Result<Option<DaemonServiceStatus>, Failure> {
         let found = self.platform.daemon_service.inspect().await;
         found.map_err(|error| self.failure(what, &error))
     }
