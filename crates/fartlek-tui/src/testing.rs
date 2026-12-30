@@ -34,7 +34,7 @@ use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Modifier};
 
 use crate::wishes::Answer;
-use crate::{App, Deed, Message, SignIn, Trouble};
+use crate::{App, Begun, Deed, Message, SignIn, Trouble};
 
 /// When every test begins.
 pub fn start() -> SystemTime {
@@ -167,7 +167,13 @@ impl Screen {
 
     /// Has the daemon answer an errand with the number of an operation.
     pub fn begin(&mut self, errand: u64, operation: u64) {
-        let answer = Ok(operation);
+        let answer = Ok(Begun::Operation(operation));
+        self.tell(Message::CameBack { errand, answer });
+    }
+
+    /// Has an errand come back with everything done.
+    pub fn finish(&mut self, errand: u64) {
+        let answer = Ok(Begun::Done);
         self.tell(Message::CameBack { errand, answer });
     }
 

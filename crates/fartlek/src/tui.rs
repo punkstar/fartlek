@@ -4,9 +4,10 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRunnerRequest};
-use fartlek_tui::{Deed, Errand, Options, Outside, Reached, SignIn, Trouble};
+use fartlek_tui::{Begun, Deed, Errand, Options, Outside, Reached, SignIn, Trouble};
 use tonic::Status;
 
+use crate::commands::label;
 use crate::commands::rm::{How, Remover};
 use crate::commands::running::{restart_one, start_one, stop_one};
 use crate::daemon::{self, Client, Machine};
@@ -72,11 +73,11 @@ impl Outside for Program {
         }
     }
 
-    async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<u64, Trouble> {
+    async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<Begun, Trouble> {
         let channel = daemon.channel.clone();
         let name = errand.runner.clone();
         let what = |verb| format!("{verb} the runner `{name}`");
-        let started = match errand.deed {
+        let started = match &errand.deed {
             Deed::Start => {
                 let what = what("start");
                 let request = StartRunnerRequest {
@@ -85,7 +86,7 @@ impl Outside for Program {
                 };
                 operation::started(what, start_one(channel, request)).await
             }
-            Deed::Stop { now } => {
+            &Deed::Stop { now } => {
                 let what = what("stop");
                 let request = StopRunnerRequest {
                     name,
@@ -94,7 +95,7 @@ impl Outside for Program {
                 };
                 operation::started(what, stop_one(channel, request)).await
             }
-            Deed::Restart { now } => {
+            &Deed::Restart { now } => {
                 let what = what("restart");
                 let request = RestartRunnerRequest {
                     name,
@@ -103,7 +104,7 @@ impl Outside for Program {
                 };
                 operation::started(what, restart_one(channel, request)).await
             }
-            Deed::Remove { now } => {
+            &Deed::Remove { now } => {
                 let client = client(daemon);
                 let how = How {
                     now,
@@ -116,8 +117,13 @@ impl Outside for Program {
                     Err(failure) => Err(failure),
                 }
             }
+            Deed::Label(labels) => {
+                let client = client(daemon);
+                let set = label::set_one(&self.output, &client, &name, labels).await;
+                return set.map(|()| Begun::Done).map_err(trouble);
+            }
         };
-        started.map_err(trouble)
+        started.map(Begun::Operation).map_err(trouble)
     }
 
     async fn look_at_removal(

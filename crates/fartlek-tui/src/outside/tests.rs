@@ -84,9 +84,9 @@ impl Outside for Surroundings {
         SignIn::As("octocat".to_owned())
     }
 
-    async fn run_errand(&self, _daemon: &Reached, errand: &Errand) -> Result<u64, Trouble> {
+    async fn run_errand(&self, _daemon: &Reached, errand: &Errand) -> Result<Begun, Trouble> {
         self.come_back.notified().await;
-        Ok(errand.number + 100)
+        Ok(Begun::Operation(errand.number + 100))
     }
 
     async fn look_at_removal(
@@ -176,7 +176,7 @@ async fn tui_52_an_errand_comes_back_although_the_daemon_went_away() {
         if let Message::CameBack { errand, answer } =
             following.run_until(told.recv()).await.unwrap()
         {
-            assert_eq!(answer, Ok(errand + 100));
+            assert_eq!(answer, Ok(Begun::Operation(errand + 100)));
             back.push(errand);
         }
     }

@@ -1031,7 +1031,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-053, F-019. **Verify:** anywhere.
 - **Done when:** applying twice changes nothing the second time; an interrupted apply
   finishes when run again; `export` then `plan` shows no changes.
-- **PR:** #115, #117
+- **PR:** #115, #117, #134
 
 ### F-055 Doctor
 - **Rules:** CLI-53, CLI-55, RUN-46, RUN-82, ACC-43, STO-30 to STO-35.
@@ -1090,7 +1090,7 @@ Built against simulation mode. Can start once F-013 has merged.
 
 ### F-064 Actions
 - **Rules:** TUI-50 to TUI-52. **Depends on:** F-061, F-019.
-- **PR:** #108, #111
+- **PR:** #108, #111, #120
 
 ### F-065 Adding a runner
 - **Rules:** TUI-40 to TUI-43. **Depends on:** F-061, F-050.

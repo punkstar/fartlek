@@ -79,7 +79,7 @@ expression: "both(|screen|\n{\n    screen.connect(vec![with_job(\"web\", RunnerS
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ ⠋ Stopping web: Stop its service                                                                                       │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ 1 runner · 1 busy   Enter open · l logs · a add · s start/stop · r restart · d remove · Space select · ? help · q quit │
+│ 1 runner · 1 busy       Enter open · l logs · a add · s start/stop · r restart · d remove · L labels · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -88,4 +88,4 @@ expression: "both(|screen|\n{\n    screen.connect(vec![with_job(\"web\", RunnerS
 37  dim ‹─…›
 38  blue ‹⠋›
 39  dim ‹─…›
-40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹L›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

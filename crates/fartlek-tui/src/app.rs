@@ -16,7 +16,7 @@ use crate::header;
 use crate::help::Help;
 use crate::keys::{EVERYWHERE, Everywhere, Key, action};
 use crate::machine::{Machine, SignIn, Trouble};
-use crate::orders::{Errand, Orders};
+use crate::orders::{Begun, Errand, Orders};
 use crate::theme;
 use crate::view::{Context, Next, View};
 use crate::wishes::{Answer, Wish, Wishes};
@@ -56,7 +56,7 @@ pub enum Message {
     /// An [`Errand`] came back, with the number of an operation that began, or with why none did.
     CameBack {
         errand: u64,
-        answer: Result<u64, Trouble>,
+        answer: Result<Begun, Trouble>,
     },
     /// The daemon had more to say than was listened to. It starts over (DMN-51).
     FellBehind,

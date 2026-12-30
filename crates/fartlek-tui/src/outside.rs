@@ -13,7 +13,7 @@ use tonic::Status;
 use tonic::transport::Channel;
 
 use crate::wishes::{Wishes, serve};
-use crate::{Errand, Message, SignIn, Trouble};
+use crate::{Begun, Errand, Message, SignIn, Trouble};
 
 /// How long to wait before looking again for a daemon that could not be reached.
 pub const AGAIN: Duration = Duration::from_secs(1);
@@ -34,9 +34,8 @@ pub trait Outside {
     /// goes to the fake one.
     async fn sign_in(&self, daemon: &Reached) -> SignIn;
 
-    /// Asks the daemon for an errand, and returns the number of the operation that it began. This always
-    /// comes to an end, also when the daemon goes away meanwhile.
-    async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<u64, Trouble>;
+    /// Runs an errand, and says what it began. This always comes to an end, also when the daemon goes away meanwhile.
+    async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<Begun, Trouble>;
 
     /// Looks at these runners, here and on GitHub, and says for each what removing it means, step by step.
     /// Each step can be read after "This will". A job that is running is not among them.
