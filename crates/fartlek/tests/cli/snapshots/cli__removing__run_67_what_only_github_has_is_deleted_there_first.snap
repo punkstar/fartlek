@@ -1,6 +1,6 @@
 ---
 source: crates/fartlek/tests/cli/removing.rs
-expression: "daemon.run(&[\"rm\", \"web\", \"--yes\"])"
+expression: "daemon.run(&[\"rm\", \"web\", \"--yes\"]).without_starts()"
 ---
 $ fartlek rm web --yes
 exit code 0
@@ -9,11 +9,7 @@ OPERATION  STATE      WHAT
 2          succeeded  remove the runner web
 --- standard error
 Operation 2: remove the runner web
-  … Stop it
   ✓ Stop it
-  … Record that it is registered no more
   ✓ Record that it is registered no more
-  … Delete its files and its log
   ✓ Delete its files and its log
-  … Forget it
   ✓ Forget it

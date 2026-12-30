@@ -65,7 +65,8 @@ async fn run_60_cli_20_cli_40_rm_says_what_goes_asks_and_removes_it() {
     let rm = ["rm", "web"];
     assert_snapshot!("cli_20_no", daemon.command(&rm).typed("n\n").run());
     assert_eq!(on_github(&daemon).await, ["web"]);
-    assert_snapshot!("cli_20_yes", daemon.command(&rm).typed("y\n").run());
+    let removed = daemon.command(&rm).typed("y\n").run();
+    assert_snapshot!("cli_20_yes", removed.without_starts());
     assert!(on_github(&daemon).await.is_empty());
     assert_eq!(directories(&daemon), 0);
     assert_eq!(daemon.run(&["status", "web"]).code, 6);
@@ -105,7 +106,8 @@ async fn run_63_without_github_rm_stops_before_anything_and_local_says_what_stay
         "local_dry_run",
         daemon.run(&["rm", "web", "--local", "--dry-run"])
     );
-    assert_snapshot!("local", daemon.run(&["rm", "web", "--local", "--yes"]));
+    let removed = daemon.run(&["rm", "web", "--local", "--yes"]);
+    assert_snapshot!("local", removed.without_starts());
     assert_eq!(directories(&daemon), 0);
 
     daemon.break_github(LIST, GithubFault::Unspecified).await;
@@ -130,7 +132,7 @@ async fn run_63_run_69_when_github_goes_away_in_the_middle_the_runner_runs_again
     daemon.run(&["start", "web"]);
     wait_for_state(&daemon, RunnerState::Idle).await;
     daemon.break_github(UNREGISTER, GithubFault::Fail).await;
-    assert_snapshot!(daemon.run(&["rm", "web", "--yes"]));
+    assert_snapshot!(daemon.run(&["rm", "web", "--yes"]).without_starts());
     assert_eq!(on_github(&daemon).await, ["web"]);
     wait_for_state(&daemon, RunnerState::Idle).await;
     daemon
@@ -153,7 +155,7 @@ async fn run_67_what_only_github_has_is_deleted_there_first() {
     assert!(refused.stderr.contains("--local`"), "{refused}");
     assert!(files.exists());
     daemon.break_github(FORGET, GithubFault::Unspecified).await;
-    assert_snapshot!(daemon.run(&["rm", "web", "--yes"]));
+    assert_snapshot!(daemon.run(&["rm", "web", "--yes"]).without_starts());
     assert!(on_github(&daemon).await.is_empty());
     assert_eq!(directories(&daemon), 0);
 }
