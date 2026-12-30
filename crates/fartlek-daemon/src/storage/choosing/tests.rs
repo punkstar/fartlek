@@ -321,15 +321,17 @@ async fn sto_14_nothing_begins_to_use_the_old_one_while_another_is_chosen() {
     let stays = daemon.storage.stays().await;
     let choosing = machine.choose(&daemon, false);
     tokio::pin!(choosing);
-    // It waits. That it does not go on is not a matter of how long this looks.
-    let first = tokio::select! {
-        biased;
-        _ = &mut choosing => panic!("it did not wait"),
-        () = tokio::task::yield_now() => "waits",
+    // Asking what would come of it does not wait (DMN-34), and is most of the same work. So one that
+    // did not wait either would be done long before all of these.
+    let asking = async {
+        for _ in 0..20 {
+            machine.choose(&daemon, true).await.unwrap();
+        }
     };
-    assert_eq!(first, "waits");
-    // Asking what would come of it does not wait for that (DMN-34).
-    machine.choose(&daemon, true).await.unwrap();
+    tokio::select! {
+        _ = &mut choosing => panic!("it did not wait"),
+        () = asking => {}
+    }
     drop(stays);
     choosing.await.unwrap();
 }
