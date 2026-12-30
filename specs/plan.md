@@ -912,7 +912,7 @@ On the Mac mini, with an existing account and the default storage root:
   today.
 
 ### F-072 Tests the tracks left thin
-- **Goal:** Six things that the tracks tested too little, or by luck, are tested.
+- **Goal:** What the tracks tested too little, or by luck, is tested.
 - **Rules:** CLI-31, CLI-42, CLI-54, DMN-23, DMN-50, RUN-70, STO-26.
 - **Depends on:** F-051, F-056, F-057. **Verify:** anywhere.
 - **Done when:** the completion test's snapshot lists every option that takes a value,
@@ -935,7 +935,12 @@ On the Mac mini, with an existing account and the default storage root:
   300 times in a row with 8 at once on a loaded machine; the test
   `run_31_the_shim_waits_for_a_runner_that_does_not_want_to_stop`, which failed once on
   the build machine for a reason nobody has shown, is run 300 times the same way, and is
-  fixed if it fails and left with the count if it does not.
+  fixed if it fails and left with the count if it does not; the test
+  `cli_31_names_are_the_ones_that_the_daemon_has_at_that_moment`, which failed in CI on
+  2026-12-30 with no names because a daemon that had just started did not answer within
+  the 300 ms that completion gives it (CLI-31), no longer depends on how fast the daemon
+  answers: it tells an answer from no answer in time, and passes 300 times in a row with
+  8 at once on a loaded machine.
 
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
