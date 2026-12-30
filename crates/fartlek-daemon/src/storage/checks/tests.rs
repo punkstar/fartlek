@@ -62,7 +62,8 @@ async fn sto_31_to_sto_35_acc_43_each_check_fails_when_its_condition_does() {
         assert_eq!(machine.rules(&daemon).await, [""; 0]);
     }
     let volume = |ignores_ownership| Volume {
-        id: "5E1F".to_owned(),
+        // The one that the home of `ci` is on.
+        id: "pretend-disk".to_owned(),
         mounted_at: machine.data(),
         filesystem: "apfs".to_owned(),
         is_network: false,
@@ -89,7 +90,9 @@ async fn sto_30_without_the_storage_root_one_check_fails_and_the_rest_cannot_be_
     let [rest] = &report.unchecked[..] else {
         panic!("{:?}", report.unchecked);
     };
-    let rules = ["STO-31", "ACC-43", "STO-32", "STO-33", "STO-34", "STO-35"];
+    let rules = [
+        "ACC-28", "STO-31", "ACC-43", "STO-32", "STO-33", "STO-34", "STO-35",
+    ];
     assert_eq!(rest.rules, rules);
     assert_eq!(machine.everything(), files);
     machine.plug_in();
@@ -112,6 +115,10 @@ async fn sto_31_to_sto_35_a_system_that_does_not_answer_is_no_clean_bill() {
         assert_eq!(report.findings, [], "{call:?}");
         assert!(!report.unchecked.is_empty(), "{call:?}");
         for unchecked in &report.unchecked {
+            // Of the home of `ci`, the same is asked.
+            if call == Call::HoldingVolume && unchecked.rules == ["ACC-28"] {
+                continue;
+            }
             assert_eq!(unchecked.rules, rules, "{call:?}");
         }
         let not_checked = machine.that(&daemon, Outcome::NotChecked).await;

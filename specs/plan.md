@@ -737,6 +737,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-030, F-040. **Verify:** macOS.
 - **Done when:** a managed account's home is on the storage root and a job's caches land
   there; an existing account whose home is elsewhere gets the warning.
+- **PR:** #78
 
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.

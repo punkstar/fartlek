@@ -168,6 +168,14 @@ pub struct AdoptAccountResponse {
     /// The account as it is recorded, or would be.
     #[prost(message, optional, tag = "1")]
     pub account: ::core::option::Option<Account>,
+    /// The absolute path of the user's home, which stays where it is. Empty if that could not be found
+    /// out.
+    #[prost(string, tag = "2")]
+    pub home: ::prost::alloc::string::String,
+    /// Whether the home is on the volume that the storage root is on. If it is not, what jobs cache fills
+    /// another disk. Not set if that could not be found out.
+    #[prost(bool, optional, tag = "3")]
+    pub home_is_on_storage_volume: ::core::option::Option<bool>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

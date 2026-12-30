@@ -110,6 +110,8 @@ pub enum Order {
     Print(Vec<u8>),
     /// Print `line 1`, `line 2` and so on, each filled up with dots to a length.
     PrintLines { count: u32, length: u32 },
+    /// Write a file with this name into its home, as a job that caches something does.
+    Cache(String),
 }
 
 impl Order {
@@ -127,6 +129,7 @@ impl Order {
                 format!("print {}", bytes.collect::<String>())
             }
             Self::PrintLines { count, length } => format!("print-lines {count} {length}"),
+            Self::Cache(name) => format!("cache {name}"),
         }
     }
 
@@ -147,6 +150,8 @@ impl Order {
                 let sensible = count <= MOST_LINES && length <= LONGEST_LINE;
                 sensible.then_some(Self::PrintLines { count, length })?
             }
+            // Only a name, so that it leads nowhere else.
+            "cache" => is_name(rest).then(|| Self::Cache(rest.to_owned()))?,
             _ => return None,
         })
     }
@@ -380,6 +385,7 @@ mod tests {
                 count: 1_000_000,
                 length: 1000,
             },
+            Order::Cache("npm.tgz".to_owned()),
         ] {
             assert_eq!(Order::parse(&order.line()), Some(order));
         }
@@ -394,6 +400,9 @@ mod tests {
             "print-lines 1",
             "print-lines 1000001 1",
             "print-lines 1 1001",
+            "cache",
+            "cache ../npm",
+            "cache a/b",
         ] {
             assert_eq!(Order::parse(wrong), None, "{wrong:?}");
         }

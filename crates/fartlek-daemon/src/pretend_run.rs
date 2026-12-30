@@ -163,6 +163,16 @@ async fn listen(script: &Path) -> io::Result<u8> {
                 }
                 stdout.flush()?;
             }
+            Some(Order::Cache(name)) => {
+                let home = environment.get(OsStr::new("HOME"));
+                let file = home.map(|home| Path::new(home).join(name));
+                // A job that cannot do that goes wrong, and its runner goes on.
+                match file.map(|file| fs::write(file, "cached\n")) {
+                    Some(Ok(())) => {}
+                    Some(Err(error)) => say(&format!("It cannot cache {name}: {error}"))?,
+                    None => say("It has no home.")?,
+                }
+            }
             Some(Order::LoseRegistration) => {
                 say("The runner no longer exists on the server. Cleaning up local configuration.")?;
                 for file in LOCAL_REGISTRATION {

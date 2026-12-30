@@ -8,6 +8,7 @@
 
 mod checks;
 mod choosing;
+mod homes;
 mod looking;
 mod service;
 

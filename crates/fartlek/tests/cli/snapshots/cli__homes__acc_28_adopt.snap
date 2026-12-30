@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/homes.rs
+expression: "named(&daemon, &adopted)"
+---
+$ fartlek account adopt gui --user desktop
+exit code 0
+--- standard output
+The user `desktop` is now the account `gui`. Jobs of runners that use it run as `desktop`.
+--- standard error
+warning: The home of `desktop`, "[DIR]/homes/desktop", is not on the volume with the storage root. What jobs cache there will fill that other disk. `fartlek account create <name>` makes an account whose home is in the storage root.

@@ -177,6 +177,10 @@ message TellPretendRunnerRequest {
     // Notice that GitHub does not know it any more, delete its registration here, and end. This does
     // not tell the fake GitHub anything.
     LoseRegistration lose_registration = 9;
+
+    // Write a file with this name into its home, as a job that caches something does. It is 1 to 64
+    // lower-case letters, digits, "-", "_" and ".", starting with a letter or a digit.
+    string cache = 10;
   }
 }
 

@@ -60,10 +60,19 @@ pub struct Report {
 }
 
 impl Report {
-    /// Adds what came of looking at another part of the machine.
+    /// Adds what came of looking at another part of the machine. What could not be found out about the
+    /// same thing for the same reason is said once.
     pub fn add(&mut self, more: Self) {
         self.findings.extend(more.findings);
-        self.unchecked.extend(more.unchecked);
+        for unchecked in more.unchecked {
+            let mut known = self.unchecked.iter_mut();
+            let same =
+                known.find(|known| known.about == unchecked.about && known.why == unchecked.why);
+            match same {
+                Some(same) => same.rules.extend(unchecked.rules),
+                None => self.unchecked.push(unchecked),
+            }
+        }
     }
 }
 

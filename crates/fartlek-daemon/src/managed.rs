@@ -87,6 +87,11 @@ impl ManagedAccounts {
         Kinds::from([kind(CREATE, How::Create), kind(DELETE, How::Delete)])
     }
 
+    /// Where the homes are.
+    pub fn storage(&self) -> &Storage {
+        &self.storage
+    }
+
     /// Where the home of an account is (ACC-23, STO-3).
     pub fn home(&self, name: &AccountName) -> PathBuf {
         self.storage.root().home(name)

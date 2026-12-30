@@ -1,0 +1,11 @@
+---
+source: crates/fartlek/tests/cli/homes.rs
+expression: "named(&daemon, &status)"
+---
+$ fartlek status
+exit code 0
+--- standard output
+3 runners: 3 stopped.
+
+ACC-28: The home of `ci`, "[DIR]/homes/ci", is not on the volume with the storage root. Jobs of `one` and `two` run as `ci`, so what they cache in that home fills another disk than the one that was chosen for runners. If they need not run as `ci`, remove these runners with `fartlek rm one two`, and add them again with an account that `fartlek account create <name>` makes. Its home is in the storage root. Otherwise, see to it that the other disk has room.
+--- standard error: nothing

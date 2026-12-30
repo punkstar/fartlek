@@ -456,13 +456,16 @@ fn runner(request: api::AddPretendRunnerRequest) -> Result<Runner, Problem> {
 
 fn order(order: Option<api::tell_pretend_runner_request::Order>) -> Result<Order, Problem> {
     use api::tell_pretend_runner_request::Order as Asked;
-    let invalid = || Invalid {
+    let invalid = || {
+        Invalid {
         field: "order",
         why: "it does not say what the runner is to do".to_owned(),
         next:
-            "Give an order. A job and a result are one line of text, a code is at most 255, and at \
-               most 1000000 lines of 1000 characters are printed at once."
+            "Give an order. A job and a result are one line of text, a code is at most 255, at most \
+               1000000 lines of 1000 characters are printed at once, and what is cached has a plain \
+               name."
                 .to_owned(),
+    }
     };
     let order = match order.ok_or_else(invalid)? {
         Asked::StartJob(name) => Order::StartJob(name),
@@ -472,6 +475,7 @@ fn order(order: Option<api::tell_pretend_runner_request::Order>) -> Result<Order
         Asked::PrintEnvironment(_) => Order::PrintEnvironment,
         Asked::Print(bytes) => Order::Print(bytes),
         Asked::LoseRegistration(_) => Order::LoseRegistration,
+        Asked::Cache(name) => Order::Cache(name),
         Asked::PrintLines(api::PrintLines { count, length }) => Order::PrintLines { count, length },
     };
     // What the runner would not understand is refused here.

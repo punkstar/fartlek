@@ -100,7 +100,9 @@ impl Checks {
 }
 
 /// What the system says, or why it does not, in a sentence.
-async fn answer<T>(asking: impl Future<Output = fartlek_platform::Result<T>>) -> Answer<T> {
+pub(super) async fn answer<T>(
+    asking: impl Future<Output = fartlek_platform::Result<T>>,
+) -> Answer<T> {
     match timeout(PATIENCE, asking).await {
         Ok(Ok(answer)) => Ok(answer),
         Ok(Err(Error::NotImplemented { platform, .. })) => {

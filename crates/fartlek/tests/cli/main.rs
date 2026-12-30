@@ -12,6 +12,7 @@ mod environment;
 mod errors;
 mod findings;
 mod following;
+mod homes;
 mod jobs;
 mod logs;
 mod operations;

@@ -8,14 +8,15 @@
 //! of the daemon itself is the same, until [`FakePlatform::act_for_a_command`].
 //!
 //! Directories that are given to a user are real ones in that directory. Whose they are is only
-//! written down beside them, because giving a real file away takes root.
+//! written down beside them, because giving a real file away takes root. A pretend machine that root runs
+//! really gives them away as well.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::future::Future;
 use std::io::ErrorKind;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, fchown};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, fchown, lchown};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -1024,6 +1025,11 @@ impl Directories for FakePlatform {
                     }
                 }
                 Err(error) => return Err(failed(error.to_string())),
+            }
+            // Otherwise a service that really runs as the user could not use it.
+            if ProcessIds::current().is_root() {
+                lchown(path, Some(user.uid), Some(user.gid))
+                    .map_err(|error| failed(error.to_string()))?;
             }
             machine.owners.insert(path.to_owned(), user.uid);
             self.write_owners(machine)
