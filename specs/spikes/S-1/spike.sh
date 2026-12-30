@@ -26,7 +26,6 @@ agree() {
 record() {
   local file="$1" status; shift
   { printf '\n$ %s\n' "$*"; "$@" 2>&1; status=$?; echo "[exit $status]"; } | tee -a "$results/$file"
-  return "${PIPESTATUS[0]}"
 }
 
 need_root() { [ "$(id -u)" = 0 ] || stop "this step needs sudo: sudo $0 $step"; }

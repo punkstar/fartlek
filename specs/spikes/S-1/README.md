@@ -3,8 +3,8 @@
 They answer the questions in [S-1](../S-1-services-and-accounts.md) on the Mac mini. They
 are thrown away afterwards and are no part of the product.
 
-**They have never run on a Mac.** They were written on Linux, where only their syntax could
-be checked. Each step writes down what every command printed and how it ended, so a
+**They have never run on a Mac.** They were rehearsed on Linux, from start to clean-up, with
+stand-ins for macOS's own commands. Each step writes down what every command printed and how it ended, so a
 command that macOS refuses is a finding.
 
 Everything they make is called `fartlek-spike` or `_fartlek-spike`. They touch no runner
