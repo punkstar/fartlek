@@ -68,6 +68,7 @@ pub const PRETEND_VERSION: &str = "2.999.0";
 pub enum Call {
     WhoAmI,
     Repositories,
+    Organisations,
     Repository,
     RegistrationToken,
     Runners,
@@ -86,9 +87,10 @@ pub enum Call {
 }
 
 impl Call {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::WhoAmI,
         Self::Repositories,
+        Self::Organisations,
         Self::Repository,
         Self::RegistrationToken,
         Self::Runners,
@@ -110,6 +112,7 @@ impl Call {
         match self {
             Self::WhoAmI => "GET /user",
             Self::Repositories => "GET /user/repos",
+            Self::Organisations => "GET /user/orgs",
             Self::Repository => "GET /repos/{owner}/{repo}",
             Self::RegistrationToken => {
                 "POST /repos/{owner}/{repo}/actions/runners/registration-token"
@@ -157,6 +160,7 @@ impl Call {
         match self {
             // Anyone may see that there is an organisation.
             Self::WhoAmI | Self::Organisation => "",
+            Self::Organisations => "members=read",
             Self::Repositories | Self::Repository => "metadata=read",
             Self::Runners => "administration=read",
             Self::RegistrationToken | Self::SetLabels | Self::ForgetRunner => {
@@ -578,6 +582,7 @@ impl FakeGitHub {
         Router::new()
             .route("/user", on(Call::WhoAmI, get(who_am_i)))
             .route("/user/repos", on(Call::Repositories, get(repositories)))
+            .route("/user/orgs", on(Call::Organisations, get(organisations)))
             .route("/repos/{owner}/{repo}", on(Call::Repository, get(target)))
             .route("/orgs/{org}", on(Call::Organisation, get(target)))
             .merge(runners("/repos/{owner}/{repo}", of_repositories))
@@ -854,6 +859,22 @@ async fn repositories(
     let repositories = world.targets.iter();
     let repositories = repositories.filter(|known| matches!(known.target, Target::Repository(_)));
     let all: Vec<_> = repositories.map(Known::json).collect();
+    let (link, items) = page.of(&all, &uri, &headers);
+    (link, Json(items))
+}
+
+/// The ones that the pretend person is in. GitHub does not say here which of them it owns.
+async fn organisations(
+    State(fake): State<FakeGitHub>,
+    Query(page): Query<Page>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let world = fake.world();
+    let organisations = world.targets.iter();
+    let organisations =
+        organisations.filter(|known| matches!(known.target, Target::Organisation(_)));
+    let all: Vec<_> = organisations.map(Known::json).collect();
     let (link, items) = page.of(&all, &uri, &headers);
     (link, Json(items))
 }

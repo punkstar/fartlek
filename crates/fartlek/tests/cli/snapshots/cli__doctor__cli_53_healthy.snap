@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/doctor.rs
+expression: "daemon.run(&[\"doctor\"])"
+---
+$ fartlek doctor
+exit code 0
+--- standard output
+All is well with the daemon, storage, accounts and 1 runner. You are signed in to GitHub as pretend-person.
+--- standard error: nothing

@@ -95,6 +95,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
             let users = platform.managed_users;
             users.find(&absent.name, &absent.mark).await.map(drop)
         }
+        Call::ListUsers => platform.managed_users.list().await.map(drop),
         Call::DeleteUser => {
             let absent = managed(dir, "_fartlek-absent");
             let users = platform.managed_users;
@@ -922,6 +923,23 @@ async fn acc_21_a_user_without_the_mark_is_neither_taken_nor_deleted() {
         };
         users.ensure(&other).await.unwrap();
     }
+}
+
+/// Also for whoever has only the machine, and not the marks.
+#[tokio::test]
+async fn cli_55_the_users_that_fartlek_made_are_listed_and_no_others() {
+    let (dir, fake) = machine();
+    let users = fake.platform().managed_users;
+    fake.add_user("_fartlek-theirs");
+    assert_eq!(users.list().await, Ok(vec![]));
+    let wanted = managed(&dir, "_fartlek-ci");
+    users.ensure(&wanted).await.unwrap();
+    let again = FakePlatform::new(dir.path()).unwrap().platform();
+    for users in [&users, &again.managed_users] {
+        assert_eq!(users.list().await, Ok(vec!["_fartlek-ci".to_owned()]));
+    }
+    users.delete(&wanted.name, &wanted.mark).await.unwrap();
+    assert_eq!(users.list().await, Ok(vec![]));
 }
 
 #[tokio::test]

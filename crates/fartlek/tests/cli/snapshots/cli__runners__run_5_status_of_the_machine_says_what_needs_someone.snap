@@ -11,5 +11,5 @@ api has failed, because GitHub does not know its registration any more. To regis
 
 mac-app is blocked, because it needs its account to be signed in to the desktop. It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop mac-app`.
 
-ACC-44: The account `ci` is shared by runners for 4 targets: `acme/api`, `acme/ios-app`, `example-org` and 1 more. Runners that share an account are not kept apart at all. A job for one target can read and change what belongs to the runners of the others, and can get hold of the token that one of them is registered with. Give each target an account of its own. `fartlek account create <name>` makes one. To move a runner there, remove it with `fartlek rm <name>`, then run `fartlek add <target> --account <account>`.
+1 thing needs attention. `fartlek doctor` says what, and what to do about it.
 --- standard error: nothing

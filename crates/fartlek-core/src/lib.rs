@@ -15,7 +15,7 @@ pub mod storage;
 mod target;
 mod token;
 
-pub use duration::{exact_duration, parse_duration, short_duration};
+pub use duration::{duration_in_words, exact_duration, parse_duration, short_duration};
 pub use invalid::Invalid;
 pub use secret::Secret;
 pub use size::short_size;

@@ -1,7 +1,7 @@
 //! `fartlek daemon install`, `uninstall`, `restart` and `status`.
 //!
 //! They have to work when no daemon does, so they ask the operating system themselves, through the
-//! platform seam. No other command does. Which machine they change is decided in one place,
+//! platform seam. Only `doctor` does too. Which machine they change is decided in one place,
 //! [`Target::new`]: this one, or with `--simulate` the pretend one in a directory.
 
 use std::path::{Path, PathBuf};
@@ -35,7 +35,7 @@ const STATUS: &str = "look at the daemon";
 
 /// Which machine a command is about.
 #[derive(Args)]
-struct MachineArgs {
+pub(super) struct MachineArgs {
     /// Do this on the pretend machine in `--dir`, and leave this one alone. Needs no root.
     #[arg(long, requires = "dir")]
     simulate: bool,
@@ -43,6 +43,12 @@ struct MachineArgs {
     /// The pretend machine's directory, which must exist.
     #[arg(long, requires = "simulate", value_name = "DIRECTORY")]
     dir: Option<PathBuf>,
+}
+
+impl MachineArgs {
+    pub(super) fn is_pretend(&self) -> bool {
+        self.simulate
+    }
 }
 
 #[derive(Args)]
@@ -97,9 +103,9 @@ pub struct StatusArgs {
 }
 
 /// The machine that a command is about.
-struct Target {
-    machine: Machine,
-    platform: Platform,
+pub(super) struct Target {
+    pub(super) machine: Machine,
+    pub(super) platform: Platform,
 }
 
 /// What `install` and `restart` print.
@@ -382,7 +388,7 @@ pub async fn status(
 
 impl Target {
     /// The only place that decides between the real machine and a pretend one.
-    fn new(what: &str, args: &MachineArgs) -> Result<Self, Failure> {
+    pub(super) fn new(what: &str, args: &MachineArgs) -> Result<Self, Failure> {
         let dir = match (args.simulate, &args.dir) {
             (false, None) => {
                 return Ok(Self {
@@ -438,7 +444,7 @@ impl Target {
         Self::new(what, args)
     }
 
-    fn require_root(&self, what: &str, typed: &[String]) -> Result<(), Failure> {
+    pub(super) fn require_root(&self, what: &str, typed: &[String]) -> Result<(), Failure> {
         if self.platform.daemon_service.caller_is_root() {
             return Ok(());
         }
@@ -450,16 +456,16 @@ impl Target {
         })
     }
 
-    fn paths(&self, what: &str) -> Result<Paths, Failure> {
+    pub(super) fn paths(&self, what: &str) -> Result<Paths, Failure> {
         let paths = self.platform.layout.paths();
         paths.map_err(|error| self.failure(what, &error))
     }
 
-    fn socket(&self) -> Result<PathBuf, Failure> {
+    pub(super) fn socket(&self) -> Result<PathBuf, Failure> {
         Ok(self.paths(STATUS)?.socket)
     }
 
-    async fn look(&self, what: &str) -> Result<Option<DaemonServiceStatus>, Failure> {
+    pub(super) async fn look(&self, what: &str) -> Result<Option<DaemonServiceStatus>, Failure> {
         let found = self.platform.daemon_service.inspect().await;
         found.map_err(|error| self.failure(what, &error))
     }
@@ -662,7 +668,7 @@ impl Target {
         ))
     }
 
-    fn failure(&self, what: &str, error: &Error) -> Failure {
+    pub(super) fn failure(&self, what: &str, error: &Error) -> Failure {
         let (why, next) = match error {
             Error::NotImplemented { platform, what } => (
                 format!("Fartlek cannot {what} on {platform} yet: that part is not implemented"),

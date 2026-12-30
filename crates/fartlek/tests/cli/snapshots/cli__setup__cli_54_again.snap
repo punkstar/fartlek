@@ -1,0 +1,19 @@
+---
+source: crates/fartlek/tests/cli/setup.rs
+expression: "machine.named(&setup(&machine, &[]).run())"
+---
+$ fartlek setup --simulate --dir [DIR]
+exit code 0
+--- standard output
+1 of 5. The daemon. It runs. `fartlek daemon status` shows more.
+
+2 of 5. Storage. Runners' files go into [DIR]/state/data. `fartlek storage status` checks whether runners can work there.
+
+3 of 5. An account. Jobs run as the account `ci`. `fartlek account ls` shows every account.
+
+4 of 5. GitHub. You are pretend-person on GitHub. `fartlek auth status` shows what you can do there.
+
+5 of 5. A runner. The runner `app` for pretend-person/app is idle. `fartlek status app` shows more.
+
+All of it was there already, and nothing was changed.
+--- standard error: nothing
