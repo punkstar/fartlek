@@ -845,6 +845,7 @@ On the Mac mini, with an existing account and the default storage root:
   account that is in the file and on the machine and is not the same. D-015's order is
   corrected: the file comes after the TUI. `CLAUDE.md` gains what three failed checks
   taught.
+- **PR:** #110
 
 ### F-059 A process that outlived its storage
 - **Goal:** No runner goes on with files it lost.
