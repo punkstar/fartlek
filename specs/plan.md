@@ -310,6 +310,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   - CI compiles without debug information and runs eight tests at once. Both are set in
     the workflows, so `cargo xtask check` on anyone's machine is as it was;
   - the same checks run as before: no lint and no test is dropped or loosened.
+- **PR:** #80
 
 ### P-1 The runner lifecycle, modelled
 - **Goal:** A TLA+ model of a runner's life, checked, before the code that implements it.
