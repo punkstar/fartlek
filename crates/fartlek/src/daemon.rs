@@ -96,11 +96,20 @@ impl Machine {
 /// Says so if the daemon is not the same version as this program (DMN-61). Without a machine, it is
 /// a pretend one that nobody knows the directory of.
 pub fn other_version(info: &GetInfoResponse, machine: Option<&Machine>) -> Option<String> {
+    let next = how_to_update(info, machine)?;
+    let version = &info.version;
+    Some(format!(
+        "This is fartlek {CLIENT_VERSION}, but the daemon is {version}. {next}"
+    ))
+}
+
+/// What to do about that, in one sentence.
+pub fn how_to_update(info: &GetInfoResponse, machine: Option<&Machine>) -> Option<String> {
     let version = &info.version;
     if version == CLIENT_VERSION {
         return None;
     }
-    let next = match (newer(CLIENT_VERSION, version), machine) {
+    Some(match (newer(CLIENT_VERSION, version), machine) {
         (Some(Ordering::Less), _) => {
             format!("Upgrade this program to {version}, or to a newer version.")
         }
@@ -116,10 +125,7 @@ pub fn other_version(info: &GetInfoResponse, machine: Option<&Machine>) -> Optio
         (Some(Ordering::Equal) | None, _) => {
             "Upgrade the older one, so that they are the same.".to_owned()
         }
-    };
-    Some(format!(
-        "This is fartlek {CLIENT_VERSION}, but the daemon is {version}. {next}"
-    ))
+    })
 }
 
 /// How a version compares with another, if both can be read. What only names a build counts for

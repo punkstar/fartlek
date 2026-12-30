@@ -33,6 +33,6 @@ mod theme;
 mod view;
 
 pub use app::{App, Message};
-pub use machine::Trouble;
+pub use machine::{SignIn, Trouble};
 pub use outside::{Outside, Reached};
 pub use run::{Options, run};

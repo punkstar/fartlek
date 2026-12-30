@@ -319,16 +319,16 @@ fn tui_81_the_current_runner_stays_the_same_when_the_list_changes() {
 #[test]
 fn tui_4_a_click_makes_a_runner_the_current_one() {
     let mut screen = Screen::new(80, 24);
-    screen.connect(["ant", "bee", "cat"].map(named).to_vec());
-    screen.click("cat");
-    assert_eq!(current(&screen), "cat");
+    screen.connect(["ant", "bee", "cow"].map(named).to_vec());
+    screen.click("cow");
+    assert_eq!(current(&screen), "cow");
     // There is nothing to choose here.
     for text in ["NAME", "3 runners"] {
         screen.click(text);
-        assert_eq!(current(&screen), "cat");
+        assert_eq!(current(&screen), "cow");
     }
     screen.mouse(MouseEventKind::Down(MouseButton::Left), 5, 12);
-    assert_eq!(current(&screen), "cat");
+    assert_eq!(current(&screen), "cow");
 }
 
 #[test]
@@ -510,7 +510,7 @@ fn chosen(dashboard: &Dashboard, machine: &Machine) -> Vec<String> {
 #[test]
 fn tui_23_what_is_chosen_is_what_is_selected_and_shown_or_the_current_runner() {
     let mut machine = Machine::new();
-    machine.reached(GetInfoResponse::default());
+    machine.reached(GetInfoResponse::default(), None);
     let say = |machine: &mut Machine, event| machine.heard(WatchResponse { event: Some(event) });
     for name in ["api", "docs", "web"] {
         say(&mut machine, Said::Runner(named(name)));

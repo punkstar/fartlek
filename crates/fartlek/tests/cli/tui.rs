@@ -10,8 +10,10 @@ use crate::harness::{SimulatedDaemon, Window, fartlek};
 fn tui_1_without_arguments_it_opens_and_shows_the_machine() {
     let daemon = SimulatedDaemon::start_with_runners();
     let window = Window::open(daemon.command(&[]));
-    window.wait_for("daemon ● running");
+    window.wait_for("daemon ●");
     window.wait_for("6 runners");
+    // The fake GitHub's own person. The one who runs this is not even looked for.
+    window.wait_for("daemon ● · storage ● · github ●");
     window.wait_for("a pretend machine");
     window.type_in("q");
     let left = window.finish();
@@ -35,6 +37,7 @@ async fn tui_1_the_dashboard_shows_what_happens_while_it_is_open() {
     window.wait_for("1 runner · 1 busy");
     daemon.plug("away");
     window.wait_for("needs its storage back");
+    window.wait_for("storage ▲ not there");
     window.wait_for("1 needs you");
     daemon.plug("back");
     window.wait_for("● idle");
@@ -49,13 +52,13 @@ fn tui_25_it_connects_by_itself_once_the_daemon_is_there() {
     let window = Window::open(fartlek(&[]).socket(&socket));
     window.wait_for("Could not reach the daemon, because it is not running");
     let daemon = SimulatedDaemon::start_in(dir.path());
-    window.wait_for("daemon ● running");
+    window.wait_for("daemon ●");
 
     drop(daemon);
     window.wait_for("Could not reach the daemon");
     window.wait_for("The runners go on without the daemon.");
     let _daemon = SimulatedDaemon::start_in(dir.path());
-    window.wait_for("daemon ● running");
+    window.wait_for("daemon ●");
 }
 
 /// A way for the program to end, and its name.

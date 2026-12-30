@@ -4,7 +4,7 @@ expression: "both(|screen| screen.connect(vec![]))"
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                          daemon ● running │
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │  Fartlek sets up GitHub Actions runners on this machine, and keeps them        │
@@ -29,7 +29,7 @@ expression: "both(|screen| screen.connect(vec![]))"
 │                                                                                │
 │ a add · Space select · / filter · o order · j down · k up · ? help · q quit    │
 └────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›
+ 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  7  bold ‹a›
 22  dim ‹─…›
@@ -37,7 +37,7 @@ expression: "both(|screen| screen.connect(vec![]))"
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                                                                  daemon ● running │
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                                                                                        │
 │  Fartlek sets up GitHub Actions runners on this machine, and keeps them running, so that your workflows run here.      │
@@ -78,7 +78,7 @@ expression: "both(|screen| screen.connect(vec![]))"
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                            a add · Space select · / filter · o order · j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›
+ 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  6  bold ‹a›
 39  dim ‹─…›

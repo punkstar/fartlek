@@ -4,7 +4,7 @@ expression: screen.frame()
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                          daemon ● running │
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │  Add a runner                                                                  │
@@ -29,7 +29,7 @@ expression: screen.frame()
 │                                                                                │
 │ ? help · q quit                                                                │
 └────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›
+ 1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  4  bold ‹Add a runner›
  6  bold ‹fartlek add <owner>/<repository>`›

@@ -15,7 +15,7 @@ use crate::footer::{self, Footer};
 use crate::header;
 use crate::help::Help;
 use crate::keys::{EVERYWHERE, Everywhere, Key, action};
-use crate::machine::{Link, Machine, Trouble};
+use crate::machine::{Machine, SignIn, Trouble};
 use crate::theme;
 use crate::view::{Context, Next, View};
 
@@ -34,7 +34,13 @@ pub enum Message {
     /// Down by so many lines, or up if it is less than zero.
     Scroll(isize),
     /// The daemon answered. Everything it manages comes next.
-    Reached(Box<GetInfoResponse>),
+    Reached {
+        info: Box<GetInfoResponse>,
+        /// What to do about it if it is not the same version as this program. A whole sentence.
+        update: Option<String>,
+    },
+    /// GitHub said who the person is, or did not.
+    SignIn(SignIn),
     /// The daemon said something about what it manages.
     Heard(Box<WatchResponse>),
     /// The daemon had more to say than was listened to. It starts over (DMN-51).
@@ -115,8 +121,7 @@ impl App {
             return None;
         }
         // Only work in progress moves (TUI-12).
-        let working = matches!(self.machine.link, Link::Connecting | Link::CatchingUp);
-        let spinner = working.then_some(theme::SPINNER_TURN);
+        let spinner = header::is_working(&self.machine).then_some(theme::SPINNER_TURN);
         let view = self.view().moves_in(self.context());
         spinner.into_iter().chain(view).min()
     }
@@ -129,7 +134,8 @@ impl App {
             Message::Paste(text) => self.with_view(|view, cx| view.paste(&text, cx)),
             Message::Scroll(by) => self.with_view(|view, cx| view.scroll(by, cx)),
             Message::Click(at) => self.click(at),
-            Message::Reached(info) => self.machine.reached(*info),
+            Message::Reached { info, update } => self.machine.reached(*info, update),
+            Message::SignIn(sign_in) => self.machine.sign_in = Some(sign_in),
             Message::Heard(said) => self.machine.heard(*said),
             Message::FellBehind => self.machine.fell_behind(),
             Message::Lost => self.machine.lost(),
@@ -220,7 +226,8 @@ impl App {
     }
 
     fn layout(&self) -> Layout {
-        Layout::new(Rect::from((Position::ORIGIN, self.size)))
+        let header = header::height(&self.machine);
+        Layout::new(Rect::from((Position::ORIGIN, self.size)), header)
     }
 
     pub fn draw(&self, frame: &mut Buffer) {
@@ -250,10 +257,10 @@ impl Message {
 }
 
 impl Layout {
-    fn new(window: Rect) -> Self {
+    fn new(window: Rect, header: u16) -> Self {
         let footer = footer::height(window.width);
         let header = Rect {
-            height: 1.min(window.height),
+            height: header.min(window.height),
             ..window
         };
         let footer = Rect {
