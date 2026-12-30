@@ -8,27 +8,21 @@
 //! (RUN-14, RUN-64).
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use fartlek_core::Secret;
 use fartlek_core::operation::{Failure, Reason};
 use fartlek_core::runner::{Runner, RunnerName};
-use fartlek_platform::{Command, Environment, MOST_OUTPUT, Output, Platform, RunAs, User};
+use fartlek_platform::{Environment, MOST_OUTPUT, Output, Platform, RunAs, User};
 
 use crate::accounts::{Unusable, usable_user};
-use crate::programs::{DELETE_ALL, FIND, LOCAL_REGISTRATION, TEST, UNLOCK_ALL};
+use crate::given::{self, Ended};
+use crate::programs::{LOCAL_REGISTRATION, TEST};
 use crate::runners::Runners;
-
-/// The only directories in which the account's programs find others. What a runner's jobs get is
-/// another matter.
-const PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// How long a program may take that only looks at or marks something.
 pub const MOMENT: Duration = Duration::from_secs(30);
-/// How long unpacking and deleting may take.
-pub const LONGEST_WRITING: Duration = Duration::from_secs(10 * 60);
-
 /// The most that is repeated of what a program said, in characters.
 const LONGEST_QUOTE: usize = 300;
 
@@ -86,41 +80,12 @@ impl RunnerFiles {
         env.set("HOME", user.home.to_string_lossy());
         env.set("USER", &user.name);
         env.set("LOGNAME", &user.name);
-        let user = RunAs::User(user.name);
-        self.run(user, program.into(), args, env, longest).await
-    }
-
-    async fn run(
-        &self,
-        user: RunAs,
-        program: PathBuf,
-        args: &[OsString],
-        mut env: Environment,
-        longest: Duration,
-    ) -> Ran {
-        env.set("PATH", PATH);
-        let command = Command {
-            user,
-            program,
-            args: args.to_vec(),
-            env,
-            working_dir: self.dir.clone(),
-        };
-        let running = self.platform.exec.run(command);
-        match tokio::time::timeout(longest, running).await {
-            Ok(Ok(output)) => Ran::ToItsEnd(output),
-            Ok(Err(error @ fartlek_platform::Error::Failed { .. })) => {
-                tracing::error!(runner = %self.name, "{error}");
-                Ran::Perhaps("the operating system did not say how it ended".to_owned())
-            }
-            Ok(Err(error)) => {
-                let why = error.to_string().trim_end_matches('.').to_owned();
-                Ran::Never(self.failed(format!("the daemon could not run it: {why}")))
-            }
-            Err(_) => Ran::Perhaps(format!(
-                "it was not done after {} minutes",
-                longest.as_secs().div_ceil(60)
-            )),
+        let (user, program) = (RunAs::User(user.name), program.into());
+        let ended = given::run(&self.platform, &self.dir, user, program, args, env, longest);
+        match ended.await {
+            Ended::Itself(output) => Ran::ToItsEnd(output),
+            Ended::Never(why) => Ran::Never(self.failed(why)),
+            Ended::Unknown(why) => Ran::Perhaps(why),
         }
     }
 
@@ -134,23 +99,11 @@ impl RunnerFiles {
         longest: Duration,
     ) -> Result<Output, Failure> {
         let ran = self.run_as_account(program, args, Environment::new(), longest);
-        self.to_its_end(what, ran.await)
-    }
-
-    fn to_its_end(&self, what: &str, ran: Ran) -> Result<Output, Failure> {
-        match ran {
+        match ran.await {
             Ran::ToItsEnd(output) => Ok(output),
             Ran::Never(failure) => Err(failure),
             Ran::Perhaps(why) => Err(self.failed(format!("{what} failed: {why}"))),
         }
-    }
-
-    fn succeeded(&self, what: &str, output: &Output) -> Result<(), Failure> {
-        if output.success() {
-            return Ok(());
-        }
-        let said = last_words(output, None).unwrap_or("it did not say why".to_owned());
-        Err(self.failed(format!("{what} failed: {said}")))
     }
 
     pub async fn must(
@@ -161,7 +114,7 @@ impl RunnerFiles {
         longest: Duration,
     ) -> Result<(), Failure> {
         let output = self.run_tool(what, program, args, longest).await?;
-        self.succeeded(what, &output)
+        given::succeeded(what, &output).map_err(|why| self.failed(why))
     }
 
     /// Whether a file is in the runner's directory, as the account sees it.
@@ -194,48 +147,13 @@ impl RunnerFiles {
         Ok(false)
     }
 
-    /// Deletes all that is in the directory, which has to be there. It is done under the id that the
-    /// directory was given to, whoever has that now (RUN-98).
-    async fn empty(&self) -> Result<(), Failure> {
-        let uid = self.runners.required(&self.name)?.uid;
-        let uid = uid.ok_or_else(|| self.failed(nobody_s(&self.dir)))?;
-        // Neither a home nor a name, because there may be none.
-        let find = async |what: &str, args: &[&str]| {
-            let args: Vec<_> = args.iter().map(OsString::from).collect();
-            let env = Environment::new();
-            let ran = self.run(RunAs::Id(uid), FIND.into(), &args, env, LONGEST_WRITING);
-            self.to_its_end(what, ran.await)
-        };
-        // Jobs leave directories behind that not even their owner may change, as the module cache
-        // of Go is. What this does not help with, the next one says.
-        find("unlocking its files", &UNLOCK_ALL).await?;
-        let what = "deleting its files";
-        self.succeeded(what, &find(what, &DELETE_ALL).await?)
-    }
-
     /// Removes the directory and all that is in it, if it is there. What is in it is deleted under
     /// its owner's id, and root removes only the empty directory (RUN-64).
     pub async fn remove_directory(&self) -> Result<(), String> {
-        let directories = &self.platform.directories;
-        let remove = async || {
-            let removed = directories.remove_empty(&self.dir).await;
-            removed.map_err(|error| error.to_string().trim_end_matches('.').to_owned())
-        };
-        if remove().await? {
-            return Ok(());
-        }
-        self.empty().await.map_err(|failure| failure.why)?;
-        match remove().await? {
-            true => Ok(()),
-            false => Err(format!("something is still in {:?}", self.dir)),
-        }
+        let runner = self.runners.required(&self.name);
+        let uid = runner.map_err(|failure| failure.why)?.uid;
+        given::remove_directory(&self.platform, &self.dir, uid).await
     }
-}
-
-/// Why nothing can be deleted in a directory that is there although nobody wrote down whose it is.
-/// Completes "because …".
-pub fn nobody_s(dir: &Path) -> String {
-    format!("nobody wrote down which user {dir:?} belongs to")
 }
 
 /// The last thing a program said, fit to be put in a sentence. What a program prints is up to

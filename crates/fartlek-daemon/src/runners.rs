@@ -63,6 +63,10 @@ impl Runners {
                 RunnerAdded::Added => {}
                 RunnerAdded::NameTaken => return Err(runner.name().taken().into()),
                 RunnerAdded::NoSuchAccount => return Err(Problem::NoSuchAccount),
+                RunnerAdded::AccountNotReady => {
+                    let account = runner.identity().account();
+                    return Err(Problem::account_not_ready(&this.hub, account));
+                }
             }
             tracing::info!(
                 runner = %runner.name(),

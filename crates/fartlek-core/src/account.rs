@@ -3,9 +3,11 @@
 //! An account is a name for a user that runners run their jobs as. Every runner has one
 //! (ACC-3, ACC-4), and nothing here or above it stands for "no account".
 
+use std::path::Path;
+
 use crate::Invalid;
 use crate::name::{plain_name, some_of, text};
-use crate::runner::RunnerName;
+use crate::runner::{Mark, RunnerName};
 
 /// The longest name a user can have on macOS. Linux allows less.
 const LONGEST_USER: usize = 255;
@@ -46,6 +48,23 @@ impl AccountName {
             field: "name",
             why: format!("this machine already has an account called `{self}`"),
             next: "Choose another name. `fartlek account ls` shows the ones in use.".to_owned(),
+        }
+    }
+
+    /// The user that Fartlek makes for a managed account with this name (ACC-21).
+    pub fn managed_user(&self) -> UserName {
+        // Whatever can be an account's name can also be the rest of a user's.
+        UserName(format!("_fartlek-{self}"))
+    }
+
+    /// What to say when there is no account with this name, and yet there is something where the home
+    /// of a managed one would be. Deleting the account would delete that too.
+    pub fn home_taken(&self, home: &Path) -> Invalid {
+        Invalid {
+            field: "name",
+            why: format!("{home:?} is there already, and belongs to no account"),
+            next: "Move or delete it first, then run the command again, or choose another name."
+                .to_owned(),
         }
     }
 }
@@ -99,25 +118,53 @@ pub fn same_user(user: &UserName, account: &Account) -> Invalid {
 }
 
 /// Where an account's user comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccountKind {
     /// Somebody else created the user. Fartlek uses it, and never changes or deletes it
     /// (ACC-2).
     Existing,
+    /// Fartlek creates the user, and deletes it (ACC-1).
+    Managed(Managed),
 }
 
-impl AccountKind {
-    const ALL: [Self; 1] = [Self::Existing];
+/// What there is to know about a managed account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Managed {
+    pub state: ManagedState,
+    /// What its user carries, by which it is known to be the one that Fartlek made (ACC-21). Chosen
+    /// at random before there is a user.
+    pub mark: Mark,
+    /// The user's id. It is written down before the home is given to it, so that the home can be
+    /// deleted also when the user is gone (ACC-25). `None` until there is a user.
+    pub uid: Option<u32>,
+}
 
-    /// Its name in the store and for programs. It never changes.
+/// How far a managed account has come. It is written down before anything is done, so an account that
+/// was half created or half deleted is known to be that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ManagedState {
+    /// Its user or its home may be missing.
+    Creating,
+    /// It has both.
+    Ready,
+    /// Part of it may be deleted. Nothing leads back.
+    Deleting,
+}
+
+impl ManagedState {
+    const ALL: [Self; 3] = [Self::Creating, Self::Ready, Self::Deleting];
+
+    /// Its name in the store. It never changes.
     pub fn name(self) -> &'static str {
         match self {
-            Self::Existing => "existing",
+            Self::Creating => "creating",
+            Self::Ready => "ready",
+            Self::Deleting => "deleting",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.name() == name)
+        Self::ALL.into_iter().find(|state| state.name() == name)
     }
 }
 
@@ -127,6 +174,47 @@ pub struct Account {
     pub name: AccountName,
     pub kind: AccountKind,
     pub user: UserName,
+}
+
+impl Account {
+    /// A managed account of which nothing exists yet.
+    pub fn new_managed(name: AccountName, mark: Mark) -> Self {
+        Self {
+            user: name.managed_user(),
+            name,
+            kind: AccountKind::Managed(Managed {
+                state: ManagedState::Creating,
+                mark,
+                uid: None,
+            }),
+        }
+    }
+
+    pub fn managed(&self) -> Option<&Managed> {
+        match &self.kind {
+            AccountKind::Existing => None,
+            AccountKind::Managed(managed) => Some(managed),
+        }
+    }
+
+    /// Whether runners can use it. If not, why, and what to do.
+    pub fn check_ready(&self) -> Result<(), (String, String)> {
+        let name = &self.name;
+        match self.managed().map(|managed| managed.state) {
+            None | Some(ManagedState::Ready) => Ok(()),
+            Some(ManagedState::Creating) => Err((
+                format!("the account `{name}` is not created to the end"),
+                format!(
+                    "If nothing is creating it now, run `fartlek account create {name}`, which \
+                     finishes it."
+                ),
+            )),
+            Some(ManagedState::Deleting) => Err((
+                format!("the account `{name}` is being deleted"),
+                "Use another account. `fartlek account ls` shows them all.".to_owned(),
+            )),
+        }
+    }
 }
 
 /// What a user may do, as far as it matters here.
@@ -408,9 +496,30 @@ mod tests {
     }
 
     #[test]
-    fn names_in_the_store_can_be_read_back() {
-        for kind in AccountKind::ALL {
-            assert_eq!(AccountKind::from_name(kind.name()), Some(kind));
+    fn acc_21_the_user_of_a_managed_account_is_named_after_it() {
+        let longest = "a".repeat(63);
+        for name in ["ci", "a.b_c-1", &longest] {
+            let user = AccountName::parse(name).unwrap().managed_user();
+            assert_eq!(user.as_str(), format!("_fartlek-{name}"));
+            assert_eq!(UserName::parse(user.as_str()), Ok(user));
+        }
+    }
+
+    #[test]
+    fn acc_25_only_a_whole_account_is_ready() {
+        let mut ci = Account::new_managed(AccountName::parse("ci").unwrap(), Mark::new(1));
+        let mut check = |state| {
+            if let AccountKind::Managed(managed) = &mut ci.kind {
+                managed.state = state;
+            }
+            ci.check_ready()
+        };
+        let (_, next) = check(ManagedState::Creating).unwrap_err();
+        assert!(next.contains("`fartlek account create ci`"), "{next}");
+        check(ManagedState::Deleting).unwrap_err();
+        assert_eq!(check(ManagedState::Ready), Ok(()));
+        for state in ManagedState::ALL {
+            assert_eq!(ManagedState::from_name(state.name()), Some(state));
         }
     }
 }

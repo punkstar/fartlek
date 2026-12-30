@@ -23,6 +23,9 @@ pub struct Account {
     /// got the right later. Set only while the user is present.
     #[prost(bool, tag = "6")]
     pub controls_daemon: bool,
+    /// Whether runners can use it. An older daemon does not say, and has only ready ones.
+    #[prost(enumeration = "AccountState", tag = "7")]
+    pub state: i32,
 }
 /// Where an account's user comes from.
 #[allow(clippy::all)]
@@ -32,6 +35,8 @@ pub enum AccountKind {
     Unspecified = 0,
     /// Somebody else created the user. Fartlek uses it, and never changes or deletes it.
     Existing = 1,
+    /// Fartlek created the user, and deletes it together with its home when the account is deleted.
+    Managed = 2,
 }
 impl AccountKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -42,6 +47,7 @@ impl AccountKind {
         match self {
             Self::Unspecified => "ACCOUNT_KIND_UNSPECIFIED",
             Self::Existing => "ACCOUNT_KIND_EXISTING",
+            Self::Managed => "ACCOUNT_KIND_MANAGED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -49,17 +55,55 @@ impl AccountKind {
         match value {
             "ACCOUNT_KIND_UNSPECIFIED" => Some(Self::Unspecified),
             "ACCOUNT_KIND_EXISTING" => Some(Self::Existing),
+            "ACCOUNT_KIND_MANAGED" => Some(Self::Managed),
+            _ => None,
+        }
+    }
+}
+/// How far an account has come. One that somebody else's user stands behind is always ready.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AccountState {
+    Unspecified = 0,
+    Ready = 1,
+    /// Its user or its home may be missing. If no operation is creating it now, one was
+    /// interrupted, and creating it again finishes it.
+    Creating = 2,
+    /// Part of it may be deleted. If no operation is deleting it now, deleting it again finishes it.
+    Deleting = 3,
+}
+impl AccountState {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "ACCOUNT_STATE_UNSPECIFIED",
+            Self::Ready => "ACCOUNT_STATE_READY",
+            Self::Creating => "ACCOUNT_STATE_CREATING",
+            Self::Deleting => "ACCOUNT_STATE_DELETING",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ACCOUNT_STATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "ACCOUNT_STATE_READY" => Some(Self::Ready),
+            "ACCOUNT_STATE_CREATING" => Some(Self::Creating),
+            "ACCOUNT_STATE_DELETING" => Some(Self::Deleting),
             _ => None,
         }
     }
 }
 /// Whether an account's user exists, as the daemon last saw it. It looks about every half
-/// minute.
+/// minute, and only at accounts that are ready.
 #[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum UserState {
-    /// The operating system did not say.
+    /// The operating system did not say, or nobody has looked.
     Unspecified = 0,
     Present = 1,
     /// There is no such user any more. Runners that should run as it are blocked, with
@@ -133,6 +177,59 @@ pub struct RemoveAccountRequest {
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RemoveAccountResponse {}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CreateAccountRequest {
+    /// What the account will be called. Its user is called "_fartlek-" and this.
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// Check everything, and change nothing.
+    #[prost(bool, tag = "2")]
+    pub dry_run: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CreateAccountResponse {
+    /// The account as it is recorded, or would be.
+    #[prost(message, optional, tag = "1")]
+    pub account: ::core::option::Option<Account>,
+    /// Zero if nothing was started, because that was asked for.
+    #[prost(uint64, tag = "2")]
+    pub operation_id: u64,
+    /// The absolute path of its home.
+    #[prost(string, tag = "3")]
+    pub home: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CheckAccountDeletionRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CheckAccountDeletionResponse {
+    #[prost(message, optional, tag = "1")]
+    pub account: ::core::option::Option<Account>,
+    /// The absolute path of its home.
+    #[prost(string, tag = "2")]
+    pub home: ::prost::alloc::string::String,
+    /// How much there is in its home. Not set if that could not be found out.
+    #[prost(uint64, optional, tag = "3")]
+    pub home_bytes: ::core::option::Option<u64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DeleteAccountRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DeleteAccountResponse {
+    #[prost(uint64, tag = "1")]
+    pub operation_id: u64,
+}
 /// Generated client implementations.
 pub mod accounts_service_client {
     #![allow(
@@ -148,8 +245,9 @@ pub mod accounts_service_client {
     /// The accounts that runners on this machine run as. To follow them as they change, use Watch
     /// in fartlek.daemon.v1.
     ///
-    /// Adopting and removing are over at once, so they are plain calls and not operations. They are
-    /// refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
+    /// Creating and deleting a managed account are operations, which WatchOperation in fartlek.daemon.v1
+    /// follows. Adopting a user and removing that account again are over at once, so they are plain calls.
+    /// All of them are refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
     #[derive(Debug, Clone)]
     pub struct AccountsServiceClient<T> {
         inner: tonic::client::Grpc<T>,
@@ -283,10 +381,11 @@ pub mod accounts_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
-        /// Removes the record of an account. The user, its files and its groups stay as they are.
+        /// Removes the record of an account that a user was adopted as. The user, its files and its groups
+        /// stay as they are.
         ///
-        /// Fails with REASON_NO_SUCH_ACCOUNT if there is none, and with REASON_ACCOUNT_IN_USE while a
-        /// runner uses it.
+        /// Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
+        /// uses it, and with REASON_OTHER_ACCOUNT_KIND if it is a managed one.
         pub async fn remove_account(
             &mut self,
             request: impl tonic::IntoRequest<super::RemoveAccountRequest>,
@@ -312,6 +411,106 @@ pub mod accounts_service_client {
                     GrpcMethod::new(
                         "fartlek.accounts.v1.AccountsService",
                         "RemoveAccount",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Starts to create a managed account: a user that Fartlek makes, and its home. If there is one with
+        /// this name already, whatever is missing of it is made, and nothing else happens. If that one was
+        /// half deleted, the rest of it is deleted first.
+        ///
+        /// Fails with REASON_USER_EXISTS if there is a user with the name that the account's would have,
+        /// and Fartlek did not make it.
+        pub async fn create_account(
+            &mut self,
+            request: impl tonic::IntoRequest<super::CreateAccountRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CreateAccountResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.accounts.v1.AccountsService/CreateAccount",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.accounts.v1.AccountsService",
+                        "CreateAccount",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Finds out whether a managed account can be deleted now, and what would go with it. Fails as
+        /// DeleteAccount does, and changes nothing. It takes a while if there is much in the home.
+        pub async fn check_account_deletion(
+            &mut self,
+            request: impl tonic::IntoRequest<super::CheckAccountDeletionRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckAccountDeletionResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.accounts.v1.AccountsService/CheckAccountDeletion",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.accounts.v1.AccountsService",
+                        "CheckAccountDeletion",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Starts to delete a managed account: its home with all that is in it, and its user. Nothing leads
+        /// back. If it fails, starting it again goes on where it stopped.
+        ///
+        /// Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
+        /// uses it, and with REASON_OTHER_ACCOUNT_KIND if it is not a managed one.
+        pub async fn delete_account(
+            &mut self,
+            request: impl tonic::IntoRequest<super::DeleteAccountRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::DeleteAccountResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.accounts.v1.AccountsService/DeleteAccount",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.accounts.v1.AccountsService",
+                        "DeleteAccount",
                     ),
                 );
             self.inner.unary(req, path, codec).await
@@ -352,10 +551,11 @@ pub mod accounts_service_server {
             tonic::Response<super::AdoptAccountResponse>,
             tonic::Status,
         >;
-        /// Removes the record of an account. The user, its files and its groups stay as they are.
+        /// Removes the record of an account that a user was adopted as. The user, its files and its groups
+        /// stay as they are.
         ///
-        /// Fails with REASON_NO_SUCH_ACCOUNT if there is none, and with REASON_ACCOUNT_IN_USE while a
-        /// runner uses it.
+        /// Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
+        /// uses it, and with REASON_OTHER_ACCOUNT_KIND if it is a managed one.
         async fn remove_account(
             &self,
             request: tonic::Request<super::RemoveAccountRequest>,
@@ -363,12 +563,47 @@ pub mod accounts_service_server {
             tonic::Response<super::RemoveAccountResponse>,
             tonic::Status,
         >;
+        /// Starts to create a managed account: a user that Fartlek makes, and its home. If there is one with
+        /// this name already, whatever is missing of it is made, and nothing else happens. If that one was
+        /// half deleted, the rest of it is deleted first.
+        ///
+        /// Fails with REASON_USER_EXISTS if there is a user with the name that the account's would have,
+        /// and Fartlek did not make it.
+        async fn create_account(
+            &self,
+            request: tonic::Request<super::CreateAccountRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CreateAccountResponse>,
+            tonic::Status,
+        >;
+        /// Finds out whether a managed account can be deleted now, and what would go with it. Fails as
+        /// DeleteAccount does, and changes nothing. It takes a while if there is much in the home.
+        async fn check_account_deletion(
+            &self,
+            request: tonic::Request<super::CheckAccountDeletionRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckAccountDeletionResponse>,
+            tonic::Status,
+        >;
+        /// Starts to delete a managed account: its home with all that is in it, and its user. Nothing leads
+        /// back. If it fails, starting it again goes on where it stopped.
+        ///
+        /// Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
+        /// uses it, and with REASON_OTHER_ACCOUNT_KIND if it is not a managed one.
+        async fn delete_account(
+            &self,
+            request: tonic::Request<super::DeleteAccountRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::DeleteAccountResponse>,
+            tonic::Status,
+        >;
     }
     /// The accounts that runners on this machine run as. To follow them as they change, use Watch
     /// in fartlek.daemon.v1.
     ///
-    /// Adopting and removing are over at once, so they are plain calls and not operations. They are
-    /// refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
+    /// Creating and deleting a managed account are operations, which WatchOperation in fartlek.daemon.v1
+    /// follows. Adopting a user and removing that account again are over at once, so they are plain calls.
+    /// All of them are refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
     #[derive(Debug)]
     pub struct AccountsServiceServer<T> {
         inner: Arc<T>,
@@ -566,6 +801,147 @@ pub mod accounts_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RemoveAccountSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.accounts.v1.AccountsService/CreateAccount" => {
+                    #[allow(non_camel_case_types)]
+                    struct CreateAccountSvc<T: AccountsService>(pub Arc<T>);
+                    impl<
+                        T: AccountsService,
+                    > tonic::server::UnaryService<super::CreateAccountRequest>
+                    for CreateAccountSvc<T> {
+                        type Response = super::CreateAccountResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::CreateAccountRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as AccountsService>::create_account(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CreateAccountSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.accounts.v1.AccountsService/CheckAccountDeletion" => {
+                    #[allow(non_camel_case_types)]
+                    struct CheckAccountDeletionSvc<T: AccountsService>(pub Arc<T>);
+                    impl<
+                        T: AccountsService,
+                    > tonic::server::UnaryService<super::CheckAccountDeletionRequest>
+                    for CheckAccountDeletionSvc<T> {
+                        type Response = super::CheckAccountDeletionResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::CheckAccountDeletionRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as AccountsService>::check_account_deletion(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CheckAccountDeletionSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.accounts.v1.AccountsService/DeleteAccount" => {
+                    #[allow(non_camel_case_types)]
+                    struct DeleteAccountSvc<T: AccountsService>(pub Arc<T>);
+                    impl<
+                        T: AccountsService,
+                    > tonic::server::UnaryService<super::DeleteAccountRequest>
+                    for DeleteAccountSvc<T> {
+                        type Response = super::DeleteAccountResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::DeleteAccountRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as AccountsService>::delete_account(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = DeleteAccountSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

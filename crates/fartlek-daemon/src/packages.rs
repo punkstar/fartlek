@@ -40,7 +40,7 @@ const SILENCE: Duration = Duration::from_secs(30);
 const LONGEST_DOWNLOAD: Duration = Duration::from_secs(30 * 60);
 
 /// Everyone may read the cache, and only the daemon may change it.
-const DIR_MODE: u32 = 0o755;
+pub const DIR_MODE: u32 = 0o755;
 const PACKAGE_MODE: u32 = 0o644;
 
 const UNFINISHED: &str = ".download-";

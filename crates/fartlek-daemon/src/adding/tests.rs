@@ -16,6 +16,7 @@ use tokio::net::UnixListener;
 
 use super::*;
 use crate::hub::{Change, Hub};
+use crate::managed::ManagedAccounts;
 use crate::removing::Remover;
 use crate::runners::new_mark;
 use crate::{pretend_runner, running};
@@ -35,6 +36,7 @@ pub struct Daemon {
     pub adder: Adder,
     pub remover: Remover,
     pub services: Services,
+    pub managed: ManagedAccounts,
     pub operations: Operations,
 }
 
@@ -99,6 +101,7 @@ impl Machine {
         let kind = platform.hardware.kind().unwrap();
         let packages = Packages::new(releases, kind, &root);
         let runners = Runners::new(store.clone(), hub.clone());
+        let managed = ManagedAccounts::new(store.clone(), hub.clone(), platform.clone(), &root);
         let program = PathBuf::from("/pretend/fartlek");
         let services = Services::new(
             runners.clone(),
@@ -112,11 +115,13 @@ impl Machine {
         let mut kinds = adder.kinds();
         kinds.extend(remover.kinds());
         kinds.extend(services.kinds());
+        kinds.extend(managed.kinds());
         let operations = Operations::resume(store, hub, &kinds).await;
         Daemon {
             adder,
             remover,
             services,
+            managed,
             operations: operations.unwrap(),
         }
     }

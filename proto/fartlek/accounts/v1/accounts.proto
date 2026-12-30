@@ -7,8 +7,9 @@ import "fartlek/accounts/v1/account.proto";
 // The accounts that runners on this machine run as. To follow them as they change, use Watch
 // in fartlek.daemon.v1.
 //
-// Adopting and removing are over at once, so they are plain calls and not operations. They are
-// refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
+// Creating and deleting a managed account are operations, which WatchOperation in fartlek.daemon.v1
+// follows. Adopting a user and removing that account again are over at once, so they are plain calls.
+// All of them are refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
 service AccountsService {
   // Every account, ordered by name.
   rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
@@ -20,11 +21,31 @@ service AccountsService {
   // REASON_USER_CONTROLS_DAEMON or REASON_USER_IS_ADMINISTRATOR if it may not be an account.
   rpc AdoptAccount(AdoptAccountRequest) returns (AdoptAccountResponse);
 
-  // Removes the record of an account. The user, its files and its groups stay as they are.
+  // Removes the record of an account that a user was adopted as. The user, its files and its groups
+  // stay as they are.
   //
-  // Fails with REASON_NO_SUCH_ACCOUNT if there is none, and with REASON_ACCOUNT_IN_USE while a
-  // runner uses it.
+  // Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
+  // uses it, and with REASON_OTHER_ACCOUNT_KIND if it is a managed one.
   rpc RemoveAccount(RemoveAccountRequest) returns (RemoveAccountResponse);
+
+  // Starts to create a managed account: a user that Fartlek makes, and its home. If there is one with
+  // this name already, whatever is missing of it is made, and nothing else happens. If that one was
+  // half deleted, the rest of it is deleted first.
+  //
+  // Fails with REASON_USER_EXISTS if there is a user with the name that the account's would have,
+  // and Fartlek did not make it.
+  rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse);
+
+  // Finds out whether a managed account can be deleted now, and what would go with it. Fails as
+  // DeleteAccount does, and changes nothing. It takes a while if there is much in the home.
+  rpc CheckAccountDeletion(CheckAccountDeletionRequest) returns (CheckAccountDeletionResponse);
+
+  // Starts to delete a managed account: its home with all that is in it, and its user. Nothing leads
+  // back. If it fails, starting it again goes on where it stopped.
+  //
+  // Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
+  // uses it, and with REASON_OTHER_ACCOUNT_KIND if it is not a managed one.
+  rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse);
 }
 
 message ListAccountsRequest {}
@@ -61,3 +82,44 @@ message RemoveAccountRequest {
 }
 
 message RemoveAccountResponse {}
+
+message CreateAccountRequest {
+  // What the account will be called. Its user is called "_fartlek-" and this.
+  string name = 1;
+
+  // Check everything, and change nothing.
+  bool dry_run = 2;
+}
+
+message CreateAccountResponse {
+  // The account as it is recorded, or would be.
+  Account account = 1;
+
+  // Zero if nothing was started, because that was asked for.
+  uint64 operation_id = 2;
+
+  // The absolute path of its home.
+  string home = 3;
+}
+
+message CheckAccountDeletionRequest {
+  string name = 1;
+}
+
+message CheckAccountDeletionResponse {
+  Account account = 1;
+
+  // The absolute path of its home.
+  string home = 2;
+
+  // How much there is in its home. Not set if that could not be found out.
+  optional uint64 home_bytes = 3;
+}
+
+message DeleteAccountRequest {
+  string name = 1;
+}
+
+message DeleteAccountResponse {
+  uint64 operation_id = 1;
+}

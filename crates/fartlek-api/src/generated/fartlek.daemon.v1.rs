@@ -86,6 +86,13 @@ pub enum Reason {
     RunnerBusy = 21,
     /// The runner is not what it was when the caller looked. Looking again helps.
     RunnerChanged = 22,
+    /// The account is not created to the end, or it is being deleted, so no runner can use it.
+    AccountNotReady = 23,
+    /// The operating system has a user with the name that a new one was to have, and Fartlek did not
+    /// make it.
+    UserExists = 24,
+    /// The account is managed and the call is for one that is not, or the other way round.
+    OtherAccountKind = 25,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -117,6 +124,9 @@ impl Reason {
             Self::Replaced => "REASON_REPLACED",
             Self::RunnerBusy => "REASON_RUNNER_BUSY",
             Self::RunnerChanged => "REASON_RUNNER_CHANGED",
+            Self::AccountNotReady => "REASON_ACCOUNT_NOT_READY",
+            Self::UserExists => "REASON_USER_EXISTS",
+            Self::OtherAccountKind => "REASON_OTHER_ACCOUNT_KIND",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -145,6 +155,9 @@ impl Reason {
             "REASON_REPLACED" => Some(Self::Replaced),
             "REASON_RUNNER_BUSY" => Some(Self::RunnerBusy),
             "REASON_RUNNER_CHANGED" => Some(Self::RunnerChanged),
+            "REASON_ACCOUNT_NOT_READY" => Some(Self::AccountNotReady),
+            "REASON_USER_EXISTS" => Some(Self::UserExists),
+            "REASON_OTHER_ACCOUNT_KIND" => Some(Self::OtherAccountKind),
             _ => None,
         }
     }

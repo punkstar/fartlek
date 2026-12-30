@@ -23,7 +23,8 @@ use crate::pretend_run::script;
 use serde_json::json;
 
 use crate::programs::{
-    CONFIGURE, DELETE_ALL, FIND, LOCAL_REGISTRATION, RUN, TAR, TEST, TOUCH, UNLOCK_ALL,
+    CONFIGURE, COUNT_ALL, DELETE_ALL, DU, FIND, KILL, KILL_ALL, LOCAL_REGISTRATION, RUN, TAR, TEST,
+    TOUCH, UNLOCK_ALL,
 };
 
 /// The files of the pretend package.
@@ -56,6 +57,22 @@ pub fn install(machine: &FakePlatform, github: &FakeGitHub, program: &Path) {
         match texts(&command.args) {
             args if args == UNLOCK_ALL => done(unlock_all(&command.working_dir)),
             args if args == DELETE_ALL => done(delete_all(&command.working_dir)),
+            _ => unknown_arguments(),
+        }
+    });
+    machine.add_program(DU, |_, command| async move {
+        match texts(&command.args) {
+            args if args == COUNT_ALL => match count_all(&command.working_dir) {
+                Ok(bytes) => output(0, &format!("{}\t.\n", bytes.div_ceil(1024)), ""),
+                Err(error) => done(Err(error)),
+            },
+            _ => unknown_arguments(),
+        }
+    });
+    machine.add_program(KILL, |_, command| async move {
+        match texts(&command.args) {
+            // Its services are all that runs on a pretend machine, and none is left by now.
+            args if args == KILL_ALL => output(1, "", "kill: -1: No such process\n"),
             _ => unknown_arguments(),
         }
     });
@@ -130,6 +147,18 @@ fn unlock_all(dir: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn count_all(dir: &Path) -> io::Result<u64> {
+    let mut bytes = 0;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        bytes += match entry.file_type()?.is_dir() {
+            true => count_all(&entry.path())?,
+            false => entry.metadata()?.len(),
+        };
+    }
+    Ok(bytes)
 }
 
 fn delete_all(dir: &Path) -> io::Result<()> {

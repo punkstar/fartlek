@@ -2,11 +2,12 @@
 
 use fartlek_api::daemon::v1::{Error, Reason};
 use fartlek_core::Invalid;
-use fartlek_core::account::{Refusal, Refused, UserName, in_use};
+use fartlek_core::account::{AccountName, Refusal, Refused, UserName, in_use};
 use fartlek_core::runner::{RemovalRefused, RunnerName};
 use tonic::{Code, Status};
 
 use crate::accounts::Unusable;
+use crate::hub::Hub;
 
 #[derive(Debug)]
 pub enum Problem {
@@ -28,6 +29,19 @@ pub enum Problem {
     /// The runner was registered again since the caller looked.
     RunnerChanged,
     NoSuchAccount,
+    /// The account is half created or half deleted.
+    AccountNotReady {
+        why: String,
+        next: String,
+    },
+    /// The account is managed, and what was asked for is for one that is not, or the other way
+    /// round.
+    OtherAccountKind {
+        why: String,
+        next: String,
+    },
+    /// The operating system has this user already, and Fartlek did not make it.
+    UserExists(UserName),
     /// These runners use the account.
     AccountInUse(Vec<RunnerName>),
     /// The operating system has no such user.
@@ -51,6 +65,7 @@ impl From<Unusable> for Problem {
     fn from(unusable: Unusable) -> Self {
         match unusable {
             Unusable::NoSuchAccount => Self::NoSuchAccount,
+            Unusable::NotReady { why, next } => Self::AccountNotReady { why, next },
             Unusable::UserGone(user) => Self::UserGone(user),
             Unusable::Refused(refusal) => Self::Refused(refusal),
             Unusable::Platform(error) => Self::Platform(error),
@@ -146,9 +161,27 @@ impl Problem {
                 Code::NotFound,
                 Reason::NoSuchAccount,
                 "this machine has no account with that name".to_owned(),
-                "Run `fartlek account ls` to see every account, or make a user one with \
-                 `fartlek account adopt <name> --user <user>`."
+                "Run `fartlek account ls` to see every account, or create one with \
+                 `fartlek account create <name>`."
                     .to_owned(),
+            ),
+            Self::AccountNotReady { why, next } => {
+                (Code::FailedPrecondition, Reason::AccountNotReady, why, next)
+            }
+            Self::OtherAccountKind { why, next } => {
+                let code = Code::FailedPrecondition;
+                (code, Reason::OtherAccountKind, why, next)
+            }
+            Self::UserExists(user) => (
+                Code::FailedPrecondition,
+                Reason::UserExists,
+                format!(
+                    "this machine already has a user called `{user}`, and Fartlek did not make it"
+                ),
+                format!(
+                    "Choose another name for the account. If the user is to be an account as it \
+                     is, run `fartlek account adopt <name> --user {user}`."
+                ),
             ),
             Self::AccountInUse(runners) => {
                 let (why, next) = in_use(&runners);
@@ -231,6 +264,18 @@ impl Problem {
             operation_id,
         }
         .into_status(code)
+    }
+}
+
+impl Problem {
+    /// What to say when a runner cannot be added because its account is not ready.
+    pub fn account_not_ready(hub: &Hub, account: &AccountName) -> Self {
+        let known = hub.account(account);
+        match known.map(|known| known.account.check_ready()) {
+            Some(Err((why, next))) => Self::AccountNotReady { why, next },
+            // It has changed since.
+            _ => Self::Busy(None),
+        }
     }
 }
 

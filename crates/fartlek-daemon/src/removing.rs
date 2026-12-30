@@ -23,10 +23,11 @@ use fartlek_core::runner::{Mode, Runner, RunnerName};
 use fartlek_platform::Platform;
 use serde::{Deserialize, Serialize};
 
+use crate::given::nobody_s;
 use crate::logs;
 use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::problem::Problem;
-use crate::runner_files::{RunnerFiles, nobody_s};
+use crate::runner_files::RunnerFiles;
 use crate::runners::Runners;
 use crate::running::{Services, subject};
 

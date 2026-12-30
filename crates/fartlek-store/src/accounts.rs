@@ -1,11 +1,16 @@
 //! Accounts (DMN-73).
 
-use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
-use fartlek_core::runner::RunnerName;
-use rusqlite::{OptionalExtension, Transaction};
+use fartlek_core::account::{Account, AccountKind, AccountName, Managed, ManagedState, UserName};
+use fartlek_core::operation::Operation;
+use fartlek_core::runner::{Mark, RunnerName};
+use rusqlite::{Row, Transaction, params};
 
 use crate::values::{unknown, wrong};
-use crate::{Result, Store};
+use crate::{Result, Store, operations};
+
+/// The kinds of account, as they are stored. They never change.
+const EXISTING: &str = "existing";
+const MANAGED: &str = "managed";
 
 /// What became of an account that was to be kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,21 +42,57 @@ impl Store {
     pub async fn add_account(&self, account: &Account, dry_run: bool) -> Result<AccountAdded> {
         let account = account.clone();
         self.write("record an account in Fartlek's database", move |t| {
-            let accounts = all(t)?;
-            if accounts.iter().any(|other| other.name == account.name) {
-                return Ok(AccountAdded::NameTaken);
+            add(t, &account, dry_run)
+        })
+        .await
+    }
+
+    /// Keeps a new account together with the operation that creates it, or neither. So there is never
+    /// one that nobody ever began to create.
+    pub async fn start_adding_account(
+        &self,
+        account: &Account,
+        operation: &Operation,
+    ) -> Result<AccountAdded> {
+        let (account, operation) = (account.clone(), operation.clone());
+        self.write("record an account in Fartlek's database", move |t| {
+            let added = add(t, &account, false)?;
+            if added == AccountAdded::Added {
+                operations::save(t, &operation)?;
             }
-            if let Some(other) = accounts.into_iter().find(|a| a.user == account.user) {
-                return Ok(AccountAdded::UserTaken(other.name));
+            Ok(added)
+        })
+        .await
+    }
+
+    /// Keeps how far a managed account has come, and its user's id. The rest never changes. Returns
+    /// `false` if there is no such account.
+    pub async fn save_account(&self, account: &Account) -> Result<bool> {
+        let account = account.clone();
+        self.write("record an account in Fartlek's database", move |t| {
+            update(t, &account)
+        })
+        .await
+    }
+
+    /// The same for an account that is to be deleted, together with the operation that deletes it, or
+    /// neither. From then on no runner can start to use it.
+    pub async fn start_deleting_account(
+        &self,
+        account: &Account,
+        operation: &Operation,
+    ) -> Result<AccountRemoved> {
+        let (account, operation) = (account.clone(), operation.clone());
+        self.write("record an account in Fartlek's database", move |t| {
+            let runners = users(t, &account.name)?;
+            if !runners.is_empty() {
+                return Ok(AccountRemoved::InUse(runners));
             }
-            if !dry_run {
-                let Account { name, kind, user } = &account;
-                t.execute(
-                    "INSERT INTO accounts VALUES (?1, ?2, ?3)",
-                    [name.as_str(), kind.name(), user.as_str()],
-                )?;
+            if !update(t, &account)? {
+                return Ok(AccountRemoved::NoSuchAccount);
             }
-            Ok(AccountAdded::Added)
+            operations::save(t, &operation)?;
+            Ok(AccountRemoved::Removed)
         })
         .await
     }
@@ -65,7 +106,7 @@ impl Store {
     ) -> Result<AccountRemoved> {
         let name = name.clone();
         self.write("delete an account from Fartlek's database", move |t| {
-            if !exists(t, &name)? {
+            if find(t, &name)?.is_none() {
                 return Ok(AccountRemoved::NoSuchAccount);
             }
             let runners = users(t, &name)?;
@@ -81,10 +122,53 @@ impl Store {
     }
 }
 
-pub fn exists(t: &Transaction<'_>, name: &AccountName) -> rusqlite::Result<bool> {
-    let sql = "SELECT 1 FROM accounts WHERE name = ?1";
-    let found = t.query_row(sql, [name.as_str()], |_| Ok(())).optional()?;
-    Ok(found.is_some())
+pub fn find(t: &Transaction<'_>, name: &AccountName) -> rusqlite::Result<Option<Account>> {
+    Ok(all(t)?.into_iter().find(|account| account.name == *name))
+}
+
+fn add(t: &Transaction<'_>, account: &Account, dry_run: bool) -> rusqlite::Result<AccountAdded> {
+    let accounts = all(t)?;
+    if accounts.iter().any(|other| other.name == account.name) {
+        return Ok(AccountAdded::NameTaken);
+    }
+    if let Some(other) = accounts.into_iter().find(|a| a.user == account.user) {
+        return Ok(AccountAdded::UserTaken(other.name));
+    }
+    if !dry_run {
+        let managed = account.managed();
+        t.execute(
+            "INSERT INTO accounts (name, kind, user, state, mark, uid)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                account.name.as_str(),
+                match account.kind {
+                    AccountKind::Existing => EXISTING,
+                    AccountKind::Managed(_) => MANAGED,
+                },
+                account.user.as_str(),
+                managed.map(|managed| managed.state.name()),
+                managed.map(|managed| managed.mark.as_str()),
+                managed.and_then(|managed| managed.uid),
+            ],
+        )?;
+    }
+    Ok(AccountAdded::Added)
+}
+
+fn update(t: &Transaction<'_>, account: &Account) -> rusqlite::Result<bool> {
+    let Some(managed) = account.managed() else {
+        return Ok(false);
+    };
+    let updated = t.execute(
+        "UPDATE accounts SET state = ?3, uid = ?4 WHERE name = ?1 AND mark = ?2",
+        params![
+            account.name.as_str(),
+            managed.mark.as_str(),
+            managed.state.name(),
+            managed.uid,
+        ],
+    )?;
+    Ok(updated > 0)
 }
 
 /// The runners that use an account, ordered by name.
@@ -97,16 +181,30 @@ fn users(t: &Transaction<'_>, name: &AccountName) -> rusqlite::Result<Vec<Runner
 }
 
 fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Account>> {
-    t.prepare("SELECT name, kind, user FROM accounts ORDER BY name")?
+    t.prepare("SELECT name, kind, user, state, mark, uid FROM accounts ORDER BY name")?
         .query_map([], |row| {
-            let kind: String = row.get(1)?;
             Ok(Account {
                 name: AccountName::parse(&row.get::<_, String>(0)?).map_err(|e| wrong(0, &e))?,
-                kind: AccountKind::from_name(&kind).ok_or_else(|| unknown(1, &kind))?,
+                kind: kind(row)?,
                 user: UserName::parse(&row.get::<_, String>(2)?).map_err(|e| wrong(2, &e))?,
             })
         })?
         .collect()
+}
+
+fn kind(row: &Row<'_>) -> rusqlite::Result<AccountKind> {
+    match &*row.get::<_, String>(1)? {
+        EXISTING => Ok(AccountKind::Existing),
+        MANAGED => {
+            let (state, mark): (String, String) = (row.get(3)?, row.get(4)?);
+            Ok(AccountKind::Managed(Managed {
+                state: ManagedState::from_name(&state).ok_or_else(|| unknown(3, &state))?,
+                mark: Mark::parse(&mark).ok_or_else(|| unknown(4, &mark))?,
+                uid: row.get(5)?,
+            }))
+        }
+        kind => Err(unknown(1, kind)),
+    }
 }
 
 #[cfg(test)]
@@ -160,5 +258,37 @@ mod tests {
             assert_eq!(removed, Ok(AccountRemoved::Removed));
         }
         assert_eq!(store.accounts().await, Ok(vec![]));
+    }
+
+    #[tokio::test]
+    async fn acc_21_acc_25_how_far_a_managed_account_has_come_survives_the_daemon() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let name = AccountName::parse("ci").unwrap();
+        let mut ci = Account::new_managed(name.clone(), Mark::new(1));
+        assert_eq!(store.save_account(&ci).await, Ok(false));
+        assert_eq!(store.accounts().await, Ok(vec![]));
+        let added = store.add_account(&ci, false).await;
+        assert_eq!(added, Ok(AccountAdded::Added));
+        for (state, uid) in [
+            (ManagedState::Creating, Some(301)),
+            (ManagedState::Ready, Some(301)),
+            (ManagedState::Deleting, Some(301)),
+            (ManagedState::Creating, None),
+        ] {
+            ci.kind = AccountKind::Managed(Managed {
+                state,
+                uid,
+                mark: Mark::new(1),
+            });
+            assert_eq!(store.save_account(&ci).await, Ok(true));
+            let again = Store::open(dir.path()).await.unwrap();
+            assert_eq!(again.accounts().await.unwrap(), [ci.clone()]);
+        }
+        // Neither another account by its name nor one that somebody else's user stands behind.
+        let other = Account::new_managed(name, Mark::new(2));
+        assert_eq!(store.save_account(&other).await, Ok(false));
+        assert_eq!(store.save_account(&account("ci", "ci")).await, Ok(false));
+        assert_eq!(store.accounts().await.unwrap(), [ci]);
     }
 }
