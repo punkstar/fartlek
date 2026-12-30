@@ -57,3 +57,4 @@ tower = { version = "0.5.3", default-features = false }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "json"] }
 unicode-width = "0.2.3"
+vt100 = "0.18.1"

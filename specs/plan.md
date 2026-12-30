@@ -856,7 +856,7 @@ Built against simulation mode. Can start once F-013 has merged.
 - **Done when:** `fartlek` opens, draws before the daemon answers, shows help, handles
   resizing and a too-small window, restores the terminal on exit and on panic, and has a
   frame-snapshot harness.
-- **PR:** #87
+- **PR:** #87, #93
 
 ### F-061 Dashboard
 - **Rules:** TUI-10 to TUI-12, TUI-20 to TUI-24.

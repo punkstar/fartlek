@@ -17,7 +17,10 @@ mod header;
 mod help;
 mod keys;
 mod machine;
+mod outside;
 mod prose;
+mod run;
+mod terminal;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
@@ -27,3 +30,5 @@ mod view;
 
 pub use app::{App, Message};
 pub use machine::Trouble;
+pub use outside::{Outside, Reached};
+pub use run::{Options, run};
