@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::logs;
 use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::problem::Problem;
-use crate::runner_files::RunnerFiles;
+use crate::runner_files::{RunnerFiles, nobody_s};
 use crate::runners::Runners;
 use crate::running::{Services, subject};
 
@@ -90,7 +90,7 @@ impl Remover {
             return Err(Problem::Busy(holder));
         }
         let runner = self.idle_enough(runner.name(), now).await?;
-        self.can_delete(&self.files(runner.name()), &runner).await?;
+        self.can_delete(&runner)?;
         Ok(runner)
     }
 
@@ -122,7 +122,7 @@ impl Remover {
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
             let runner = this.idle_enough(&name, now).await?;
-            this.can_delete(&this.files(&name), &runner).await?;
+            this.can_delete(&runner)?;
             let begin = |runner: &mut Runner| {
                 runner.check_registration(registrations)?;
                 // It may have begun a job since.
@@ -149,14 +149,18 @@ impl Remover {
         Ok(runner)
     }
 
-    /// Makes sure that what is in the runner's directory can be deleted, which only its account may
-    /// do (RUN-64).
-    async fn can_delete(&self, files: &RunnerFiles, runner: &Runner) -> Result<(), Problem> {
+    /// Makes sure that what is in the runner's directory can be deleted, for which it has to be known
+    /// whose it is (RUN-98).
+    fn can_delete(&self, runner: &Runner) -> Result<(), Problem> {
+        let dir = self.services.directory(runner.name());
         // Only whether it is there. Root does not look inside.
-        if std::fs::symlink_metadata(&files.dir).is_ok() {
-            files.user(runner).await?;
+        if runner.uid.is_some() || std::fs::symlink_metadata(&dir).is_err() {
+            return Ok(());
         }
-        Ok(())
+        Err(Problem::NotReady {
+            why: nobody_s(&dir),
+            next: "Delete that directory yourself, then run the command again.".to_owned(),
+        })
     }
 
     fn files(&self, name: &RunnerName) -> RunnerFiles {

@@ -10,6 +10,7 @@ use fartlek_core::operation::{Operation, OperationState, Reason};
 use fartlek_core::runner::{Failed, Run, State};
 use fartlek_github::Listed;
 use fartlek_github::fake::{Call as GitHubCall, Fault};
+use fartlek_platform::RunAs;
 use fartlek_platform::fake::When as At;
 
 use crate::adding::tests::{Daemon, Machine, app, nick, web};
@@ -126,6 +127,27 @@ async fn run_42_only_a_runner_that_has_failed_is_repaired() {
     assert!(matches!(refused, Err(Problem::UserGone(_))));
     assert_eq!(daemon.failed().0, Failed::RegistrationLost);
     assert!(machine.has_registration());
+}
+
+/// The user was deleted and made again, and has another id. The old files go, and the new ones are
+/// the new user's.
+#[tokio::test]
+async fn run_29_run_98_a_runner_whose_user_has_a_new_id_is_repaired_and_removed() {
+    let (machine, daemon) = failed_runner(Failed::RegistrationLost).await;
+    let old = machine.uid();
+    machine.fake.remove_user("ci");
+    machine.fake.add_user("desktop");
+    let new = machine.fake.add_user("ci").uid;
+    assert_ne!(old, new);
+    let before = machine.fake.ran().len();
+    let ended = daemon.repair_and_wait(&machine).await;
+    assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+    assert_eq!(machine.fake.ran()[before].user, RunAs::Id(old));
+    assert_eq!(machine.fake.owner(&machine.runner_dir()), Some(new));
+    assert_eq!(daemon.runner().uid, Some(new));
+    let ended = daemon.remove(&machine).await;
+    assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+    assert!(!machine.runner_dir().exists());
 }
 
 /// Something else has the name by the time GitHub hears of this one: the model's `ForeignUntouched`

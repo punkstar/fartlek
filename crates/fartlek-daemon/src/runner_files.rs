@@ -1,4 +1,6 @@
 //! What is done inside a runner's directory, all of it by programs that run as the runner's account.
+//! What is there is deleted under the id that the directory was given to, so that this works when the
+//! account's user is gone (RUN-98).
 //!
 //! A job can have put anything in the place of any file there, also a link to somewhere else. So
 //! root never looks inside, not even whether a file is there. Of the directory itself, root does
@@ -6,13 +8,13 @@
 //! (RUN-14, RUN-64).
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use fartlek_core::Secret;
 use fartlek_core::operation::{Failure, Reason};
 use fartlek_core::runner::{Runner, RunnerName};
-use fartlek_platform::{Command, Environment, MOST_OUTPUT, Output, Platform, User};
+use fartlek_platform::{Command, Environment, MOST_OUTPUT, Output, Platform, RunAs, User};
 
 use crate::accounts::{Unusable, usable_user};
 use crate::programs::{DELETE_ALL, FIND, LOCAL_REGISTRATION, TEST, UNLOCK_ALL};
@@ -84,10 +86,22 @@ impl RunnerFiles {
         env.set("HOME", user.home.to_string_lossy());
         env.set("USER", &user.name);
         env.set("LOGNAME", &user.name);
+        let user = RunAs::User(user.name);
+        self.run(user, program.into(), args, env, longest).await
+    }
+
+    async fn run(
+        &self,
+        user: RunAs,
+        program: PathBuf,
+        args: &[OsString],
+        mut env: Environment,
+        longest: Duration,
+    ) -> Ran {
         env.set("PATH", PATH);
         let command = Command {
-            user: user.name,
-            program: program.into(),
+            user,
+            program,
             args: args.to_vec(),
             env,
             working_dir: self.dir.clone(),
@@ -120,11 +134,23 @@ impl RunnerFiles {
         longest: Duration,
     ) -> Result<Output, Failure> {
         let ran = self.run_as_account(program, args, Environment::new(), longest);
-        match ran.await {
+        self.to_its_end(what, ran.await)
+    }
+
+    fn to_its_end(&self, what: &str, ran: Ran) -> Result<Output, Failure> {
+        match ran {
             Ran::ToItsEnd(output) => Ok(output),
             Ran::Never(failure) => Err(failure),
             Ran::Perhaps(why) => Err(self.failed(format!("{what} failed: {why}"))),
         }
+    }
+
+    fn succeeded(&self, what: &str, output: &Output) -> Result<(), Failure> {
+        if output.success() {
+            return Ok(());
+        }
+        let said = last_words(output, None).unwrap_or("it did not say why".to_owned());
+        Err(self.failed(format!("{what} failed: {said}")))
     }
 
     pub async fn must(
@@ -135,11 +161,7 @@ impl RunnerFiles {
         longest: Duration,
     ) -> Result<(), Failure> {
         let output = self.run_tool(what, program, args, longest).await?;
-        if output.success() {
-            return Ok(());
-        }
-        let said = last_words(&output, None).unwrap_or("it did not say why".to_owned());
-        Err(self.failed(format!("{what} failed: {said}")))
+        self.succeeded(what, &output)
     }
 
     /// Whether a file is in the runner's directory, as the account sees it.
@@ -172,20 +194,27 @@ impl RunnerFiles {
         Ok(false)
     }
 
-    /// Deletes all that is in the directory, which has to be there.
-    pub async fn empty(&self) -> Result<(), Failure> {
+    /// Deletes all that is in the directory, which has to be there. It is done under the id that the
+    /// directory was given to, whoever has that now (RUN-98).
+    async fn empty(&self) -> Result<(), Failure> {
+        let uid = self.runners.required(&self.name)?.uid;
+        let uid = uid.ok_or_else(|| self.failed(nobody_s(&self.dir)))?;
+        // Neither a home nor a name, because there may be none.
+        let find = async |what: &str, args: &[&str]| {
+            let args: Vec<_> = args.iter().map(OsString::from).collect();
+            let env = Environment::new();
+            let ran = self.run(RunAs::Id(uid), FIND.into(), &args, env, LONGEST_WRITING);
+            self.to_its_end(what, ran.await)
+        };
         // Jobs leave directories behind that not even their owner may change, as the module cache
         // of Go is. What this does not help with, the next one says.
-        let unlock = UNLOCK_ALL.map(OsString::from);
-        self.run_tool("unlocking its files", FIND, &unlock, LONGEST_WRITING)
-            .await?;
-        let delete = DELETE_ALL.map(OsString::from);
-        self.must("deleting its files", FIND, &delete, LONGEST_WRITING)
-            .await
+        find("unlocking its files", &UNLOCK_ALL).await?;
+        let what = "deleting its files";
+        self.succeeded(what, &find(what, &DELETE_ALL).await?)
     }
 
-    /// Removes the directory and all that is in it, if it is there. The account deletes what is
-    /// in it, and root only the empty directory.
+    /// Removes the directory and all that is in it, if it is there. What is in it is deleted under
+    /// its owner's id, and root removes only the empty directory (RUN-64).
     pub async fn remove_directory(&self) -> Result<(), String> {
         let directories = &self.platform.directories;
         let remove = async || {
@@ -201,6 +230,12 @@ impl RunnerFiles {
             false => Err(format!("something is still in {:?}", self.dir)),
         }
     }
+}
+
+/// Why nothing can be deleted in a directory that is there although nobody wrote down whose it is.
+/// Completes "because …".
+pub fn nobody_s(dir: &Path) -> String {
+    format!("nobody wrote down which user {dir:?} belongs to")
 }
 
 /// The last thing a program said, fit to be put in a sentence. What a program prints is up to

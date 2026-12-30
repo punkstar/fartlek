@@ -17,7 +17,7 @@ use std::path::Path;
 use fartlek_core::{Host, Repository};
 use fartlek_github::fake::{FakeGitHub, NotRegistered};
 use fartlek_platform::fake::FakePlatform;
-use fartlek_platform::{Command, Environment, Output};
+use fartlek_platform::{Command, Environment, Output, RunAs};
 
 use crate::pretend_run::script;
 use serde_json::json;
@@ -146,9 +146,14 @@ fn delete_all(dir: &Path) -> io::Result<()> {
 }
 
 fn refuses_root(machine: &FakePlatform, command: &Command) -> bool {
-    let user = machine.users().into_iter();
-    let mut user = user.filter(|user| user.name == command.user);
-    let is_root = user.next().is_none_or(|user| user.is_root());
+    let is_root = match &command.user {
+        RunAs::Id(uid) => *uid == 0,
+        RunAs::User(name) => {
+            let mut users = machine.users().into_iter();
+            let user = users.find(|user| user.name == *name);
+            user.is_none_or(|user| user.is_root())
+        }
+    };
     is_root && command.env.get("RUNNER_ALLOW_RUNASROOT").is_none()
 }
 
@@ -276,7 +281,7 @@ mod tests {
     impl Machine {
         async fn run(&self, program: &str, args: &[&str], env: Environment) -> Output {
             let command = Command {
-                user: "ci".to_owned(),
+                user: RunAs::User("ci".to_owned()),
                 program: self.dir.path().join(program),
                 args: args.iter().map(OsString::from).collect(),
                 env,
@@ -360,7 +365,7 @@ mod tests {
     async fn run_14_the_pretend_runner_refuses_root() {
         let machine = machine();
         let command = Command {
-            user: "root".to_owned(),
+            user: RunAs::User("root".to_owned()),
             program: machine.dir.path().join(CONFIGURE),
             args: vec![],
             env: machine.inputs(),
@@ -397,7 +402,7 @@ mod tests {
 
         for program in [TAR, TEST, TOUCH, FIND] {
             let command = Command {
-                user: "ci".to_owned(),
+                user: RunAs::User("ci".to_owned()),
                 program: program.into(),
                 args: vec!["--unknown".into(), "a".into()],
                 env: Environment::new(),

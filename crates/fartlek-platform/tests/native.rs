@@ -1,6 +1,8 @@
 //! Until the real platforms are written, almost every call says so instead of doing something.
 
-use fartlek_platform::{Command, Environment, Error, Result, ServiceName, ServiceSpec, native};
+use fartlek_platform::{
+    Command, Environment, Error, Result, RunAs, ServiceName, ServiceSpec, native,
+};
 
 fn assert_not_implemented<T: std::fmt::Debug>(result: Result<T>) {
     let error = result.expect_err("nothing is implemented yet");
@@ -33,14 +35,16 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.accounts.user("ci").await);
     assert_not_implemented(platform.accounts.user_by_id(501).await);
     assert_not_implemented(platform.accounts.control_group().await);
-    let command = Command {
-        user: "ci".to_owned(),
-        program: "/usr/bin/true".into(),
-        args: vec![],
-        env: Environment::new(),
-        working_dir: "/".into(),
-    };
-    assert_not_implemented(platform.exec.run(command).await);
+    for user in [RunAs::User("ci".to_owned()), RunAs::Id(501)] {
+        let command = Command {
+            user,
+            program: "/usr/bin/true".into(),
+            args: vec![],
+            env: Environment::new(),
+            working_dir: "/".into(),
+        };
+        assert_not_implemented(platform.exec.run(command).await);
+    }
     let service = ServiceSpec {
         name: name.clone(),
         user: "ci".to_owned(),

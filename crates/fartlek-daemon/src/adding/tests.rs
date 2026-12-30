@@ -9,7 +9,7 @@ use fartlek_core::{Repository, Target};
 use fartlek_github::Releases;
 use fartlek_github::fake::{self as github, FakeGitHub, Fault};
 use fartlek_platform::fake::{FakePlatform, When};
-use fartlek_platform::{Output, ServiceName, ServiceState, ServiceStatus, User};
+use fartlek_platform::{Output, RunAs, ServiceName, ServiceState, ServiceStatus, User};
 use fartlek_store::Store;
 use tempfile::TempDir;
 use tokio::net::UnixListener;
@@ -127,6 +127,12 @@ impl Machine {
 
     pub fn runner_dir(&self) -> PathBuf {
         self.dir.path().join("data/runners/web")
+    }
+
+    /// The id of the user that its runner runs as.
+    pub fn uid(&self) -> u32 {
+        let mut users = self.fake.users().into_iter();
+        users.find(|user| user.name == "ci").unwrap().uid
     }
 
     pub fn is_on_github(&self) -> bool {
@@ -248,7 +254,7 @@ impl Daemon {
 }
 
 #[tokio::test]
-async fn run_14_run_20_run_21_a_runner_is_unpacked_and_registered_as_its_account() {
+async fn run_14_run_20_run_21_run_98_a_runner_is_unpacked_and_registered_as_its_account() {
     let machine = machine().await;
     let daemon = machine.daemon().await;
     let mut changes = daemon.operations.hub().subscribe().changes;
@@ -264,6 +270,8 @@ async fn run_14_run_20_run_21_a_runner_is_unpacked_and_registered_as_its_account
             states.push(runner.state().name());
         }
     }
+    // It is announced once more when it is known whose its directory will be.
+    states.dedup();
     assert_eq!(states, ["installing", "registering", "stopped"]);
     assert_eq!(
         machine.check_rest(&daemon, "it worked").await.registrations,
@@ -273,14 +281,18 @@ async fn run_14_run_20_run_21_a_runner_is_unpacked_and_registered_as_its_account
     assert_eq!(stored, [daemon.runner()]);
 
     let dir = machine.runner_dir();
-    assert_eq!(machine.fake.owner(&dir).as_deref(), Some("ci"));
+    // Its record says whose directory that is, also when the user is gone (RUN-98).
+    let ci = machine.uid();
+    assert_eq!(machine.fake.owner(&dir), Some(ci));
+    assert_eq!(daemon.runner().uid, Some(ci));
     for file in [CONFIGURE, ".runner", ".credentials"] {
         assert!(dir.join(file).exists(), "{file}");
     }
     assert_eq!(machine.github.runner_names(&app()), ["web"]);
     let ran = machine.fake.ran();
     for ran in &ran {
-        assert_eq!((&*ran.user, &ran.working_dir), ("ci", &dir));
+        assert_eq!(ran.user, RunAs::User("ci".to_owned()));
+        assert_eq!(ran.working_dir, dir);
         // Nothing of the daemon's own environment gets there.
         let mut known = ["HOME", "LOGNAME", "PATH", "USER"].to_vec();
         if ran.program.ends_with(CONFIGURE) {

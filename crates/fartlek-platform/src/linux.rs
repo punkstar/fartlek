@@ -89,7 +89,7 @@ impl Accounts for Linux {
 
 #[async_trait]
 impl Directories for Linux {
-    async fn give(&self, _path: &Path, _user: &str) -> Result<()> {
+    async fn give(&self, _path: &Path, _user: &User) -> Result<()> {
         not_implemented("give a directory to a user")
     }
 
