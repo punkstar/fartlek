@@ -27,10 +27,11 @@ pub struct StatusArgs {
 
 pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
-    let all = runners::list(&client).await?;
+    let mut all = runners::list(&client).await?;
+    let accounts = accounts::of_runners(&client, &mut all).await?;
     if args.names.is_empty() {
         runners::warn_if_crowded(output, &client, &all);
-        accounts::warn_of_runners(output, &client, &all).await?;
+        accounts::warn_of_runners(output, &accounts, &all);
         let summary = Summary::new(all, client.info.processor_cores);
         return output.page(&args.result, &summary, |_| summary.page());
     }
@@ -39,7 +40,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
     for name in &args.names {
         runners.push(runners::named(&all, name)?);
     }
-    accounts::warn_of_runners(output, &client, runners.iter().copied()).await?;
+    accounts::warn_of_runners(output, &accounts, runners.iter().copied());
     let details = Details { runners };
     output.page(&args.result, &details, |stream| details.page(stream))
 }
@@ -71,6 +72,10 @@ fn table(runner: &Entry) -> Table<2> {
     // Only the names, because a value may be something that is not for everyone to see.
     let env = list(runner.env.keys().map(String::as_str).collect());
     let labels = list(runner.labels.iter().map(String::as_str).collect());
+    let account = match runner.account_kind {
+        Some(kind) => format!("{} ({kind})", runner.account),
+        None => runner.account.clone(),
+    };
     let registered = match runner.registrations {
         0 => "never".to_owned(),
         1 => "once".to_owned(),
@@ -85,7 +90,7 @@ fn table(runner: &Entry) -> Table<2> {
         ("Job", runner.job.as_ref().map(Cell::new)),
         ("Target", Some(runner.target_cell())),
         ("Group", group.map(Cell::new)),
-        ("Account", Some(Cell::new(&runner.account))),
+        ("Account", Some(Cell::new(account))),
         ("Pool", runner.pool.as_ref().map(Cell::new)),
         ("Labels", labels.map(Cell::new)),
         ("Environment", env.map(Cell::new)),

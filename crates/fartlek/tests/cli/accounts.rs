@@ -2,7 +2,9 @@
 
 use fartlek_api::accounts::v1::Account;
 use fartlek_api::accounts::v1::accounts_service_client::AccountsServiceClient;
-use fartlek_api::accounts::v1::{AdoptAccountRequest, ListAccountsRequest, UserState};
+use fartlek_api::accounts::v1::{
+    AdoptAccountRequest, DeleteAccountRequest, ListAccountsRequest, RemoveAccountRequest, UserState,
+};
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::watch_response::Event;
 use fartlek_api::daemon::v1::{Error, Reason, WatchRequest};
@@ -291,4 +293,170 @@ async fn dmn_23_dmn_50_accounts_are_watched_and_changes_are_logged_with_who_made
         let line = line.unwrap_or_else(|| panic!("{event} is not in {log}"));
         assert!(line.contains("uid="), "{line}");
     }
+}
+
+/// Runs commands one after the other and shows them as one page, without what differs from one
+/// machine to the next.
+fn story(daemon: &SimulatedDaemon, commands: &[&[&str]]) -> String {
+    let dir = daemon.dir().to_string_lossy().into_owned();
+    let shown = commands.iter().map(|args| {
+        let shown = daemon.run(args).without_starts();
+        shown.to_string().replace(&dir, "[DIR]")
+    });
+    shown.collect::<Vec<_>>().join("\n")
+}
+
+const CREATE: [&str; 3] = ["account", "create", "builds"];
+const RM: [&str; 3] = ["account", "rm", "builds"];
+
+fn home(daemon: &SimulatedDaemon) -> std::path::PathBuf {
+    daemon.dir().join("state/data/homes/builds")
+}
+
+#[test]
+fn acc_20_acc_24_cli_22_cli_40_an_account_is_created_and_deleted() {
+    let daemon = SimulatedDaemon::start();
+    let created = story(
+        &daemon,
+        &[
+            &[&CREATE[..], &["--dry-run"]].concat(),
+            &CREATE,
+            &["account", "ls"],
+            &["account", "ls", "--json"],
+            // There is nothing to do, and that is no failure (ACC-25).
+            &[&CREATE[..], &["--dry-run"]].concat(),
+            &CREATE,
+        ],
+    );
+    assert_snapshot!("create", created);
+    std::fs::write(home(&daemon).join("cache"), vec![0; 3_000_000]).unwrap();
+    let removed = story(
+        &daemon,
+        &[
+            &[&RM[..], &["--dry-run"]].concat(),
+            &RM,
+            &[&RM[..], &["--yes"]].concat(),
+            &["account", "ls"],
+        ],
+    );
+    assert_snapshot!("delete", removed);
+    assert!(!home(&daemon).exists());
+}
+
+#[test]
+fn acc_24_cli_20_deleting_asks_first() {
+    let daemon = SimulatedDaemon::start();
+    assert_eq!(daemon.run(&CREATE).code, 0);
+    let no = daemon.command(&RM).typed("n\n").run();
+    assert_eq!(no.code, 7, "{no}");
+    assert!(no.stderr.contains("delete its home"), "{no}");
+    assert!(home(&daemon).exists());
+    let yes = daemon.command(&RM).typed("y\n").run();
+    assert_eq!(yes.code, 0, "{yes}");
+    assert!(!home(&daemon).exists());
+}
+
+/// Everything that a person does with one, on a machine that is started again in between.
+#[test]
+fn acc_14_dmn_8_run_30_a_runner_uses_a_managed_account_until_it_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    assert_eq!(daemon.run(&CREATE).code, 0);
+    // It is the only account, so it does not have to be named (ACC-4).
+    let added = daemon.run(&["add", "pretend-person/app"]);
+    assert_eq!(added.code, 0, "{added}");
+    daemon.kill();
+
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    let account = json(&daemon, &["account", "ls"])["accounts"][0].take();
+    assert_eq!(
+        (&account["user_state"], &account["state"]),
+        (&json!("present"), &json!("ready"))
+    );
+    let shown = daemon.run(&["status", "app"]);
+    assert!(shown.stdout.contains("builds (managed)"), "{shown}");
+    for command in ["ls", "status"] {
+        let args = [&[command][..], &["app"][..usize::from(command == "status")]].concat();
+        let runner = json(&daemon, &args)["runners"][0].take();
+        assert_eq!(runner["account_kind"], "managed", "{command}");
+    }
+    for args in [&["--yes"][..], &["--dry-run"]] {
+        let refused = daemon.run(&[&RM[..], args].concat());
+        assert_eq!(refused.code, 1, "{refused}");
+        assert!(refused.stderr.contains("`app` uses it"), "{refused}");
+    }
+    assert!(home(&daemon).exists());
+    let removed = daemon.run(&["rm", "app", "--yes", "--local"]);
+    assert_eq!(removed.code, 0, "{removed}");
+    let removed = daemon.run(&[&RM[..], &["--yes"]].concat());
+    assert_eq!(removed.code, 0, "{removed}");
+    assert_eq!(list_names(&daemon), Vec::<String>::new());
+}
+
+fn list_names(daemon: &SimulatedDaemon) -> Vec<String> {
+    let accounts = json(daemon, &["account", "ls"])["accounts"].take();
+    let accounts = accounts.as_array().expect("a list").iter();
+    let names = accounts.map(|account| account["name"].as_str().expect("a name").to_owned());
+    names.collect()
+}
+
+#[tokio::test]
+async fn acc_21_a_name_that_is_somebody_else_s_is_refused() {
+    let daemon = SimulatedDaemon::start_with_account();
+    daemon.set_user("_fartlek-builds", false, false).await;
+    assert_snapshot!("acc_21_user_exists", daemon.run(&CREATE));
+    let taken = daemon.run(&["account", "create", "ci"]);
+    assert_eq!(taken.code, 2, "{taken}");
+    let wrong = daemon.run(&["account", "create", "../ci"]);
+    assert_eq!(wrong.code, 2, "{wrong}");
+    assert_eq!(list_names(&daemon), ["ci"]);
+}
+
+/// An account that is half there says so, and what to do.
+#[tokio::test]
+async fn acc_25_what_was_half_created_is_shown_and_can_be_finished_or_deleted() {
+    let daemon = SimulatedDaemon::start();
+    // The daemon makes no home where a link leads to.
+    let homes = daemon.dir().join("state/data/homes");
+    std::fs::create_dir_all(homes.parent().unwrap()).unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), &homes).unwrap();
+    let failed = daemon.run(&CREATE);
+    assert_eq!(failed.code, 1, "{failed}");
+    let next = "run `fartlek account create builds` again";
+    assert!(failed.stderr.contains(next), "{failed}");
+    assert_snapshot!("acc_25_not_finished", daemon.run(&["account", "ls"]));
+    let refused = daemon.run(&["add", "pretend-person/app"]);
+    assert_eq!(refused.code, 1, "{refused}");
+    let next = "run `fartlek account create builds`, which finishes it";
+    assert!(refused.stderr.contains(next), "{refused}");
+
+    assert_eq!(elsewhere.path().read_dir().unwrap().count(), 0);
+    std::fs::remove_file(&homes).unwrap();
+    assert_eq!(daemon.run(&CREATE).code, 0);
+    assert_eq!(
+        json(&daemon, &["account", "ls"])["accounts"][0]["state"],
+        "ready"
+    );
+}
+
+/// A client from before there were managed accounts tells people that the user stays, so it is not
+/// allowed to remove one.
+#[tokio::test]
+async fn acc_2_acc_27_dmn_61_each_kind_of_account_has_its_own_way_to_go() {
+    let daemon = SimulatedDaemon::start_with_account();
+    assert_eq!(daemon.run(&CREATE).code, 0);
+    let mut client = AccountsServiceClient::new(daemon.connect().await);
+    let request = RemoveAccountRequest {
+        name: "builds".to_owned(),
+        dry_run: false,
+    };
+    let removed = client.remove_account(request).await.unwrap_err();
+    let name = "ci".to_owned();
+    let deleted = client.delete_account(DeleteAccountRequest { name }).await;
+    for refused in [removed, deleted.unwrap_err()] {
+        let reason = Error::from_status(&refused).expect("a reason").reason();
+        assert_eq!(reason, Reason::OtherAccountKind);
+    }
+    assert_eq!(list_names(&daemon), ["builds", "ci"]);
 }

@@ -9,7 +9,7 @@ Name        shared
 State       stopped for 1d
 Target      example-org
 Group       the default one
-Account     ci
+Account     ci (existing)
 Should be   stopped
 Registered  once
 Mark        [MARK]
@@ -20,7 +20,7 @@ Name        ios-app-1
 State       busy for 12m
 Job         build-and-test / ios
 Target      acme/ios-app
-Account     ci
+Account     ci (existing)
 Pool        ios-app
 Labels      xcode
 Should be   running
@@ -32,7 +32,7 @@ To stop it after this job, run `fartlek stop ios-app-1`.
 Name        api
 State       failed for 3h
 Target      acme/api
-Account     ci
+Account     ci (existing)
 Should be   running
 Registered  once
 Mark        [MARK]

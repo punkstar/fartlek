@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: daemon.run(&CREATE)
+---
+$ fartlek account create builds
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not create the account "builds", because this machine already has a user called `_fartlek-builds`, and Fartlek did not make it.
+  Choose another name for the account. If the user is to be an account as it is, run `fartlek account adopt <name> --user _fartlek-builds`.

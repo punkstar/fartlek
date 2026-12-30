@@ -1,0 +1,65 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: created
+---
+$ fartlek account create builds --dry-run
+exit code 0
+--- standard output
+This would create the account `builds`:
+  - create the user `_fartlek-builds`, who is hidden, has no password and cannot sign in
+  - make its home [DIR]/state/data/homes/builds, which nobody else can look into
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek account create builds
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+1          succeeded  create the account builds
+--- standard error
+Operation 1: create the account builds
+  ✓ Create the user _fartlek-builds
+  ✓ Make its home
+
+$ fartlek account ls
+exit code 0
+--- standard output
+NAME    USER             KIND     STATUS
+builds  _fartlek-builds  managed  ready
+--- standard error: nothing
+
+$ fartlek account ls --json
+exit code 0
+--- standard output
+{
+  "accounts": [
+    {
+      "name": "builds",
+      "kind": "managed",
+      "state": "ready",
+      "user": "_fartlek-builds",
+      "user_state": "present",
+      "administrator": false,
+      "controls_daemon": false
+    }
+  ]
+}
+--- standard error: nothing
+
+$ fartlek account create builds --dry-run
+exit code 0
+--- standard output
+This would create the account `builds`:
+  - leave what there is of it, and make what is missing
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek account create builds
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+2          succeeded  create the account builds
+--- standard error
+Operation 2: create the account builds
+  ✓ Create the user _fartlek-builds
+  ✓ Make its home

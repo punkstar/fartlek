@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/accounts.rs
+expression: "daemon.run(&[\"account\", \"ls\"])"
+---
+$ fartlek account ls
+exit code 0
+--- standard output
+NAME    USER             KIND     STATUS
+builds  _fartlek-builds  managed  not finished
+--- standard error: nothing

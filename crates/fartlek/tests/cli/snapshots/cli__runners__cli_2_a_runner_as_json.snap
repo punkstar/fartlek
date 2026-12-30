@@ -13,6 +13,7 @@ exit code 0
       "target_kind": "organisation",
       "url": "https://github.com/example-org",
       "account": "ci",
+      "account_kind": "existing",
       "group": "Mac minis",
       "pool": "shared",
       "labels": [
