@@ -18,6 +18,7 @@ use crate::keys::{EVERYWHERE, Everywhere, Key, action};
 use crate::machine::{Machine, SignIn, Trouble};
 use crate::theme;
 use crate::view::{Context, Next, View};
+use crate::wishes::{Answer, Wish};
 
 /// The smallest window that everything fits in (TUI-7).
 const SMALLEST: Size = Size::new(60, 15);
@@ -43,6 +44,11 @@ pub enum Message {
     SignIn(SignIn),
     /// The daemon said something about what it manages.
     Heard(Box<WatchResponse>),
+    /// The daemon answered what a view wished for.
+    Answered {
+        wish: Wish,
+        answer: Answer,
+    },
     /// The daemon had more to say than was listened to. It starts over (DMN-51).
     FellBehind,
     /// The daemon was there, and is not any more.
@@ -137,6 +143,7 @@ impl App {
             Message::Reached { info, update } => self.machine.reached(*info, update),
             Message::SignIn(sign_in) => self.machine.sign_in = Some(sign_in),
             Message::Heard(said) => self.machine.heard(*said),
+            Message::Answered { wish, answer } => self.answer(&wish, answer),
             Message::FellBehind => self.machine.fell_behind(),
             Message::Lost => self.machine.lost(),
             Message::Unreachable(trouble) => self.machine.unreachable(trouble),
@@ -186,9 +193,26 @@ impl App {
         }
     }
 
+    /// Also the views below the one that is shown, so that they miss nothing.
     fn refresh(&mut self) {
-        if !self.is_too_small() {
-            self.with_view(|view, cx| view.refresh(cx));
+        if self.is_too_small() {
+            return;
+        }
+        for index in 0..self.views.len() {
+            self.with_view_at(index, |view, cx| view.refresh(cx));
+        }
+    }
+
+    /// What the daemon is to be asked now. Help on top of a view changes nothing about it.
+    pub fn wish(&self) -> Option<Wish> {
+        self.views.iter().rev().find_map(|view| view.wish())
+    }
+
+    /// An answer that nobody waits for any more is dropped.
+    fn answer(&mut self, wish: &Wish, answer: Answer) {
+        let mut views = self.views.iter();
+        if let Some(index) = views.rposition(|view| view.wish().as_ref() == Some(wish)) {
+            self.with_view_at(index, |view, cx| view.hear(answer, cx));
         }
     }
 
@@ -197,14 +221,21 @@ impl App {
     }
 
     fn with_view<T>(&mut self, act: impl FnOnce(&mut dyn View, Context) -> T) -> T {
+        self.with_view_at(self.views.len() - 1, act)
+    }
+
+    fn with_view_at<T>(
+        &mut self,
+        index: usize,
+        act: impl FnOnce(&mut dyn View, Context) -> T,
+    ) -> T {
         let body = self.layout().body;
         let cx = Context {
             machine: &self.machine,
             now: self.now,
             body,
         };
-        let last = self.views.len() - 1;
-        act(&mut *self.views[last], cx)
+        act(&mut *self.views[index], cx)
     }
 
     fn context(&self) -> Context<'_> {

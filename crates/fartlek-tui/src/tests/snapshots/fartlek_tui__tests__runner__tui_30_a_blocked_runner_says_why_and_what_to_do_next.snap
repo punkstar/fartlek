@@ -6,7 +6,7 @@ expression: "both(|screen| open(screen, vec![blocked()]))"
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
-│ mac-app  ▲ blocked                                                             │
+│ mac-app  ▲ blocked                                         1 Overview  2 Jobs  │
 │                                                                                │
 │ ▲ mac-app is blocked, because it needs its account to be signed in to the      │
 │   desktop.                                                                     │
@@ -27,11 +27,11 @@ expression: "both(|screen| open(screen, vec![blocked()]))"
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ j down · k up · ? help · q quit                                                │
+│ Tab next tab · j down · k up · ? help · q quit                                 │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
- 3  bold ‹mac-app›  yellow ‹  ▲ blocked›
+ 3  bold ‹mac-app›  yellow ‹  ▲ blocked›  bold+reversed ‹ 1 Overview ›
  5  yellow ‹▲›
  8  bold ‹`fartlek stop mac-app`›
 10  dim ‹State       ›  yellow ‹▲ blocked›
@@ -42,13 +42,13 @@ expression: "both(|screen| open(screen, vec![blocked()]))"
 15  dim ‹Registered  ›
 16  dim ‹Mark        ›
 22  dim ‹─…›
-24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ mac-app  ▲ blocked                                                                                                     │
+│ mac-app  ▲ blocked                                                                                 1 Overview  2 Jobs  │
 │                                                                                                                        │
 │ ▲ mac-app is blocked, because it needs its account to be signed in to the desktop.                                     │
 │   It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop mac-app`.                  │
@@ -85,11 +85,11 @@ expression: "both(|screen| open(screen, vec![blocked()]))"
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│                                                                                        j down · k up · ? help · q quit │
+│                                                                         Tab next tab · j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
- 3  bold ‹mac-app›  yellow ‹  ▲ blocked›
+ 3  bold ‹mac-app›  yellow ‹  ▲ blocked›  bold+reversed ‹ 1 Overview ›
  5  yellow ‹▲›
  6  bold ‹`fartlek stop mac-app`›
  8  dim ‹State       ›  yellow ‹▲ blocked›
@@ -100,4 +100,4 @@ expression: "both(|screen| open(screen, vec![blocked()]))"
 13  dim ‹Registered  ›
 14  dim ‹Mark        ›
 39  dim ‹─…›
-40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

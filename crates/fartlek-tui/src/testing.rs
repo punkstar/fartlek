@@ -30,6 +30,7 @@ use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Modifier};
 
+use crate::wishes::Answer;
 use crate::{App, Message, SignIn};
 
 /// When every test begins.
@@ -85,7 +86,7 @@ impl Screen {
     }
 
     /// Presses keys, one after the other: `"j j ctrl-c"`. Those without a letter are `up`, `down`,
-    /// `home`, `end`, `enter`, `esc`, `space` and `backspace`.
+    /// `home`, `end`, `enter`, `esc`, `space`, `backspace`, `tab` and `shift-tab`.
     pub fn press(&mut self, keys: &str) {
         for name in keys.split_whitespace() {
             self.report(Event::Key(key(name)));
@@ -140,6 +141,12 @@ impl Screen {
         self.tell(Message::Heard(Box::new(WatchResponse {
             event: Some(event),
         })));
+    }
+
+    /// Has the daemon answer what is wished for.
+    pub fn answer(&mut self, answer: Answer) {
+        let wish = self.app.wish().expect("a wish");
+        self.tell(Message::Answered { wish, answer });
     }
 
     /// Has the daemon answer, say that all is well, and list these runners.
@@ -254,6 +261,8 @@ fn key(name: &str) -> KeyEvent {
         "esc" => KeyCode::Esc,
         "space" => KeyCode::Char(' '),
         "backspace" => KeyCode::Backspace,
+        "tab" => KeyCode::Tab,
+        "shift-tab" => KeyCode::BackTab,
         letter => {
             let mut letters = letter.chars();
             match (letters.next(), letters.next()) {
@@ -265,6 +274,7 @@ fn key(name: &str) -> KeyEvent {
     // As a terminal reports a capital letter.
     let shift = match code {
         KeyCode::Char(letter) if letter.is_uppercase() => KeyModifiers::SHIFT,
+        KeyCode::BackTab => KeyModifiers::SHIFT,
         _ => KeyModifiers::NONE,
     };
     KeyEvent::new_with_kind(code, modifiers | shift, KeyEventKind::Press)

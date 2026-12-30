@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::{Receiver, Sender, channel};
+use tokio::sync::watch;
 
 use crate::outside::{Outside, follow};
 use crate::terminal::Terminal;
@@ -43,7 +44,8 @@ pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
     let (keyboard, mut typed) = channel(QUEUE);
     read_terminal(keyboard)?;
     let (tell, mut told) = channel(QUEUE);
-    let mut following = pin!(follow(outside, tell));
+    let (wish, wishes) = watch::channel(None);
+    let mut following = pin!(follow(outside, tell, wishes));
 
     while !app.is_leaving() {
         let moves_in = app.moves_in();
@@ -71,6 +73,10 @@ pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
             () = &mut following => break,
         }
         draw(&mut app, &mut terminal)?;
+        wish.send_if_modified(|wish| {
+            let before = std::mem::replace(wish, app.wish());
+            *wish != before
+        });
     }
     Ok(())
 }

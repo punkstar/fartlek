@@ -866,7 +866,7 @@ Built against simulation mode. Can start once F-013 has merged.
 
 ### F-062 Runner view: overview and jobs
 - **Rules:** TUI-30, TUI-31. **Depends on:** F-061, F-018.
-- **PR:** #102
+- **PR:** #102, #103
 
 ### F-063 Runner view: logs
 - **Rules:** TUI-32, TUI-33. **Depends on:** F-061, F-017.

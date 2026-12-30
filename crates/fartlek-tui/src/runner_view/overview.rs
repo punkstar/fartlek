@@ -59,8 +59,8 @@ pub fn gone(name: &str, width: usize) -> Vec<Line<'static>> {
     page.push(Line::default());
     page.extend(wrapped(
         &format!(
-            "It was removed. The history of its jobs stays for 90 days: `fartlek jobs {name}`. Esc goes \
-             back to the dashboard."
+            "It was removed. The history of its jobs stays for 90 days. `fartlek jobs {name}` shows it, and so \
+             does the next tab. Esc goes back to the dashboard."
         ),
         width,
     ));
