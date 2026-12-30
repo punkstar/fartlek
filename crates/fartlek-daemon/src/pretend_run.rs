@@ -4,7 +4,9 @@
 //! `specs/runners/upstream.md` says the real one prints, and stops as that does. It never talks to
 //! anyone, and does what is written to [`ORDERS`] in its directory.
 
+use std::collections::BTreeMap;
 use std::env;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
@@ -69,10 +71,35 @@ pub async fn tell(dir: &Path, order: &Order) -> io::Result<()> {
     Ok(())
 }
 
+/// The variables that its jobs get: its own, changed by the lines of the file `.env` in its directory,
+/// if there is one. As with the real one, a line takes the place of a variable by that name, and one
+/// without a value takes it away.
+fn environment(dir: &Path) -> io::Result<BTreeMap<OsString, OsString>> {
+    let mut all: BTreeMap<_, _> = env::vars_os().collect();
+    let more = match fs::read_to_string(dir.join(".env")) {
+        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+        more => more?,
+    };
+    for line in more.lines() {
+        match line.split_once('=') {
+            None | Some(("", _)) => {}
+            Some((name, "")) => {
+                all.remove(OsStr::new(name));
+            }
+            Some((name, value)) => {
+                all.insert(name.into(), value.into());
+            }
+        }
+    }
+    Ok(all)
+}
+
 async fn listen(script: &Path) -> io::Result<u8> {
     // The other signals end it at once, as they end the real script.
     let mut interrupt = signal(SignalKind::interrupt())?;
     let dir = script.parent().unwrap_or(Path::new("."));
+    // Read once, when it starts.
+    let environment = environment(dir)?;
     if !LOCAL_REGISTRATION
         .iter()
         .all(|file| dir.join(file).exists())
@@ -120,7 +147,7 @@ async fn listen(script: &Path) -> io::Result<u8> {
             Some(Order::FinishJob(result)) => finish(&mut job, result)?,
             Some(Order::RefuseToStop) => refuses = true,
             Some(Order::PrintEnvironment) => {
-                for (name, value) in env::vars_os() {
+                for (name, value) in &environment {
                     say(&format!("{}={}", name.display(), value.display()))?;
                 }
             }
