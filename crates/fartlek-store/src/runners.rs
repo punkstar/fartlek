@@ -67,10 +67,26 @@ impl Store {
     /// Keeps a runner's settings, state and registrations as they are now. Everything else
     /// about it never changes (RUN-2). Returns `false` if there is no runner with its name.
     pub async fn save_runner(&self, runner: &Runner) -> Result<bool> {
+        self.save(runner, None).await
+    }
+
+    /// The same together with the operation that changes the runner, or neither.
+    pub async fn start_changing_runner(
+        &self,
+        runner: &Runner,
+        operation: &Operation,
+    ) -> Result<bool> {
+        self.save(runner, Some(operation.clone())).await
+    }
+
+    async fn save(&self, runner: &Runner, operation: Option<Operation>) -> Result<bool> {
         let runner = runner.clone();
         self.write("record a runner in Fartlek's database", move |t| {
             let saved = update(t, &runner)?;
             if saved {
+                if let Some(operation) = &operation {
+                    operations::save(t, operation)?;
+                }
                 let name = runner.name().as_str();
                 t.execute("DELETE FROM runner_labels WHERE runner = ?1", [name])?;
                 t.execute("DELETE FROM runner_env WHERE runner = ?1", [name])?;
@@ -418,7 +434,24 @@ mod tests {
         let added = store.start_adding_runner(&api, &operation(3, "web")).await;
         added.unwrap_err();
 
+        assert_eq!(store.runners().await.unwrap(), std::slice::from_ref(&web));
+        assert_eq!(
+            store.operations().await.unwrap(),
+            std::slice::from_ref(&first)
+        );
+        // The same goes for changing one that is there.
+        let mut changed = web.clone();
+        changed.enter(State::Registering, SystemTime::UNIX_EPOCH);
+        let second = operation(4, "web");
+        let refused = store.start_changing_runner(&changed, &second).await;
+        refused.unwrap_err();
         assert_eq!(store.runners().await.unwrap(), [web]);
+        let saved = store.start_changing_runner(&changed, &first).await;
+        assert_eq!(saved, Ok(true));
+        assert_eq!(store.runners().await.unwrap(), [changed]);
+        let absent = operation(5, "api");
+        let saved = store.start_changing_runner(&api, &absent).await;
+        assert_eq!(saved, Ok(false));
         assert_eq!(store.operations().await.unwrap(), [first]);
     }
 

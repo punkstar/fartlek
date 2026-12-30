@@ -119,6 +119,25 @@ impl Runners {
         Ok(added)
     }
 
+    /// Changes the record of a runner that is there, together with the operation that goes on with
+    /// that. The caller has a claim on the runner.
+    pub async fn start_changing(
+        &self,
+        name: &RunnerName,
+        change: impl FnOnce(&mut Runner) -> Result<(), Problem>,
+        operation: &Operation,
+    ) -> Result<(), Problem> {
+        let _changing = self.hub.changing_runner().await;
+        let runner = self.hub.runner(name.as_str());
+        let mut runner = Runner::clone(&*runner.ok_or(Problem::NoSuchRunner)?);
+        change(&mut runner)?;
+        if !self.store.start_changing_runner(&runner, operation).await? {
+            return Err(Problem::NoSuchRunner);
+        }
+        self.hub.put_runner(runner);
+        Ok(())
+    }
+
     /// Changes a runner's record, stores it and then announces it. Nothing happens if there is
     /// none. The caller has a claim on the runner.
     pub async fn change(
@@ -237,6 +256,20 @@ impl Service {
 }
 
 impl Service {
+    /// Zero is no operation, because nothing was to be started.
+    async fn repair(&self, request: Request<api::RepairRunnerRequest>) -> Result<u64, Problem> {
+        let requested_by = requested_by(&request)?;
+        let request = request.into_inner();
+        if request.dry_run {
+            self.adder.check_repair(&request.name).await?;
+            return Ok(0);
+        }
+        let token = token("registration_token", request.registration_token)?;
+        self.adder
+            .repair(&self.operations, &request.name, token, requested_by)
+            .await
+    }
+
     async fn check_removal(
         &self,
         request: &api::CheckRemovalRequest,
@@ -402,6 +435,16 @@ impl RunnersService for Service {
         let started = self.restart(request).await;
         let operation_id = started.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::RestartRunnerResponse { operation_id }))
+    }
+
+    async fn repair_runner(
+        &self,
+        request: Request<api::RepairRunnerRequest>,
+    ) -> Result<Response<api::RepairRunnerResponse>, Status> {
+        let what = format!("repair the runner {:?}", request.get_ref().name);
+        let started = self.repair(request).await;
+        let operation_id = started.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::RepairRunnerResponse { operation_id }))
     }
 
     async fn check_removal(

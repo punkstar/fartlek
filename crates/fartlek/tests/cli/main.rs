@@ -15,6 +15,7 @@ mod logs;
 mod operations;
 mod output;
 mod removing;
+mod repairing;
 mod runners;
 mod running;
 mod shim;

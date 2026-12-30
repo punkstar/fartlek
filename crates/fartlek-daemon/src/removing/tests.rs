@@ -20,7 +20,7 @@ use crate::running::Change as Asked;
 use crate::running::tests::after_job;
 
 /// A machine with the runner `web`, which is registered.
-async fn machine_with_runner(run: Run) -> (Machine, Daemon) {
+pub async fn machine_with_runner(run: Run) -> (Machine, Daemon) {
     let machine = Machine {
         run,
         ..machine().await
@@ -32,11 +32,11 @@ async fn machine_with_runner(run: Run) -> (Machine, Daemon) {
 }
 
 impl Machine {
-    fn log_dir(&self) -> PathBuf {
+    pub fn log_dir(&self) -> PathBuf {
         self.dir.path().join("data/logs/web")
     }
 
-    fn has_registration(&self) -> bool {
+    pub fn has_registration(&self) -> bool {
         let mut files = LOCAL_REGISTRATION.into_iter();
         files.all(|file| self.runner_dir().join(file).exists())
     }
@@ -57,7 +57,7 @@ impl Daemon {
         self.operations.hub().runner("web").is_some()
     }
 
-    async fn look_at_removal(&self, now: bool) -> Result<(Arc<Runner>, Held), Problem> {
+    pub async fn look_at_removal(&self, now: bool) -> Result<(Arc<Runner>, Held), Problem> {
         self.remover.check(&self.operations, "web", now).await
     }
 
@@ -98,7 +98,7 @@ impl Daemon {
         Ok(self.end(id?).await)
     }
 
-    async fn remove(&self, machine: &Machine) -> Operation {
+    pub async fn remove(&self, machine: &Machine) -> Operation {
         self.try_to_remove(machine, false).await.unwrap()
     }
 }

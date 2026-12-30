@@ -329,6 +329,7 @@ fn order(order: Option<api::tell_pretend_runner_request::Order>) -> Result<Order
         Asked::RefuseToStop(_) => Order::RefuseToStop,
         Asked::PrintEnvironment(_) => Order::PrintEnvironment,
         Asked::Print(bytes) => Order::Print(bytes),
+        Asked::LoseRegistration(_) => Order::LoseRegistration,
         Asked::PrintLines(api::PrintLines { count, length }) => Order::PrintLines { count, length },
     };
     // What the runner would not understand is refused here.

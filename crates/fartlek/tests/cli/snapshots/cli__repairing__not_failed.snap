@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/repairing.rs
+expression: "daemon.run(&[\"repair\", \"web\", \"api\"])"
+---
+$ fartlek repair web api
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not repair the runner "api", because nothing is wrong with it.
+  To see how it is, run `fartlek status api`.

@@ -33,6 +33,7 @@ use commands::jobs::{self, JobsArgs};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
 use commands::pretend::{self, PretendArgs};
+use commands::repair::{self, RepairArgs};
 use commands::rm::{self, RmArgs};
 use commands::running::{self as start_stop, RestartArgs, StartArgs, StopArgs};
 use commands::status::{self, StatusArgs};
@@ -68,6 +69,8 @@ enum Command {
     Restart(RestartArgs),
     /// Remove runners from this machine and from GitHub.
     Rm(RmArgs),
+    /// Register runners again whose registration was lost, or that never got one.
+    Repair(RepairArgs),
     /// Print a runner's log.
     Logs(LogsArgs),
     /// Show the jobs that runners have run.
@@ -249,6 +252,9 @@ fn main() -> ExitCode {
             args,
         )),
         Some(Command::Rm(args)) => wait_for(rm::run(&output, cli.global.socket.as_deref(), args)),
+        Some(Command::Repair(args)) => {
+            wait_for(repair::run(&output, cli.global.socket.as_deref(), args))
+        }
         Some(Command::Logs(args)) => {
             wait_for(logs::run(&output, cli.global.socket.as_deref(), args))
         }

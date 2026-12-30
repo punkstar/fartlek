@@ -144,10 +144,16 @@ message TellPretendRunnerRequest {
 
     // Print many lines at once.
     PrintLines print_lines = 8;
+
+    // Notice that GitHub does not know it any more, delete its registration here, and end. This does
+    // not tell the fake GitHub anything.
+    LoseRegistration lose_registration = 9;
   }
 }
 
 message RefuseToStop {}
+
+message LoseRegistration {}
 
 message PrintEnvironment {}
 

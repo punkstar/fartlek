@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/repairing.rs
+expression: daemon.run(&repair)
+---
+$ fartlek repair web
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not repair the runner `web`, because that needs a yes, and there is nobody at a terminal to ask.
+  Pass `--yes` to go ahead, or `--dry-run` to see what it would do.

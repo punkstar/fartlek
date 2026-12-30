@@ -83,7 +83,10 @@ pub struct RemovePretendUserResponse {}
 pub struct TellPretendRunnerRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    #[prost(oneof = "tell_pretend_runner_request::Order", tags = "2, 3, 4, 5, 6, 7, 8")]
+    #[prost(
+        oneof = "tell_pretend_runner_request::Order",
+        tags = "2, 3, 4, 5, 6, 7, 8, 9"
+    )]
     pub order: ::core::option::Option<tell_pretend_runner_request::Order>,
 }
 /// Nested message and enum types in `TellPretendRunnerRequest`.
@@ -112,11 +115,18 @@ pub mod tell_pretend_runner_request {
         /// Print many lines at once.
         #[prost(message, tag = "8")]
         PrintLines(super::PrintLines),
+        /// Notice that GitHub does not know it any more, delete its registration here, and end. This does
+        /// not tell the fake GitHub anything.
+        #[prost(message, tag = "9")]
+        LoseRegistration(super::LoseRegistration),
     }
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RefuseToStop {}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LoseRegistration {}
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PrintEnvironment {}

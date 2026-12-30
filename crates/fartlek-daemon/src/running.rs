@@ -16,7 +16,7 @@ use fartlek_core::operation::{Failure, Plan, Reason, RequestedBy, StepPlan, Subj
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::log::LOG_IN;
 use fartlek_core::runner::{
-    Blocked, Deaths, Failed, Rec, Runner, RunnerName, State, drain_timed_out, environment,
+    Blocked, Deaths, Failed, Lost, Rec, Runner, RunnerName, State, drain_timed_out, environment,
     service_environment,
 };
 use fartlek_platform::{
@@ -79,6 +79,8 @@ enum Need {
     Stop,
     /// It died too often (RUN-35).
     GiveUp,
+    /// It ended because its registration is no use any more (RUN-42).
+    Repair(Lost),
 }
 
 impl Services {
@@ -203,6 +205,19 @@ impl Services {
         let status = supervisor.inspect(&service).await.map_err(failed)?;
         let runs = status.is_some_and(|status| status.state != ServiceState::Stopped);
         if !runs {
+            // Only whether it is there. Root does not look inside.
+            let dir = fs::symlink_metadata(self.directory(name));
+            if !dir.is_ok_and(|found| found.is_dir()) {
+                // Its registration was among them, so starting it can never work (RUN-42).
+                let why = "its files are not on this machine".to_owned();
+                self.fail(name, Failed::RegistrationLost, why.clone())
+                    .await?;
+                return Err(Failure {
+                    reason: Reason::StepFailed,
+                    why,
+                    next: format!("To install it again, run `fartlek repair {name}`."),
+                });
+            }
             if status.is_some() {
                 // Made by a start that was interrupted. What it was made from may have changed.
                 supervisor.remove(&service).await.map_err(failed)?;
@@ -312,13 +327,6 @@ impl Services {
             next: try_again(name),
         };
         let working_dir = self.directory(name);
-        // Only whether it is there. Root does not look inside.
-        if !fs::symlink_metadata(&working_dir).is_ok_and(|found| found.is_dir()) {
-            return Err(Failure {
-                next: format!("To install it again, run `fartlek repair {name}`."),
-                ..failed("its files are not on this machine".to_owned())
-            });
-        }
         let log = logs::directory(&self.0.storage_root, name);
         let prepared = logs::prepare(&*self.0.platform.directories, &log, &user.name).await;
         prepared.map_err(|error| {
@@ -359,7 +367,8 @@ impl Services {
         });
     }
 
-    /// Looks at every runner once: gives up on one that keeps dying (RUN-35), stops one that is
+    /// Looks at every runner once: gives up on one that keeps dying (RUN-35) or that has lost its
+    /// registration (RUN-42), stops one that is
     /// blocked, and starts one that is not blocked any more (RUN-6, RUN-36).
     ///
     /// It leaves one alone that is recorded as running and has no service, unless it is starting.
@@ -402,18 +411,21 @@ impl Services {
                 tracing::info!(runner = %name, "A blocked runner was stopped.");
                 Ok(())
             }
-            Need::GiveUp => {
-                self.remove(name).await?;
-                let state = State::Failed {
-                    reason: Failed::KeepsDying,
-                    why: Deaths::why(),
-                };
-                self.save(name, move |runner, now| runner.enter(state, now))
-                    .await?;
-                tracing::warn!(runner = %name, why = Deaths::why(), "A runner was stopped.");
-                Ok(())
+            Need::GiveUp => self.fail(name, Failed::KeepsDying, Deaths::why()).await,
+            // The model's `RecLost`. Only a person can register it again (RUN-41).
+            Need::Repair(lost) => {
+                let why = lost.why().to_owned();
+                self.fail(name, Failed::RegistrationLost, why).await
             }
         }
+    }
+
+    async fn fail(&self, name: &RunnerName, reason: Failed, why: String) -> Result<(), Failure> {
+        self.remove(name).await?;
+        tracing::warn!(runner = %name, why, "A runner was stopped.");
+        let state = State::Failed { reason, why };
+        self.save(name, move |runner, now| runner.enter(state, now))
+            .await
     }
 
     /// Notices that a runner does not do any more what it said, because its process has ended. The
@@ -449,6 +461,13 @@ impl Services {
         let status = self.0.platform.supervisor.inspect(&service).await;
         let status = status.map_err(|error| failed("looking at its service", &error))?;
         let starting = *state == State::Starting;
+        let dead = |status: ServiceStatus| status.state == ServiceState::Restarting;
+        if status.is_some_and(dead)
+            && !matches!(state, State::Blocked(_))
+            && let Some(lost) = self.0.listener.lost(name).await
+        {
+            return Ok(Need::Repair(lost));
+        }
         Ok(match (status, state) {
             (Some(_), State::Blocked(_)) => Need::Stop,
             (Some(status), _) if self.keeps_dying(name, status) => Need::GiveUp,

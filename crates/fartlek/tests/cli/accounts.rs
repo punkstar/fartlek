@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use tonic::Code;
 
 use crate::harness::SimulatedDaemon;
+use crate::running::{add_web, wait_until};
 
 fn runner(name: &str, account: &str) -> AddPretendRunnerRequest {
     AddPretendRunnerRequest {
@@ -154,10 +155,14 @@ async fn acc_13_runners_whose_user_has_gone_are_blocked() {
         (&json!("blocked"), &json!("account-missing"))
     );
 
-    // It starts by itself once the user is back (RUN-6).
+    // One that has its files starts by itself once the user is back (RUN-6).
+    let daemon = SimulatedDaemon::start_with_account();
+    add_web(&daemon).await;
+    let state = || json(&daemon, &["status", "web"])["runners"][0]["state"].take();
+    daemon.remove_user("ci").await;
+    assert_eq!(state(), "blocked");
     daemon.set_user("ci", false, false).await;
-    let web = &json(&daemon, &["status", "web"])["runners"][0];
-    assert_eq!(web["state"], "starting");
+    wait_until("idle", async || state() == "idle").await;
 }
 
 /// A user that went while no daemon was running is missed at the next start.

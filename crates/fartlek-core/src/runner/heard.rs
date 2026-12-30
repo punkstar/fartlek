@@ -129,6 +129,42 @@ impl Output {
     }
 }
 
+/// Why a runner cannot work with its registration any more (RUN-42).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lost {
+    /// GitHub does not accept it.
+    OnGithub,
+    /// It is not on this machine.
+    Here,
+}
+
+impl Lost {
+    /// Completes "because …".
+    pub fn why(self) -> &'static str {
+        match self {
+            Self::OnGithub => "GitHub does not know its registration any more",
+            Self::Here => "its registration is gone from this machine",
+        }
+    }
+
+    /// Reads what GitHub's runner prints before it ends because of that. These lines have no time.
+    /// A job can print the same, so this counts only for a runner that has then ended.
+    ///
+    /// They are from `src/Runner.Listener` in GitHub's runner: `MessageListener.cs`, which
+    /// `BrokerMessageListener.cs` repeats, `Runner.cs` and `Program.cs`.
+    fn read(line: &[u8]) -> Option<Self> {
+        const ON_GITHUB: [&[u8]; 2] = [
+            b"Failed to create a session. The runner registration has been deleted from the server,",
+            b"The runner no longer exists on the server.",
+        ];
+        const HERE: &[u8] = b"An error occurred: Not configured.";
+        if ON_GITHUB.iter().any(|start| line.starts_with(start)) {
+            return Some(Self::OnGithub);
+        }
+        line.starts_with(HERE).then_some(Self::Here)
+    }
+}
+
 /// A line that means something.
 #[derive(Debug, PartialEq, Eq)]
 enum Said {
@@ -216,6 +252,8 @@ pub struct Hearing {
     job: Option<Job>,
     /// Whether the name of the job that has ended goes on.
     ending: bool,
+    /// Whether it has said that its registration is no use, and not that it is listening after that.
+    lost: Option<Lost>,
 }
 
 /// What came of listening for a while.
@@ -241,6 +279,16 @@ impl Hearing {
     /// The job that it runs, as far as anyone knows.
     pub fn job(&self) -> Option<&Job> {
         self.job.as_ref()
+    }
+
+    /// Why its registration is no use any more, if it has said so since it was last listening.
+    pub fn lost(&self) -> Option<Lost> {
+        self.lost
+    }
+
+    /// It is stopped, and may have another registration when it starts the next time.
+    pub fn is_stopped(&mut self) {
+        self.lost = None;
     }
 
     /// Takes in what it printed next. Returns whether that ended a line.
@@ -280,8 +328,18 @@ impl Hearing {
     }
 
     fn hear(&mut self, line: &[u8], time: SystemTime, news: &mut News) {
+        if let Some(lost) = Lost::read(line) {
+            // The first says more. After it the runner deletes its files, and misses them the next
+            // time.
+            self.lost.get_or_insert(lost);
+            return;
+        }
         let job = self.job.as_ref().map(|job| job.name.as_str());
-        let ended = match Said::read(line) {
+        let said = Said::read(line);
+        if said.is_some() {
+            self.lost = None;
+        }
+        let ended = match said {
             // It does not say so for every job that has ended. If it is ready for the next one, or
             // has it, the last one is over.
             Some(Said::Listening) => self.end_job(JobResult::Unknown, time),
@@ -392,7 +450,11 @@ mod tests {
         let mut page = String::new();
         for line in output.lines() {
             listener.news.since = None;
+            let lost = listener.hearing.lost();
             listener.hear(line);
+            if let (None, Some(lost)) = (lost, listener.hearing.lost()) {
+                writeln!(page, "{line}\n    lost: {}", lost.why()).unwrap();
+            }
             if listener.news.since.is_some() {
                 let state = match listener.job() {
                     Some(job) => format!("busy with {job}"),
@@ -542,6 +604,54 @@ mod tests {
         let ended = listener.hearing.end(at(START + 5000)).unwrap().ended;
         assert_eq!(ended.unwrap().result, JobResult::Unknown);
         assert_eq!(listener.hearing.end(at(START + 5000)), None);
+    }
+
+    #[test]
+    fn run_42_a_lost_registration_is_known_from_what_the_runner_says_last() {
+        for (line, lost) in [
+            (
+                "Failed to create a session. The runner registration has been deleted from the \
+                 server, please re-configure. Runner registrations are automatically deleted for \
+                 runners that have not connected to the service recently.",
+                Some(Lost::OnGithub),
+            ),
+            (
+                "The runner no longer exists on the server. Please reconfigure the runner.",
+                Some(Lost::OnGithub),
+            ),
+            (
+                "The runner no longer exists on the server. Cleaning up local configuration.",
+                Some(Lost::OnGithub),
+            ),
+            (
+                "An error occurred: Not configured. Run config.(sh/cmd) to configure the runner.",
+                Some(Lost::Here),
+            ),
+            ("An error occurred: Something else.", None),
+            ("Failed to create session. The network is down.", None),
+            ("echo The runner no longer exists on the server.", None),
+            (
+                "2026-12-29 17:18:00Z: Runner connect error: x. Retrying until reconnected.",
+                None,
+            ),
+        ] {
+            let mut listener = Listener::new();
+            listener.hear(LISTENING);
+            listener.news = News::default();
+            listener.hear(line);
+            assert_eq!(listener.hearing.lost(), lost, "{line}");
+            // It is no state of the runner, and ends no job.
+            assert_eq!(listener.news.since, None);
+            listener.hear("Runner listener exit with 0 return code, stop the service.");
+            assert_eq!(listener.hearing.lost(), lost);
+            listener.hearing.end(at(START));
+            assert_eq!(listener.hearing.lost(), lost);
+            listener.hear(LISTENING);
+            assert_eq!(listener.hearing.lost(), None, "it works after all");
+            listener.hear(line);
+            listener.hearing.is_stopped();
+            assert_eq!(listener.hearing.lost(), None);
+        }
     }
 
     #[test]
