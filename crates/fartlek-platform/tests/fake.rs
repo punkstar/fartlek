@@ -654,3 +654,29 @@ async fn only_the_end_of_a_long_output_is_kept() {
     assert_eq!(output.stdout.len(), MOST_OUTPUT);
     assert!(output.stdout.ends_with(b"aend"));
 }
+
+#[tokio::test]
+async fn run_43_only_the_services_of_runners_are_seen_and_touched() {
+    let (dir, fake) = machine();
+    fake.add_user("ci");
+    let supervisor = fake.platform().supervisor;
+    let ours = "tech.nickjones.fartlek.runner.web";
+    let theirs = ["com.example.web", "tech.nickjones.fartlek.daemon", "web"];
+    for label in theirs {
+        fake.plant_service(label, service(&dir, "web", "ci"));
+    }
+    let web = name("web");
+    assert_eq!(supervisor.list().await.unwrap(), []);
+    assert_eq!(supervisor.inspect(&web).await.unwrap(), None);
+    let gone = Err(Error::NoSuchService(web.clone()));
+    assert_eq!(supervisor.stop(&web).await, gone);
+    assert_eq!(supervisor.remove(&web).await, gone);
+
+    fake.plant_service(ours, service(&dir, "web", "ci"));
+    assert_eq!(supervisor.list().await.unwrap(), [name("web")]);
+    supervisor.remove(&web).await.unwrap();
+    assert_eq!(fake.running_service(ours), None);
+    for label in theirs {
+        assert!(fake.running_service(label).is_some(), "{label}");
+    }
+}

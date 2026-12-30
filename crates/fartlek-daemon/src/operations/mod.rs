@@ -133,15 +133,31 @@ impl Operations {
     where
         W: Future<Output = ()> + Send,
     {
+        self.repeat(wait, wait, work);
+    }
+
+    /// The same, but the first time is now. Nobody waits for that.
+    pub fn now_and_every<W>(&self, wait: Duration, work: impl Fn() -> W + Send + 'static)
+    where
+        W: Future<Output = ()> + Send,
+    {
+        self.repeat(Duration::ZERO, wait, work);
+    }
+
+    fn repeat<W>(&self, first: Duration, then: Duration, work: impl Fn() -> W + Send + 'static)
+    where
+        W: Future<Output = ()> + Send,
+    {
         let alive = self.0.alive.lock();
         let alive = alive.unwrap_or_else(PoisonError::into_inner).clone();
         let this = self.clone();
         tokio::spawn(async move {
             // Without one, the daemon is stopping already.
             let Some(_alive) = alive else { return };
-            let wait = || this.unless_stopping(tokio::time::sleep(wait));
-            while wait().await.is_some() {
+            let mut wait = first;
+            while let Some(()) = this.unless_stopping(tokio::time::sleep(wait)).await {
                 work().await;
+                wait = then;
             }
         });
     }
