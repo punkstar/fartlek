@@ -65,17 +65,23 @@ A storage root on an external volume may not be there. Fartlek never guesses.
   `logs` are refused at once, and say that the storage root is not there. `stop`,
   `account adopt` and removing an existing account work, because they touch no runner
   data. An operation that was in progress when the storage went fails at the step that
-  needs it, and running its command again finishes the job once the storage is back.
+  needs it. Once the storage is back, running its command again finishes the job. An
+  `add` is the exception: its runner is recorded already, so a second `add` is refused
+  because the name is taken, and `fartlek repair` finishes it. The refusal says so.
 - **STO-23** When storage becomes available, blocked runners start by themselves. The
   daemon learns of it from the operating system's mount events and also checks every
   10 seconds. A mount event says only that something changed; the daemon then reads the
   marker. A volume that does not answer within 2 seconds counts as unavailable.
 - **STO-24** When storage becomes unavailable while runners are running, the daemon
   stops their services and marks them `blocked`. Jobs in flight are lost, and the log
-  says so. A runner shows `blocked` before its service has stopped. A process that was
-  running when the storage went is always stopped, also if the storage is back sooner:
-  what it had open is gone. A stop that was waiting for a job ends, because the job is
-  lost.
+  says so. A runner shows `blocked` before its service has stopped, except one that an
+  operation is restarting at that moment: its service is stopped first, it shows
+  `stopped`, and then `blocked`. A process that was running when the storage went is
+  always stopped, also if the storage is back sooner: what it had open is gone. The
+  daemon remembers that the storage went, and stops such a process when it next looks at
+  the runner, whether or not the storage is back by then. An absence that began and ended
+  between two looks, and that nothing told the daemon of, it cannot know about. A stop
+  that was waiting for a job ends, because the job is lost.
 - **STO-25** Starting the daemon before the volume has mounted is normal, not an error.
   The daemon waits for as long as it takes.
 - **STO-26** A volume can be lost for good, and there must be a way out (RUN-5). While
@@ -87,7 +93,13 @@ A storage root on an external volume may not be there. Fartlek never guesses.
   the ordinary command works. Once no runner and no managed account is left, another
   storage root can be chosen (STO-14). What stays on a lost volume still belongs to the
   user ids that owned it. If the volume ever comes back, those ids may be somebody
-  else's by then, and the commands say so.
+  else's by then, and the commands say so. What is left is said twice: in the question,
+  and as a warning once the command has begun, because `--yes` skips the question. An
+  account's `--leave-data` still ends what runs as its user (ACC-24), because the id is
+  free afterwards. The ordinary `rm` and `account rm` name `--leave-data` when they are
+  refused for want of storage. Being refused because the storage is there ends with exit
+  code 1. Until the daemon has noticed that the storage went, a runner still counts as
+  busy, and `rm --leave-data` asks for `--now`.
 
 ## Checks
 
