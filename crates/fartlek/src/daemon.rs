@@ -1,5 +1,6 @@
 //! Reaching the daemon, and saying why when it cannot be reached (CLI-13).
 
+use std::cmp::Ordering;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -7,6 +8,7 @@ use std::time::Duration;
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::{Error, GetInfoRequest, GetInfoResponse, Reason};
 use fartlek_platform::{OperatingSystem, Platform};
+use semver::Version;
 use tonic::transport::Channel;
 use tonic::{Code, Status};
 
@@ -98,16 +100,33 @@ pub fn other_version(info: &GetInfoResponse, machine: Option<&Machine>) -> Optio
     if version == CLIENT_VERSION {
         return None;
     }
-    let next = match machine {
-        Some(machine) => format!(
+    let next = match (newer(CLIENT_VERSION, version), machine) {
+        (Some(Ordering::Less), _) => {
+            format!("Upgrade this program to {version}, or to a newer version.")
+        }
+        // Starting the daemon again is not enough, because it runs a copy (D-014).
+        (Some(Ordering::Greater), Some(machine)) => format!(
             "Run `{}` to bring the daemon up to date.",
-            machine.command("restart")
+            machine.command("install")
         ),
-        None => "Stop the pretend daemon and start it again to bring it up to date.".to_owned(),
+        (Some(Ordering::Greater), None) => {
+            "Stop the pretend daemon and start it again to bring it up to date.".to_owned()
+        }
+        // Installing an older daemon would do harm, so nobody is told to when that may be so.
+        (Some(Ordering::Equal) | None, _) => {
+            "Upgrade the older one, so that they are the same.".to_owned()
+        }
     };
     Some(format!(
         "This is fartlek {CLIENT_VERSION}, but the daemon is {version}. {next}"
     ))
+}
+
+/// How a version compares with another, if both can be read. What only names a build counts for
+/// nothing.
+fn newer(version: &str, other: &str) -> Option<Ordering> {
+    let (version, other) = (Version::parse(version).ok()?, Version::parse(other).ok()?);
+    Some(version.cmp_precedence(&other))
 }
 
 /// Asks the daemon at this socket who it is, and gives up after a while.
@@ -151,7 +170,7 @@ pub fn failure(what: &str, status: &Status) -> Failure {
             Exit::CommandFailed,
             "the daemon does not know how, because it is not the same version as this program"
                 .to_owned(),
-            "Bring it up to date with `sudo fartlek daemon restart`, then run the command again.",
+            "Bring it up to date with `sudo fartlek daemon install`, then run the command again.",
         ),
         // The command got past its first call, so this is new.
         Code::PermissionDenied => (
@@ -468,6 +487,40 @@ mod tests {
         for machine in [Some(&machine), None] {
             let warning = other_version(&other, machine).unwrap();
             assert!(!warning.contains("sudo"), "{warning}");
+        }
+    }
+
+    /// Which of the two is newer decides what helps.
+    #[test]
+    fn dmn_61_the_older_of_the_two_is_brought_up_to_date() {
+        let warning = |version: &str, machine: Option<&Machine>| {
+            let info = GetInfoResponse {
+                version: version.to_owned(),
+                ..Default::default()
+            };
+            other_version(&info, machine)
+        };
+        let pretend = Machine::Pretend("/tmp/machine".into());
+        let machines = [Some(&Machine::This), Some(&pretend), None];
+        for machine in machines {
+            assert_eq!(warning(CLIENT_VERSION, machine), None);
+            for newer in ["999.0.0", "999.0.0-rc.1"] {
+                let warning = warning(newer, machine).unwrap();
+                let upgrade = format!("Upgrade this program to {newer}");
+                assert!(warning.contains(&upgrade), "{warning}");
+                assert!(!warning.contains('`'), "{warning}");
+            }
+            for unclear in ["not a version", &format!("{CLIENT_VERSION}+build")] {
+                let warning = warning(unclear, machine).unwrap();
+                assert!(warning.contains("Upgrade the older one"), "{warning}");
+            }
+        }
+        for older in ["0.0.9", "0.0.9+build", &format!("{CLIENT_VERSION}-rc.1")] {
+            let real = warning(older, Some(&Machine::This)).unwrap();
+            assert!(real.contains("`sudo fartlek daemon install`"), "{real}");
+            let pretend = warning(older, Some(&pretend)).unwrap();
+            let install = "`fartlek daemon install --simulate --dir /tmp/machine`";
+            assert!(pretend.contains(install), "{pretend}");
         }
     }
 

@@ -11,4 +11,4 @@ Daemon  0.0.9
 --- standard error
 detail: Connecting to the daemon at [SOCKET], as `--socket` or `FARTLEK_SOCKET` says.
 detail: The daemon answered. Its version is 0.0.9.
-warning: This is fartlek [VERSION], but the daemon is 0.0.9. Run `sudo fartlek daemon restart` to bring the daemon up to date.
+warning: This is fartlek [VERSION], but the daemon is 0.0.9. Run `sudo fartlek daemon install` to bring the daemon up to date.

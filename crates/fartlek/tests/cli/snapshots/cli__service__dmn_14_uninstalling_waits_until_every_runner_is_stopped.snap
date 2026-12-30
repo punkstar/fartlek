@@ -1,0 +1,48 @@
+---
+source: crates/fartlek/tests/cli/service.rs
+expression: story
+---
+$ fartlek daemon uninstall --yes --simulate --dir [DIR]
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not remove the daemon's service, because these runners still have services that need it: app, web.
+  Stop them with `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek stop app web`, then run the command again.
+
+$ fartlek daemon uninstall --dry-run --simulate --dir [DIR]
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not remove the daemon's service, because these runners still have services that need it: app, web.
+  Stop them with `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek stop app web`, then run the command again.
+
+$ fartlek daemon uninstall --simulate --dir [DIR]
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not remove the daemon's service, because this runner still has a service that needs it: app.
+  Stop it with `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek stop app`, then run the command again.
+
+$ fartlek daemon uninstall --dry-run --simulate --dir [DIR]
+exit code 0
+--- standard output
+This would remove the daemon's service:
+  - stop the daemon
+  - delete the installed copy of the program, [DIR]/program/fartlek
+  - leave these runners in the store, where none of them runs: app, web
+  - leave the state directory [DIR]/state
+  - leave the storage root [DIR]/state/data
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --yes --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon is not installed any more. Left as they were: the state directory [DIR]/state and the storage root [DIR]/state/data. These runners are still in the store, and none of them runs: app, web. To use or remove them, install the daemon again with `fartlek daemon install --simulate --dir [DIR]`.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon was not installed. Left as they were: the state directory [DIR]/state and the storage root [DIR]/state/data. Any runners that were not removed are still in the store, and none of them runs. To use or remove them, install the daemon again with `fartlek daemon install --simulate --dir [DIR]`.
+--- standard error: nothing

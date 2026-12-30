@@ -38,7 +38,7 @@ impl fmt::Display for Error {
                 "Could not open Fartlek's database at {path:?}, because a newer version of \
                  Fartlek wrote it: its format is number {found}, and this version knows \
                  formats up to {known}. Nothing in it was changed. Install the newest version of \
-                 Fartlek, then run `sudo fartlek daemon restart`."
+                 Fartlek, then run `sudo fartlek daemon install`."
             ),
             Self::Failed { what, why } => write!(f, "Could not {what}: {why}."),
         }
