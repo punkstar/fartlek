@@ -1,0 +1,46 @@
+---
+source: crates/fartlek/tests/cli/exporting.rs
+expression: "exported.stdout.replace(&dir, \"[DIR]\")"
+---
+version = 1
+
+[storage]
+root = "[DIR]/state/data"
+
+[accounts.ci]
+kind = "existing"
+user = "ci"
+
+[accounts.new]
+kind = "managed"
+path = "/usr/bin:/bin"
+
+[[runners]]
+name = "api-1"
+repo = "pretend-person/app"
+account = "ci"
+run = "stopped"
+
+[[runners]]
+name = "api-2"
+repo = "pretend-person/app"
+account = "ci"
+labels = ["slow"]
+run = "stopped"
+
+[[runners]]
+name = "mini"
+org = "pretend-org"
+account = "new"
+group = "Default"
+
+[[runners]]
+name = "web"
+repo = "pretend-person/app"
+account = "ci"
+labels = ["gpu", "xcode"]
+count = 3
+
+[runners.env]
+A = 'x "y"'
+B = ""

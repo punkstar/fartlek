@@ -26,13 +26,18 @@ aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-
 axum = { version = "0.8.9", default-features = false }
 clap = { version = "4.6.10", features = ["derive", "env", "string"] }
 clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
+crossterm = { version = "0.29.0", default-features = false }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 # Asks the operating system, and opens nothing. tempfile uses it already.
 getrandom = "0.4.4"
 http = "1"
 insta = { version = "1.49.0", default-features = false }
+# Points at a mistake in a file. Without what it would find out about the terminal by itself.
+miette = { version = "7.6.0", default-features = false, features = ["fancy-no-syscall"] }
 prost = "0.14.6"
 prost-types = "0.14.6"
 protoc-bin-vendored = "3.3.0"
+ratatui = { version = "0.30.2", default-features = false }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 reqwest = { version = "0.13.6", default-features = false }
 rusqlite = { version = "0.44.0", default-features = false, features = ["backup", "bundled"] }
@@ -47,6 +52,9 @@ tempfile = "3"
 tokio = "1"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tokio-stream = "0.1.19"
+# Keeps where each part of a file was, and finds every mistake in one, not only the first.
+toml = { version = "1.2.3", default-features = false, features = ["parse", "std"] }
+toml_edit = { version = "0.25.22", default-features = false, features = ["display"] }
 tonic = { version = "0.14.11", default-features = false, features = ["codegen"] }
 tonic-prost = "0.14.11"
 tonic-prost-build = { version = "0.14.11", default-features = false }
@@ -55,3 +63,4 @@ tower = { version = "0.5.3", default-features = false }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "json"] }
 unicode-width = "0.2.3"
+vt100 = "0.18.1"

@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, Command};
 use fartlek_core::{Target as GithubTarget, looks_like_token};
-use fartlek_github::FoundRepository;
 use fartlek_platform::OperatingSystem;
 use serde::Serialize;
 
@@ -552,25 +551,15 @@ impl Guide<'_> {
         if !ask::is_terminal() {
             return Err(nobody_to_choose());
         }
-        let repositories = connection.github.repositories().await;
-        let repositories = repositories.map_err(|error| connection.failure(LIST, &error))?;
-        let organisations = match connection.github.organisations().await {
-            Ok(organisations) => organisations,
-            // Many tokens may not list them, and one can be typed all the same.
-            Err(error) => {
-                let Failure { why, .. } = connection.failure(LIST, &error);
-                self.told.detail(&format!(
-                    "Your organisations are not among the choices, because {why}."
-                ));
-                vec![]
-            }
-        };
-        let manageable = |found: &&FoundRepository| found.administrator;
-        let repositories = repositories.iter().filter(manageable);
-        let repositories = repositories.map(|found| found.repository.to_string());
-        let organisations = organisations.iter().map(ToString::to_string);
+        let found = connection.targets(LIST).await?;
+        if let Some(why) = &found.no_organisations {
+            self.told.detail(&format!(
+                "Your organisations are not among the choices, because {why}."
+            ));
+        }
+        let (repositories, organisations) = (found.repositories, found.organisations);
         // Repositories come newest first, and there can be any number of them.
-        let choices: Vec<_> = organisations.chain(repositories).collect();
+        let choices: Vec<_> = organisations.into_iter().chain(repositories).collect();
         let mut text = "\nWhat should the first runner run jobs for?\n".to_owned();
         for (index, choice) in choices.iter().take(OFFERED).enumerate() {
             let organisation = if choice.contains('/') { "" } else { " (org)" };

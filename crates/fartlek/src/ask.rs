@@ -14,7 +14,7 @@ use crate::output::{Output, ResultArgs};
 use crate::table::printable;
 
 /// The options of every command that asks first.
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct AskArgs {
     /// Do it without asking.
     #[arg(long)]
@@ -22,13 +22,18 @@ pub struct AskArgs {
 }
 
 impl AskArgs {
+    /// For a command that does something for another one, which has asked.
+    pub fn yes() -> Self {
+        Self { yes: true }
+    }
+
     pub fn is_yes(&self) -> bool {
         self.yes
     }
 }
 
 /// The option of every command that changes something.
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct DryRunArgs {
     /// Only show what it would do.
     #[arg(long)]
