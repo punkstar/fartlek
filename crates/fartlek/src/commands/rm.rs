@@ -21,10 +21,10 @@ use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
 use crate::github::{self, Connection};
-use crate::operation::{Batch, LeftOnGithub, WaitArgs};
+use crate::operation::{self, Batch, LeftOnGithub, WaitArgs};
 use crate::output::{Output, ResultArgs};
 use crate::registration;
-use crate::runners::{self, Entry};
+use crate::runners::{self, Entry, NOBODY, NamesArgs};
 
 /// How long the daemon gets to look at a runner, or to begin to remove it. It may first have to end
 /// a stop that waits for a job.
@@ -36,9 +36,8 @@ const LOOKS: usize = 3;
 
 #[derive(Args)]
 pub struct RmArgs {
-    /// The runners to remove.
-    #[arg(required = true, value_name = "NAME")]
-    names: Vec<String>,
+    #[command(flatten)]
+    names: NamesArgs,
 
     /// Also remove runners that are running a job, and cancel it.
     #[arg(long)]
@@ -69,7 +68,10 @@ pub struct RmArgs {
 
 pub async fn run(output: &Output, socket: Option<&Path>, args: &RmArgs) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
-    let names = runners::all_named(&runners::list(&client).await?, &args.names)?;
+    let names = args.names.pick(&runners::list(&client).await?)?;
+    if names.is_empty() && !args.dry_run.dry_run {
+        return operation::nothing_to_do(output, &args.result, NOBODY);
+    }
     let remover = Remover {
         output,
         client: &client,

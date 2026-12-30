@@ -8,10 +8,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use fartlek_core::Secret;
-use fartlek_core::operation::{KEPT_FOR, Next, Operation, OperationState, Reason, RequestedBy};
+use fartlek_core::operation::{
+    KEPT_FOR, Next, Operation, OperationState, Reason, RequestedBy, SubjectKind,
+};
+use fartlek_core::runner::AT_ONCE;
 use fartlek_platform::MountChanges;
 use fartlek_store::Store;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 
 mod claims;
 #[cfg(test)]
@@ -38,6 +41,8 @@ struct Inner {
     store: Store,
     hub: Hub,
     claims: Claims,
+    /// Whoever does something to a runner holds one of these (RUN-92).
+    slots: Arc<Semaphore>,
     last_id: AtomicU64,
     stopping: watch::Sender<bool>,
     /// Everything that runs in the background holds a clone. `None` once the daemon is
@@ -111,6 +116,7 @@ impl Operations {
         let this = Self(Arc::new(Inner {
             hub,
             claims,
+            slots: Arc::new(Semaphore::new(AT_ONCE)),
             last_id: AtomicU64::new(store.last_operation_id().await?),
             stopping: watch::Sender::new(false),
             alive: Mutex::new(Some(alive.clone())),
@@ -296,7 +302,21 @@ impl Operations {
             mut secret,
             claim,
         } = job;
+        let mut slot = None;
         loop {
+            if let Next::Run(index) | Next::Undo(index) = operation.next()
+                && operation.subject.kind == SubjectKind::Runner
+            {
+                if work.only_waits(&operation.steps[index].name) {
+                    slot = None;
+                } else if slot.is_none() {
+                    // Its record says that the step is in progress, although it waits for its turn.
+                    let Some(turn) = self.unless_stopping(self.take_slot()).await else {
+                        return;
+                    };
+                    slot = turn;
+                }
+            }
             match operation.next() {
                 Next::Finished => break,
                 Next::Run(index) => {
@@ -347,8 +367,15 @@ impl Operations {
         }
         log(&operation, "An operation finished.");
         // First, so that whoever sees that it has finished can start the next one.
-        drop(claim);
+        drop((claim, slot));
         self.0.hub.put(&operation);
+    }
+
+    /// Waits until fewer than [`AT_ONCE`] others are at work on runners. It is the turn of whoever has
+    /// waited longest.
+    async fn take_slot(&self) -> Option<OwnedSemaphorePermit> {
+        // It is never closed.
+        self.0.slots.clone().acquire_owned().await.ok()
     }
 
     /// Stores a record, however long that takes: an operation cannot go on without it. `None`

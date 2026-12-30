@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 use anstyle::{AnsiColor, Style};
+use clap::Args;
 use fartlek_api::daemon::v1::OperationState;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::target::Kind;
@@ -31,6 +32,9 @@ pub const NOTHING: &str = "—";
 /// What people are told when there are no runners.
 pub const NO_RUNNERS: &str =
     "This machine has no runners yet. Add one with `fartlek add <owner>/<repository>`.";
+
+/// What people are told when they ask for something to be done to every runner, and there is none.
+pub const NOBODY: &str = "This machine has no runners, so there is nothing to do.";
 
 /// A runner. The fields are what `--json` prints, so they are only ever added to (CLI-2).
 #[derive(Serialize)]
@@ -115,6 +119,40 @@ pub fn counted(states: &BTreeMap<String, usize>) -> String {
     format!("{total} {runners}: {}.", states.join(", "))
 }
 
+/// Which runners a command is about (CLI-30).
+#[derive(Args)]
+pub struct NamesArgs {
+    /// The runners. The name of several that were added together stands for all of them.
+    #[arg(required_unless_present = "all", value_name = "NAME")]
+    names: Vec<String>,
+
+    /// Every runner of this machine.
+    #[arg(long, conflicts_with = "names")]
+    all: bool,
+}
+
+impl NamesArgs {
+    /// For a command that takes something else among the names too, and so reads them by itself.
+    pub fn new(names: Vec<String>, all: bool) -> Self {
+        Self { names, all }
+    }
+
+    /// Their names, each once.
+    pub fn pick(&self, all: &[Entry]) -> Result<Vec<String>, Failure> {
+        let picked = if self.all {
+            all.iter().collect()
+        } else {
+            all_named(all, &self.names)?
+        };
+        Ok(picked.iter().map(|runner| runner.name.clone()).collect())
+    }
+
+    /// Whether this runner was named itself, and not only together with others.
+    pub fn names_alone(&self, name: &str) -> bool {
+        self.names.iter().any(|named| named == name)
+    }
+}
+
 /// Finds a runner by its name.
 pub fn named<'a>(all: &'a [Entry], name: &str) -> Result<&'a Entry, Failure> {
     all.iter()
@@ -125,16 +163,34 @@ pub fn named<'a>(all: &'a [Entry], name: &str) -> Result<&'a Entry, Failure> {
         })
 }
 
-/// The names that were given, each once. All of them have to exist before anything happens to one.
-pub fn all_named(all: &[Entry], names: &[String]) -> Result<Vec<String>, Failure> {
-    let mut known = vec![];
+/// The runners of a pool, in the order of their numbers. None if there is no such pool.
+pub fn of_pool<'a>(all: &'a [Entry], pool: &str) -> Vec<&'a Entry> {
+    let mut runners: Vec<_> = all
+        .iter()
+        .filter(|runner| runner.pool.as_deref() == Some(pool))
+        .collect();
+    runners.sort_by_key(|runner| (runner.name.len(), &runner.name));
+    runners
+}
+
+/// The runners that these names stand for, each once. Each name has to be a runner's or a pool's before
+/// anything happens to one (CLI-15, CLI-30).
+pub fn all_named<'a>(all: &'a [Entry], names: &[String]) -> Result<Vec<&'a Entry>, Failure> {
+    let mut picked: Vec<&Entry> = vec![];
     for name in names {
-        let name = &named(all, name)?.name;
-        if !known.contains(name) {
-            known.push(name.clone());
+        let mut found: Vec<_> = all.iter().filter(|runner| runner.name == *name).collect();
+        if found.is_empty() {
+            found = of_pool(all, name);
         }
+        if found.is_empty() {
+            let known = all.iter().map(|runner| runner.name.as_str());
+            let known = known.chain(all.iter().filter_map(|runner| runner.pool.as_deref()));
+            return Err(Failure::no_such("runner", name, known, "fartlek ls"));
+        }
+        found.retain(|found| picked.iter().all(|picked| picked.name != found.name));
+        picked.extend(found);
     }
-    Ok(known)
+    Ok(picked)
 }
 
 /// Stops a runner at once, and returns when it has stopped. GitHub does not forget one that runs a

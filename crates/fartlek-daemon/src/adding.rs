@@ -28,7 +28,7 @@ use crate::packages::Packages;
 use crate::problem::Problem;
 use crate::programs::{CONFIGURE, TAR, TOUCH};
 use crate::runner_files::{MOMENT, Ran, RunnerFiles, last_words};
-use crate::runners::Runners;
+use crate::runners::{Runners, taken_by_other};
 use crate::running::{Services, subject};
 use crate::storage::{Storage, not_prepared};
 
@@ -148,6 +148,9 @@ impl Adder {
             match runners.start_adding(runner.clone(), &operation).await? {
                 RunnerAdded::Added => Ok(()),
                 RunnerAdded::NameTaken => Err(name.taken().into()),
+                clash @ (RunnerAdded::NameOfPool | RunnerAdded::PoolOfRunner) => {
+                    Err(taken_by_other(&runner, clash).into())
+                }
                 RunnerAdded::NoSuchAccount => Err(Problem::NoSuchAccount),
                 RunnerAdded::AccountNotReady => Err(Problem::account_not_ready(
                     runners.hub(),

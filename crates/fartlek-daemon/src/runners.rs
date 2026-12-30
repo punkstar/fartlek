@@ -63,6 +63,9 @@ impl Runners {
             match this.record(runner.clone()).await? {
                 RunnerAdded::Added => {}
                 RunnerAdded::NameTaken => return Err(runner.name().taken().into()),
+                clash @ (RunnerAdded::NameOfPool | RunnerAdded::PoolOfRunner) => {
+                    return Err(taken_by_other(&runner, clash).into());
+                }
                 RunnerAdded::NoSuchAccount => return Err(Problem::NoSuchAccount),
                 RunnerAdded::AccountNotReady => {
                     let account = runner.identity().account();
@@ -193,6 +196,14 @@ impl Runners {
     }
 }
 
+/// What to say when a name would stand for a runner and for a pool (CLI-30).
+pub fn taken_by_other(runner: &Runner, clash: RunnerAdded) -> Invalid {
+    match runner.identity().pool() {
+        Some(pool) if clash == RunnerAdded::PoolOfRunner => pool.taken_by_runner(),
+        _ => runner.name().taken_by_pool(),
+    }
+}
+
 /// What an operation on a runner fails with when its record cannot be stored.
 fn cannot_store(name: &RunnerName, error: &fartlek_store::Error) -> Failure {
     tracing::error!(runner = %name, "{error}");
@@ -223,6 +234,7 @@ impl Service {
             dry_run,
         } = request.into_inner();
         let identity = identity(&who.unwrap_or_default())?;
+        identity.check_pool()?;
         let settings = settings(&wanted.unwrap_or_default())?;
         let now = SystemTime::now();
         let runner = Runner::new(identity, new_mark()?, settings, State::Installing, now, 0);

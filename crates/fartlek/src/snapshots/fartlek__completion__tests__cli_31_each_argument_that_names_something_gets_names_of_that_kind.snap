@@ -14,7 +14,7 @@ env names: Runners
 follow operation: nothing
 jobs names: Runners
 label names: Runners
-logs name: Runners
+logs names: Runners
 repair names: Runners
 restart names: Runners
 rm names: Runners

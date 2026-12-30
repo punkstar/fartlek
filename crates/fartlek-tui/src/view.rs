@@ -1,0 +1,70 @@
+//! What a screen is. Each implements [`View`] in a module of its own.
+
+use std::time::{Duration, SystemTime};
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Position, Rect};
+use ratatui::text::Line;
+
+use crate::keys::{Key, Shown};
+use crate::machine::Machine;
+
+/// What a view can know beside its own state.
+#[derive(Clone, Copy)]
+pub struct Context<'a> {
+    pub machine: &'a Machine,
+    /// The only clock there is.
+    pub now: SystemTime,
+    /// The part of the window that is the view's own.
+    pub body: Rect,
+}
+
+/// What comes after a key.
+pub enum Next {
+    /// The view has dealt with it.
+    Stay,
+    /// The view has no use for the key. If it works everywhere, it does what it does there.
+    NotMine,
+    /// Leaves this view. The first one stays.
+    Back,
+}
+
+/// One screen. The header and the line at the bottom are drawn around it.
+pub trait View {
+    /// What it is called in the help.
+    fn title(&self) -> &'static str;
+
+    /// Its keys, as [`keys::shown`](crate::keys::shown) makes them from its bindings.
+    fn keys(&self) -> Vec<Shown>;
+
+    /// Whether letters are text now, and not keys. Then only Ctrl-C works everywhere.
+    fn takes_text(&self) -> bool {
+        false
+    }
+
+    fn press(&mut self, key: Key, cx: Context) -> Next;
+
+    /// Text was pasted.
+    fn paste(&mut self, _text: &str, _cx: Context) {}
+
+    /// The left mouse button was pressed on something in the body.
+    fn click(&mut self, _at: Position, _cx: Context) {}
+
+    /// The mouse wheel was turned: down by so many lines, or up if it is less than zero.
+    fn scroll(&mut self, _by: isize, _cx: Context) {}
+
+    /// What the daemon says, the time or the window's size has changed.
+    fn refresh(&mut self, _cx: Context) {}
+
+    /// What stands at the bottom, left of the keys.
+    fn status(&self, _cx: Context) -> Line<'static> {
+        Line::default()
+    }
+
+    /// After how long it looks different without anything having happened, if it does.
+    fn moves_in(&self, _cx: Context) -> Option<Duration> {
+        None
+    }
+
+    fn draw(&self, cx: Context, frame: &mut Buffer);
+}

@@ -20,6 +20,10 @@ pub enum RunnerAdded {
     Added,
     /// There is one with its name (RUN-1). Nothing happened.
     NameTaken,
+    /// There are runners of a pool with its name, which stands for them (CLI-30). Nothing happened.
+    NameOfPool,
+    /// There is a runner with the name of its pool. Nothing happened.
+    PoolOfRunner,
     /// There is no account with the name it gives (ACC-3). Nothing happened.
     NoSuchAccount,
     /// The account is not created to the end, or it is being deleted (ACC-14, ACC-25). Nothing
@@ -58,6 +62,9 @@ impl Store {
                     return Ok(RunnerAdded::AccountNotReady);
                 }
                 Some(_) => {}
+            }
+            if let Some(clash) = clash(t, &runner)? {
+                return Ok(clash);
             }
             if !insert(t, &runner)? {
                 return Ok(RunnerAdded::NameTaken);
@@ -120,6 +127,25 @@ impl Store {
         })
         .await
     }
+}
+
+/// Whether a name would stand for a runner and for a pool.
+fn clash(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<Option<RunnerAdded>> {
+    let name = runner.name().as_str();
+    let has = |column: &str, value: &str| {
+        let query = format!("SELECT EXISTS (SELECT 1 FROM runners WHERE {column} = ?1)");
+        t.query_row(&query, [value], |row| row.get::<_, bool>(0))
+    };
+    if has("name", name)? {
+        return Ok(Some(RunnerAdded::NameTaken));
+    }
+    if has("pool", name)? {
+        return Ok(Some(RunnerAdded::NameOfPool));
+    }
+    Ok(match runner.identity().pool() {
+        Some(pool) if has("name", pool.as_str())? => Some(RunnerAdded::PoolOfRunner),
+        _ => None,
+    })
 }
 
 fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
@@ -278,6 +304,10 @@ mod tests {
     use crate::{AccountRemoved, Heard, JobsWanted};
 
     fn runner(name: &str, target: &str, state: State) -> Runner {
+        runner_of("pool", name, target, state)
+    }
+
+    fn runner_of(pool: &str, name: &str, target: &str, state: State) -> Runner {
         let target = Target::parse(target).unwrap();
         let group = matches!(target, Target::Organisation(_)).then_some("Mac minis");
         let identity = Identity::new(
@@ -285,7 +315,7 @@ mod tests {
             target,
             AccountName::parse("ci").unwrap(),
             group.map(|group| GroupName::parse(group).unwrap()),
-            Some(PoolName::parse("web").unwrap()),
+            Some(PoolName::parse(pool).unwrap()),
         );
         let settings = Settings::new(["xcode", "gpu"], [("A", "1"), ("B", "")], Run::Running);
         let since = SystemTime::UNIX_EPOCH + Duration::from_millis(1_234);
@@ -444,6 +474,23 @@ mod tests {
         let second = runner("web", "acme/api", State::Stopped);
         assert_eq!(store.add_runner(&second).await, Ok(RunnerAdded::NameTaken));
         assert_eq!(store.runners().await.unwrap(), [first]);
+    }
+
+    #[tokio::test]
+    async fn cfg_3_cli_30_no_name_stands_for_a_runner_and_for_a_pool() {
+        let dir = TempDir::new().unwrap();
+        let store = store_with_account(&dir).await;
+        for (pool, name, expected) in [
+            ("web", "web-1", RunnerAdded::Added),
+            ("web", "web-2", RunnerAdded::Added),
+            ("other", "web", RunnerAdded::NameOfPool),
+            ("web-2", "web-2-1", RunnerAdded::PoolOfRunner),
+            ("web", "web-1", RunnerAdded::NameTaken),
+        ] {
+            let runner = runner_of(pool, name, "acme/web", State::Idle);
+            assert_eq!(store.add_runner(&runner).await, Ok(expected), "{name}");
+        }
+        assert_eq!(store.runners().await.unwrap().len(), 2);
     }
 
     #[tokio::test]

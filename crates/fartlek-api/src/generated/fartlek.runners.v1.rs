@@ -37,7 +37,9 @@ pub struct RunnerIdentity {
     /// The runner group, for an organisation. Empty for the organisation's default one.
     #[prost(string, tag = "4")]
     pub group: ::prost::alloc::string::String,
-    /// The name it was made from together with others. Empty if it was made alone.
+    /// The name it was made from together with others. Empty if it was made alone. Whoever creates one
+    /// of a pool calls it by the pool's name, "-" and a number from 1 on. No runner has the name of a
+    /// pool that there is.
     #[prost(string, tag = "5")]
     pub pool: ::prost::alloc::string::String,
 }

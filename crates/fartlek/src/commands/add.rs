@@ -9,8 +9,11 @@ use fartlek_api::runners::v1::{
     CreateRunnerRequest, Run, RunnerIdentity, RunnerSettings, Secret, Target as ApiTarget,
 };
 use fartlek_core::finding::accounts::warn_of_sharing;
-use fartlek_core::runner::{self, GroupName, RunnerName, Settings, default_name};
+use fartlek_core::runner::{
+    self, GroupName, PoolName, RunnerName, Settings, default_name, default_pool_name, expand,
+};
 use fartlek_core::{Organisation, Repository, Target, looks_like_token};
+use tonic::Status;
 
 use crate::accounts;
 use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
@@ -45,6 +48,12 @@ pub struct AddArgs {
     /// organisation, with a number if that name is taken.
     #[arg(long)]
     name: Option<String>,
+
+    /// How many runners to add, which are alike in everything but their names. With `--name app` and a
+    /// count of 3 they are `app-1`, `app-2` and `app-3`, and `app` stands for all of them.
+    #[arg(long, value_name = "NUMBER", default_value_t = 1,
+          value_parser = clap::value_parser!(u16).range(1..))]
+    count: u16,
 
     /// The account that its jobs run as. It can be left out if there is only one.
     #[arg(long)]
@@ -91,7 +100,10 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
                 .to_owned(),
         });
     }
-    let what = format!("add a runner for {}", args.target);
+    let what = match args.count {
+        1 => format!("add a runner for {}", args.target),
+        count => format!("add {count} runners for {}", args.target),
+    };
     // Everything that can be wrong with the command line comes first. GitHub is asked for a token
     // only when it will be used (GH-23).
     let target = match (args.org, args.repo) {
@@ -111,16 +123,28 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let settings = settings(&what, args)?;
     let name = args.name.as_deref().map(RunnerName::parse).transpose();
     let name = name.map_err(|invalid| Failure::invalid(&what, invalid))?;
+    let expanded = |name: &RunnerName| {
+        expand(name, args.count).map_err(|invalid| Failure::invalid(&what, invalid))
+    };
+    let named = name.as_ref().map(expanded).transpose()?;
 
     let client = daemon::connect(output, socket).await?;
     let account = account(output, &client, &what, args.account.as_deref()).await?;
     let runners = runners::list(&client).await?;
     let mut taken: Vec<_> = runners.iter().map(|runner| runner.name.clone()).collect();
-    if let Some(name) = name
-        .as_ref()
-        .filter(|name| taken.iter().any(|t| t == name.as_str()))
-    {
-        return Err(Failure::invalid(&what, name.taken()));
+    // The daemon looks at this again. It comes first, so that GitHub is not asked for nothing.
+    if let Some((names, pool)) = &named {
+        let is_taken = |name: &str| taken.iter().any(|taken| taken == name);
+        let is_pool = |name: &str| runners.iter().any(|r| r.pool.as_deref() == Some(name));
+        let taken = names.iter().find_map(|name| match name.as_str() {
+            text if is_taken(text) => Some(name.taken()),
+            text if is_pool(text) => Some(name.taken_by_pool()),
+            _ => None,
+        });
+        let of_runner = pool.as_ref().filter(|pool| is_taken(pool.as_str()));
+        if let Some(taken) = taken.or(of_runner.map(PoolName::taken_by_runner)) {
+            return Err(Failure::invalid(&what, taken));
+        }
     }
 
     storage::require(&client, &what).await?;
@@ -130,13 +154,19 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let checked = connection.github.check(&target).await;
     // From here on it is the one that GitHub named, which may be another.
     let target = checked.map_err(failed)?;
-    let name = match name {
-        Some(name) => name,
+    let (names, pool) = match named {
+        Some(named) => named,
         None => {
             if !args.replace {
                 taken.extend(names_on_github(&connection, &what, &target).await?);
             }
-            default_name(&target, taken.iter().map(String::as_str))
+            // A pool's name stands for its runners, so no runner can have it.
+            taken.extend(runners.iter().filter_map(|runner| runner.pool.clone()));
+            let taken = taken.iter().map(String::as_str);
+            expanded(&match args.count {
+                1 => default_name(&target, taken),
+                count => default_pool_name(&target, count, taken),
+            })?
         }
     };
     let sharing = runners.iter().filter(|runner| runner.account == account);
@@ -146,9 +176,12 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     if let Some(warning) = warn_of_sharing(&account, &target.to_string(), &sharing) {
         output.warn(&warning);
     }
-    let request = CreateRunnerRequest {
-        identity: Some(RunnerIdentity {
-            name: name.to_string(),
+    let adding = Adding {
+        client: &client,
+        connection: &connection,
+        target: &target,
+        identity: RunnerIdentity {
+            name: String::new(),
             target: Some(ApiTarget {
                 host: target.host().name().to_owned(),
                 kind: Some(match &target {
@@ -160,22 +193,29 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             }),
             account,
             group: group.as_ref().map(ToString::to_string).unwrap_or_default(),
-            ..Default::default()
-        }),
-        settings: Some(settings),
+            pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
+        },
+        settings,
         replace: args.replace,
-        registration_token: None,
-        dry_run: true,
     };
     // Somebody loses the runner whose name is taken over, so that is asked about (CLI-20).
     if args.replace || args.dry_run.dry_run {
         // Nobody is asked about something that cannot be done.
-        let mut service = RunnersServiceClient::new(client.channel.clone());
-        accounts::answer(&what, service.create_runner(request.clone())).await?;
+        for name in &names {
+            let mut service = RunnersServiceClient::new(client.channel.clone());
+            let request = CreateRunnerRequest {
+                dry_run: true,
+                ..adding.request(name)
+            };
+            accounts::answer(&what, service.create_runner(request)).await?;
+        }
         let on_github = names_on_github(&connection, &what, &target).await?;
-        let mut on_github = on_github.iter();
-        let taken = on_github.any(|taken| taken.eq_ignore_ascii_case(name.as_str()));
-        if taken && !args.replace {
+        let is_taken = |name: &RunnerName| {
+            let mut on_github = on_github.iter();
+            on_github.any(|taken| taken.eq_ignore_ascii_case(name.as_str()))
+        };
+        let taken = names.iter().find(|name| is_taken(name));
+        if let (Some(name), false) = (taken, args.replace) {
             return Err(Failure {
                 exit: Exit::CommandFailed,
                 what,
@@ -183,36 +223,89 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
                 next: "Choose another name, or take this one over with `--replace`.".to_owned(),
             });
         }
-        let changes = [change(
-            name.as_str(),
-            &target,
-            group.as_ref(),
-            taken,
-            !args.stopped,
-        )];
+        let changes = names.iter().map(|name| {
+            let (group, taken) = (group.as_ref(), is_taken(name));
+            change(name.as_str(), &target, group, taken, !args.stopped)
+        });
+        let changes: Vec<_> = changes.collect();
         if args.dry_run.dry_run {
             return show_changes(output, &args.result, &changes);
         }
-        if taken {
+        if taken.is_some() {
             confirm_changes(output, &args.ask, &what, &changes)?;
         }
     }
-    let token = connection.github.registration_token(&target).await;
-    let token = token.map_err(failed)?;
-    let request = CreateRunnerRequest {
-        registration_token: Some(Secret {
-            value: token.expose().to_owned(),
-        }),
-        dry_run: false,
-        ..request
+    let (wait, result) = (&args.wait, &args.result);
+    let added = match &names[..] {
+        [name] => {
+            let request = adding.request_with_token(name, &what).await?;
+            let start = adding.start(request);
+            operation::run(output, &client, wait, result, &what, start).await
+        }
+        names => {
+            let starts = names.iter().map(async |name| {
+                let what = format!("add the runner `{name}`");
+                let request = adding.request_with_token(name, &what).await?;
+                operation::started(what, adding.start(request)).await
+            });
+            operation::run_each_with_token(output, &client, wait, result, "add", starts).await
+        }
     };
-    let mut service = RunnersServiceClient::new(client.channel.clone());
-    let start = async {
+    let several = names.len() > 1;
+    if !several && added.is_err() {
+        return added;
+    }
+    let names: Vec<_> = names.iter().map(ToString::to_string).collect();
+    let warned = runners::warn_of_blocked(output, &client, &names).await;
+    added.and(warned)
+}
+
+/// What the runners that are being added have in common.
+struct Adding<'a> {
+    client: &'a Client,
+    connection: &'a Connection,
+    target: &'a Target,
+    /// All of it but the name.
+    identity: RunnerIdentity,
+    settings: RunnerSettings,
+    replace: bool,
+}
+
+impl Adding<'_> {
+    fn request(&self, name: &RunnerName) -> CreateRunnerRequest {
+        CreateRunnerRequest {
+            identity: Some(RunnerIdentity {
+                name: name.to_string(),
+                ..self.identity.clone()
+            }),
+            settings: Some(self.settings.clone()),
+            replace: self.replace,
+            registration_token: None,
+            dry_run: false,
+        }
+    }
+
+    /// Asks GitHub for a token, which is for this runner alone and used right after (GH-23).
+    async fn request_with_token(
+        &self,
+        name: &RunnerName,
+        what: &str,
+    ) -> Result<CreateRunnerRequest, Failure> {
+        let token = self.connection.github.registration_token(self.target).await;
+        let token = token.map_err(|error| self.connection.failure(what, &error))?;
+        Ok(CreateRunnerRequest {
+            registration_token: Some(Secret {
+                value: token.expose().to_owned(),
+            }),
+            ..self.request(name)
+        })
+    }
+
+    async fn start(&self, request: CreateRunnerRequest) -> Result<u64, Status> {
+        let mut service = RunnersServiceClient::new(self.client.channel.clone());
         let answer = service.create_runner(request).await?;
         Ok(answer.into_inner().operation_id)
-    };
-    operation::run(output, &client, &args.wait, &args.result, &what, start).await?;
-    runners::warn_of_blocked(output, &client, &[name.to_string()]).await
+    }
 }
 
 /// What there is to agree to.

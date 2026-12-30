@@ -18,9 +18,14 @@ use crate::terminal::Stream;
 
 #[derive(Args)]
 pub struct StatusArgs {
-    /// The runners to show. Without any, shows a summary of the machine.
+    /// The runners to show. The name of several that were added together stands for all of them.
+    /// Without any, shows a summary of the machine.
     #[arg(value_name = "NAME")]
     names: Vec<String>,
+
+    /// Show every runner of this machine.
+    #[arg(long, conflicts_with = "names")]
+    all: bool,
 
     #[command(flatten)]
     result: ResultArgs,
@@ -30,7 +35,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
     let client = daemon::connect(output, socket).await?;
     let mut all = runners::list(&client).await?;
     let accounts = accounts::of_runners(&client, &mut all).await?;
-    if args.names.is_empty() {
+    if args.names.is_empty() && !args.all {
         let crowded = runners::warn_if_crowded(output, &client, &all);
         let warned = accounts::warn_of_runners(output, &accounts, &all);
         let findings = findings::list(&client).await?.unwrap_or_default();
@@ -39,12 +44,15 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
         return output.page(&args.result, &summary, |_| summary.page());
     }
 
-    let mut runners = vec![];
-    for name in &args.names {
-        runners.push(runners::named(&all, name)?);
-    }
+    let runners = match args.all {
+        true => all.iter().collect(),
+        false => runners::all_named(&all, &args.names)?,
+    };
     accounts::warn_of_runners(output, &accounts, runners.iter().copied());
     let details = Details { runners };
+    if details.runners.is_empty() {
+        return output.outcome(&args.result, &details, NO_RUNNERS);
+    }
     output.page(&args.result, &details, |stream| details.page(stream))
 }
 

@@ -595,10 +595,14 @@ impl Target {
         let runners = self.platform.supervisor.list().await;
         let runners = runners.map_err(|error| self.failure(UNINSTALL, &error))?;
         let names: Vec<_> = runners.iter().map(ServiceName::as_str).collect();
-        let (these, them) = match names.len() {
-            0 => return Ok(()),
-            1 => ("this runner still has a service that needs it", "it"),
-            _ => ("these runners still have services that need it", "them"),
+        let (these, them, which) = match names[..] {
+            [] => return Ok(()),
+            [name] => ("this runner still has a service that needs it", "it", name),
+            _ => (
+                "these runners still have services that need it",
+                "them",
+                "--all",
+            ),
         };
         let socket = self.socket()?;
         // Only the daemon can stop a runner.
@@ -623,8 +627,7 @@ impl Target {
             what: UNINSTALL.to_owned(),
             why: format!("{these}: {}", names.join(", ")),
             next: format!(
-                "{first}Stop {them} with `{on}fartlek stop {}`, then run the command again.",
-                names.join(" ")
+                "{first}Stop {them} with `{on}fartlek stop {which}`, then run the command again."
             ),
         })
     }

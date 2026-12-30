@@ -15,15 +15,19 @@ use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
 use crate::operation::{all_done, tally};
 use crate::output::{Output, ResultArgs};
-use crate::runners::{self, Entry};
+use crate::runners::{self, Entry, NO_RUNNERS, NOBODY, NamesArgs};
 use crate::table::printable;
 
 #[derive(Args)]
 pub struct EnvArgs {
-    /// The runners, and the variables to set for them. Without a variable, `--unset` or `--clear`,
-    /// shows the ones they have.
-    #[arg(required = true, value_name = "NAME|KEY=VALUE")]
+    /// The runners, and the variables to set for them. The name of several that were added together
+    /// stands for all of them. Without a variable, `--unset` or `--clear`, shows the ones they have.
+    #[arg(required_unless_present = "all", value_name = "NAME|KEY=VALUE")]
     names: Vec<String>,
+
+    /// Every runner of this machine.
+    #[arg(long)]
+    all: bool,
 
     /// Take away this variable. Can be given more than once.
     #[arg(long, value_name = "KEY", conflicts_with = "clear")]
@@ -58,15 +62,25 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &EnvArgs) -> Resu
     // No runner's name has a `=` in it.
     let (set, names): (Vec<_>, Vec<_>) = args.names.iter().partition(|arg| arg.contains('='));
     let names: Vec<String> = names.into_iter().cloned().collect();
-    let what = match &names[..] {
-        [name] => setting(name),
-        _ => "set the variables of runners".to_owned(),
-    };
-    let changes = Changes::new(&what, &set, args)?;
-    if names.is_empty() {
+    // Nobody knows yet whose names these are.
+    const WHAT: &str = "set the variables of runners";
+    let changes = Changes::new(WHAT, &set, args)?;
+    // The other commands leave this to clap, which does not know a name from a variable.
+    if let (true, Some(name)) = (args.all, names.first()) {
         return Err(Failure {
             exit: Exit::WrongCommandLine,
-            what,
+            what: WHAT.to_owned(),
+            why: format!(
+                "`--all` stands for every runner, and `{}` was named as well",
+                name.escape_default()
+            ),
+            next: "Leave out one of the two.".to_owned(),
+        });
+    }
+    if names.is_empty() && !args.all {
+        return Err(Failure {
+            exit: Exit::WrongCommandLine,
+            what: WHAT.to_owned(),
             why: "no runner was named".to_owned(),
             next: "Name one before the variables, as in `fartlek env <name> KEY=VALUE`.".to_owned(),
         });
@@ -74,7 +88,15 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &EnvArgs) -> Resu
 
     let client = daemon::connect(output, socket).await?;
     let mut all = runners::list(&client).await?;
-    let names = runners::all_named(&all, &names)?;
+    let names = NamesArgs::new(names, args.all).pick(&all)?;
+    if names.is_empty() && (changes.is_empty() || !args.dry_run.dry_run) {
+        let nothing = if changes.is_empty() {
+            NO_RUNNERS
+        } else {
+            NOBODY
+        };
+        return output.outcome(&args.result, &Shown { runners: vec![] }, nothing);
+    }
     if changes.is_empty() {
         // In the order in which they were named.
         all.retain(|runner| names.contains(&runner.name));

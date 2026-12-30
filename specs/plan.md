@@ -792,6 +792,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** `--count 3` adds three runners that share one download; a pool's name
   works wherever a runner's does; a failure in one does not stop the others; `fartlek rm
   --all` removes every runner, which the removal steps of CLI-55 need.
+- **PR:** #88, #90, #95
 
 ### F-052 Labels, environment and paths
 - **Rules:** RUN-3 for labels; the labels call in [github/spec.md](github/spec.md); the
@@ -855,6 +856,7 @@ Built against simulation mode. Can start once F-013 has merged.
 - **Done when:** `fartlek` opens, draws before the daemon answers, shows help, handles
   resizing and a too-small window, restores the terminal on exit and on panic, and has a
   frame-snapshot harness.
+- **PR:** #87
 
 ### F-061 Dashboard
 - **Rules:** TUI-10 to TUI-12, TUI-20 to TUI-24.
