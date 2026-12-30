@@ -14,7 +14,7 @@ use fartlek_core::config::{Change, Plan, Runner, Thing};
 use fartlek_core::runner::{AT_ONCE, Run};
 use serde::Serialize;
 
-use super::{account, add, env, label, repair, rm, running};
+use super::{account, add, env, label, repair, rm, running, storage};
 use crate::ask::{self, AskArgs, DryRunArgs, confirm_changes};
 use crate::config::{self, FileArgs, Shown, ShownChange};
 use crate::daemon::{self, Client};
@@ -97,9 +97,10 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &ApplyArgs) -> Re
         true => Some(github::connect(output, Some(&client), WHAT).await?),
         false => None,
     };
-    let losses: Vec<_> = plan.changes.iter().filter_map(loss).collect();
-    if !losses.is_empty() {
-        confirm_changes(output, &args.ask, WHAT, &losses)?;
+    let losses = plan.changes.iter().filter_map(loss);
+    let asks: Vec<_> = planned.storage.into_iter().chain(losses).collect();
+    if !asks.is_empty() {
+        confirm_changes(output, &args.ask, WHAT, &asks)?;
     }
 
     let mut interrupt = Interrupt::listen()?;
@@ -173,12 +174,16 @@ fn finish(
     };
     output.page(&args.result, &applied, |_| applied.summary(at_start))?;
 
-    let mut failed = false;
+    let mut last = None;
     for failure in impossible.iter().chain(failures.iter().flatten()) {
-        output.fail(failure);
-        failed = true;
+        // What keeps several changes from being made is said once.
+        let said = Some((&failure.what, &failure.why));
+        if said != last {
+            output.fail(failure);
+        }
+        last = said;
     }
-    if !failed {
+    if last.is_none() {
         return Ok(());
     }
     Err(Failure {
@@ -231,10 +236,11 @@ fn needs_github(change: &Change) -> bool {
     }
 }
 
-/// What there is to agree to, if something is lost by a change.
+/// What there is to agree to, if something is lost by a change. The daemon says it for the storage root.
 fn loss(change: &Change) -> Option<ask::Change> {
     const FILES: &str = "delete its directory with all that its jobs left there";
     let steps = match change {
+        Change::ChooseStorage { .. } => return None,
         _ if !change.asks() => return None,
         Change::ReplaceRunner { .. } => vec![
             format!("remove its registration from GitHub, and {FILES}"),
@@ -281,6 +287,17 @@ impl Applying<'_> {
         let mut failures: Vec<Vec<Failure>> = vec![];
         failures.resize_with(self.plan.changes.len(), Vec::new);
 
+        for (index, change) in self.changes() {
+            if let Change::ChooseStorage { root, .. } = change
+                && let Err(failure) = storage::choose(self.client, root).await
+            {
+                // Everything else would go into the wrong place.
+                failures.iter_mut().for_each(|all| all.push(not_begun()));
+                failures[index] = vec![failure];
+                return Ok(failures);
+            }
+        }
+
         let mut not_made = BTreeSet::new();
         for (index, change) in self.changes() {
             if let Err(failure) = self.account(change).await {
@@ -306,7 +323,7 @@ impl Applying<'_> {
         });
         let removals: Vec<_> = removals
             .map(|(index, change)| {
-                let name = change.thing().name().to_owned();
+                let name = change.thing().name().into_owned();
                 (index, async move {
                     rm::begin(&self.told, self.client, &name).await
                 })
@@ -496,7 +513,7 @@ impl Applying<'_> {
             .changes()
             .filter(|(index, _)| failures[*index].is_empty())
         {
-            let name = change.thing().name().to_owned();
+            let name = change.thing().name().into_owned();
             match change {
                 Change::CreateRunner(_) | Change::ReplaceRunner { .. } => started.push(name),
                 Change::ChangeRunner(change) if change.repair.is_some() || change.run.is_some() => {
@@ -525,6 +542,16 @@ impl Applying<'_> {
                 old.join(" ")
             )
         })
+    }
+}
+
+/// Why nothing else is done if the storage root was not chosen.
+fn not_begun() -> Failure {
+    Failure {
+        exit: Exit::CommandFailed,
+        what: "make the other changes".to_owned(),
+        why: "the storage root has to be the one in the file first".to_owned(),
+        next: "None of them was begun.".to_owned(),
     }
 }
 
