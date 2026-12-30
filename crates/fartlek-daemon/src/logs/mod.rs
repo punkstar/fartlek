@@ -7,10 +7,9 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fartlek_core::runner::RunnerName;
 use fartlek_core::runner::log::{HEADER, file_name, file_names, read_header};
 use fartlek_platform::Directories;
 use rustix::fs::OFlags;
@@ -33,17 +32,10 @@ pub const SERVICE: &str = "service.log";
 /// Accounts may pass through to the files that are theirs, and nothing more.
 const MODE: u32 = 0o711;
 
-pub fn directory(storage_root: &Path, name: &RunnerName) -> PathBuf {
-    storage_root.join("logs").join(name.as_str())
-}
-
 /// Makes sure that the shim can write a log in this directory when it runs as this user, and that
 /// neither it nor a job can do anything else there. What is in the log stays. The runner has no
-/// service at the moment.
+/// service at the moment, and the directory that the logs are in has been made.
 pub async fn prepare(directories: &dyn Directories, log: &Path, user: &str) -> Result<(), Error> {
-    if let Some(logs) = log.parent() {
-        own_directory(logs, MODE)?;
-    }
     own_directory(log, MODE)?;
     for name in file_names() {
         directories.give_file(&log.join(name), user).await?;

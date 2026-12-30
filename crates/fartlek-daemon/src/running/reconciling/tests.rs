@@ -2,7 +2,6 @@
 //! dropped it, so it is tried where that is, in `adding/repairing.rs`.
 
 use std::os::unix::fs::symlink;
-use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use fartlek_core::account::{AccountName, SearchPath};
@@ -438,12 +437,10 @@ async fn run_40_a_runner_that_was_never_installed_is_not_given_anything() {
     let now: Vec<_> = now.iter().map(|runner| (**runner).clone()).collect();
     assert_eq!(now, runners);
     assert_eq!(machine.services().await, []);
-    let made: Vec<PathBuf> = ["runners", "logs"]
-        .map(|dir| machine.dir.path().join("data").join(dir))
-        .into_iter()
-        .filter(|dir| dir.exists())
-        .collect();
-    assert_eq!(made, Vec::<PathBuf>::new());
+    for dir in ["runners", "logs"] {
+        let dir = machine.dir.path().join("data").join(dir);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "{dir:?}");
+    }
 }
 
 /// It does this every few seconds for as long as the daemon runs.
@@ -480,11 +477,13 @@ async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
 
     use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
     use fartlek_core::runner::{Identity, Mark, Runner};
+    use fartlek_platform::fake::FakePlatform;
     use fartlek_platform::{ServiceState, native};
     use fartlek_store::Store;
 
     use crate::hub::Hub;
     use crate::runners::Runners;
+    use crate::storage::Storage;
 
     let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
     assert!(allowed, "this changes the machine it runs on");
@@ -539,11 +538,11 @@ async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     let hub = Hub::new(store.accounts().await.unwrap(), vec![]);
     let runners = Runners::new(store.clone(), hub.clone());
     runners.record(web).await.unwrap();
-    let root = dir.path().join("data");
-    fs::create_dir_all(root.join("runners")).unwrap();
-    open(&root, 0o711);
-    open(&root.join("runners"), 0o711);
-    let runner_dir = root.join("runners/web");
+    // Which volume that is on says a pretend machine. It does not matter here.
+    let volumes = FakePlatform::new(dir.path()).unwrap().platform().volumes;
+    let storage = Storage::open(&store, &*volumes, &dir.path().join("data")).await;
+    let storage = storage.unwrap();
+    let runner_dir = dir.path().join("data/runners/web");
     let given = platform.directories.give(&runner_dir, &user).await;
     given.unwrap();
 
@@ -571,7 +570,7 @@ async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     supervisor.create(ghost).await.unwrap();
 
     let kind = platform.hardware.kind().unwrap();
-    let services = Services::new(runners, platform, kind, root, program);
+    let services = Services::new(runners, platform, kind, storage, program);
     let operations = Operations::resume(store, hub, &services.kinds()).await;
     let operations = operations.unwrap();
     let service = self::web();

@@ -25,15 +25,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::accounts::{control_group, removed, require_own_id, rights, subject};
 use crate::adding::is_there;
-use crate::files::own_directory;
 use crate::given;
 use crate::hub::{Hub, KnownAccount};
 use crate::operations::{Kinds, Operations, Work};
-use crate::packages;
 use crate::problem::Problem;
 use crate::programs::{COUNT_ALL, DU, KILL, KILL_ALL};
 use crate::runner_files::MOMENT;
 use crate::runners::new_mark;
+use crate::storage::Storage;
 
 /// They are stored, so they never change.
 const CREATE: &str = "create-account";
@@ -45,9 +44,6 @@ const DELETE_HOME: &str = "delete.home";
 const DELETE_USER: &str = "delete.user";
 const DELETE_RECORD: &str = "delete.record";
 
-/// Accounts may pass through to their own homes, and not see whose others there are.
-const HOMES_MODE: u32 = 0o711;
-
 /// How long counting what is in a home may take. A person waits for it.
 const LONGEST_COUNTING: Duration = Duration::from_secs(60);
 
@@ -57,7 +53,7 @@ pub struct ManagedAccounts {
     store: Store,
     hub: Hub,
     platform: Platform,
-    storage_root: PathBuf,
+    storage: Storage,
 }
 
 /// What would go with an account.
@@ -69,12 +65,12 @@ pub struct Deletion {
 }
 
 impl ManagedAccounts {
-    pub fn new(store: Store, hub: Hub, platform: Platform, storage_root: &Path) -> Self {
+    pub fn new(store: Store, hub: Hub, platform: Platform, storage: Storage) -> Self {
         Self {
             store,
             hub,
             platform,
-            storage_root: storage_root.to_owned(),
+            storage,
         }
     }
 
@@ -93,11 +89,7 @@ impl ManagedAccounts {
 
     /// Where the home of an account is (ACC-23, STO-3).
     pub fn home(&self, name: &AccountName) -> PathBuf {
-        self.homes().join(name.as_str())
-    }
-
-    fn homes(&self) -> PathBuf {
-        self.storage_root.join("homes")
+        self.storage.root().home(name)
     }
 
     /// The account as it would be recorded if somebody created it now. One that is there and managed
@@ -426,14 +418,14 @@ impl Working {
         let user = user.ok_or_else(|| {
             self.failed(format!("the user `{}` is not there any more", account.user))
         })?;
-        let homes = self.managed.homes();
-        for (dir, mode) in [
-            (&self.managed.storage_root, packages::DIR_MODE),
-            (&homes, HOMES_MODE),
-        ] {
-            let owned = own_directory(dir, mode);
-            owned.map_err(|error| self.broken(&format!("{dir:?} cannot be used"), &error))?;
-        }
+        self.managed.storage.prepare().map_err(|error| {
+            tracing::error!(account = %self.name, "{error}");
+            let (why, next) = error.because();
+            Failure {
+                next: format!("{next} {}", self.again),
+                ..self.failed(why)
+            }
+        })?;
         let given = &self.managed.platform.directories;
         let given = given.give(&self.home, &user).await;
         given.map_err(|error| {
@@ -455,12 +447,12 @@ impl Working {
         // Jobs leave programs behind (RUN-31). They would write to the home while it is deleted, and
         // belong to whoever gets the id next. If somebody else has it by now, theirs go on.
         let user = self.user(&account).await?;
-        if user.is_some_and(|user| user.uid == uid) && self.managed.homes().is_dir() {
+        let homes = self.managed.storage.root().homes();
+        if user.is_some_and(|user| user.uid == uid) && homes.is_dir() {
             let what = "ending what still runs as its user";
             let kill = (KILL, &KILL_ALL[..]);
             // It also fails if there is nothing to end.
-            let dir = &self.managed.homes();
-            let ended = given::run_tool(platform, dir, uid, what, kill, MOMENT).await;
+            let ended = given::run_tool(platform, &homes, uid, what, kill, MOMENT).await;
             ended.map_err(|why| self.failed(why))?;
         }
         let removed = given::remove_directory(platform, &self.home, Some(uid)).await;

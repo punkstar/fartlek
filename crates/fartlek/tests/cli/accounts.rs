@@ -418,7 +418,7 @@ async fn acc_25_what_was_half_created_is_shown_and_can_be_finished_or_deleted() 
     let daemon = SimulatedDaemon::start();
     // The daemon makes no home where a link leads to.
     let homes = daemon.dir().join("state/data/homes");
-    std::fs::create_dir_all(homes.parent().unwrap()).unwrap();
+    std::fs::remove_dir(&homes).unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(elsewhere.path(), &homes).unwrap();
     let failed = daemon.run(&CREATE);

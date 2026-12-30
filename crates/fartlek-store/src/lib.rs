@@ -17,6 +17,7 @@ mod jobs;
 mod operations;
 mod runners;
 mod schema;
+mod storage;
 #[cfg(test)]
 mod tests;
 mod values;

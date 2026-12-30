@@ -1,0 +1,196 @@
+//! The storage root of this machine (STO-1 to STO-4, STO-11). This is the only place that makes one,
+//! or one of the directories directly inside it. `fartlek_core::storage` says what they are called.
+//!
+//! The storage root that is there from the start is inside the state directory, and is made once,
+//! together with that. No other is ever made here, and neither is any directory above one (STO-21).
+//! What is directly inside is made only in a directory whose marker says that it is the storage root,
+//! so that nothing is put where a volume is not mounted.
+
+use std::fs::{self, OpenOptions, Permissions};
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use fartlek_core::storage::{StorageId, StorageRecord, StorageRoot};
+use fartlek_platform::Volumes;
+use fartlek_store::Store;
+use rustix::fs::OFlags;
+
+use crate::Error;
+use crate::files::own_directory;
+
+/// Everyone may look at the storage root and at the packages, and only the daemon may change them.
+pub const DIR_MODE: u32 = 0o755;
+
+/// Accounts may pass through to what is theirs, and not see what there is of others.
+const PASSAGE_MODE: u32 = 0o711;
+
+const MARKER_MODE: u32 = 0o644;
+
+/// More than any marker has.
+const LONGEST_MARKER: u64 = 4096;
+
+/// Where runner data goes. Clones are the same one.
+#[derive(Clone, Debug)]
+pub struct Storage(Arc<Inner>);
+
+#[derive(Debug)]
+struct Inner {
+    now: Mutex<Arc<StorageRecord>>,
+}
+
+/// What the marker file of a directory says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Marker {
+    Id(StorageId),
+    /// There is none, or no such directory.
+    Absent,
+    /// There is something, which is no marker. Completes "because …".
+    Wrong(String),
+}
+
+impl Storage {
+    /// Finds the storage root that is recorded. Whether it is there does not matter: a volume can be
+    /// mounted later. Only a machine that never had one gets the default one now. The state directory
+    /// that this is in is there already, and is root's.
+    pub async fn open(store: &Store, volumes: &dyn Volumes, default: &Path) -> Result<Self, Error> {
+        let known = store.storage().await?;
+        let record = match known {
+            Some(record) => record,
+            None => {
+                let record = make_default(volumes, default).await?;
+                store.add_storage(&record).await?
+            }
+        };
+        Ok(Self(Arc::new(Inner {
+            now: Mutex::new(Arc::new(record)),
+        })))
+    }
+
+    /// What is recorded of it.
+    pub fn record(&self) -> Arc<StorageRecord> {
+        let now = self.0.now.lock();
+        now.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Where it is, and everything in it. It may not be there at the moment.
+    pub fn root(&self) -> StorageRoot {
+        self.record().root.clone()
+    }
+
+    /// Makes sure that the directories directly inside the storage root are there and are root's own
+    /// (STO-2). To be called before anything is put into one. If this is not the storage root, because
+    /// its volume is not mounted for example, nothing is made and this fails.
+    pub fn prepare(&self) -> Result<StorageRoot, Error> {
+        let record = self.record();
+        let root = &record.root;
+        let why = match read_marker(root) {
+            Marker::Id(id) if id == record.id => {
+                make_inside(root)?;
+                return Ok(root.clone());
+            }
+            Marker::Id(_) => "it is another storage root than the one that Fartlek uses".to_owned(),
+            Marker::Absent => "Fartlek's storage root is not there now".to_owned(),
+            Marker::Wrong(why) => why,
+        };
+        Err(Error::Failed {
+            what: format!("keep runners' files in {:?}", root.path()),
+            why,
+            next: "If it is on a volume of its own, make sure that this is mounted where it was."
+                .to_owned(),
+        })
+    }
+}
+
+/// Makes the storage root that a machine has until somebody chooses another (STO-1).
+async fn make_default(volumes: &dyn Volumes, path: &Path) -> Result<StorageRecord, Error> {
+    let failed = |why: &str| Error::failed(format!("make the storage root {path:?}"), why);
+    let text = path.to_str().ok_or_else(|| failed("it is not text"))?;
+    let root = StorageRoot::parse(text).map_err(|invalid| failed(&invalid.why))?;
+    own_directory(root.path(), DIR_MODE)?;
+    let id = match read_marker(&root) {
+        // A daemon that made it was stopped before it could write that down.
+        Marker::Id(id) => id,
+        Marker::Absent => {
+            let id = new_id()?;
+            write_marker(&root, &id)
+                .map_err(|error| Error::failed(format!("mark {path:?}"), error))?;
+            id
+        }
+        Marker::Wrong(why) => return Err(failed(&why)),
+    };
+    make_inside(&root)?;
+    let volume = volumes.holding(root.path()).await?;
+    let volume = volume.ok_or_else(|| failed("it is gone again"))?.id;
+    Ok(StorageRecord { id, root, volume })
+}
+
+fn new_id() -> Result<StorageId, Error> {
+    let random = getrandom::u64();
+    let random = random.map_err(|error| Error::failed("choose a random number", error))?;
+    Ok(StorageId::new(random))
+}
+
+fn make_inside(root: &StorageRoot) -> Result<(), Error> {
+    for (dir, mode) in inside(root) {
+        own_directory(&dir, mode)?;
+    }
+    Ok(())
+}
+
+/// The directories that belong to root, each after the one that it is in.
+fn inside(root: &StorageRoot) -> [(PathBuf, u32); 5] {
+    [
+        (root.runners(), PASSAGE_MODE),
+        (root.homes(), PASSAGE_MODE),
+        (root.logs(), PASSAGE_MODE),
+        (root.cache(), DIR_MODE),
+        (root.packages(), DIR_MODE),
+    ]
+}
+
+/// In one piece, so that a marker is never half there.
+fn write_marker(root: &StorageRoot, id: &StorageId) -> io::Result<()> {
+    let mut file = tempfile::Builder::new()
+        .prefix(".fartlek-")
+        .tempfile_in(root.path())?;
+    file.write_all(id.marker().as_bytes())?;
+    let mode = Permissions::from_mode(MARKER_MODE);
+    file.as_file().set_permissions(mode)?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(root.marker())?;
+    // So that the name lasts too.
+    fs::File::open(root.path())?.sync_all()
+}
+
+/// Follows no link in the marker's place.
+pub fn read_marker(root: &StorageRoot) -> Marker {
+    let path = root.marker();
+    // Without waiting for the other side of a pipe, if that is what it is.
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let read = || {
+        let mut options = OpenOptions::new();
+        let options = options.read(true).custom_flags(flags.bits().cast_signed());
+        let file = options.open(&path)?;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::other("it is not a file"));
+        }
+        let mut text = String::new();
+        file.take(LONGEST_MARKER).read_to_string(&mut text)?;
+        Ok(text)
+    };
+    match read() {
+        Ok(text) => match StorageId::from_marker(&text) {
+            Some(id) => Marker::Id(id),
+            None => Marker::Wrong(format!("{path:?} does not say which storage root this is")),
+        },
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Marker::Absent
+        }
+        Err(error) => Marker::Wrong(format!("{path:?} cannot be read: {error}")),
+    }
+}
+
+#[cfg(test)]
+mod tests;
