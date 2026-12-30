@@ -23,6 +23,9 @@ message Account {
   // Whether the user may use the daemon. No user is taken as an account that may, so this one
   // got the right later. Set only while the user is present.
   bool controls_daemon = 6;
+
+  // Whether runners can use it. An older daemon does not say, and has only ready ones.
+  AccountState state = 7;
 }
 
 // Where an account's user comes from.
@@ -31,12 +34,28 @@ enum AccountKind {
 
   // Somebody else created the user. Fartlek uses it, and never changes or deletes it.
   ACCOUNT_KIND_EXISTING = 1;
+
+  // Fartlek created the user, and deletes it together with its home when the account is deleted.
+  ACCOUNT_KIND_MANAGED = 2;
+}
+
+// How far an account has come. One that somebody else's user stands behind is always ready.
+enum AccountState {
+  ACCOUNT_STATE_UNSPECIFIED = 0;
+  ACCOUNT_STATE_READY = 1;
+
+  // Its user or its home may be missing. If no operation is creating it now, one was
+  // interrupted, and creating it again finishes it.
+  ACCOUNT_STATE_CREATING = 2;
+
+  // Part of it may be deleted. If no operation is deleting it now, deleting it again finishes it.
+  ACCOUNT_STATE_DELETING = 3;
 }
 
 // Whether an account's user exists, as the daemon last saw it. It looks about every half
-// minute.
+// minute, and only at accounts that are ready.
 enum UserState {
-  // The operating system did not say.
+  // The operating system did not say, or nobody has looked.
   USER_STATE_UNSPECIFIED = 0;
   USER_STATE_PRESENT = 1;
 

@@ -31,6 +31,18 @@ pub const UNLOCK_ALL: [&str; 11] = [
     ";",
 ];
 
+/// Says how much is in the directory it runs in.
+pub const DU: &str = "/usr/bin/du";
+
+/// Has [`DU`] print one number, in blocks of 1024 bytes, and then the directory.
+pub const COUNT_ALL: [&str; 2] = ["-sk", "."];
+
+pub const KILL: &str = "/bin/kill";
+
+/// Has [`KILL`] end every process that it may: all that run under the id that it runs under itself,
+/// if that is not root. It fails if there are none.
+pub const KILL_ALL: [&str; 2] = ["-KILL", "-1"];
+
 /// What GitHub's runner is configured with, and the directory it was unpacked into.
 pub const CONFIGURE: &str = "config.sh";
 

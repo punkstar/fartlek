@@ -217,7 +217,10 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::AccountInUse
         | Reason::UserIsRoot
         | Reason::UserControlsDaemon
-        | Reason::RunnerNotReady => Exit::CommandFailed,
+        | Reason::RunnerNotReady
+        | Reason::AccountNotReady
+        | Reason::UserExists
+        | Reason::OtherAccountKind => Exit::CommandFailed,
     };
     Failure {
         exit,

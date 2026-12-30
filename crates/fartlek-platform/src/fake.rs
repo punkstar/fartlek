@@ -81,6 +81,8 @@ struct Machine {
     users: BTreeMap<String, User>,
     /// What else there is to know about the ones that Fartlek made.
     made: MadeUsers,
+    /// Whether such a user is made an administrator, and a member of the control group.
+    rights_of_made: (bool, bool),
     /// The control group's id, where it is not [`CONTROL_GID`].
     control_gid: Option<u32>,
     /// Whether the control group is the administrators' own, as on macOS.
@@ -129,6 +131,7 @@ impl Default for Machine {
             cores: 8,
             users: BTreeMap::new(),
             made: MadeUsers::new(),
+            rights_of_made: (false, false),
             control_gid: None,
             administrators_control: false,
             programs: HashMap::new(),
@@ -403,6 +406,12 @@ impl FakePlatform {
         self.machine().made.get(name).cloned()
     }
 
+    /// Puts every user that Fartlek makes from now on into groups that it did not ask for, as a system
+    /// with other defaults could.
+    pub fn give_rights_to_made_users(&self, administrator: bool, in_control_group: bool) {
+        self.machine().rights_of_made = (administrator, in_control_group);
+    }
+
     /// Leaves a user as an interrupted [`ManagedUsers::ensure`] could: it exists, and is not yet all
     /// that it has to be.
     pub fn half_make_user(&self, wanted: &ManagedUser) -> Result<User> {
@@ -439,7 +448,12 @@ impl FakePlatform {
             },
         };
         let made = make(wanted, uid);
-        let user = made.user(name);
+        let (administrator, in_control_group) = machine.rights_of_made;
+        let user = User {
+            administrator,
+            in_control_group,
+            ..made.user(name)
+        };
         let mut all = machine.made.clone();
         all.insert(name.clone(), made);
         users::write(&self.dir, &all).map_err(|error| failed(error.to_string()))?;

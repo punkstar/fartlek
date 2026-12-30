@@ -22,6 +22,9 @@ pub enum RunnerAdded {
     NameTaken,
     /// There is no account with the name it gives (ACC-3). Nothing happened.
     NoSuchAccount,
+    /// The account is not created to the end, or it is being deleted (ACC-14, ACC-25). Nothing
+    /// happened.
+    AccountNotReady,
 }
 
 impl Store {
@@ -49,8 +52,12 @@ impl Store {
     async fn add(&self, runner: &Runner, operation: Option<Operation>) -> Result<RunnerAdded> {
         let runner = runner.clone();
         self.write("record a runner in Fartlek's database", move |t| {
-            if !accounts::exists(t, runner.identity().account())? {
-                return Ok(RunnerAdded::NoSuchAccount);
+            match accounts::find(t, runner.identity().account())? {
+                None => return Ok(RunnerAdded::NoSuchAccount),
+                Some(account) if account.check_ready().is_err() => {
+                    return Ok(RunnerAdded::AccountNotReady);
+                }
+                Some(_) => {}
             }
             if !insert(t, &runner)? {
                 return Ok(RunnerAdded::NameTaken);

@@ -28,11 +28,13 @@ mod draining;
 mod error;
 mod files;
 mod follow;
+mod given;
 mod history;
 mod hub;
 mod listening;
 mod log;
 mod logs;
+mod managed;
 mod operations;
 pub mod packages;
 mod pretend;
@@ -60,6 +62,7 @@ use adding::Adder;
 use api::Api;
 use files::Lock;
 use hub::Hub;
+use managed::ManagedAccounts;
 use operations::Operations;
 use packages::Packages;
 use removing::Remover;
@@ -152,6 +155,7 @@ pub struct Daemon {
     socket: SocketFile,
     operations: Operations,
     accounts: Accounts,
+    managed: ManagedAccounts,
     runners: Runners,
     adder: Adder,
     remover: Remover,
@@ -220,7 +224,10 @@ impl Daemon {
             &storage_root,
         );
         let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
+        let managed =
+            ManagedAccounts::new(store.clone(), hub.clone(), platform.clone(), &storage_root);
         let mut kinds = adder.kinds();
+        kinds.extend(managed.kinds());
         kinds.extend(remover.kinds());
         kinds.extend(services.kinds());
         kinds.extend(simulation.iter().flat_map(Simulation::kinds));
@@ -238,6 +245,7 @@ impl Daemon {
             socket,
             operations,
             accounts,
+            managed,
             runners,
             adder,
             remover,
@@ -298,6 +306,7 @@ impl Daemon {
             socket,
             operations,
             accounts,
+            managed,
             runners,
             adder,
             remover,
@@ -327,7 +336,11 @@ impl Daemon {
                 processor_cores,
                 hub: operations.hub().clone(),
             }))
-            .add_service(AccountsServiceServer::new(accounts.clone()))
+            .add_service(AccountsServiceServer::new(accounts::Service {
+                accounts: accounts.clone(),
+                managed,
+                operations: operations.clone(),
+            }))
             .add_service(RunnersServiceServer::new(runners::Service {
                 runners: runners.clone(),
                 adder,

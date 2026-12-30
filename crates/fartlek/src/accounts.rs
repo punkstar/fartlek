@@ -24,7 +24,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 #[derive(Serialize)]
 pub struct Entry {
     pub name: String,
-    /// `existing`, or `unknown` if only a newer Fartlek knows.
+    /// `existing`, `managed`, or `unknown` if only a newer Fartlek knows.
     pub kind: &'static str,
     /// The user that jobs run as.
     pub user: String,
@@ -42,6 +42,7 @@ impl Entry {
         Self {
             kind: match account.kind() {
                 AccountKind::Existing => "existing",
+                AccountKind::Managed => "managed",
                 AccountKind::Unspecified => "unknown",
             },
             user_state: match account.user_state() {

@@ -1,7 +1,7 @@
 //! `fartlek.accounts.v1`: the users that runners run their jobs as.
 //!
 //! Nothing here can change a user. It is given the platform's `Accounts`, which only reads
-//! (ACC-2).
+//! (ACC-2). The users that Fartlek makes itself are in `managed.rs`.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime};
 use fartlek_api::accounts::v1 as api;
 use fartlek_api::accounts::v1::accounts_service_server::AccountsService;
 use fartlek_core::account::{
-    Account, AccountKind, AccountName, ControlGroup, Refusal, Rights, UserName, UserStatus,
-    check_user, same_user,
+    Account, AccountKind, AccountName, ControlGroup, ManagedState, Refusal, Rights, UserName,
+    UserStatus, check_user, same_user,
 };
 use fartlek_core::operation::{Failure, Reason, RequestedBy, Subject, SubjectKind};
 use fartlek_core::runner::{Runner, RunnerName};
@@ -21,6 +21,7 @@ use tonic::{Request, Response, Status};
 
 use crate::api::requested_by;
 use crate::hub::{Hub, KnownAccount};
+use crate::managed::{Deletion, ManagedAccounts};
 use crate::operations::{Claim, Claims, Operations, Taken};
 use crate::problem::{Problem, user_gone};
 use crate::runners::Runners;
@@ -87,7 +88,7 @@ impl Accounts {
         };
         // Names first, because what is wrong with them is easier to see.
         self.add(&account, true).await?;
-        self.require_own_id(&account.user, found.uid).await?;
+        require_own_id(&*self.users, &self.hub, &account.user, found.uid).await?;
         if !dry_run {
             self.add(&account, false).await?;
         }
@@ -109,30 +110,22 @@ impl Accounts {
         }
     }
 
-    /// Makes sure that no account stands for this user id under another name (ACC-5). The operating
-    /// system is asked anew, because a user that was deleted and made again has another id. A user
-    /// that is gone has none.
-    async fn require_own_id(&self, user: &UserName, uid: u32) -> Result<(), Problem> {
-        for known in self.hub.accounts() {
-            let other = self.users.user(known.account.user.as_str()).await?;
-            if other.is_some_and(|other| other.uid == uid) {
-                return Err(same_user(user, &known.account).into());
-            }
-        }
-        Ok(())
-    }
-
     /// Removes the record of an account that no runner uses (ACC-14, ACC-27). Returns whether
     /// that is done and not only checked.
     async fn remove(&self, name: &str, dry_run: bool) -> Result<bool, Problem> {
-        // One that cannot be a name is not the name of anything.
-        let name = AccountName::parse(name).map_err(|_| Problem::NoSuchAccount)?;
+        let name = existing_name(name)?;
         let _claim = self.claim(&name)?;
-        match self.store.remove_account(&name, dry_run).await? {
-            AccountRemoved::Removed => {}
-            AccountRemoved::NoSuchAccount => return Err(Problem::NoSuchAccount),
-            AccountRemoved::InUse(runners) => return Err(Problem::AccountInUse(runners)),
+        // Its user would stay behind, and nobody would know any more that Fartlek made it.
+        let known = self.hub.account(&name);
+        if known.is_some_and(|known| known.account.managed().is_some()) {
+            return Err(Problem::OtherAccountKind {
+                why: "Fartlek made its user, which has to be deleted with it".to_owned(),
+                next: format!(
+                    "Bring this program up to date, then run `fartlek account rm {name}` again."
+                ),
+            });
         }
+        removed(self.store.remove_account(&name, dry_run).await?)?;
         if !dry_run {
             self.hub.delete_account(&name);
         }
@@ -141,11 +134,7 @@ impl Accounts {
 
     /// Lets nothing else change an account meanwhile, or says that something does (DMN-41).
     fn claim(&self, name: &AccountName) -> Result<Claim, Problem> {
-        let subject = Subject {
-            kind: SubjectKind::Account,
-            name: name.to_string(),
-        };
-        let claim = self.claims.take(&subject, None);
+        let claim = self.claims.take(&subject(name), None);
         claim.map_err(|Taken(holder)| Problem::Busy(holder))
     }
 
@@ -163,6 +152,10 @@ impl Accounts {
     pub async fn look(&self) {
         for known in self.hub.accounts() {
             let Account { name, user, .. } = &known.account;
+            // Whoever is creating or deleting it knows more about its user.
+            if known.account.check_ready().is_err() {
+                continue;
+            }
             let status = match self.users.user(user.as_str()).await {
                 Ok(Some(found)) => UserStatus::Present(rights(&found)),
                 Ok(None) => UserStatus::Missing,
@@ -243,6 +236,8 @@ pub async fn usable_user(
     name: &AccountName,
 ) -> Result<User, Unusable> {
     let known = hub.account(name).ok_or(Unusable::NoSuchAccount)?;
+    let ready = known.account.check_ready();
+    ready.map_err(|(why, next)| Unusable::NotReady { why, next })?;
     let user = &known.account.user;
     let found = users.user(user.as_str()).await?;
     let found = found.ok_or_else(|| Unusable::UserGone(user.clone()))?;
@@ -255,6 +250,11 @@ pub async fn usable_user(
 #[derive(Debug)]
 pub enum Unusable {
     NoSuchAccount,
+    /// The account is half created or half deleted.
+    NotReady {
+        why: String,
+        next: String,
+    },
     /// The account is there, and its user is not.
     UserGone(UserName),
     Refused(Refusal),
@@ -267,6 +267,7 @@ impl Unusable {
         let (why, next) = match self {
             Self::UserGone(user) => user_gone(&user),
             Self::Refused(refusal) => (refusal.why, refusal.next),
+            Self::NotReady { why, next } => (why, next),
             Self::NoSuchAccount => ("its account is gone".to_owned(), again.to_owned()),
             Self::Platform(error) => {
                 tracing::error!(%runner, "{error}");
@@ -285,7 +286,46 @@ impl From<fartlek_platform::Error> for Unusable {
     }
 }
 
-async fn control_group(
+/// Makes sure that no account stands for this user id under another name (ACC-5). The operating system
+/// is asked anew, because a user that was deleted and made again has another id. A user that is gone
+/// has none.
+pub async fn require_own_id(
+    users: &dyn fartlek_platform::Accounts,
+    hub: &Hub,
+    user: &UserName,
+    uid: u32,
+) -> Result<(), Problem> {
+    for known in hub.accounts() {
+        // By this name it is the same user.
+        if known.account.user == *user {
+            continue;
+        }
+        let other = users.user(known.account.user.as_str()).await?;
+        if other.is_some_and(|other| other.uid == uid) {
+            return Err(same_user(user, &known.account).into());
+        }
+    }
+    Ok(())
+}
+
+/// Says why an account stays (ACC-14).
+pub fn removed(removed: AccountRemoved) -> Result<(), Problem> {
+    match removed {
+        AccountRemoved::Removed => Ok(()),
+        AccountRemoved::NoSuchAccount => Err(Problem::NoSuchAccount),
+        AccountRemoved::InUse(runners) => Err(Problem::AccountInUse(runners)),
+    }
+}
+
+/// What an operation on this account changes.
+pub fn subject(name: &AccountName) -> Subject {
+    Subject {
+        kind: SubjectKind::Account,
+        name: name.to_string(),
+    }
+}
+
+pub async fn control_group(
     users: &dyn fartlek_platform::Accounts,
 ) -> fartlek_platform::Result<ControlGroup> {
     let group = users.control_group().await?;
@@ -295,7 +335,7 @@ async fn control_group(
     })
 }
 
-fn rights(user: &User) -> Rights {
+pub fn rights(user: &User) -> Rights {
     Rights {
         root: user.is_root(),
         administrator: user.administrator,
@@ -321,13 +361,20 @@ fn log(requested_by: &RequestedBy, account: &str, user: Option<&UserName>, event
     );
 }
 
+/// What clients reach accounts through.
+pub struct Service {
+    pub accounts: Accounts,
+    pub managed: ManagedAccounts,
+    pub operations: Operations,
+}
+
 #[tonic::async_trait]
-impl AccountsService for Accounts {
+impl AccountsService for Service {
     async fn list_accounts(
         &self,
         _request: Request<api::ListAccountsRequest>,
     ) -> Result<Response<api::ListAccountsResponse>, Status> {
-        let accounts = self.hub.accounts();
+        let accounts = self.accounts.hub.accounts();
         Ok(Response::new(api::ListAccountsResponse {
             accounts: accounts.iter().map(|account| to_api(account)).collect(),
         }))
@@ -340,7 +387,7 @@ impl AccountsService for Accounts {
         let requested_by = requested_by(&request);
         let request = request.into_inner();
         let what = format!("adopt the user {:?} as an account", request.user);
-        let this = self.clone();
+        let this = self.accounts.clone();
         let adopted = to_the_end(async move {
             let requested_by = requested_by?;
             let known = this
@@ -370,7 +417,7 @@ impl AccountsService for Accounts {
         let requested_by = requested_by(&request);
         let api::RemoveAccountRequest { name, dry_run } = request.into_inner();
         let what = format!("remove the account {name:?}");
-        let this = self.clone();
+        let this = self.accounts.clone();
         let removed = to_the_end(async move {
             let requested_by = requested_by?;
             if this.remove(&name, dry_run).await? {
@@ -381,12 +428,100 @@ impl AccountsService for Accounts {
         removed.await.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::RemoveAccountResponse {}))
     }
+
+    async fn create_account(
+        &self,
+        request: Request<api::CreateAccountRequest>,
+    ) -> Result<Response<api::CreateAccountResponse>, Status> {
+        let requested_by = requested_by(&request);
+        let api::CreateAccountRequest { name, dry_run } = request.into_inner();
+        let created = async {
+            let (requested_by, name) = (requested_by?, AccountName::parse_new(&name)?);
+            let home = self.managed.home(&name);
+            let account = to_api(&self.managed.check_creation(&name).await?);
+            let operation_id = match dry_run {
+                true => {
+                    let free = self.accounts.claims.check_free(&subject(&name));
+                    free.map_err(|Taken(holder)| Problem::Busy(holder))?;
+                    0
+                }
+                false => {
+                    let created = self.managed.create(&self.operations, name, requested_by);
+                    created.await?
+                }
+            };
+            Ok(api::CreateAccountResponse {
+                account: Some(account),
+                operation_id,
+                home: home.to_string_lossy().into_owned(),
+            })
+        };
+        let created: Result<_, Problem> = created.await;
+        let what = format!("create the account {name:?}");
+        created
+            .map(Response::new)
+            .map_err(|problem| problem.status(&what))
+    }
+
+    async fn check_account_deletion(
+        &self,
+        request: Request<api::CheckAccountDeletionRequest>,
+    ) -> Result<Response<api::CheckAccountDeletionResponse>, Status> {
+        let name = request.into_inner().name;
+        let checked = async {
+            let name = existing_name(&name)?;
+            self.managed.check_deletion(&self.operations, &name).await
+        };
+        let checked = checked.await;
+        let what = format!("delete the account {name:?}");
+        let Deletion {
+            known,
+            home,
+            home_bytes,
+        } = checked.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::CheckAccountDeletionResponse {
+            account: Some(to_api(&known)),
+            home: home.to_string_lossy().into_owned(),
+            home_bytes,
+        }))
+    }
+
+    async fn delete_account(
+        &self,
+        request: Request<api::DeleteAccountRequest>,
+    ) -> Result<Response<api::DeleteAccountResponse>, Status> {
+        let requested_by = requested_by(&request);
+        let name = request.into_inner().name;
+        let started = async {
+            let (requested_by, name) = (requested_by?, existing_name(&name)?);
+            let deleted = self.managed.delete(&self.operations, name, requested_by);
+            deleted.await
+        };
+        let started = started.await;
+        let what = format!("delete the account {name:?}");
+        let operation_id = started.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::DeleteAccountResponse { operation_id }))
+    }
+}
+
+/// The name of an account that has to be there. One that cannot be a name is not the name of
+/// anything.
+fn existing_name(name: &str) -> Result<AccountName, Problem> {
+    AccountName::parse(name).map_err(|_| Problem::NoSuchAccount)
 }
 
 pub fn to_api(known: &KnownAccount) -> api::Account {
     let Account { name, kind, user } = &known.account;
-    let kind = match kind {
-        AccountKind::Existing => api::AccountKind::Existing,
+    let (kind, state) = match kind {
+        AccountKind::Existing => (api::AccountKind::Existing, api::AccountState::Ready),
+        AccountKind::Managed(managed) => {
+            let state = match managed.state {
+                ManagedState::Creating => api::AccountState::Creating,
+                ManagedState::Ready => api::AccountState::Ready,
+                ManagedState::Deleting => api::AccountState::Deleting,
+            };
+            (api::AccountKind::Managed, state)
+        }
     };
     let (user_state, rights) = match known.status {
         UserStatus::Unknown => (api::UserState::Unspecified, Rights::default()),
@@ -401,6 +536,7 @@ pub fn to_api(known: &KnownAccount) -> api::Account {
         // Root is refused, so this is a user that became root since. It can do both.
         administrator: rights.administrator || rights.root,
         controls_daemon: rights.in_control_group || rights.root,
+        state: state.into(),
     }
 }
 

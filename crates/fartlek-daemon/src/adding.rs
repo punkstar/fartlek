@@ -22,11 +22,12 @@ use fartlek_store::RunnerAdded;
 use serde::{Deserialize, Serialize};
 
 use crate::files::own_directory;
+use crate::given::LONGEST_WRITING;
 use crate::operations::{Kinds, Operations, Work};
 use crate::packages::Packages;
 use crate::problem::Problem;
 use crate::programs::{CONFIGURE, TAR, TOUCH};
-use crate::runner_files::{LONGEST_WRITING, MOMENT, Ran, RunnerFiles, last_words};
+use crate::runner_files::{MOMENT, Ran, RunnerFiles, last_words};
 use crate::runners::Runners;
 use crate::running::{Services, subject};
 
@@ -125,6 +126,10 @@ impl Adder {
                 RunnerAdded::Added => Ok(()),
                 RunnerAdded::NameTaken => Err(name.taken().into()),
                 RunnerAdded::NoSuchAccount => Err(Problem::NoSuchAccount),
+                RunnerAdded::AccountNotReady => Err(Problem::account_not_ready(
+                    runners.hub(),
+                    runner.identity().account(),
+                )),
             }
         };
         operations
@@ -194,9 +199,9 @@ fn repairable(runner: &Runner) -> Result<(), Problem> {
     ready.map_err(|(why, next)| Problem::NotReady { why, next })
 }
 
-/// Whether there is anything at a runner's place, also a link that leads nowhere. That is all root
+/// Whether there is anything at the place of a runner's directory or of a home, also a link that leads nowhere. That is all root
 /// asks. It does not look inside (RUN-47).
-fn is_there(dir: &Path) -> fartlek_platform::Result<bool> {
+pub fn is_there(dir: &Path) -> fartlek_platform::Result<bool> {
     match std::fs::symlink_metadata(dir) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),

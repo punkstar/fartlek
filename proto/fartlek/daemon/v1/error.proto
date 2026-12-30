@@ -104,4 +104,14 @@ enum Reason {
 
   // The runner is not what it was when the caller looked. Looking again helps.
   REASON_RUNNER_CHANGED = 22;
+
+  // The account is not created to the end, or it is being deleted, so no runner can use it.
+  REASON_ACCOUNT_NOT_READY = 23;
+
+  // The operating system has a user with the name that a new one was to have, and Fartlek did not
+  // make it.
+  REASON_USER_EXISTS = 24;
+
+  // The account is managed and the call is for one that is not, or the other way round.
+  REASON_OTHER_ACCOUNT_KIND = 25;
 }
