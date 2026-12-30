@@ -94,8 +94,8 @@ FASTLANE_SKIP_UPDATE_CHECK = "1"
 - **CFG-33** Applying the same file twice changes nothing the second time.
 - **CFG-34** Apply can be interrupted and run again. It continues from the state the
   machine is in.
-- **CFG-35** Apply gets each registration or removal token just before the step that
-  needs it, so a long apply never fails on an expired token.
+- **CFG-35** Apply gets each registration token just before the step that needs it, so a
+  long apply never fails on an expired token.
 
 ## Export
 

@@ -1,5 +1,12 @@
 # The runner lifecycle, modelled
 
+> **This model is one step behind the rules.** P-6 changed how a runner is removed
+> (RUN-94 to RUN-98, D-013). The model in this file still shows removal with a token, as
+> RUN-60 to RUN-69 had it. The model that shows the new rules is in [next/](next/lifecycle.md)
+> and is checked in CI beside this one. It takes this one's place in P-7, once F-022 has
+> changed the code: a test ties the names of the code's steps to this file, so the code
+> has to move first.
+
 [lifecycle.tla](lifecycle.tla) is a TLA+ model of one runner's life. It exists because a
 runner's life has more ways to go wrong than anyone can hold in their head: the daemon can
 die at any step, GitHub can be unreachable or can forget a runner by itself, and two

@@ -98,7 +98,7 @@ terminal, it prints help.
 | `fartlek stop <name…>` | Stops runners after their current jobs. `--now`, `--timeout` |
 | `fartlek restart <name…>` | Stops, then starts |
 | `fartlek rm <name…>` | Removes runners from this machine and from GitHub. `--now`, `--local` |
-| `fartlek repair <name…>` | Registers a runner again when its registration was lost |
+| `fartlek repair <name…>` | Registers a runner again when its registration was lost. `--replace` |
 | `fartlek label <name…>` | Sets a runner's labels |
 | `fartlek logs <name>` | Prints a runner's log. `--follow`, `--since`, `--lines` |
 | `fartlek follow <operation>` | Follows an operation that is running, or shows how it ended |

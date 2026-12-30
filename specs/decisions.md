@@ -101,8 +101,8 @@ Consequence: installing Fartlek needs an administrator once, to install the daem
 ## D-007 The daemon keeps no GitHub credentials
 
 The daemon never stores a GitHub token. The CLI or the TUI, running as the person using
-it, asks GitHub for a short-lived registration or removal token and hands it to the
-daemon for one operation.
+it, asks GitHub for a short-lived registration token and hands it to the daemon for one
+operation. Removing a registration is done by the CLI or the TUI itself (D-013).
 
 - A long-lived token with rights over repositories and organisations does not sit in a
   root-owned store on a machine that runs other people's code.
@@ -187,3 +187,30 @@ Consequences:
   branch into the one above. Branches in the stack are not force-pushed.
 - When the stack is finished, Fartlek works end to end in simulation and has never
   touched a real Mac. The MVP's finish still needs the macOS track and the checkpoints.
+
+## D-013 Only the client removes a registration
+
+When a runner is removed, the CLI or the TUI removes its registration through GitHub's
+API, as the person using it. The daemon does everything on the machine and is never given
+a token for a removal.
+
+- The first plan handed GitHub's runner a removal token and let its own script take the
+  registration back. That script lives in the runner's directory, which the runner's jobs
+  can write to. A job could replace it and wait to be handed a token that removes any
+  runner of the repository or organisation. Building F-019 showed this.
+- The first plan already needed the API for a runner whose local registration was gone.
+  One way to remove a registration is simpler than two.
+- GitHub's API removes a registration by its number, and Fartlek has to find the number
+  by the runner's name. Another machine can hold the same name. So every registration
+  carries a mark that Fartlek chose (RUN-26), and Fartlek removes only what carries it.
+
+Consequences:
+
+- Removing a runner needs the same rights on GitHub as before: the ones that manage the
+  target's runners.
+- Registering still hands a token to GitHub's script, as the runner's account (RUN-21).
+  The script is the one from the verified package (RUN-29), but anything else running as
+  that account at that moment can read the token. That is why runners sharing an account
+  trust each other completely ([accounts/spec.md](accounts/spec.md), ACC-44).
+- A registration that someone strips of its mark on GitHub's website is no longer
+  recognised. `rm` then says that a runner of that name is there and was left alone.
