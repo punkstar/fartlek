@@ -1,0 +1,46 @@
+---
+source: crates/fartlek-tui/src/tests/acts.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│    STATE        NAME ↓  TARGET     ACCOUNT    JOB                       FOR    │
+│✓ ● idle         api     acme/api   ci         —                         1h     │
+│✓ ● idle         docs    acme/docs  ci         —                         1h     │
+│✓ ● idle         web     acme/web   ci         —                         1h     │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ ✗ Stopped 1 of 3 runners, and 2 failed.                                        │
+│ ✗ Could not stop the runner docs, because its service does not stop. Run       │
+│   `fartlek stop docs --now`.                                                   │
+│ ✗ Could not stop the runner web, because its service does not stop. Run        │
+│   `fartlek stop web --now`.                                                    │
+│   Esc dismisses this.                                                          │
+│────────────────────────────────────────────────────────────────────────────────│
+│ 3 runners · 3 selected                                                         │
+│ Enter open · l logs · a add · s start/stop · r restart · ? help · q quit       │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
+ 4  bold ‹✓›  green ‹●›  green ‹idle›  bold ‹api›  dim ‹—›
+ 5  bold ‹✓›  green ‹●›  green ‹idle›  bold ‹docs›  dim ‹—›
+ 6  bold+reversed ‹✓›  reversed ‹ ›  green+reversed ‹●›  reversed ‹ ›  green+reversed ‹idle›  reversed ‹         ›  bold+reversed ‹web›  reversed ‹     acme/web   ci         ›  dim+reversed ‹—›  reversed ‹                         1h     ›
+15  dim ‹─…›
+16  red ‹✗›
+17  red ‹✗›
+18  bold ‹`fartlek stop docs --now`›
+19  red ‹✗›
+20  bold ‹`fartlek stop web --now`›
+21  dim ‹  Esc dismisses this.›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

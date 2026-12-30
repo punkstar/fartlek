@@ -1,0 +1,47 @@
+---
+source: crates/fartlek/tests/cli/applying.rs
+expression: end(&applied)
+---
+exit code 5
+To make this machine as ./fartlek.toml says:
+
+Create
+  account boss: for the user `boss`
+  runner bossy: for pretend-person/app; as the account `boss`; stopped
+  runner taken: for pretend-person/app; as the account `ci`; stopped
+  runner new: for pretend-person/app; as the account `ci`; stopped
+
+Change
+  runner labels: labels `x` instead of none; set `A`
+  runner kept: set `A`
+
+Not possible
+  runner nowhere, because GitHub shows this token no repository pretend-person/gone. Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
+
+4 to create, 2 to change.
+
+Succeeded
+  change runner kept
+  create runner new
+
+Failed
+  create account boss
+  change runner labels
+  create runner bossy
+  create runner taken
+  runner nowhere, not possible
+
+2 succeeded, 5 failed.
+---
+error: Could not make the runner `nowhere` as the file says, because GitHub shows this token no repository pretend-person/gone.
+  Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
+error: Could not adopt the user "boss" as an account, because `boss` is in the group `fartlek`, whose members control Fartlek's daemon, and so would every job that runs as `boss`.
+  Nothing overrides this. Name a user who is not in that group, or let Fartlek make one with `fartlek account create <name>`.
+error: Could not set the labels of the runner `labels`, because GitHub is having trouble: status 503.
+  Try again in a moment. https://www.githubstatus.com says how GitHub is doing.
+error: Could not create the runner `bossy`, because its account `boss` was not made.
+  Nothing was done to the runner. Put the account right first.
+error: Could not add the runner taken, because GitHub already has a runner called `taken` for pretend-person/app.
+  To take its name over, run `fartlek repair taken --replace`. To leave it alone, run `fartlek rm taken` and add this runner with another name.
+error: Could not make all of this machine as ./fartlek.toml says, because of what is said above.
+  Put that right, then run the command again. It goes on from how the machine is then.

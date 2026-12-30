@@ -1,0 +1,43 @@
+---
+source: crates/fartlek-tui/src/tests/header.rs
+expression: page
+---
+130 columns
+all is well
+ fartlek · build-machine-in-the-cupboard.example.org                        daemon ● running · storage ● ready · github ● octocat
+no daemon
+ fartlek · build-machine-in-the-cupboard.example.org                  daemon ▲ not reached · storage ? unknown · github ? unknown
+everything needs someone
+ fartlek · build-machine-in-the-cupboard.example.org        daemon ▲ other version · storage ▲ not there · github ▲ not signed in
+
+100 columns
+all is well
+ fartlek · build-machine-in-the-cupboard.ex…  daemon ● running · storage ● ready · github ● octocat
+no daemon
+ fartlek · build-machine-in-the-cupbo…  daemon ▲ not reached · storage ? unknown · github ? unknown
+everything needs someone
+ fartlek · build-machine-in…  daemon ▲ other version · storage ▲ not there · github ▲ not signed in
+
+80 columns
+all is well
+ fartlek · build-machin…  daemon ● running · storage ● ready · github ● octocat
+no daemon
+ fartlek · build-machine-in-the-c…  daemon ▲ not reached · storage ? · github ?
+everything needs someone
+ fartlek  daemon ▲ other version · storage ▲ not there · github ▲ not signed in
+
+70 columns
+all is well
+ fartlek · build-machine-in-the-cup…  daemon ● · storage ● · github ●
+no daemon
+ fartlek · build-machin…  daemon ▲ not reached · storage ? · github ?
+everything needs someone
+ fartlek · build-mach…  daemon ▲ other version · storage ▲ · github ▲
+
+60 columns
+all is well
+ fartlek · build-machine-…  daemon ● · storage ● · github ●
+no daemon
+ fartlek        daemon ▲ not reached · storage ? · github ?
+everything needs someone
+ fartlek      daemon ▲ other version · storage ▲ · github ▲

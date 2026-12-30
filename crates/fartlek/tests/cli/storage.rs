@@ -14,7 +14,7 @@ use crate::harness::{Shown, SimulatedDaemon};
 const APP: &str = "pretend-person/app";
 
 /// The pretend disk on which runners' files are to go.
-fn volume(daemon: &SimulatedDaemon) -> Volume {
+pub fn volume(daemon: &SimulatedDaemon) -> Volume {
     Volume {
         id: "5E1F".to_owned(),
         mounted_at: at(daemon, "Data"),
@@ -30,7 +30,7 @@ fn at(daemon: &SimulatedDaemon, path: &str) -> String {
 }
 
 /// Makes a directory on the pretend machine, as a person would.
-fn mkdir(daemon: &SimulatedDaemon, path: &str) -> String {
+pub fn mkdir(daemon: &SimulatedDaemon, path: &str) -> String {
     let path = at(daemon, path);
     fs::create_dir_all(&path).expect("a directory");
     path

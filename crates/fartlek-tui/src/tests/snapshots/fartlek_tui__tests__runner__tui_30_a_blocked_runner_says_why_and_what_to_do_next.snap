@@ -1,0 +1,103 @@
+---
+source: crates/fartlek-tui/src/tests/runner.rs
+expression: "both(|screen| open(screen, vec![blocked()]))"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│ mac-app  ▲ blocked                                 1 Overview  2 Jobs  3 Logs  │
+│                                                                                │
+│ ▲ mac-app is blocked, because it needs its account to be signed in to the      │
+│   desktop.                                                                     │
+│   It starts by itself when its account signs in. To stop it from waiting, run  │
+│   `fartlek stop mac-app`.                                                      │
+│                                                                                │
+│ State       ▲ blocked for 1h                                                   │
+│ Target      acme/mac-app                                                       │
+│ On GitHub   https://github.com/acme/mac-app                                    │
+│ Account     ci (existing)                                                      │
+│ Should be   running                                                            │
+│ Registered  once                                                               │
+│ Mark        fartlek-0123456789abcdef                                           │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ s start/stop · r restart · d remove · L labels · ? help · q quit               │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹mac-app›  yellow ‹  ▲ blocked›  bold+reversed ‹ 1 Overview ›
+ 5  yellow ‹▲›
+ 8  bold ‹`fartlek stop mac-app`›
+10  dim ‹State       ›  yellow ‹▲ blocked›
+11  dim ‹Target      ›
+12  dim ‹On GitHub   ›
+13  dim ‹Account     ›
+14  dim ‹Should be   ›
+15  dim ‹Registered  ›
+16  dim ‹Mark        ›
+22  dim ‹─…›
+24  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹L›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ mac-app  ▲ blocked                                                                         1 Overview  2 Jobs  3 Logs  │
+│                                                                                                                        │
+│ ▲ mac-app is blocked, because it needs its account to be signed in to the desktop.                                     │
+│   It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop mac-app`.                  │
+│                                                                                                                        │
+│ State       ▲ blocked for 1h                                                                                           │
+│ Target      acme/mac-app                                                                                               │
+│ On GitHub   https://github.com/acme/mac-app                                                                            │
+│ Account     ci (existing)                                                                                              │
+│ Should be   running                                                                                                    │
+│ Registered  once                                                                                                       │
+│ Mark        fartlek-0123456789abcdef                                                                                   │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                        s start/stop · r restart · d remove · L labels · Tab next tab · j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹mac-app›  yellow ‹  ▲ blocked›  bold+reversed ‹ 1 Overview ›
+ 5  yellow ‹▲›
+ 6  bold ‹`fartlek stop mac-app`›
+ 8  dim ‹State       ›  yellow ‹▲ blocked›
+ 9  dim ‹Target      ›
+10  dim ‹On GitHub   ›
+11  dim ‹Account     ›
+12  dim ‹Should be   ›
+13  dim ‹Registered  ›
+14  dim ‹Mark        ›
+39  dim ‹─…›
+40  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹L›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
