@@ -93,7 +93,7 @@ impl App {
             size,
             now,
             machine: Machine::new(),
-            views: vec![Box::new(Dashboard)],
+            views: vec![Box::new(Dashboard::default())],
             leaving: false,
         }
     }
@@ -150,6 +150,7 @@ impl App {
         let takes_text = self.view().takes_text();
         match self.with_view(|view, cx| view.press(key, cx)) {
             Next::Stay => {}
+            Next::Open(view) => self.views.push(view),
             Next::Back => self.back(),
             Next::NotMine if takes_text => {}
             Next::NotMine => match action(EVERYWHERE, key) {

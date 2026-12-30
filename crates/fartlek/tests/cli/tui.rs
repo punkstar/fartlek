@@ -1,6 +1,7 @@
 //! The terminal interface in a real terminal. What each screen shows is tested in `fartlek-tui`, without
 //! one.
 
+use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use rustix::process::Signal;
 
 use crate::harness::{SimulatedDaemon, Window, fartlek};
@@ -17,6 +18,28 @@ fn tui_1_without_arguments_it_opens_and_shows_the_machine() {
     assert!(left.status.success());
     // Nothing of it stays behind.
     assert_eq!(left.emulator.screen().contents(), "");
+}
+
+/// The whole way from the pretend machine to the screen.
+#[tokio::test]
+async fn tui_1_the_dashboard_shows_what_happens_while_it_is_open() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_for("● idle");
+    let job = Order::StartJob("build / test".to_owned());
+    daemon.tell("web", job).await;
+    window.wait_for("build / test");
+    window.wait_for("1 runner · 1 busy");
+    daemon.plug("away");
+    window.wait_for("needs its storage back");
+    window.wait_for("1 needs you");
+    daemon.plug("back");
+    window.wait_for("● idle");
+    window.type_in("q");
+    window.finish();
 }
 
 #[test]
