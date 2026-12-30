@@ -1,0 +1,61 @@
+---
+source: crates/fartlek/tests/cli/service.rs
+expression: story
+---
+$ fartlek daemon uninstall --dry-run --simulate --dir [DIR]
+exit code 0
+--- standard output
+This would remove the daemon's service:
+  - stop the daemon
+  - delete the installed copy of the program, [DIR]/program/fartlek
+  - leave these runners in the store, where none of them runs: web
+  - leave these accounts: ci
+  - leave [DIR]/state/data/runners/ghost, which Fartlek does not know
+  - leave the state directory [DIR]/state
+  - leave the storage root [DIR]/state/data
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --yes --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon is not installed any more. Left as they were: the state directory [DIR]/state and the storage root [DIR]/state/data. These runners are still in the store, and none of them runs: web. These accounts are still there: ci. To use or remove them, install the daemon again with `fartlek daemon install --simulate --dir [DIR]`. What removes them is `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek rm web`, then `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek account rm ci`. Fartlek does not know what this is: [DIR]/state/data/runners/ghost. Look at it first, because it may be somebody's. What deletes it is `rm -r [DIR]/state/data/runners/ghost`. Once that is settled, `fartlek daemon uninstall --simulate --dir [DIR]` deletes the rest.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --yes --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon is not installed any more. Left as they were: the state directory [DIR]/state and the storage root [DIR]/state/data. These accounts are still there: ci. To use or remove them, install the daemon again with `fartlek daemon install --simulate --dir [DIR]`. What removes them is `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek account rm ci`. Fartlek does not know what this is: [DIR]/state/data/runners/ghost. Look at it first, because it may be somebody's. What deletes it is `rm -r [DIR]/state/data/runners/ghost`. Once that is settled, `fartlek daemon uninstall --simulate --dir [DIR]` deletes the rest.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --yes --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon is not installed any more. Left as they were: the state directory [DIR]/state and the storage root [DIR]/state/data. Fartlek does not know what this is: [DIR]/state/data/runners/ghost. Look at it first, because it may be somebody's. What deletes it is `rm -r [DIR]/state/data/runners/ghost`. Once that is settled, `fartlek daemon uninstall --simulate --dir [DIR]` deletes the rest.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon was not installed. Left as they were: the state directory [DIR]/state and the storage root [DIR]/state/data. Fartlek does not know what this is: [DIR]/state/data/runners/ghost. Look at it first, because it may be somebody's. What deletes it is `rm -r [DIR]/state/data/runners/ghost`. Once that is settled, `fartlek daemon uninstall --simulate --dir [DIR]` deletes the rest.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --dry-run --simulate --dir [DIR]
+exit code 0
+--- standard output
+This would delete Fartlek's own files:
+  - delete the state directory [DIR]/state, with the history of jobs and what Fartlek downloaded
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --yes --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon was not installed. The state directory [DIR]/state was deleted.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon was not installed.
+--- standard error: nothing

@@ -136,6 +136,10 @@ async fn dmn_15_whatever_is_somebody_s_keeps_everything() {
     let with_runner = machine().await;
     with_runner.add_account().await;
     with_runner.add_runner().await;
+    // What is theirs is not named by itself: it goes with them.
+    for dir in ["runners/web", "logs/web", "homes/ci"] {
+        fs::create_dir(with_runner.path("state/data").join(dir)).unwrap();
+    }
     for (machine, runners) in [(with_account, vec![]), (with_runner, vec!["web"])] {
         let before = machine.everything();
         let found = machine.delete().await;
@@ -162,7 +166,7 @@ async fn dmn_15_what_nobody_knows_is_named_and_keeps_everything() {
         ("state/data/cache/runner/notes", false),
         (&format!("{packages}/notes"), false),
         // The name of something that Fartlek keeps, and not that.
-        ("state/store.db-journal", true),
+        ("state/store.db.copying", true),
         ("state/data/cache/runner/2.340.0", false),
     ] {
         let machine = machine().await;
@@ -339,8 +343,7 @@ async fn dmn_15_dmn_5_nothing_is_deleted_while_a_daemon_runs_or_if_the_store_can
     let machine = machine().await;
     let before = machine.everything();
     let lock = Lock::take(&machine.paths.state_dir).unwrap();
-    let refused = delete(&machine.paths).await;
-    assert!(matches!(refused, Err(Error::AlreadyRunning { .. })));
+    assert_eq!(machine.delete().await.unknown.as_deref(), Some(IN_USE));
     assert_eq!(machine.everything(), before);
     drop(lock);
 

@@ -184,7 +184,8 @@ impl GlobalArgs {
 enum DaemonCommand {
     /// Install the daemon as a service, which starts now and whenever this machine starts.
     Install(service::InstallArgs),
-    /// Remove the daemon's service. Every runner has to be stopped first.
+    /// Remove the daemon's service. Every runner has to be stopped first. When no runner and no account
+    /// is left either, this also deletes Fartlek's own files.
     Uninstall(service::UninstallArgs),
     /// Show whether the daemon is installed, running and up to date.
     Status(service::StatusArgs),

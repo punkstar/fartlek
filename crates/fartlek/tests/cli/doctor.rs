@@ -304,7 +304,7 @@ fn cli_55_after_everything_was_removed_nothing_is_left() {
     let shown = doctor(&machine, &["--json"]);
     assert_eq!(rules(&shown), ["DMN-2"], "{shown}");
     assert_eq!(unchecked(&shown), [Value::Null; 0]);
-    fs::remove_dir_all(machine.dir.path().join("state")).unwrap();
+    assert!(!machine.dir.path().join("state").exists());
     let left = json(&doctor(&machine, &["--json"]))["left"].take();
     let nothing = json!({
         "services": [], "users": [], "program": null, "state_directory": null

@@ -20,10 +20,12 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use fartlek_core::account::AccountName;
 use fartlek_core::package::{MachineKind, RunnerVersion};
+use fartlek_core::runner::RunnerName;
 use fartlek_core::storage::{Marker, StorageRecord, StorageRoot};
 use fartlek_platform::{Paths, ProcessIds};
-use fartlek_store::Recorded;
+pub use fartlek_store::Recorded;
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
 use rustix::io::Errno;
 
@@ -31,6 +33,9 @@ use crate::Error;
 use crate::files::{LOCK, Lock, WRITABLE_BY_OTHERS};
 use crate::packages;
 use crate::storage::{UNFINISHED_MARKER, read_marker_in};
+
+/// Why nothing is deleted while a daemon runs that is not the service's.
+pub const IN_USE: &str = "a daemon that was started by hand is using it";
 
 /// What there is of Fartlek's own files, and what keeps them from being deleted.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -41,8 +46,8 @@ pub struct Files {
     pub runners: Vec<String>,
     /// The names of the accounts in the store.
     pub accounts: Vec<String>,
-    /// What is where only Fartlek's own files should be, and is not known to be one of them. It may be
-    /// somebody's.
+    /// What is where only Fartlek's own files should be, and is neither known to be one of them nor of a
+    /// runner or an account in the store. It may be somebody's.
     pub others: Vec<PathBuf>,
     /// Why it is not known what there is. It completes "because …".
     pub unknown: Option<String>,
@@ -58,7 +63,7 @@ pub struct Chosen {
 }
 
 impl Files {
-    /// Whether something of somebody's is among them, or may be. Then all of them stay.
+    /// Whether something of somebody's is among them, or may be. Then all of them have to stay.
     pub fn stay(&self) -> bool {
         let Self {
             runners,
@@ -85,18 +90,22 @@ pub async fn look(paths: &Paths, recorded: Option<Recorded>) -> Files {
         Some(recorded) => Ok(recorded),
         None => fartlek_store::recorded(state_dir).await,
     };
-    let (recorded, unread) = match recorded {
-        Ok(recorded) => (recorded, None),
-        Err(error) => (Recorded::default(), Some(error.to_string())),
-    };
-    let default = paths.default_storage_root();
     let mut files = Files {
         state_dir: Some(state_dir.clone()),
-        runners: recorded.runners,
-        accounts: recorded.accounts,
-        unknown: unread.map(|why| format!("its database cannot be read: {}", part(&why))),
         ..Files::default()
     };
+    let recorded = match recorded {
+        Ok(recorded) => recorded,
+        // Whatever is there may be a runner's then, so nothing else is said of it.
+        Err(error) => {
+            let why = part(&error.to_string());
+            files.unknown = Some(format!("its database cannot be read: {why}"));
+            return files;
+        }
+    };
+    files.runners = recorded.runners;
+    files.accounts = recorded.accounts;
+    let default = paths.default_storage_root();
     let chosen = recorded
         .storage
         .filter(|record| record.root.path() != default);
@@ -112,6 +121,14 @@ pub async fn look(paths: &Paths, recorded: Option<Recorded>) -> Files {
     match looked {
         Ok(looked) => {
             files.others = looked.others;
+            // What belongs to one that is recorded goes with it, and nobody should delete it by hand.
+            let root = match &chosen {
+                Some(record) => Some(record.root.clone()),
+                None => StorageRoot::parse(&default.to_string_lossy()).ok(),
+            };
+            let known = root.map(|root| theirs(&root, &files.runners, &files.accounts));
+            let known = known.unwrap_or_default();
+            files.others.retain(|path| !known.contains(path));
             files.chosen = chosen.map(|record| Chosen {
                 path: record.root.path().to_owned(),
                 is_there: looked.chosen_is_there,
@@ -122,23 +139,45 @@ pub async fn look(paths: &Paths, recorded: Option<Recorded>) -> Files {
     files
 }
 
+/// Where the files of these runners and accounts are.
+fn theirs(root: &StorageRoot, runners: &[String], accounts: &[String]) -> Vec<PathBuf> {
+    let runners = runners
+        .iter()
+        .filter_map(|name| RunnerName::parse(name).ok());
+    let runners = runners.flat_map(|name| [root.runner(&name), root.log(&name)]);
+    let accounts = accounts
+        .iter()
+        .filter_map(|name| AccountName::parse(name).ok());
+    runners
+        .chain(accounts.map(|name| root.home(&name)))
+        .collect()
+}
+
 /// Deletes everything that Fartlek keeps for itself, unless something has to [stay](Files::stay).
 /// Returns what there was. The service has to be gone, and with it the daemon.
 ///
 /// Of a storage root that somebody chose, the directory itself stays. Whatever interrupts this, doing it
-/// again finishes it.
-pub async fn delete(paths: &Paths) -> Result<Files, Error> {
+/// again finishes it. The error completes "because …".
+pub async fn delete(paths: &Paths) -> Result<Files, String> {
     // The first look only makes sure that the lock is taken in a directory that is Fartlek's.
     let files = look(paths, None).await;
     if files.stay() || files.state_dir.is_none() {
         return Ok(files);
     }
-    let _lock = Lock::take(&paths.state_dir)?;
+    let _lock = match Lock::take(&paths.state_dir) {
+        Ok(lock) => lock,
+        Err(Error::AlreadyRunning { .. }) => {
+            let unknown = Some(IN_USE.to_owned());
+            return Ok(Files { unknown, ..files });
+        }
+        Err(error) => return Err(error.because().0),
+    };
     let files = look(paths, None).await;
     if files.stay() {
         return Ok(files);
     }
-    let recorded = fartlek_store::recorded(&paths.state_dir).await?;
+    let recorded = fartlek_store::recorded(&paths.state_dir).await;
+    let recorded = recorded.map_err(|error| part(&error.to_string()))?;
     let default = paths.default_storage_root();
     let chosen = recorded
         .storage
@@ -149,16 +188,10 @@ pub async fn delete(paths: &Paths) -> Result<Files, Error> {
         // Only if it is empty. The directory that it is in is one that only root can change.
         fs::remove_dir(&paths.state_dir)
     });
-    let failed = |why: &str| Error::Failed {
-        what: "delete Fartlek's own files".to_owned(),
-        why: part(why),
-        next: "Put that right, then run the command again. It finishes what is left to do."
-            .to_owned(),
-    };
     match deleting.await {
         Ok(Ok(())) => Ok(files),
-        Ok(Err(error)) => Err(failed(&error.to_string())),
-        Err(_) => Err(failed("of a mistake in Fartlek")),
+        Ok(Err(error)) => Err(part(&error.to_string())),
+        Err(_) => Err("of a mistake in Fartlek".to_owned()),
     }
 }
 

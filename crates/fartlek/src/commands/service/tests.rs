@@ -187,7 +187,7 @@ async fn dmn_2_dmn_13_uninstalling_finishes_whatever_an_earlier_one_left() {
             let uninstall = async || {
                 target.look(UNINSTALL).await?;
                 target.require_no_runners().await?;
-                target.left().await?;
+                target.own_files(&target.paths(UNINSTALL)?, true).await;
                 target.uninstall(true).await
             };
             let first = uninstall().await;
@@ -291,6 +291,41 @@ async fn dmn_14_a_service_that_an_operation_makes_while_the_daemon_stops_is_seen
     target.uninstall(true).await.unwrap();
     assert_eq!(target.look(UNINSTALL).await.unwrap(), None);
     assert!(!place(&target).exists());
+}
+
+/// Whoever is not root may not look into the state directory, and is told what root would do. It says
+/// nothing that nobody knows.
+#[tokio::test]
+async fn cli_52_dmn_15_a_dry_run_without_root_does_not_say_what_it_cannot_see() {
+    let (dir, _fake, target) = machine();
+    let paths = target.paths(UNINSTALL).unwrap();
+    let mut files = Files {
+        state_dir: Some(paths.state_dir.clone()),
+        unknown: Some("Permission denied".to_owned()),
+        ..Files::default()
+    };
+    let last_step = |files: &Files, is_root| {
+        let copy = Some(&*paths.daemon_program);
+        let change = target.own(&paths, files).change(copy, is_root);
+        change.unwrap().steps.pop().unwrap()
+    };
+    let state = dir.path().join("state");
+    let state = state.display();
+    assert_eq!(
+        last_step(&files, false),
+        format!("delete the state directory {state}, if nothing of anyone's is left in it")
+    );
+    let why = "because Permission denied";
+    assert_eq!(
+        last_step(&files, true),
+        format!("leave the state directory {state}, {why}")
+    );
+    // The daemon has said that there is a runner, so it stays whatever else is there.
+    files.runners.push("web".to_owned());
+    assert_eq!(
+        last_step(&files, false),
+        format!("leave the state directory {state}, {why}")
+    );
 }
 
 /// Nobody could look, so nobody knows.
