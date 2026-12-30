@@ -57,13 +57,22 @@ fn lines(plan: &Plan) -> Vec<String> {
     plan.changes.iter().map(line).collect()
 }
 
+/// No name in these tests needs anything but itself.
+fn name(thing: &Thing) -> &str {
+    match thing {
+        Thing::Storage(root) => root.path().to_str().unwrap(),
+        Thing::Account(name) => name.as_str(),
+        Thing::Runner(name) => name.as_str(),
+    }
+}
+
 fn impossible(plan: &Plan) -> Vec<(&str, &str)> {
     let all = plan.impossible.iter();
-    all.map(|one| (one.thing.name(), &*one.why)).collect()
+    all.map(|one| (name(&one.thing), &*one.why)).collect()
 }
 
 fn left(plan: &Plan) -> Vec<&str> {
-    plan.left_alone.iter().map(|one| one.thing.name()).collect()
+    plan.left_alone.iter().map(|one| name(&one.thing)).collect()
 }
 
 #[test]
@@ -298,40 +307,63 @@ fn cfg_22_an_account_cannot_be_turned_into_another_one() {
 }
 
 #[test]
-fn cfg_22_sto_14_another_storage_root_is_refused() {
-    let wanted = |root: &str| file(&format!("[storage]\nroot = {root:?}\n"));
-    let refused = |machine: &Machine| match Plan::new(&wanted("/my data"), machine, true, &[]) {
+fn cfg_22_sto_14_another_storage_root_is_refused_while_something_is_in_this_one() {
+    let wanted = file("[storage]\nroot = \"/my data\"\n");
+    let refused = |machine: &Machine| match Plan::new(&wanted, machine, true, &[]) {
         Err(NoPlan::Storage { why, next }) => (why, next),
         other => panic!("{other:?}"),
     };
-    let there = machine(&file(&runner("web", "")));
+    let me = "version = 1\naccounts.me = { kind = \"existing\", user = \"me\" }\n";
+    let runner = runner("web", "").replace("\"ci\"", "\"me\"");
+    let with_runner = machine(&File::read(&(me.to_owned() + &runner)).unwrap());
+    let with_account = machine(&file(""));
+    for (there, what) in [
+        (with_runner, "the files of `web`"),
+        (with_account, "the home of `ci`"),
+    ] {
+        let (why, next) = refused(&there);
+        assert!(
+            why.contains("the storage root /my data, and this machine's is /data"),
+            "{why}"
+        );
+        assert!(
+            why.contains("only while there is no runner and no managed account"),
+            "{why}"
+        );
+        assert!(why.contains(what), "{why}");
+        assert!(next.contains("`root = \"/data\"`"), "{next}");
+        assert!(next.contains("`fartlek rm --all`"), "{next}");
+    }
+}
+
+#[test]
+fn cfg_22_cfg_31_cli_20_another_storage_root_is_chosen_first_while_nothing_is_in_this_one() {
+    let more = format!("[storage]\nroot = \"/my data\"\n{}", runner("web", ""));
+    let wanted = file(&more);
+    let me = "version = 1\naccounts.me = { kind = \"existing\", user = \"me\" }";
+    // The user of an existing account has its home elsewhere.
+    let mut there = machine(&File::read(me).unwrap());
+    let plan_ = pruned(&wanted, &there);
     assert_eq!(
-        plan(&wanted("/data/"), &machine(&file(""))),
-        Plan::default()
+        lines(&plan_),
+        [
+            "change storage /my data: for runners' files, instead of /data",
+            "create account ci: managed, with a user of its own",
+            "create runner web: for acme/web; as the account `ci`",
+            "remove account me: its user stays",
+        ]
     );
-    let (why, next) = refused(&there);
-    assert!(
-        why.contains("the storage root /my data, and this machine's is /data"),
-        "{why}"
-    );
-    assert!(
-        why.contains("only while there is no runner and no managed account"),
-        "{why}"
-    );
-    assert!(why.contains("the files of `web`"), "{why}");
-    assert!(next.contains("`root = \"/data\"`"), "{next}");
-    assert!(next.contains("`fartlek storage init '/my data'`"), "{next}");
-    // Without any, a person can choose it.
-    let nothing = Machine {
-        accounts: vec![],
-        runners: vec![],
-        ..there
-    };
-    let (_, next) = refused(&nothing);
-    assert!(
-        next.starts_with("Choose it with `fartlek storage init"),
-        "{next}"
-    );
+    assert!(plan_.changes[0].asks());
+    // However the same path is written, and if the file does not say, it stays.
+    there.storage_root = StorageRoot::parse("/my data/").unwrap();
+    for text in [&*more, ""] {
+        let plan = plan(&file(text), &there);
+        assert!(
+            plan.changes
+                .iter()
+                .all(|c| !matches!(c, Change::ChooseStorage { .. }))
+        );
+    }
 }
 
 #[test]
@@ -428,7 +460,7 @@ fn cfg_31_changes_are_in_an_order_that_works() {
     let order: Vec<_> = plan
         .changes
         .iter()
-        .map(|c| c.thing().name().to_owned())
+        .map(|c| c.thing().name().into_owned())
         .collect();
     assert_eq!(order, ["new", "c", "a", "b", "d", "old"]);
 }
