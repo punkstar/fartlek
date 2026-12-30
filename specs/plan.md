@@ -147,12 +147,14 @@ The stack is built in this order. Planning items are part of it.
 62. P-13 Tracks, two tests that failed by luck, and a gap in what a runner said
 63. F-029 Two tests that failed by luck
 64. F-058 A runner that may be busy
+65. P-14 What the tracks found
+66. F-059 A process that outlived its storage
 
 Items 46 to 61 were not built in this order. They were built as four tracks and are
 merged in the order D-015 gives. P-13 and F-029 are based on `main`, change nothing a
 track changes, and can be merged at any time. F-058 changes what `status` says and how
 the daemon listens, which the tracks also touch, so it is built on top of the joined
-stack.
+stack. So is F-059, which changes how the daemon looks after runners on storage.
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
 F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
@@ -823,6 +825,24 @@ On the Mac mini, with an existing account and the default storage root:
   listening line after the gap each settle it, with a test for each. The history gains no
   job that nobody heard start.
 
+### P-14 What the tracks found
+- Planning only. F-028 checked every sentence P-12 added and found five that the code
+  does not do. Four are corrected here: STO-22, the order of `stopped` and `blocked` in
+  STO-24, ACC-21 and ACC-25. The fifth is the code's fault and becomes F-059. The readings
+  that the four tracks took are written into the specs they belong to.
+
+### F-059 A process that outlived its storage
+- **Goal:** No runner goes on with files it lost.
+- **Rules:** STO-24.
+- **Depends on:** F-041, F-028, P-14. **Verify:** anywhere.
+- **Done when:** in simulation, a runner whose storage went away and came back before the
+  daemon looked at the runner is stopped at that look and started again, and its log says
+  that its storage had gone; the same after the daemon was restarted in between, if the
+  storage was gone when the old daemon last looked; a runner started after the storage
+  came back is left alone; the test
+  `sto_24_a_process_goes_on_if_the_storage_is_back_before_its_runner_is_looked_at`, which
+  records what the code did, is replaced by one that shows the rule.
+
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
 - **Depends on:** F-015. **Verify:** anywhere.
@@ -1018,3 +1038,10 @@ Each has what the planner would do. Merging the plan accepts these; a comment ch
    printing in a loop.
 7. **Tracks.** Decided in D-015 after you said to stop waiting: four tracks side by side,
    joined into one order before you merge. You still merge one stack from the bottom.
+8. **A runner whose storage came back.** STO-24 says a process that was running when the
+   storage went is always stopped. F-028 found that the code lets it go on when the
+   storage is back before the daemon has looked at that runner. The planner has kept the
+   rule and called the code wrong (F-059): a process whose volume was taken away may hold
+   files that are no longer there, and a job that fails oddly an hour later is worse than
+   a runner that restarts. The cost is a restart, and a lost job, after an absence that
+   the runner might have survived.
