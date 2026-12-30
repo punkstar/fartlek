@@ -15,4 +15,4 @@ Operation 1: add the runner mini
   … Download and unpack GitHub's runner (undoing)
   ↺ Download and unpack GitHub's runner (undone)
 error: Could not add the runner mini, because GitHub already has a runner called `mini` for pretend-person/app.
-  To take its name over, run `fartlek repair mini`. To leave it alone, run `fartlek rm mini` and add this runner with another name.
+  To take its name over, run `fartlek repair mini --replace`. To leave it alone, run `fartlek rm mini` and add this runner with another name.

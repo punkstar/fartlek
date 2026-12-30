@@ -538,6 +538,10 @@ pub struct RepairRunnerRequest {
     /// Only check whether it can be repaired now.
     #[prost(bool, tag = "3")]
     pub dry_run: bool,
+    /// Whether to take the runner's name over if GitHub has a runner with that name for the target
+    /// that something else registered. Only if the person asked for that.
+    #[prost(bool, tag = "4")]
+    pub replace: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -945,8 +949,12 @@ pub mod runners_service_client {
             self.inner.unary(req, path, codec).await
         }
         /// Starts the operation that registers a runner again that has failed: it deletes all that is in the
-        /// runner's directory, installs GitHub's runner anew, registers it, in place of any runner that
-        /// GitHub has by its name, and starts it if its settings say that it should run.
+        /// runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
+        /// say that it should run.
+        ///
+        /// The daemon cannot ask GitHub anything, so whoever asks for this first looks for the runner's
+        /// earlier registration on GitHub, by its name and its `mark`, and removes it there through GitHub's
+        /// API. Otherwise GitHub refuses the new one, because the name is taken.
         ///
         /// It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if the runner has not failed,
         /// and otherwise for the same reasons as CreateRunner.
@@ -1211,8 +1219,12 @@ pub mod runners_service_server {
             tonic::Status,
         >;
         /// Starts the operation that registers a runner again that has failed: it deletes all that is in the
-        /// runner's directory, installs GitHub's runner anew, registers it, in place of any runner that
-        /// GitHub has by its name, and starts it if its settings say that it should run.
+        /// runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
+        /// say that it should run.
+        ///
+        /// The daemon cannot ask GitHub anything, so whoever asks for this first looks for the runner's
+        /// earlier registration on GitHub, by its name and its `mark`, and removes it there through GitHub's
+        /// API. Otherwise GitHub refuses the new one, because the name is taken.
         ///
         /// It ends as CreateRunner does. Fails with REASON_RUNNER_NOT_READY if the runner has not failed,
         /// and otherwise for the same reasons as CreateRunner.

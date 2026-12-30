@@ -187,7 +187,7 @@ async fn run_1_dmn_41_one_name_is_one_runner_and_one_operation() {
 }
 
 #[tokio::test]
-async fn run_25_dmn_43_a_daemon_that_is_killed_while_registering_leaves_a_runner_to_repair() {
+async fn run_27_dmn_43_a_daemon_that_is_killed_while_registering_leaves_a_runner_to_repair() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = SimulatedDaemon::start_in(dir.path());
     daemon.adopt_ci();

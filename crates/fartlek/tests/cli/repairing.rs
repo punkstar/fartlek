@@ -95,14 +95,80 @@ async fn run_5_run_42_a_runner_whose_files_are_gone_is_repaired_too() {
 }
 
 #[tokio::test]
-async fn run_22_run_42_a_repair_takes_the_name_over() {
+async fn run_28_a_repair_leaves_another_runner_alone_and_takes_its_name_only_when_told() {
     let daemon = SimulatedDaemon::start_with_account();
     daemon.add_github_runner(APP, "web").await;
+    let theirs = daemon.github().runners(&app()).await.unwrap();
     let taken = daemon.run(&["add", APP, "--name", "web", "--stopped"]);
-    assert!(taken.stderr.contains("`fartlek repair web`"), "{taken}");
-    assert_eq!(daemon.run(&["repair", "web", "--yes"]).code, 0);
+    let advice = "`fartlek repair web --replace`";
+    assert!(taken.stderr.contains(advice), "{taken}");
+    assert_snapshot!("another", daemon.run(&["repair", "web", "--yes"]));
+    assert_eq!(daemon.run(&["repair", "web", "--dry-run"]).code, 7);
+    assert_eq!(daemon.github().runners(&app()).await.unwrap(), theirs);
+    assert_eq!(status(&daemon).await.state(), RunnerState::Failed);
+
+    let replace = ["repair", "web", "--replace"];
+    let dry_run = daemon.run(&[&replace[..], &["--dry-run"]].concat());
+    assert_snapshot!("another_replaced", dry_run);
+    assert_eq!(daemon.run(&replace).code, 7, "it asks");
+    assert_eq!(daemon.github().runners(&app()).await.unwrap(), theirs);
+    assert_eq!(daemon.run(&[&replace[..], &["--yes"]].concat()).code, 0);
     assert_eq!(status(&daemon).await.state(), RunnerState::Stopped);
-    assert_eq!(daemon.github().runners(&app()).await.unwrap().len(), 1);
+    assert_eq!(marks(&daemon).await, [mark(&daemon).await]);
+}
+
+async fn mark(daemon: &SimulatedDaemon) -> String {
+    runner(daemon, "web").await.expect("a runner").mark
+}
+
+/// The labels that people and Fartlek gave to the runners GitHub has.
+async fn marks(daemon: &SimulatedDaemon) -> Vec<String> {
+    let known = daemon.github().runners(&app()).await.expect("the runners");
+    let labels = known.into_iter().flat_map(|runner| runner.labels);
+    let chosen = labels.filter(|label| label.custom);
+    chosen.map(|label| label.name).collect()
+}
+
+/// The runner is broken, and GitHub has its registration still.
+#[tokio::test]
+async fn run_28_a_repair_removes_the_runner_s_own_earlier_registration_first() {
+    let daemon = SimulatedDaemon::start_with_account();
+    assert_eq!(daemon.run(&["add", APP, "--name", "web"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    let lose = Order::LoseRegistration(LoseRegistration {});
+    daemon.tell("web", lose).await;
+    wait_for_state(&daemon, RunnerState::Failed).await;
+    let before = daemon.github().runners(&app()).await.unwrap();
+    let forget = "DELETE /repos/{owner}/{repo}/actions/runners/{id}";
+    // If GitHub does not forget it, nothing else happens.
+    daemon
+        .break_github(forget, GithubFault::Unprocessable)
+        .await;
+    let refused = daemon.run(&["repair", "web", "--yes"]);
+    assert_eq!(refused.code, 1, "{refused}");
+    assert_eq!(runner(&daemon, "web").await.unwrap().registrations, 1);
+    daemon.break_github(forget, GithubFault::Unspecified).await;
+
+    // It is gone, and there is no token for a new one. The next try goes on from there.
+    let token = "POST /repos/{owner}/{repo}/actions/runners/registration-token";
+    daemon.break_github(token, GithubFault::Fail).await;
+    let refused = daemon.run(&["repair", "web", "--yes"]);
+    assert!(
+        refused.stderr.contains("removed from GitHub already"),
+        "{refused}"
+    );
+    assert_eq!(marks(&daemon).await, <[String; 0]>::default());
+    daemon.break_github(token, GithubFault::Unspecified).await;
+    assert_eq!(daemon.run(&["repair", "web", "--yes"]).code, 0);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+
+    let after = daemon.github().runners(&app()).await.unwrap();
+    assert!(after.len() == 1 && after[0].id != before[0].id);
+    assert_eq!(
+        marks(&daemon).await,
+        [mark(&daemon).await],
+        "it never changes"
+    );
 }
 
 #[tokio::test]
@@ -127,8 +193,8 @@ async fn dmn_31_a_repair_without_a_token_changes_nothing() {
         let mut client = RunnersServiceClient::new(daemon.connect().await);
         let request = RepairRunnerRequest {
             name: "web".to_owned(),
-            registration_token: None,
             dry_run,
+            ..Default::default()
         };
         let answer = client.repair_runner(request).await?;
         Ok(answer.into_inner().operation_id)
@@ -161,6 +227,8 @@ async fn run_68_a_removal_looks_again_when_the_runner_was_repaired_meanwhile() {
         registration_token: Some(Secret {
             value: token.expose().to_owned(),
         }),
+        // GitHub has not forgotten the earlier registration yet.
+        replace: true,
         ..Default::default()
     };
     let mut second = RunnersServiceClient::new(daemon.connect().await);

@@ -167,7 +167,7 @@ impl Machine {
             State::Failed { reason, .. } => *reason == Failed::RegistrationInterrupted,
             state => panic!("{how}: it is stuck in {state:?}"),
         };
-        // RUN-23: nothing is left of one that was refused. RUN-25: all is left of one that may
+        // RUN-23: nothing is left of one that was refused. RUN-27: all is left of one that may
         // be registered.
         assert_eq!(self.runner_dir().exists(), kept, "{how}: {runner:?}");
         // The model's `NoSilentOrphan`: a runner that says nothing about GitHub is not there.
@@ -243,7 +243,7 @@ impl Daemon {
 
     fn work(&self) -> Adding {
         self.adder
-            .adding(RunnerName::parse("web").unwrap(), How::Add, false)
+            .adding(RunnerName::parse("web").unwrap(), How::Add, false, false)
     }
 }
 
@@ -364,7 +364,7 @@ fn goal(run: Run) -> State {
 /// Fails every call that adding a runner makes of the operating system, one at a time, before
 /// and after the call took effect.
 #[tokio::test]
-async fn run_23_run_25_run_44_whichever_call_fails_the_runner_ends_where_it_can_be_left() {
+async fn run_23_run_27_run_44_whichever_call_fails_the_runner_ends_where_it_can_be_left() {
     for (run, when) in every_way() {
         let mut ends = vec![];
         for calls in 0.. {
@@ -420,7 +420,7 @@ async fn run_23_run_25_run_44_whichever_call_fails_the_runner_ends_where_it_can_
 /// Kills the daemon at every call that adding a runner makes, before and after the call took
 /// effect. These are the model's `Crash` and `Restart`.
 #[tokio::test]
-async fn run_25_dmn_42_dmn_43_wherever_the_daemon_dies_the_next_one_settles_it() {
+async fn run_27_dmn_42_dmn_43_wherever_the_daemon_dies_the_next_one_settles_it() {
     for (run, when) in every_way() {
         let mut on_github = vec![];
         let mut went_on = 0;
@@ -547,7 +547,7 @@ async fn run_22_a_name_that_github_has_is_taken_over_only_if_that_was_asked_for(
 /// GitHub's runner can fail after GitHub has registered it, for example because the machine's
 /// clock is wrong. Its credentials are there then.
 #[tokio::test]
-async fn run_23_run_25_a_script_that_fails_too_late_is_not_taken_for_a_refusal() {
+async fn run_23_run_27_a_script_that_fails_too_late_is_not_taken_for_a_refusal() {
     let machine = machine().await;
     let github = machine.github.clone();
     machine.fake.add_script(CONFIGURE, move |_, command| {
@@ -573,7 +573,7 @@ async fn run_23_run_25_a_script_that_fails_too_late_is_not_taken_for_a_refusal()
 
 /// One that says it is done and is not.
 #[tokio::test]
-async fn run_25_a_registration_that_is_not_on_this_machine_is_no_success() {
+async fn run_27_a_registration_that_is_not_on_this_machine_is_no_success() {
     let machine = machine().await;
     machine.fake.add_script(CONFIGURE, |_, _| async {
         Output {

@@ -288,7 +288,13 @@ impl Service {
         }
         let token = token("registration_token", request.registration_token)?;
         self.adder
-            .repair(&self.operations, &request.name, token, requested_by)
+            .repair(
+                &self.operations,
+                &request.name,
+                request.replace,
+                token,
+                requested_by,
+            )
             .await
     }
 

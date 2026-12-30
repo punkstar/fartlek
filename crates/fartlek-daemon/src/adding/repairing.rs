@@ -1,5 +1,5 @@
 //! Registering a runner again that has failed, which is done by `adding.rs`, and noticing that one
-//! has to be, which is done by `running.rs` and `listening.rs` (RUN-25, RUN-42).
+//! has to be, which is done by `running.rs` and `listening.rs` (RUN-27 to RUN-29, RUN-42).
 
 use std::fs;
 use std::sync::Arc;
@@ -27,11 +27,23 @@ const FILES_ARE_GONE: &str =
     "An error occurred: Not configured. Run config.(sh/cmd) to configure the runner.\n";
 
 impl Daemon {
+    /// Does what a client does without `--replace`, once.
     async fn repair(&self, machine: &Machine) -> Result<u64, Problem> {
+        if let Some(Listed::Own(id)) = machine.listed(&self.runner()).await {
+            machine.client().forget_runner(&app(), id).await.unwrap();
+        }
+        self.repair_without_looking(machine, false).await
+    }
+
+    async fn repair_without_looking(
+        &self,
+        machine: &Machine,
+        replace: bool,
+    ) -> Result<u64, Problem> {
         let token = machine.github.make_registration_token(&app());
         let token = Secret::new(token).unwrap();
         self.adder
-            .repair(&self.operations, "web", token, nick())
+            .repair(&self.operations, "web", replace, token, nick())
             .await
     }
 
@@ -58,7 +70,7 @@ async fn failed_runner(reason: Failed) -> (Machine, Daemon) {
 }
 
 #[tokio::test]
-async fn run_25_run_42_a_runner_that_failed_is_installed_and_registered_anew() {
+async fn run_28_run_29_run_42_a_runner_that_failed_is_installed_and_registered_anew() {
     for reason in Failed::ALL {
         for run in [Run::Running, Run::Stopped] {
             let how = format!("{reason:?}, {run:?}");
@@ -85,7 +97,7 @@ async fn run_25_run_42_a_runner_that_failed_is_installed_and_registered_anew() {
             assert!(machine.has_registration());
             assert!(!machine.runner_dir().join("left").exists(), "{how}");
             assert_ne!(fs::read(&script).unwrap(), b"a job wrote this", "{how}");
-            // Its name was taken over, so there is one still.
+            // The earlier registration is gone, and there is the new one.
             assert_eq!(machine.github.runner_names(&app()), ["web"], "{how}");
             let ours = machine.listed(&daemon.runner()).await;
             assert!(matches!(ours, Some(Listed::Own(_))), "{how}");
@@ -116,6 +128,34 @@ async fn run_42_only_a_runner_that_has_failed_is_repaired() {
     assert!(machine.has_registration());
 }
 
+/// Something else has the name by the time GitHub hears of this one: the model's `ForeignUntouched`
+/// without RUN-28.
+#[tokio::test]
+async fn run_28_a_repair_takes_the_name_from_something_else_only_if_the_person_said_so() {
+    for replace in [false, true] {
+        let (machine, daemon) = failed_runner(Failed::RegistrationLost).await;
+        machine.github.lose_runner(&app(), "web");
+        machine
+            .github
+            .add_runner(&app(), "web", &["theirs"])
+            .unwrap();
+        let id = daemon.repair_without_looking(&machine, replace).await;
+        let ended = daemon.end(id.unwrap()).await;
+        let listed = machine.listed(&daemon.runner()).await;
+        if replace {
+            assert_eq!(ended.state, OperationState::Succeeded, "{ended:?}");
+            assert!(matches!(listed, Some(Listed::Own(_))));
+            continue;
+        }
+        assert_eq!(daemon.failed().0, Failed::RegistrationRefused);
+        let next = ended.failure.unwrap().next;
+        assert!(next.contains("`fartlek repair web --replace`"), "{next}");
+        assert_eq!(listed, Some(Listed::Another));
+        let theirs = machine.client().runners(&app()).await.unwrap();
+        assert!(theirs[0].labels.iter().any(|label| label.name == "theirs"));
+    }
+}
+
 /// GitHub refuses the new registration. The old one may still be there, and is not forgotten.
 #[tokio::test]
 async fn run_95_a_refused_repair_does_not_forget_what_github_may_still_have() {
@@ -123,7 +163,8 @@ async fn run_95_a_refused_repair_does_not_forget_what_github_may_still_have() {
         let (machine, daemon) = failed_runner(first).await;
         let hide = Fault::Hide;
         machine.github.fault_next(GitHubCall::RegisterRunner, hide);
-        let ended = daemon.repair_and_wait(&machine).await;
+        let id = daemon.repair_without_looking(&machine, false).await;
+        let ended = daemon.end(id.unwrap()).await;
         assert_eq!(ended.state, OperationState::Failed);
         assert_eq!(daemon.failed().0, Failed::RegistrationRefused);
         assert!(machine.is_on_github());
@@ -140,7 +181,7 @@ async fn run_95_a_refused_repair_does_not_forget_what_github_may_still_have() {
 /// Fails each call that a repair makes of the operating system, or kills the daemon there. Whatever
 /// becomes of it, repairing it again works, and so does removing it.
 #[tokio::test]
-async fn run_25_run_44_dmn_42_wherever_a_repair_ends_the_next_one_works() {
+async fn run_27_run_28_run_44_dmn_42_wherever_a_repair_ends_the_next_one_works() {
     for (dies, when) in [
         (false, At::Before),
         (false, At::After),
@@ -286,7 +327,7 @@ async fn run_42_a_daemon_that_starts_later_finds_out_too() {
 
 /// Nothing of a runner that is being repaired is believed, least of all what runs with the token.
 #[tokio::test]
-async fn run_21_the_new_token_is_not_given_to_a_script_that_a_job_may_have_changed() {
+async fn run_29_the_new_token_is_not_given_to_a_script_that_a_job_may_have_changed() {
     let (machine, daemon) = failed_runner(Failed::RegistrationLost).await;
     let planted = b"a job wrote this";
     fs::write(machine.runner_dir().join(CONFIGURE), planted).unwrap();

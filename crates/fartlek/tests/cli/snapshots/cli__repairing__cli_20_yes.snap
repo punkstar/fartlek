@@ -10,7 +10,7 @@ OPERATION  STATE      WHAT
 --- standard error
 This will repair the runner `web`:
   - delete its directory with all that its jobs left there, and install GitHub's runner anew
-  - register it with pretend-person/app again, in place of any runner that has its name there
+  - register it with pretend-person/app again
   - start it
 Go ahead? [y/N] Operation 2: repair the runner web
   ✓ Install GitHub's runner anew

@@ -48,7 +48,7 @@ pub enum Failed {
     /// GitHub did not register it (RUN-23).
     RegistrationRefused,
     /// The daemon died while it was being registered, so GitHub may or may not have
-    /// registered it (RUN-25).
+    /// registered it (RUN-27).
     RegistrationInterrupted,
     /// Its local registration is gone, or GitHub does not accept it any more (RUN-42).
     RegistrationLost,
