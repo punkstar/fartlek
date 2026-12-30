@@ -1,0 +1,85 @@
+---
+source: crates/fartlek-tui/src/tests/mod.rs
+expression: "both(|_| {})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                daemon ⠋ connecting · storage ? · github ? │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  ⠋ Connecting to the daemon…                                                   │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Enter open · l logs · a add · s start/stop · r restart · ? help · q quit       │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹? · ›  dim ‹?›
+ 2  dim ‹─…›
+ 4  blue ‹⠋›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                        daemon ⠋ connecting · storage ? unknown · github ? unknown │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  ⠋ Connecting to the daemon…                                                                                           │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│          Enter open · l logs · a add · s start/stop · r restart · d remove · Space select · / filter · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹?›  dim ‹ · ›  dim ‹?›
+ 2  dim ‹─…›
+ 4  blue ‹⠋›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

@@ -1,0 +1,37 @@
+---
+source: crates/fartlek-tui/src/tests/runner.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│ web                                                1 Overview  2 Jobs  3 Logs  │
+│                                                                                │
+│ There is no runner web any more.                                               │
+│                                                                                │
+│ It was removed. The history of its jobs stays for 90 days. `fartlek jobs web`  │
+│ shows it, and so does the next tab. Esc goes back to the dashboard.            │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ s start/stop · r restart · d remove · Tab next tab · j down · ? help · q quit  │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹web›  bold+reversed ‹ 1 Overview ›
+ 7  bold ‹`fartlek jobs web`›
+22  dim ‹─…›
+24  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

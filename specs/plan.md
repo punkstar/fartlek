@@ -848,6 +848,8 @@ On the Mac mini, with an existing account and the default storage root:
   account that is in the file and on the machine and is not the same. D-015's order is
   corrected: the file comes after the TUI. `CLAUDE.md` gains what three failed checks
   taught.
+  The readings that F-053 and F-054 took are in the config spec, and CFG-22 now lets
+  `apply` choose a storage root that can still be chosen.
 - **PR:** #110
 
 ### F-059 A process that outlived its storage
@@ -913,8 +915,8 @@ On the Mac mini, with an existing account and the default storage root:
   today.
 
 ### F-072 Tests the tracks left thin
-- **Goal:** Five things that the tracks tested too little, or by luck, are tested.
-- **Rules:** CLI-31, CLI-42, CLI-54, DMN-23, DMN-50, RUN-70.
+- **Goal:** What the tracks tested too little, or by luck, is tested.
+- **Rules:** CLI-31, CLI-42, CLI-54, DMN-23, DMN-50, RUN-70, STO-26.
 - **Depends on:** F-051, F-056, F-057. **Verify:** anywhere.
 - **Done when:** the completion test's snapshot lists every option that takes a value,
   with the kind of name it completes or that it completes none, so that a new option
@@ -928,7 +930,21 @@ On the Mac mini, with an existing account and the default storage root:
   `expect_lines` beside it, join the pieces of a line that was logged in two because its
   runner was interrupted in the middle of it, which RUN-70 allows, and the test passes
   300 times in a row with 8 at once on a loaded machine (F-029 saw it fail 29 times in
-  300).
+  300); no test in `unplugged.rs` acts on a runner while the daemon may still be putting
+  it in order after its storage went: each waits until the daemon is done with the
+  runner, through one helper, and
+  `sto_26_what_goes_wrong_with_leave_data_says_so_with_the_same_option`, which failed in
+  CI on 2026-12-30 because its `rm` was refused for that reason (DMN-41, RUN-45), passes
+  300 times in a row with 8 at once on a loaded machine; the test
+  `run_31_the_shim_waits_for_a_runner_that_does_not_want_to_stop`, which failed once on
+  the build machine for a reason nobody has shown, is run 300 times the same way, and is
+  fixed if it fails and left with the count if it does not; the test
+  `cli_31_names_are_the_ones_that_the_daemon_has_at_that_moment`, which failed in CI on
+  2026-12-30 with no names because a daemon that had just started did not answer within
+  the 300 ms that completion gives it (CLI-31), no longer depends on how fast the daemon
+  answers: it tells an answer from no answer in time, and passes 300 times in a row with
+  8 at once on a loaded machine.
+- **PR:** #119
 
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
@@ -963,12 +979,14 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-051, F-040, F-014. **Verify:** anywhere.
 - **Done when:** every error in CFG-6's form has a snapshot test; each row of the table in
   CFG-22 has a test; planning is pure and lives in `fartlek-core`.
+- **PR:** #109, #113, #114
 
 ### F-054 The file: applying and exporting
 - **Rules:** CFG-30 to CFG-35, CFG-40, CFG-41.
 - **Depends on:** F-053, F-019. **Verify:** anywhere.
 - **Done when:** applying twice changes nothing the second time; an interrupted apply
   finishes when run again; `export` then `plan` shows no changes.
+- **PR:** #115, #117
 
 ### F-055 Doctor
 - **Rules:** CLI-53, CLI-55, RUN-46, RUN-82, ACC-43, STO-30 to STO-35.
@@ -1007,22 +1025,27 @@ Built against simulation mode. Can start once F-013 has merged.
 - **Done when:** `fartlek` opens, draws before the daemon answers, shows help, handles
   resizing and a too-small window, restores the terminal on exit and on panic, and has a
   frame-snapshot harness.
+- **PR:** #87, #93
 
 ### F-061 Dashboard
 - **Rules:** TUI-10 to TUI-12, TUI-20 to TUI-24.
 - **Depends on:** F-060. **Done when:** every state in the table has a snapshot; the list
   updates live from `Watch`; filtering, ordering and multi-select each have a key test.
+- **PR:** #99, #100, #101
 
 ### F-062 Runner view: overview and jobs
 - **Rules:** TUI-30, TUI-31. **Depends on:** F-061, F-018.
+- **PR:** #102, #103
 
 ### F-063 Runner view: logs
 - **Rules:** TUI-32, TUI-33. **Depends on:** F-061, F-017.
 - **Done when:** following, searching and wrapping work, and a test feeds 100,000 lines
   quickly without the view falling behind or memory growing without bound.
+- **PR:** #106, #107
 
 ### F-064 Actions
 - **Rules:** TUI-50 to TUI-52. **Depends on:** F-061, F-019.
+- **PR:** #108, #111
 
 ### F-065 Adding a runner
 - **Rules:** TUI-40 to TUI-43. **Depends on:** F-061, F-050.
@@ -1083,6 +1106,7 @@ run for real, and nothing in CI stands in for them.
 | The zsh and fish completion scripts, which no test has run | Nobody yet: the build machine has neither shell |
 | That a completion script made by one version of the completion library works with the next: the library calls that part of itself unstable | By hand at each upgrade of the library; its version is fixed in `Cargo.lock` |
 | That GitHub lists repositories with the one last pushed to first when asked with `sort=pushed`, and which permission it names when it will not list organisations: both are from memory | C-1 |
+| That `plan` and `apply` find `/etc/fartlek/fartlek.toml` (CFG-10), and that a long `apply` never fails on a registration token that ran out (CFG-35) | C-4 |
 | The TUI on a Mac's terminals, and with a token that has expired | C-4 |
 
 Proven since this list was first written:
@@ -1144,6 +1168,11 @@ Each has what the planner would do. Merging the plan accepts these; a comment ch
    `path` is changed in place; a different `kind` or `user` is refused, with the runners
    in the file that use it, and the rest of the plan goes on. The other choice is to
    replace the account, which deletes a home.
+   Also decided for F-053: `apply` chooses the storage root itself on a machine that has
+   no runner and no managed account, after asking. CFG-22 had said to refuse always, and
+   CFG-31 had storage first among the changes. The charter's finish is a machine set up
+   from one file with its data on the external volume, so the file has to be able to say
+   where the data goes. On a machine that has runners it is still refused (STO-14).
 10. **What `daemon uninstall` deletes.** REL-15 and CLI-55 say that nothing is left.
     F-055 found the state directory still there, with the default storage root in it.
     Decided in DMN-15, built by F-070: `uninstall` deletes it when the store has no

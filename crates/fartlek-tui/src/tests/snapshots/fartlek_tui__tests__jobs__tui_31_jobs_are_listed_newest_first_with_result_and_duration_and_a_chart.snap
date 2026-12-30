@@ -1,0 +1,125 @@
+---
+source: crates/fartlek-tui/src/tests/jobs.rs
+expression: "both(|screen| { open(screen); screen.answer(Answer::Jobs(history(30))); })"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│ web  ◆ busy                                        1 Overview  2 Jobs  3 Logs  │
+│                                                                                │
+│ How long the last 36 jobs took, oldest first. The longest took 5m.             │
+│                                         ▁ ▂ ▂ ▃ ▄ ▅ ▆ ▆ ▇ █         █          │
+│                     ▁ ▂ ▂ ▃ ▄ ▅ ▆ ▆ ▇ █ █ █ █ █ █ █ █ █ █ █       ▇ █          │
+│ ▁ ▂ ▂ ▃ ▄ ▅ ▆ ▆ ▇ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ ▅ ▁ ▂ █ █ ▅        │
+│                                                                                │
+│   RESULT                 JOB                                STARTED     TOOK   │
+│ ◆ running                build-and-test / ios               3m 0s ago   3m 0s  │
+│ ✓ succeeded              succeeded                          1h ago      58s    │
+│ ✓ succeeded-with-issues  succeededwithissues                2h ago      5m     │
+│ ✗ failed                 failed                             3h ago      3m 12s │
+│ ○ canceled               canceled                           4h ago      20s    │
+│ ○ skipped                skipped                            5h ago      0s     │
+│ ○ abandoned              abandoned                          6h ago      1m 0s  │
+│ ? unknown                unknown                            7h ago      13h    │
+│ ✓ succeeded              succeeded                          8h ago      5m     │
+│ ✓ succeeded              succeeded                          9h ago      4m 50s │
+│ ✓ succeeded              succeeded                          10h ago     4m 40s │
+│────────────────────────────────────────────────────────────────────────────────│
+│ 38 jobs · 1 failed                                                             │
+│ s start/stop · r restart · d remove · Tab next tab · j down · ? help · q quit  │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹web›  blue ‹  ◆ busy›  bold+reversed ‹ 2 Jobs ›
+ 5  dim ‹How long the last 36 jobs took, oldest first. The longest took 5m.›
+10  bold ‹RESULT›  bold ‹JOB›  bold ‹STARTED›  bold ‹TOOK›
+11  blue ‹◆›  blue ‹running›
+12  green ‹✓›  green ‹succeeded›
+13  dim ‹✓›  dim ‹succeeded-with-issues›
+14  red ‹✗›  red ‹failed›
+15  dim ‹○›  dim ‹canceled›
+16  dim ‹○›  dim ‹skipped›
+17  dim ‹○›  dim ‹abandoned›
+18  dim ‹?›  dim ‹unknown›
+19  green ‹✓›  green ‹succeeded›
+20  green ‹✓›  green ‹succeeded›
+21  green ‹✓›  green ‹succeeded›
+22  dim ‹─…›
+24  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ web  ◆ busy                                                                                1 Overview  2 Jobs  3 Logs  │
+│                                                                                                                        │
+│ How long the last 36 jobs took, oldest first. The longest took 5m.                                                     │
+│                                                                            ▂▂ ▃▃ ▅▅ ▆▆ ██             ██               │
+│                                                             ▂▂ ▃▃ ▅▅ ▆▆ ██ ██ ██ ██ ██ ██             ██               │
+│                                              ▂▂ ▃▃ ▅▅ ▆▆ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██          ▇▇ ██               │
+│                               ▂▂ ▃▃ ▅▅ ▆▆ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██          ██ ██               │
+│                ▂▂ ▃▃ ▅▅ ▆▆ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ▂▂       ██ ██ ▁▁            │
+│ ▂▂ ▃▃ ▅▅ ▆▆ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ▁▁ ▃▃ ██ ██ ██            │
+│                                                                                                                        │
+│   RESULT                 JOB                                                                        STARTED     TOOK   │
+│ ◆ running                build-and-test / ios                                                       3m 0s ago   3m 0s  │
+│ ✓ succeeded              succeeded                                                                  1h ago      58s    │
+│ ✓ succeeded-with-issues  succeededwithissues                                                        2h ago      5m     │
+│ ✗ failed                 failed                                                                     3h ago      3m 12s │
+│ ○ canceled               canceled                                                                   4h ago      20s    │
+│ ○ skipped                skipped                                                                    5h ago      0s     │
+│ ○ abandoned              abandoned                                                                  6h ago      1m 0s  │
+│ ? unknown                unknown                                                                    7h ago      13h    │
+│ ✓ succeeded              succeeded                                                                  8h ago      5m     │
+│ ✓ succeeded              succeeded                                                                  9h ago      4m 50s │
+│ ✓ succeeded              succeeded                                                                  10h ago     4m 40s │
+│ ✓ succeeded              succeeded                                                                  11h ago     4m 30s │
+│ ✓ succeeded              succeeded                                                                  12h ago     4m 20s │
+│ ✓ succeeded              succeeded                                                                  13h ago     4m 10s │
+│ ✓ succeeded              succeeded                                                                  14h ago     4m 0s  │
+│ ✓ succeeded              succeeded                                                                  15h ago     3m 50s │
+│ ✓ succeeded              succeeded                                                                  16h ago     3m 40s │
+│ ✓ succeeded              succeeded                                                                  17h ago     3m 30s │
+│ ✓ succeeded              succeeded                                                                  18h ago     3m 20s │
+│ ✓ succeeded              succeeded                                                                  19h ago     3m 10s │
+│ ✓ succeeded              succeeded                                                                  20h ago     3m 0s  │
+│ ✓ succeeded              succeeded                                                                  21h ago     2m 50s │
+│ ✓ succeeded              succeeded                                                                  22h ago     2m 40s │
+│ ✓ succeeded              succeeded                                                                  23h ago     2m 30s │
+│ ✓ succeeded              succeeded                                                                  1d ago      2m 20s │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ 38 jobs · 1 failed                s start/stop · r restart · d remove · Tab next tab · j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹web›  blue ‹  ◆ busy›  bold+reversed ‹ 2 Jobs ›
+ 5  dim ‹How long the last 36 jobs took, oldest first. The longest took 5m.›
+13  bold ‹RESULT›  bold ‹JOB›  bold ‹STARTED›  bold ‹TOOK›
+14  blue ‹◆›  blue ‹running›
+15  green ‹✓›  green ‹succeeded›
+16  dim ‹✓›  dim ‹succeeded-with-issues›
+17  red ‹✗›  red ‹failed›
+18  dim ‹○›  dim ‹canceled›
+19  dim ‹○›  dim ‹skipped›
+20  dim ‹○›  dim ‹abandoned›
+21  dim ‹?›  dim ‹unknown›
+22  green ‹✓›  green ‹succeeded›
+23  green ‹✓›  green ‹succeeded›
+24  green ‹✓›  green ‹succeeded›
+25  green ‹✓›  green ‹succeeded›
+26  green ‹✓›  green ‹succeeded›
+27  green ‹✓›  green ‹succeeded›
+28  green ‹✓›  green ‹succeeded›
+29  green ‹✓›  green ‹succeeded›
+30  green ‹✓›  green ‹succeeded›
+31  green ‹✓›  green ‹succeeded›
+32  green ‹✓›  green ‹succeeded›
+33  green ‹✓›  green ‹succeeded›
+34  green ‹✓›  green ‹succeeded›
+35  green ‹✓›  green ‹succeeded›
+36  green ‹✓›  green ‹succeeded›
+37  green ‹✓›  green ‹succeeded›
+38  green ‹✓›  green ‹succeeded›
+39  dim ‹─…›
+40  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

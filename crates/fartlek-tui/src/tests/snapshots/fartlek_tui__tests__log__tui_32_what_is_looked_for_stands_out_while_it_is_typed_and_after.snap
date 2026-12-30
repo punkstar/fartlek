@@ -1,0 +1,92 @@
+---
+source: crates/fartlek-tui/src/tests/log.rs
+expression: "both(|screen|\n{ with(screen, errors()); screen.press(\"/\"); screen.type_in(\"error\"); })"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│ web  ● idle                                        1 Overview  2 Jobs  3 Logs  │
+│ line 83                                                                        │
+│ line 84                                                                        │
+│ line 85                                                                        │
+│ line 86                                                                        │
+│ line 87                                                                        │
+│ line 88                                                                        │
+│ line 89                                                                        │
+│▸line 90 has an Error                                                           │
+│ line 91                                                                        │
+│ line 92                                                                        │
+│ line 93                                                                        │
+│ line 94                                                                        │
+│ line 95                                                                        │
+│ line 96                                                                        │
+│ line 97                                                                        │
+│ line 98                                                                        │
+│ line 99                                                                        │
+│ line 100 has an Error                                                          │
+│────────────────────────────────────────────────────────────────────────────────│
+│ /error                                                                         │
+│ Enter keep · Esc go back                                                       │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹web›  green ‹  ● idle›  bold+reversed ‹ 3 Logs ›
+11  bold ‹▸›  reversed ‹Error›
+21  reversed ‹Error›
+22  dim ‹─…›
+23  bold ‹/error›  reversed ‹ ›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹Esc›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ web  ● idle                                                                                1 Overview  2 Jobs  3 Logs  │
+│ line 66                                                                                                                │
+│ line 67                                                                                                                │
+│ line 68                                                                                                                │
+│ line 69                                                                                                                │
+│▸line 70 has an Error                                                                                                   │
+│ line 71                                                                                                                │
+│ line 72                                                                                                                │
+│ line 73                                                                                                                │
+│ line 74                                                                                                                │
+│ line 75                                                                                                                │
+│ line 76                                                                                                                │
+│ line 77                                                                                                                │
+│ line 78                                                                                                                │
+│ line 79                                                                                                                │
+│ line 80 has an Error                                                                                                   │
+│ line 81                                                                                                                │
+│ line 82                                                                                                                │
+│ line 83                                                                                                                │
+│ line 84                                                                                                                │
+│ line 85                                                                                                                │
+│ line 86                                                                                                                │
+│ line 87                                                                                                                │
+│ line 88                                                                                                                │
+│ line 89                                                                                                                │
+│ line 90 has an Error                                                                                                   │
+│ line 91                                                                                                                │
+│ line 92                                                                                                                │
+│ line 93                                                                                                                │
+│ line 94                                                                                                                │
+│ line 95                                                                                                                │
+│ line 96                                                                                                                │
+│ line 97                                                                                                                │
+│ line 98                                                                                                                │
+│ line 99                                                                                                                │
+│ line 100 has an Error                                                                                                  │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ /error                                                                                        Enter keep · Esc go back │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹web›  green ‹  ● idle›  bold+reversed ‹ 3 Logs ›
+ 8  bold ‹▸›  reversed ‹Error›
+18  reversed ‹Error›
+28  reversed ‹Error›
+38  reversed ‹Error›
+39  dim ‹─…›
+40  bold ‹/error›  reversed ‹ ›  bold ‹Enter›  dim ‹ · ›  bold ‹Esc›

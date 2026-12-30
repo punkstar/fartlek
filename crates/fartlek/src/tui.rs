@@ -1,0 +1,170 @@
+//! `fartlek` with no arguments: opens the terminal interface.
+
+use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
+
+use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRunnerRequest};
+use fartlek_tui::{Deed, Errand, Options, Outside, Reached, SignIn, Trouble};
+use tonic::Status;
+
+use crate::commands::rm::{How, Remover};
+use crate::commands::running::{restart_one, start_one, stop_one};
+use crate::daemon::{self, Client, Machine};
+use crate::failure::{Exit, Failure};
+use crate::github;
+use crate::operation;
+use crate::output::{Output, Volume};
+use crate::terminal::When;
+
+/// Whether to use colour, if there is a terminal to draw on and one to type at.
+pub fn screen(output: &Output) -> Option<bool> {
+    output.screen().filter(|_| std::io::stdin().is_terminal())
+}
+
+pub async fn run(color: bool, socket: Option<&Path>) -> Result<(), Failure> {
+    let options = Options {
+        host: rustix::system::uname()
+            .nodename()
+            .to_string_lossy()
+            .into_owned(),
+        color,
+    };
+    let outside = Program {
+        socket: socket.map(Path::to_owned),
+        output: Output::new(When::Never, Volume::Quiet),
+    };
+    let ended = fartlek_tui::run(options, &outside).await;
+    ended.map_err(|error| Failure {
+        exit: Exit::CommandFailed,
+        what: "show the terminal interface".to_owned(),
+        why: format!("the terminal could not be used: {error}"),
+        next: "Use another terminal, or a command, such as `fartlek ls`.".to_owned(),
+    })
+}
+
+/// What the interface gets from the rest of this program.
+struct Program {
+    socket: Option<PathBuf>,
+    /// Says nothing, because it would be printed over the interface.
+    output: Output,
+}
+
+#[tonic::async_trait(?Send)]
+impl Outside for Program {
+    async fn reach(&self) -> Result<Reached, Trouble> {
+        let client = daemon::connect(&self.output, self.socket.as_deref()).await;
+        let client = client.map_err(trouble)?;
+        let machine = (!client.info.simulated).then_some(&Machine::This);
+        let differs = daemon::version_differs(&client.info.version, machine);
+        Ok(Reached {
+            update: differs.map(|differs| differs.next),
+            info: client.info,
+            channel: client.channel,
+        })
+    }
+
+    async fn sign_in(&self, daemon: &Reached) -> SignIn {
+        let client = client(daemon);
+        match self.who_am_i(&client).await {
+            Ok(login) => SignIn::As(login),
+            Err(failure) if failure.exit == Exit::SignIn => SignIn::Missing(trouble(failure)),
+            Err(failure) => SignIn::Unclear(trouble(failure)),
+        }
+    }
+
+    async fn run_errand(&self, daemon: &Reached, errand: &Errand) -> Result<u64, Trouble> {
+        let channel = daemon.channel.clone();
+        let name = errand.runner.clone();
+        let what = |verb| format!("{verb} the runner `{name}`");
+        let started = match errand.deed {
+            Deed::Start => {
+                let what = what("start");
+                let request = StartRunnerRequest {
+                    name,
+                    ..Default::default()
+                };
+                operation::started(what, start_one(channel, request)).await
+            }
+            Deed::Stop { now } => {
+                let what = what("stop");
+                let request = StopRunnerRequest {
+                    name,
+                    now,
+                    ..Default::default()
+                };
+                operation::started(what, stop_one(channel, request)).await
+            }
+            Deed::Restart { now } => {
+                let what = what("restart");
+                let request = RestartRunnerRequest {
+                    name,
+                    now,
+                    ..Default::default()
+                };
+                operation::started(what, restart_one(channel, request)).await
+            }
+            Deed::Remove { now } => {
+                let client = client(daemon);
+                let how = How {
+                    now,
+                    ..How::default()
+                };
+                let remover = Remover::new(&self.output, &client, how);
+                // Things may be different since the person was asked.
+                match remover.look(&name).await {
+                    Ok(look) => remover.remove(look, false).await,
+                    Err(failure) => Err(failure),
+                }
+            }
+        };
+        started.map_err(trouble)
+    }
+
+    async fn look_at_removal(
+        &self,
+        daemon: &Reached,
+        runners: &[String],
+    ) -> Result<Vec<Vec<String>>, Trouble> {
+        let client = client(daemon);
+        // A job is no reason not to look. The person is asked about it.
+        let how = How {
+            now: true,
+            ..How::default()
+        };
+        let remover = Remover::new(&self.output, &client, how);
+        let mut steps = vec![];
+        for name in runners {
+            let look = remover.look(name).await.map_err(trouble)?;
+            steps.push(look.steps(how));
+        }
+        Ok(steps)
+    }
+
+    fn explain(&self, what: &str, status: &Status) -> Trouble {
+        trouble(daemon::failure(what, status))
+    }
+}
+
+impl Program {
+    async fn who_am_i(&self, client: &Client) -> Result<String, Failure> {
+        const WHAT: &str = "ask GitHub who you are";
+        let connection = github::connect(&self.output, Some(client), WHAT).await?;
+        let me = connection.github.who_am_i().await;
+        let me = me.map_err(|error| connection.failure(WHAT, &error))?;
+        Ok(me.login)
+    }
+}
+
+fn client(daemon: &Reached) -> Client {
+    Client {
+        info: daemon.info.clone(),
+        channel: daemon.channel.clone(),
+    }
+}
+
+fn trouble(failure: Failure) -> Trouble {
+    let Failure {
+        what, why, next, ..
+    } = failure;
+    Trouble { what, why, next }
+}

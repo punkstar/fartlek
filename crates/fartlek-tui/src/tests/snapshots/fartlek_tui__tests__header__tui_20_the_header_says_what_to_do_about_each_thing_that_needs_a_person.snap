@@ -1,0 +1,93 @@
+---
+source: crates/fartlek-tui/src/tests/header.rs
+expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]);\n    screen.tell(Message::Reached\n    {\n        info: Box::default(), update:\n        Some(\"Run `sudo fartlek daemon install` to bring the daemon up to date.\".to_owned(),),\n    }); screen.list(vec![named(\"web\")]);\n    screen.tell(Message::SignIn(SignIn::Missing(trouble())));\n    screen.hear(Said::Storage(gone(MarkerState::Missing)));\n})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek  daemon ▲ other version · storage ▲ not there · github ▲ not signed in │
+│ ▲ daemon: Run `sudo fartlek daemon install` to bring the daemon up to date.    │
+│ ▲ storage: Connect the volume with the runners' files. The runners then start… │
+│ ▲ github: Sign in with `gh auth login`, pipe a token into `fartlek auth login… │
+│────────────────────────────────────────────────────────────────────────────────│
+│    STATE        NAME ↓  TARGET    ACCOUNT    JOB                        FOR    │
+│  ● idle         web     acme/web  ci         —                          1h     │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ 1 runner                                                                       │
+│ Enter open · l logs · a add · s start/stop · r restart · ? help · q quit       │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›
+ 2  yellow ‹▲ daemon: ›  bold ‹sudo fartlek daemon install`›
+ 3  yellow ‹▲ storage: ›
+ 4  yellow ‹▲ github: ›  bold ‹gh auth login`›  bold ‹fartlek auth login…›
+ 5  dim ‹─…›
+ 6  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
+ 7  reversed ‹  ›  green+reversed ‹●›  reversed ‹ ›  green+reversed ‹idle›  reversed ‹         ›  bold+reversed ‹web›  reversed ‹     acme/web  ci         ›  dim+reversed ‹—›  reversed ‹                          1h     ›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                             daemon ▲ other version · storage ▲ not there · github ▲ not signed in │
+│ ▲ daemon: Run `sudo fartlek daemon install` to bring the daemon up to date.                                            │
+│ ▲ storage: Connect the volume with the runners' files. The runners then start by themselves.                           │
+│ ▲ github: Sign in with `gh auth login`, pipe a token into `fartlek auth login --with-token`, or put one in `FARTLEK_G… │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│    STATE        NAME ↓  TARGET    ACCOUNT    JOB                                                                FOR    │
+│  ● idle         web     acme/web  ci         —                                                                  1h     │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ 1 runner            Enter open · l logs · a add · s start/stop · r restart · d remove · Space select · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›  dim ‹ · ›  yellow ‹▲›
+ 2  yellow ‹▲ daemon: ›  bold ‹sudo fartlek daemon install`›
+ 3  yellow ‹▲ storage: ›
+ 4  yellow ‹▲ github: ›  bold ‹gh auth login`›  bold ‹fartlek auth login --with-token`›  bold ‹FARTLEK_G…›
+ 5  dim ‹─…›
+ 6  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
+ 7  reversed ‹  ›  green+reversed ‹●›  reversed ‹ ›  green+reversed ‹idle›  reversed ‹         ›  bold+reversed ‹web›  reversed ‹     acme/web  ci         ›  dim+reversed ‹—›  reversed ‹                                                                  1h     ›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

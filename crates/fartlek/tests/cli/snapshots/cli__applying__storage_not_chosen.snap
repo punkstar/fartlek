@@ -1,0 +1,31 @@
+---
+source: crates/fartlek/tests/cli/applying.rs
+expression: "end(&failed).replace(&place, \"[DIR]\")"
+---
+exit code 5
+To make this machine as ./fartlek.toml says:
+
+Create
+  account builds: managed, with a user of its own
+  runner web-1: for pretend-person/app; as the account `builds`; stopped
+  runner web-2: for pretend-person/app; as the account `builds`; stopped
+
+Change
+  storage [DIR]/Volumes/Data/fartlek: for runners' files, instead of [DIR]/state/data
+
+3 to create, 1 to change.
+
+Failed
+  change storage [DIR]/Volumes/Data/fartlek
+  create account builds
+  create runner web-1
+  create runner web-2
+
+0 succeeded, 4 failed.
+---
+error: Could not make "[DIR]/Volumes/Data/fartlek" the storage root, because "[DIR]/Volumes/Data/fartlek" is not empty, and is no storage root of Fartlek's: it holds "something".
+  Choose an empty directory. If you meant to use the whole volume, make a directory on it.
+error: Could not make the other changes, because the storage root has to be the one in the file first.
+  None of them was begun.
+error: Could not make all of this machine as ./fartlek.toml says, because of what is said above.
+  Put that right, then run the command again. It goes on from how the machine is then.

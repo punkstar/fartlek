@@ -1,0 +1,94 @@
+---
+source: crates/fartlek-tui/src/tests/acts.rs
+expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]); screen.press(\"s\"); screen.begin(1, 7);\n    screen.hear(failed(7, trouble(\"web\"))); screen.wait(HOUR);\n})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│    STATE        NAME ↓  TARGET    ACCOUNT    JOB                        FOR    │
+│  ● idle         web     acme/web  ci         —                          2h     │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ ✗ Could not stop the runner web, because its service does not stop. Run        │
+│   `fartlek stop web --now`.                                                    │
+│   Esc dismisses this.                                                          │
+│────────────────────────────────────────────────────────────────────────────────│
+│ 1 runner                                                                       │
+│ Enter open · l logs · a add · s start/stop · r restart · ? help · q quit       │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
+ 4  reversed ‹  ›  green+reversed ‹●›  reversed ‹ ›  green+reversed ‹idle›  reversed ‹         ›  bold+reversed ‹web›  reversed ‹     acme/web  ci         ›  dim+reversed ‹—›  reversed ‹                          2h     ›
+18  dim ‹─…›
+19  red ‹✗›
+20  bold ‹`fartlek stop web --now`›
+21  dim ‹  Esc dismisses this.›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│    STATE        NAME ↓  TARGET    ACCOUNT    JOB                                                                FOR    │
+│  ● idle         web     acme/web  ci         —                                                                  2h     │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ ✗ Could not stop the runner web, because its service does not stop. Run `fartlek stop web --now`.                      │
+│   Esc dismisses this.                                                                                                  │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ 1 runner            Enter open · l logs · a add · s start/stop · r restart · d remove · Space select · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
+ 4  reversed ‹  ›  green+reversed ‹●›  reversed ‹ ›  green+reversed ‹idle›  reversed ‹         ›  bold+reversed ‹web›  reversed ‹     acme/web  ci         ›  dim+reversed ‹—›  reversed ‹                                                                  2h     ›
+36  dim ‹─…›
+37  red ‹✗›  bold ‹`fartlek stop web --now`›
+38  dim ‹  Esc dismisses this.›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
