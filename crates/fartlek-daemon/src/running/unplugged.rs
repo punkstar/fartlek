@@ -5,7 +5,7 @@
 //! root is there. Once it is again, the reconciler starts them.
 
 use fartlek_core::operation::Failure;
-use fartlek_core::runner::{Blocked, RunnerName};
+use fartlek_core::runner::{Blocked, Runner, RunnerName};
 
 use super::{Need, Services, subject};
 use crate::operations::Operations;
@@ -57,6 +57,21 @@ impl Services {
         .await?;
         tracing::info!(runner = %name, "A runner waits for the storage root.");
         Ok(())
+    }
+
+    /// Whether the storage root has gone since the runner's service was made. If that has a process,
+    /// what it had open is gone. One that never had a directory is only a record.
+    pub(super) fn has_outlived(&self, runner: &Runner) -> bool {
+        runner.uid.is_some() && runner.storage_losses != self.0.storage.losses()
+    }
+
+    pub(super) fn say_outlived(&self, name: &RunnerName) -> Result<(), Failure> {
+        tracing::warn!(
+            runner = %name,
+            "The storage root had gone while a runner was running. It is back, and the runner is \
+             stopped and started again, because the files that it had open are lost."
+        );
+        self.say_lost_job(name)
     }
 
     /// Says in the log which job is lost with the storage (STO-24).

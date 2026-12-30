@@ -84,6 +84,8 @@ enum Need {
     Stop,
     /// Its storage is not there, and its record does not say so.
     Block,
+    /// Its storage is there, and had gone since its process was started (STO-24).
+    StartAnew,
     /// It died too often (RUN-35).
     GiveUp,
     /// It ended because its registration is no use any more (RUN-42).
@@ -240,7 +242,14 @@ impl Services {
         let supervisor = &self.0.platform.supervisor;
         let failed = |error| failed("starting its service", &error);
         let status = supervisor.inspect(&service).await.map_err(failed)?;
+        // Before anything is started. If the storage goes from here on, that counts for this one too.
+        let losses = self.0.storage.losses();
         let runs = status.is_some_and(|status| status.state != ServiceState::Stopped);
+        let outlived = runs && self.has_outlived(&runner);
+        if outlived {
+            self.say_outlived(name)?;
+        }
+        let runs = runs && !outlived;
         if !runs {
             // Only whether it is there. Root does not look inside.
             let dir = fs::symlink_metadata(self.directory(name));
@@ -259,7 +268,8 @@ impl Services {
                 });
             }
             if status.is_some() {
-                // Made by a start that was interrupted. What it was made from may have changed.
+                // It has lost its files, or was made by a start that was interrupted. What it was made
+                // from may have changed.
                 supervisor.remove(&service).await.map_err(failed)?;
             }
             // What it printed before is not from the one that is started now.
@@ -280,7 +290,15 @@ impl Services {
             );
             supervisor.start(&service).await.map_err(failed)?;
         }
-        self.save(name, Runner::started).await
+        // Together, so that whoever watches is told once. A daemon that dies before this makes the next
+        // one start the runner once more, and nothing worse.
+        let started = |runner: &mut Runner, now| {
+            runner.started(now);
+            if !runs {
+                runner.storage_losses = losses;
+            }
+        };
+        self.save(name, started).await
     }
 
     /// Makes sure that a runner has no service.
@@ -317,7 +335,7 @@ impl Services {
         // From now on a job that starts makes it draining.
         let mut drain = listener.drains().begin(name);
         loop {
-            if !self.0.storage.is_available() {
+            if !self.0.storage.is_available() || self.has_outlived(&*self.runner(name)?) {
                 // Its job is lost, so there is nothing to wait for any more (STO-24).
                 self.say_lost_job(name)?;
                 return Ok(());
@@ -487,6 +505,13 @@ impl Services {
         match need {
             Need::Nothing | Need::Stop => Ok(()),
             Need::Block => self.block(name).await,
+            Need::StartAnew => {
+                self.say_outlived(name)?;
+                // It is blocked as if somebody had looked while its storage was not there, so that it
+                // is stopped and started again whoever goes on with it.
+                self.block(name).await?;
+                self.start(name).await
+            }
             Need::Start => {
                 self.start(name).await?;
                 if !matches!(self.runner(name)?.state(), State::Blocked(_)) {
@@ -554,6 +579,11 @@ impl Services {
         let service = service_name(name)?;
         let status = self.0.platform.supervisor.inspect(&service).await;
         let status = status.map_err(|error| failed("looking at its service", &error))?;
+        // First, because whatever it did after that is not its own fault.
+        let has_process = status.is_some_and(|status| status.state != ServiceState::Stopped);
+        if has_process && !matches!(state, State::Blocked(_)) && self.has_outlived(&runner) {
+            return Ok(Need::StartAnew);
+        }
         let dead = |status: ServiceStatus| status.state == ServiceState::Restarting;
         if status.is_some_and(dead)
             && !matches!(state, State::Blocked(_))

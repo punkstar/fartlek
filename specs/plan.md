@@ -841,7 +841,7 @@ On the Mac mini, with an existing account and the default storage root:
   when. The same holds when its output cannot be read. A start line, an end line and the
   listening line after the gap each settle it, with a test for each. The history gains no
   job that nobody heard start.
-- **PR:** #112
+- **PR:** #112, #116
 
 ### P-14 What the tracks found
 - Planning only. F-028 checked every sentence P-12 added and found five that the code
@@ -869,6 +869,7 @@ On the Mac mini, with an existing account and the default storage root:
   came back is left alone; the test
   `sto_24_a_process_goes_on_if_the_storage_is_back_before_its_runner_is_looked_at`, which
   records what the code did, is replaced by one that shows the rule.
+- **PR:** #118
 
 ### F-068 Two changes at once, and dry runs that ask
 - **Goal:** No change to a runner's variables is undone by another made at the same

@@ -187,7 +187,7 @@ pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let saved = t.execute(
         "UPDATE runners SET run = ?2, state = ?3, reason = ?4, why = ?5, job = ?6, since = ?7,
                             registrations = ?8, on_github = ?9, uid = ?10,
-                            unsure_since = ?11
+                            unsure_since = ?11, storage_losses = ?12
          WHERE name = ?1",
         params![
             runner.name().as_str(),
@@ -201,6 +201,7 @@ pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             runner.on_github,
             runner.uid,
             runner.unsure_since().map(milliseconds),
+            runner.storage_losses,
         ],
     )?;
     // Without a row nothing was read, and so nothing seen.
@@ -231,7 +232,7 @@ fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Runner>> {
         "SELECT name, host, target_kind, target, account, runner_group, pool, run, state,
                 reason, why, job, since, registrations,
                 (SELECT seen FROM runner_output WHERE runner = runners.name), on_github, mark, uid,
-                unsure_since
+                unsure_since, storage_losses
          FROM runners ORDER BY name",
     )?
     .query_map([], |row| {
@@ -287,6 +288,7 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
     );
     runner.on_github = row.get(15)?;
     runner.uid = row.get(17)?;
+    runner.storage_losses = row.get(19)?;
     if let Some(output) = maybe(14)? {
         runner.output = Output::from_name(&output).ok_or_else(|| unknown(14, &output))?;
     }
@@ -478,6 +480,7 @@ mod tests {
         store.add_runner(&web).await.unwrap();
         let later = web.since() + Duration::from_secs(5);
         web.missed(later, false);
+        web.storage_losses = 2;
         assert_eq!(store.save_runner(&web).await, Ok(true));
         drop(store);
         let store = self::store(&dir).await;
