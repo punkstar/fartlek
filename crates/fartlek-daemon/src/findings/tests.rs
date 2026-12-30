@@ -12,14 +12,14 @@ use crate::hub::KnownAccount;
 use crate::removing::tests::machine_with_runner;
 
 impl Machine {
-    async fn look(&self, daemon: &Daemon) -> Report {
-        let users = self.fake.platform().accounts;
-        let hub = daemon.operations.hub().clone();
-        Findings::new(users, hub).look().await
+    pub async fn look(&self, daemon: &Daemon) -> Report {
+        let checks = self.checks(daemon);
+        let (users, hub) = (checks.platform.accounts.clone(), checks.hub.clone());
+        Findings::new(users, hub, checks).look().await
     }
 
     /// The rules of what is found, when all could be looked at.
-    async fn rules(&self, daemon: &Daemon) -> Vec<&'static str> {
+    pub async fn rules(&self, daemon: &Daemon) -> Vec<&'static str> {
         let report = self.look(daemon).await;
         assert_eq!(report.unchecked, []);
         report.findings.iter().map(|finding| finding.rule).collect()

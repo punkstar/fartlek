@@ -32,7 +32,7 @@ pub struct Finding {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct About {
-    #[prost(oneof = "about::Kind", tags = "1, 2, 3")]
+    #[prost(oneof = "about::Kind", tags = "1, 2, 3, 4")]
     pub kind: ::core::option::Option<about::Kind>,
 }
 /// Nested message and enum types in `About`.
@@ -49,6 +49,9 @@ pub mod about {
         /// The operating system's name for a user, who need not be an account's.
         #[prost(string, tag = "3")]
         User(::prost::alloc::string::String),
+        /// The storage root, by its path.
+        #[prost(string, tag = "4")]
+        StorageRoot(::prost::alloc::string::String),
     }
 }
 /// Something that the daemon could not find out. As long as there is one, that there is no finding of
@@ -720,7 +723,7 @@ pub mod daemon_service_client {
         /// Looks at the machine now, and says what about it needs a person's attention. It changes nothing.
         ///
         /// What the daemon cannot see is not among it, such as whether the caller is signed in to GitHub. Now
-        /// it looks at accounts. More will come, so a client shows what it is told, whichever rule that is
+        /// it looks at accounts and at storage. More will come, so a client shows what it is told, whichever rule that is
         /// from. Watch does not say when this changes.
         pub async fn list_findings(
             &mut self,
@@ -804,7 +807,7 @@ pub mod daemon_service_server {
         /// Looks at the machine now, and says what about it needs a person's attention. It changes nothing.
         ///
         /// What the daemon cannot see is not among it, such as whether the caller is signed in to GitHub. Now
-        /// it looks at accounts. More will come, so a client shows what it is told, whichever rule that is
+        /// it looks at accounts and at storage. More will come, so a client shows what it is told, whichever rule that is
         /// from. Watch does not say when this changes.
         async fn list_findings(
             &self,

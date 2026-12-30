@@ -30,7 +30,7 @@ service DaemonService {
   // Looks at the machine now, and says what about it needs a person's attention. It changes nothing.
   //
   // What the daemon cannot see is not among it, such as whether the caller is signed in to GitHub. Now
-  // it looks at accounts. More will come, so a client shows what it is told, whichever rule that is
+  // it looks at accounts and at storage. More will come, so a client shows what it is told, whichever rule that is
   // from. Watch does not say when this changes.
   rpc ListFindings(ListFindingsRequest) returns (ListFindingsResponse);
 }

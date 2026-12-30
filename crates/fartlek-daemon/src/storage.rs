@@ -6,10 +6,12 @@
 //! What is directly inside is made only in a directory whose marker says that it is the storage root,
 //! so that nothing is put where a volume is not mounted.
 
+mod checks;
 mod choosing;
 mod looking;
 mod service;
 
+pub use checks::Checks;
 pub use looking::Found;
 #[cfg(test)]
 pub use looking::LOOK_EVERY;

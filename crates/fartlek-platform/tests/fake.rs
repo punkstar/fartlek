@@ -1,5 +1,6 @@
 //! The fake platform keeps the promises the seam's documentation makes.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::Path;
@@ -7,8 +8,8 @@ use std::time::Duration;
 
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
-use fartlek_core::storage::Volume;
-use fartlek_platform::fake::{Call, FakePlatform, When};
+use fartlek_core::storage::{Access, Volume};
+use fartlek_platform::fake::{Call, Condition, FakePlatform, When};
 use fartlek_platform::{
     Command, Environment, Error, MOST_OUTPUT, ManagedUser, Output, ProcessIds, RESTART_DELAY,
     Result, RunAs, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User,
@@ -121,6 +122,16 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::InspectService => platform.supervisor.inspect(&web).await.map(drop),
         Call::ListServices => platform.supervisor.list().await.map(drop),
         Call::HoldingVolume => platform.volumes.holding(dir.path()).await.map(drop),
+        Call::FreeSpace => platform.volumes.free_space(dir.path()).await.map(drop),
+        Call::MountsByItself => {
+            let mounts = platform.volumes.mounts_by_itself(dir.path());
+            mounts.await.map(drop)
+        }
+        Call::NeedsUnlocking => {
+            let needs = platform.volumes.needs_unlocking(dir.path());
+            needs.await.map(drop)
+        }
+        Call::Access => platform.volumes.access(dir.path(), None).await.map(drop),
         Call::MountChanges => platform.volumes.changes().map(drop),
         Call::ChangeableByOthers => {
             let program = Path::new("/bin/fartlek");
@@ -139,7 +150,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 27] = [
+const EVERY_CALL: [Call; 31] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
@@ -160,6 +171,10 @@ const EVERY_CALL: [Call; 27] = [
     Call::InspectService,
     Call::ListServices,
     Call::HoldingVolume,
+    Call::FreeSpace,
+    Call::MountsByItself,
+    Call::NeedsUnlocking,
+    Call::Access,
     Call::MountChanges,
     Call::ChangeableByOthers,
     Call::InstallDaemon,
@@ -335,6 +350,47 @@ async fn sto_23_a_volume_that_is_unplugged_is_gone_until_it_is_plugged_in_again(
     fake.bring_volume_back(&at).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), "kept");
     assert!(fake.take_volume_away(Path::new("/")).is_err());
+}
+
+#[tokio::test]
+async fn sto_32_to_sto_35_a_volume_is_as_the_machine_was_told() {
+    let (dir, fake) = machine();
+    let volumes = fake.platform().volumes;
+    let ask = async || {
+        let (free, by_itself) = (
+            volumes.free_space(dir.path()),
+            volumes.mounts_by_itself(dir.path()),
+        );
+        let needs_unlocking = volumes.needs_unlocking(dir.path()).await.unwrap();
+        let mut refused = BTreeMap::new();
+        for user in [None, Some("ci")] {
+            let access = volumes.access(dir.path(), user).await.unwrap();
+            if access != Access::Works {
+                refused.insert(user.map(str::to_owned), access);
+            }
+        }
+        Condition {
+            free: free.await.unwrap(),
+            mounts_by_itself: by_itself.await.unwrap(),
+            needs_unlocking,
+            refused,
+        }
+    };
+    assert_eq!(ask().await, Condition::default());
+    let bad = Condition {
+        free: 1,
+        mounts_by_itself: false,
+        needs_unlocking: true,
+        refused: [(Some("ci".to_owned()), Access::RefusedByPrivacy)].into(),
+    };
+    fake.set_condition(bad.clone());
+    assert_eq!(ask().await, bad);
+    assert!(
+        volumes
+            .free_space(&dir.path().join("absent"))
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

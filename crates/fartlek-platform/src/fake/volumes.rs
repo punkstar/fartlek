@@ -6,16 +6,40 @@
 //! long as it can with what it has open. A machine that is started again without a volume can be given
 //! it back.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
-use fartlek_core::storage::Volume;
+use fartlek_core::storage::{Access, Volume};
 
 use super::{Call, FakePlatform, Machine};
 use crate::error::require_absolute;
 use crate::{Error, MountChanges, Result, Volumes};
+
+/// What the pretend machine says about its volumes, all of them alike.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Condition {
+    /// In bytes. The real disk under it does not matter.
+    pub free: u64,
+    pub mounts_by_itself: bool,
+    pub needs_unlocking: bool,
+    /// Who cannot read and write there, and why. The daemon has no name. Everybody else can.
+    pub refused: BTreeMap<Option<String>, Access>,
+}
+
+impl Default for Condition {
+    /// All is well.
+    fn default() -> Self {
+        Self {
+            free: 412_000_000_000,
+            mounts_by_itself: true,
+            needs_unlocking: false,
+            refused: BTreeMap::new(),
+        }
+    }
+}
 
 /// Where the volumes are that are not plugged in.
 const UNPLUGGED: &str = "unplugged";
@@ -28,6 +52,32 @@ impl FakePlatform {
         let mut machine = self.machine();
         machine.volumes.insert(at, volume);
         machine.mounts.send_replace(());
+    }
+
+    /// Changes what it says about its volumes.
+    pub fn set_condition(&self, condition: Condition) {
+        self.machine().condition = condition;
+    }
+
+    /// Says something about the volume that this path is on.
+    async fn say<T>(
+        &self,
+        call: Call,
+        path: &Path,
+        say: impl FnOnce(&Condition) -> T,
+    ) -> Result<T> {
+        self.make_on(call, |machine| {
+            require_absolute(path)?;
+            self.require_inside(path)?;
+            if !path.exists() {
+                return Err(Error::Failed {
+                    what: format!("look at {path:?}"),
+                    why: "there is nothing".to_owned(),
+                });
+            }
+            Ok(say(&machine.condition))
+        })
+        .await
     }
 
     /// Unplugs the volume that is mounted here, with everything on it. Any directory in the machine's
@@ -115,6 +165,26 @@ impl Volumes for FakePlatform {
             Ok(there.then(|| machine.volume_of(path)))
         })
         .await
+    }
+
+    async fn free_space(&self, path: &Path) -> Result<u64> {
+        self.say(Call::FreeSpace, path, |now| now.free).await
+    }
+
+    async fn mounts_by_itself(&self, path: &Path) -> Result<bool> {
+        let say = |now: &Condition| now.mounts_by_itself;
+        self.say(Call::MountsByItself, path, say).await
+    }
+
+    async fn needs_unlocking(&self, path: &Path) -> Result<bool> {
+        let say = |now: &Condition| now.needs_unlocking;
+        self.say(Call::NeedsUnlocking, path, say).await
+    }
+
+    async fn access(&self, dir: &Path, user: Option<&str>) -> Result<Access> {
+        let user = user.map(str::to_owned);
+        let say = |now: &Condition| now.refused.get(&user).cloned().unwrap_or(Access::Works);
+        self.say(Call::Access, dir, say).await
     }
 
     fn changes(&self) -> Result<MountChanges> {

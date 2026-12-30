@@ -48,6 +48,7 @@ use daemon_service::DaemonProcess;
 use services::Services;
 pub use users::MadeUser;
 use users::MadeUsers;
+pub use volumes::Condition;
 
 /// A keychain that is a file in this directory, so that a second one finds what a first one
 /// saved. Linux has the same, in the user's own directory.
@@ -112,6 +113,8 @@ struct Machine {
     owners: BTreeMap<PathBuf, u32>,
     /// The volumes that a test has put somewhere, by where. Everything else is on the machine's own.
     volumes: BTreeMap<PathBuf, Volume>,
+    /// What it says about them when it is asked.
+    condition: Condition,
     /// Whoever wants to know that they changed.
     mounts: watch::Sender<()>,
     faults: HashMap<Call, Fault>,
@@ -155,6 +158,7 @@ impl Default for Machine {
             pace: Arc::default(),
             owners: BTreeMap::new(),
             volumes: BTreeMap::new(),
+            condition: Condition::default(),
             mounts: watch::Sender::new(()),
             faults: HashMap::new(),
             countdown: None,
@@ -296,6 +300,10 @@ pub enum Call {
     InspectService,
     ListServices,
     HoldingVolume,
+    FreeSpace,
+    MountsByItself,
+    NeedsUnlocking,
+    Access,
     MountChanges,
     ChangeableByOthers,
     InstallDaemon,

@@ -40,6 +40,9 @@ message About {
 
     // The operating system's name for a user, who need not be an account's.
     string user = 3;
+
+    // The storage root, by its path.
+    string storage_root = 4;
   }
 }
 

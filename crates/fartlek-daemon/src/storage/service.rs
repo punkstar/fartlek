@@ -8,15 +8,27 @@ use fartlek_store::Store;
 use tonic::{Request, Response, Status};
 
 use super::choosing::Choice;
-use super::{Found, Storage};
+use super::{Checks, Found, Storage};
 use crate::accounts::to_the_end;
 use crate::api::requested_by;
+use crate::hub::Hub;
 
 /// What clients can ask of storage.
 pub struct Service {
     pub storage: Storage,
     pub store: Store,
     pub platform: Platform,
+    pub hub: Hub,
+}
+
+impl Service {
+    pub fn checks(&self) -> Checks {
+        Checks {
+            storage: self.storage.clone(),
+            platform: self.platform.clone(),
+            hub: self.hub.clone(),
+        }
+    }
 }
 
 #[tonic::async_trait]
