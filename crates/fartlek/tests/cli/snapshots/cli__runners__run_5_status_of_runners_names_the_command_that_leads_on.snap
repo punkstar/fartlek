@@ -6,7 +6,7 @@ $ fartlek status shared ios-app-1 api
 exit code 0
 --- standard output
 Name        shared
-State       stopped for 1d
+State       stopped for 1 day
 Target      example-org (org)
 Group       the default one
 Account     ci (existing)
@@ -17,7 +17,7 @@ Mark        [MARK]
 To start it, run `fartlek start shared`.
 
 Name        ios-app-1
-State       busy for 12m
+State       busy for 12 minutes
 Job         build-and-test / ios
 Target      acme/ios-app
 Account     ci (existing)
@@ -30,7 +30,7 @@ Mark        [MARK]
 To stop it after this job, run `fartlek stop ios-app-1`.
 
 Name        api
-State       failed for 3h
+State       failed for 3 hours
 Target      acme/api
 Account     ci (existing)
 Should be   running

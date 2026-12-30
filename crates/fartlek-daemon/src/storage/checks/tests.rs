@@ -91,7 +91,7 @@ async fn sto_30_without_the_storage_root_one_check_fails_and_the_rest_cannot_be_
         panic!("{:?}", report.unchecked);
     };
     let rules = [
-        "ACC-28", "STO-31", "ACC-43", "STO-32", "STO-33", "STO-34", "STO-35",
+        "ACC-28", "STO-31", "ACC-43", "STO-32", "STO-33", "STO-34", "STO-35", "RUN-46",
     ];
     assert_eq!(rest.rules, rules);
     assert_eq!(machine.everything(), files);

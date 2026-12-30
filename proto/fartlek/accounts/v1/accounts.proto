@@ -59,6 +59,10 @@ message ListAccountsRequest {}
 
 message ListAccountsResponse {
   repeated Account accounts = 1;
+
+  // The PATH that runners start with whose account has none of its own. It depends on the daemon's
+  // system. An older daemon does not say.
+  string default_path = 2;
 }
 
 message AdoptAccountRequest {
@@ -74,6 +78,9 @@ message AdoptAccountRequest {
 
   // Check everything, and change nothing.
   bool dry_run = 4;
+
+  // The PATH that its runners start with, written as in Account. Empty for the default one.
+  string path = 5;
 }
 
 message AdoptAccountResponse {
@@ -116,6 +123,10 @@ message CreateAccountRequest {
 
   // Check everything, and change nothing.
   bool dry_run = 2;
+
+  // The PATH that its runners start with, written as in Account. Empty for the default one or, if the
+  // account is there already, for the one it has.
+  string path = 3;
 }
 
 message CreateAccountResponse {

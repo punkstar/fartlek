@@ -246,7 +246,7 @@ async fn cli_30_a_pool_s_name_and_all_stand_for_runners_wherever_a_name_does() {
     does(&["jobs", "--all"]);
 
     let removed = does(&["rm", "web", "--yes"]);
-    assert_eq!(removed.stdout.lines().count(), 4, "{removed}");
+    assert!(removed.stdout.contains("\n3 removed.\n"), "{removed}");
     assert_eq!(names(&daemon), ["api"]);
     assert_eq!(on_github(&daemon).await, ["api"]);
     // The pool went with its last runner, and its name is free.

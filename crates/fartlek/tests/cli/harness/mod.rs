@@ -394,8 +394,8 @@ pub fn read_log(dir: &Path) -> String {
 
 /// What a command printed, and how it ended.
 ///
-/// As a snapshot, it names the version, runners' marks and some paths instead of showing them, and
-/// shows the start of an escape sequence as `␛`.
+/// As a snapshot, it names the version, runners' marks and some paths instead of showing them, leaves
+/// out how long steps took, and shows the start of an escape sequence as `␛`.
 pub struct Shown {
     line: String,
     named: Vec<(PathBuf, &'static str)>,
@@ -412,6 +412,22 @@ impl Shown {
         self.stderr = lines.map(|line| format!("{line}\n")).collect();
         self
     }
+}
+
+/// Leaves out how long the steps of an operation took, which depends on the machine. The snapshot of
+/// `checklist.rs` has them.
+pub fn without_times(text: &str) -> String {
+    let without_time = |line: &str| {
+        let is_step = line.contains("✓") || line.contains("✗");
+        let at = line
+            .rfind("  ")
+            .filter(|at| is_step && line[at + 2..].starts_with(|c: char| c.is_ascii_digit()));
+        match at {
+            Some(at) => line[..at].trim_end_matches("\x1b[2m").to_owned() + "\n",
+            None => line.to_owned(),
+        }
+    };
+    text.split_inclusive('\n').map(without_time).collect()
 }
 
 /// Names the marks of runners, which are random.
@@ -431,7 +447,7 @@ fn without_marks(text: &str) -> String {
 impl fmt::Display for Shown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let show = |text: &str| {
-            let mut text = text.replace('\x1b', "␛");
+            let mut text = without_times(text).replace('\x1b', "␛");
             for (path, name) in &self.named {
                 text = text.replace(&*path.to_string_lossy(), name);
             }

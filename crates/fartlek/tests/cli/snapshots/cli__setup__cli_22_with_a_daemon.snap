@@ -1,0 +1,23 @@
+---
+source: crates/fartlek/tests/cli/setup.rs
+expression: "named(&daemon, &shown)"
+---
+$ fartlek setup --dry-run --runner pretend-person/app
+exit code 0
+--- standard output
+1 of 5. The daemon. It runs. `fartlek daemon status` shows more.
+
+2 of 5. Storage. Runners' files go into [DIR]/state/data. `fartlek storage status` checks whether runners can work there.
+
+3 of 5. An account. Jobs run as an account of their own, which keeps them away from your files. Nobody can sign in as it. It would run `fartlek account create ci`.
+This would create the account `ci`:
+  - create the user `_fartlek-ci`, who is hidden, has no password and cannot sign in
+  - make its home [DIR]/state/data/homes/ci, which nobody else can look into
+Nothing was changed.
+
+4 of 5. GitHub. You are pretend-person on GitHub. `fartlek auth status` shows what you can do there.
+
+5 of 5. A runner. It would add a runner for pretend-person/app, once there is that account.
+
+Nothing was changed.
+--- standard error: nothing

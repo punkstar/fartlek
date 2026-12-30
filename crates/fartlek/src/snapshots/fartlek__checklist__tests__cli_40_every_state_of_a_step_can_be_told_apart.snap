@@ -3,19 +3,19 @@ source: crates/fartlek/src/checklist.rs
 expression: "pages.join(\"\\n\\n\")"
 ---
 Operation 7: add the runner ios-app
-  ✓ Unpack
+  ✓ Unpack  0s
   ⠋ Register
   · Configure
   · Start the service
 
 Operation 7: add the runner ios-app
-  ✓ Unpack
-  ✓ Register
-  ✓ Configure
-  ✓ Start the service
+  ✓ Unpack  0s
+  ✓ Register  7s
+  ✓ Configure  3m 12s
+  ✓ Start the service  1h
 
 Operation 7: add the runner ios-app
-  ✓ Unpack
+  ✓ Unpack  0s
   ⠋ Register (failed, undoing)
   · Configure
   · Start the service
@@ -28,6 +28,6 @@ Operation 7: add the runner ios-app
 
 Operation 7: add the runner ios-app
   ↺ Unpack (undone)
-  ✗ Register (failed)
+  ✗ Register (failed)  7s
   · Configure
   · Start the service

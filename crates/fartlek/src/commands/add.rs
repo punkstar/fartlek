@@ -176,8 +176,39 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     if let Some(warning) = warn_of_sharing(&account, &target.to_string(), &sharing) {
         output.warn(&warning);
     }
+    let adding = Adding {
+        client: &client,
+        connection: &connection,
+        target: &target,
+        identity: RunnerIdentity {
+            name: String::new(),
+            target: Some(ApiTarget {
+                host: target.host().name().to_owned(),
+                kind: Some(match &target {
+                    Target::Repository(repository) => Kind::Repository(repository.to_string()),
+                    Target::Organisation(organisation) => {
+                        Kind::Organisation(organisation.to_string())
+                    }
+                }),
+            }),
+            account,
+            group: group.as_ref().map(ToString::to_string).unwrap_or_default(),
+            pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
+        },
+        settings,
+        replace: args.replace,
+    };
     // Somebody loses the runner whose name is taken over, so that is asked about (CLI-20).
     if args.replace || args.dry_run.dry_run {
+        // Nobody is asked about something that cannot be done.
+        for name in &names {
+            let mut service = RunnersServiceClient::new(client.channel.clone());
+            let request = CreateRunnerRequest {
+                dry_run: true,
+                ..adding.request(name)
+            };
+            accounts::answer(&what, service.create_runner(request)).await?;
+        }
         let on_github = names_on_github(&connection, &what, &target).await?;
         let is_taken = |name: &RunnerName| {
             let mut on_github = on_github.iter();
@@ -204,39 +235,17 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             confirm_changes(output, &args.ask, &what, &changes)?;
         }
     }
-    let adding = Adding {
-        client: &client,
-        connection: &connection,
-        target: &target,
-        identity: RunnerIdentity {
-            name: String::new(),
-            target: Some(ApiTarget {
-                host: target.host().name().to_owned(),
-                kind: Some(match &target {
-                    Target::Repository(repository) => Kind::Repository(repository.to_string()),
-                    Target::Organisation(organisation) => {
-                        Kind::Organisation(organisation.to_string())
-                    }
-                }),
-            }),
-            account,
-            group: group.map(|group| group.to_string()).unwrap_or_default(),
-            pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
-        },
-        settings,
-        replace: args.replace,
-    };
     let (wait, result) = (&args.wait, &args.result);
     let added = match &names[..] {
         [name] => {
-            let request = adding.request(name, &what).await?;
+            let request = adding.request_with_token(name, &what).await?;
             let start = adding.start(request);
             operation::run(output, &client, wait, result, &what, start).await
         }
         names => {
             let starts = names.iter().map(async |name| {
                 let what = format!("add the runner `{name}`");
-                let request = adding.request(name, &what).await?;
+                let request = adding.request_with_token(name, &what).await?;
                 operation::started(what, adding.start(request)).await
             });
             operation::run_each_with_token(output, &client, wait, result, "add", starts).await
@@ -263,20 +272,32 @@ struct Adding<'a> {
 }
 
 impl Adding<'_> {
-    /// Asks GitHub for a token, which is for this runner alone and used right after (GH-23).
-    async fn request(&self, name: &RunnerName, what: &str) -> Result<CreateRunnerRequest, Failure> {
-        let token = self.connection.github.registration_token(self.target).await;
-        let token = token.map_err(|error| self.connection.failure(what, &error))?;
-        Ok(CreateRunnerRequest {
+    fn request(&self, name: &RunnerName) -> CreateRunnerRequest {
+        CreateRunnerRequest {
             identity: Some(RunnerIdentity {
                 name: name.to_string(),
                 ..self.identity.clone()
             }),
             settings: Some(self.settings.clone()),
             replace: self.replace,
+            registration_token: None,
+            dry_run: false,
+        }
+    }
+
+    /// Asks GitHub for a token, which is for this runner alone and used right after (GH-23).
+    async fn request_with_token(
+        &self,
+        name: &RunnerName,
+        what: &str,
+    ) -> Result<CreateRunnerRequest, Failure> {
+        let token = self.connection.github.registration_token(self.target).await;
+        let token = token.map_err(|error| self.connection.failure(what, &error))?;
+        Ok(CreateRunnerRequest {
             registration_token: Some(Secret {
                 value: token.expose().to_owned(),
             }),
+            ..self.request(name)
         })
     }
 

@@ -24,6 +24,8 @@ OPERATION  STATE      WHAT
 1          succeeded  add the runner web-1
 2          succeeded  add the runner web-2
 3          succeeded  add the runner web-3
+
+3 added.
 --- standard error
 Operation 1: add the runner web-1
   ✓ Download and unpack GitHub's runner
