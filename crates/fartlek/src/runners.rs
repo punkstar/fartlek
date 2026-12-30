@@ -367,6 +367,11 @@ impl Entry {
         matches!(self.known_state, RunnerState::Blocked | RunnerState::Failed)
     }
 
+    /// Whether it has failed, so that nothing of it runs.
+    pub fn has_failed(&self) -> bool {
+        self.known_state == RunnerState::Failed
+    }
+
     /// Whether it has failed so that `fartlek repair` is the way out.
     pub fn needs_repair(&self) -> bool {
         let command = self.way_out.as_ref().map(|way_out| &way_out.command);

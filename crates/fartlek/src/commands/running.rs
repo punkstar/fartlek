@@ -146,9 +146,25 @@ pub async fn start(
 pub async fn stop(output: &Output, socket: Option<&Path>, args: &StopArgs) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
     let all = runners::list(&client).await?;
-    let names = args.names.pick(&all)?;
+    let mut names = args.names.pick(&all)?;
     if names.is_empty() && !args.dry_run.dry_run {
         return operation::nothing_to_do(output, &args.result, NOBODY);
+    }
+    // One that was named only together with others need not be one that can be stopped (CLI-30).
+    names.retain(|name| {
+        let failed = all.iter().any(|one| one.name == *name && one.has_failed());
+        let leave = failed && !args.names.names_alone(name);
+        if leave {
+            output.detail(&format!(
+                "Leaving `{name}` alone, because it has failed, and nothing of it runs."
+            ));
+        }
+        !leave
+    });
+    if names.is_empty() && !args.dry_run.dry_run {
+        let why = "None of these runners has to be stopped, because all of them have failed. \
+                   `fartlek ls` shows how they are.";
+        return operation::nothing_to_do(output, &args.result, why);
     }
     let request = |name: &String, dry_run| StopRunnerRequest {
         name: name.clone(),
