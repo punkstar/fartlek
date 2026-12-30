@@ -188,7 +188,7 @@ async fn dmn_2_dmn_13_uninstalling_finishes_whatever_an_earlier_one_left() {
                 target.look(UNINSTALL).await?;
                 target.require_no_runners().await?;
                 target.left().await?;
-                target.uninstall().await
+                target.uninstall(true).await
             };
             let first = uninstall().await;
             let failed = !fake.forget_countdown();
@@ -235,13 +235,74 @@ async fn dmn_14_uninstalling_is_refused_while_a_runner_has_a_service() {
          them with `fartlek stop app web`, then run the command again."
     );
     // Without a service there is nothing to restart.
-    target.uninstall().await.unwrap();
+    target.platform.daemon_service.remove().await.unwrap();
     let refused = target.require_no_runners().await.unwrap_err();
     let install = "with `sudo fartlek daemon install`";
     assert!(refused.next.contains(install), "{refused:?}");
     // Nor is it done if nobody can tell.
     fake.fail_next(Call::ListServices);
     target.require_no_runners().await.unwrap_err();
+}
+
+/// An `add` or a `start` was in progress when the daemon was told to stop, and got as far as this.
+#[tokio::test]
+async fn dmn_14_a_service_that_an_operation_makes_while_the_daemon_stops_is_seen() {
+    let (dir, fake, target) = machine();
+    target.install(&program(&dir)).await.unwrap();
+    let user = fake.add_user("ci").name;
+    let web = ServiceSpec {
+        name: "web".parse().unwrap(),
+        user,
+        program: place(&target),
+        args: vec!["shim".into(), "web".into()],
+        env: Environment::new(),
+        working_dir: dir.path().to_owned(),
+        output: dir.path().join("service.log"),
+    };
+    fake.before_daemon_stops(|machine| async move {
+        let supervisor = machine.platform().supervisor;
+        let name = web.name.clone();
+        supervisor.create(web).await.unwrap();
+        supervisor.start(&name).await.unwrap();
+    });
+    // As `uninstall` does it.
+    target.require_no_runners().await.unwrap();
+    let refused = target.uninstall(true).await.unwrap_err();
+    assert_eq!(refused.exit, Exit::Refused);
+    assert!(refused.why.ends_with(": web"), "{refused:?}");
+    assert_eq!(
+        refused.next,
+        "An operation was still in progress, and made this while the daemon was stopping. Nothing was \
+         deleted. The daemon is not running, so start it first with `sudo fartlek daemon restart`. \
+         Stop it with `fartlek stop web`, then run the command again."
+    );
+    // The runner goes on, and could start again.
+    let web = "web".parse().unwrap();
+    assert!(fake.service(&web).is_some());
+    assert_eq!(fs::read(place(&target)).unwrap(), b"the program");
+    let found = target.look(UNINSTALL).await.unwrap().unwrap();
+    assert!(!found.running && found.program == place(&target));
+
+    // What it says to do works.
+    target.may_restart().await.unwrap();
+    target.platform.daemon_service.restart().await.unwrap();
+    assert!(target.look(UNINSTALL).await.unwrap().unwrap().running);
+    target.platform.supervisor.remove(&web).await.unwrap();
+    target.uninstall(true).await.unwrap();
+    assert_eq!(target.look(UNINSTALL).await.unwrap(), None);
+    assert!(!place(&target).exists());
+}
+
+/// Nobody could look, so nobody knows.
+#[tokio::test]
+async fn dmn_14_nothing_is_deleted_if_nobody_can_tell_what_was_made_meanwhile() {
+    let (dir, fake, target) = machine();
+    target.install(&program(&dir)).await.unwrap();
+    fake.fail_next(Call::ListServices);
+    let failure = target.uninstall(true).await.unwrap_err();
+    assert!(failure.next.contains("nothing was deleted"), "{failure:?}");
+    assert!(place(&target).exists());
+    assert!(target.look(UNINSTALL).await.unwrap().is_some());
 }
 
 #[tokio::test]

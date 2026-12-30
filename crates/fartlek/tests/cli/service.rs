@@ -1,6 +1,7 @@
 //! `fartlek daemon install`, `uninstall`, `status` and `restart`, on a pretend machine.
 
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -271,6 +272,39 @@ fn dmn_14_a_runner_that_was_started_during_the_question_is_seen() {
     assert_eq!(refused.code, 7, "{refused}");
     assert!(refused.stderr.contains("fartlek stop app`"), "{refused}");
     machine.does(&["status"]);
+}
+
+/// The whole command, with a daemon that makes a runner's service when it is told to stop, as an
+/// operation that is in progress then can.
+#[test]
+fn dmn_14_a_service_that_is_made_while_the_daemon_stops_is_seen() {
+    let machine = Machine::installed_with_account();
+    let copy = machine.copy();
+    let real = machine.dir.path().join("real");
+    fs::rename(&copy, &real).unwrap();
+    let service = machine.dir.path().join("services/web.json");
+    let script = format!(
+        "#!/bin/sh\ntrap 'echo {{}} > {}; kill $!; wait $!; exit 0' TERM\n{} \"$@\" &\nwait $!\n",
+        service.display(),
+        real.display(),
+    );
+    fs::write(&copy, script).unwrap();
+    fs::set_permissions(&copy, Permissions::from_mode(0o755)).unwrap();
+    machine.does(&["restart"]);
+    assert_eq!(machine.running(), <[String; 0]>::default());
+
+    let refused = machine.command(&["uninstall", "--yes"]).run();
+    assert_eq!(refused.code, 7, "{refused}");
+    assert_snapshot!(machine.named(&refused));
+    assert_eq!(machine.running(), ["web"]);
+    assert!(copy.exists());
+    let status = machine.command(&["status"]).run();
+    assert!(status.stdout.contains("installed, not running"), "{status}");
+
+    // What this daemon wrote is no whole service, so it is stopped by hand.
+    fs::remove_file(&service).unwrap();
+    machine.does(&["uninstall", "--yes"]);
+    assert!(!copy.exists());
 }
 
 /// Only the daemon stops a runner, so whoever has to do that needs one first.

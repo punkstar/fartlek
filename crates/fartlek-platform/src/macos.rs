@@ -154,6 +154,10 @@ impl DaemonService for MacOs {
         not_implemented("restart the daemon")
     }
 
+    async fn stop(&self) -> Result<()> {
+        not_implemented("stop the daemon")
+    }
+
     async fn remove(&self) -> Result<()> {
         not_implemented("remove the daemon's service")
     }

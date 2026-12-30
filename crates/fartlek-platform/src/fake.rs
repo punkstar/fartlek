@@ -99,6 +99,8 @@ struct Machine {
     daemon_version: Option<String>,
     /// The daemon's own, if that is a real process.
     daemon_process: Option<Arc<DaemonProcess>>,
+    /// What the daemon still does while it is stopping.
+    last_act: Option<LastAct>,
     /// Whether the daemon's service is asked for something by root.
     caller_is_root: bool,
     /// Files and directories that others than root can change.
@@ -141,6 +143,7 @@ impl Default for Machine {
             real_services: None,
             daemon_version: None,
             daemon_process: None,
+            last_act: None,
             caller_is_root: true,
             changeable: vec![],
             pace: Arc::default(),
@@ -151,6 +154,7 @@ impl Default for Machine {
     }
 }
 
+type LastAct = Box<dyn FnOnce(FakePlatform) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
 type Program = Arc<dyn Fn(FakePlatform, Command) -> RunningProgram + Send + Sync>;
 type RunningProgram = Pin<Box<dyn Future<Output = Output> + Send>>;
 
@@ -273,6 +277,7 @@ pub enum Call {
     ChangeableByOthers,
     InstallDaemon,
     RestartDaemon,
+    StopDaemon,
     RemoveDaemon,
     InspectDaemon,
 }
@@ -535,6 +540,16 @@ impl FakePlatform {
     /// Lets others than root change this file or directory. Usually they can change none.
     pub fn let_others_change(&self, path: &Path) {
         self.machine().changeable.push(path.to_owned());
+    }
+
+    /// Has the daemon do this the next time it is stopped, before it has gone, as an operation that is
+    /// in progress then can. Only [`DaemonService::stop`] waits for it.
+    pub fn before_daemon_stops<F, R>(&self, act: F)
+    where
+        F: FnOnce(FakePlatform) -> R + Send + 'static,
+        R: Future<Output = ()> + Send + 'static,
+    {
+        self.machine().last_act = Some(Box::new(move |machine| Box::pin(act(machine))));
     }
 
     fn daemon_program(&self) -> PathBuf {
@@ -1329,6 +1344,28 @@ impl DaemonService for FakePlatform {
                 },
             };
             found.then_some(()).ok_or(Error::DaemonNotInstalled)
+        })
+        .await
+    }
+
+    async fn stop(&self) -> Result<()> {
+        self.make(Call::StopDaemon, async {
+            let last_act = self.machine().last_act.take();
+            if let Some(act) = last_act {
+                act(self.clone()).await;
+            }
+            match self.daemon_process() {
+                Some(real) => {
+                    let grace = self.machine().pace().stop_grace;
+                    real.stop(grace).await.map_err(daemon_failed("stop"))
+                }
+                None => {
+                    if let Some(service) = self.machine().services.get_mut(DAEMON_SERVICE) {
+                        service.process = Process::Stopped;
+                    }
+                    Ok(())
+                }
+            }
         })
         .await
     }
