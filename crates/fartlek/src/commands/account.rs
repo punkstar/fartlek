@@ -1,4 +1,4 @@
-//! `fartlek account ls`, `create`, `adopt` and `rm`
+//! `fartlek account ls`, `create`, `adopt`, `path` and `rm`
 
 use std::path::Path;
 use std::time::Duration;
@@ -6,8 +6,9 @@ use std::time::Duration;
 use clap::{Args, Subcommand};
 use fartlek_api::accounts::v1::{
     AdoptAccountRequest, CheckAccountDeletionRequest, CreateAccountRequest, DeleteAccountRequest,
-    RemoveAccountRequest,
+    RemoveAccountRequest, SetAccountPathRequest,
 };
+use fartlek_core::account::SearchPath;
 use fartlek_core::finding::accounts::warn_of_home;
 use fartlek_core::short_size;
 use serde::Serialize;
@@ -18,7 +19,9 @@ use crate::daemon::{self, Client};
 use crate::failure::Failure;
 use crate::operation::{self, WaitArgs};
 use crate::output::{Output, Report, ResultArgs};
-use crate::table::{Cell, Column, Table};
+use crate::runners;
+use crate::table::{Cell, Column, Table, printable};
+use crate::watch::{WatchArgs, watch};
 
 const NO_ACCOUNTS: &str = "This machine has no accounts yet. Create one with \
                            `fartlek account create <name>`, or make a user that exists one with \
@@ -35,6 +38,8 @@ pub enum AccountCommand {
     Create(CreateArgs),
     /// Make a user that already exists an account. The user itself is not changed.
     Adopt(AdoptArgs),
+    /// Show or set the `PATH` that an account's runners start with.
+    Path(PathArgs),
     /// Remove an account that no runner uses. If Fartlek created its user, that is deleted together
     /// with its home. Any other user is not changed.
     Rm(RmArgs),
@@ -43,6 +48,9 @@ pub enum AccountCommand {
 #[derive(Args)]
 pub struct LsArgs {
     #[command(flatten)]
+    watch: WatchArgs,
+
+    #[command(flatten)]
     result: ResultArgs,
 }
 
@@ -50,6 +58,10 @@ pub struct LsArgs {
 pub struct CreateArgs {
     /// What to call the account.
     name: String,
+
+    /// The `PATH` that its runners start with: whole paths with `:` between them.
+    #[arg(long)]
+    path: Option<String>,
 
     #[command(flatten)]
     dry_run: DryRunArgs,
@@ -75,9 +87,33 @@ pub struct AdoptArgs {
     #[arg(long)]
     allow_admin: bool,
 
+    /// The `PATH` that its runners start with: whole paths with `:` between them.
+    #[arg(long)]
+    path: Option<String>,
+
     /// Only check whether it would work.
     #[arg(long)]
     dry_run: bool,
+
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+#[derive(Args)]
+pub struct PathArgs {
+    /// The account.
+    name: String,
+
+    /// The new `PATH`: whole paths with `:` between them. Without this, shows the one it has.
+    #[arg(conflicts_with = "default")]
+    path: Option<String>,
+
+    /// Go back to the default one.
+    #[arg(long)]
+    default: bool,
+
+    #[command(flatten)]
+    dry_run: DryRunArgs,
 
     #[command(flatten)]
     result: ResultArgs,
@@ -112,6 +148,7 @@ pub async fn run(
         AccountCommand::Ls(args) => ls(output, &client, args).await,
         AccountCommand::Create(args) => create(output, &client, args).await,
         AccountCommand::Adopt(args) => adopt(output, &client, args).await,
+        AccountCommand::Path(args) => path(output, &client, args).await,
         AccountCommand::Rm(args) => rm(output, &client, args).await,
     }
 }
@@ -145,8 +182,18 @@ impl Report<4> for Listing {
 }
 
 async fn ls(output: &Output, client: &Client, args: &LsArgs) -> Result<(), Failure> {
-    let accounts = accounts::list(client).await?;
-    let listing = Listing { accounts };
+    let fetch = async || {
+        let accounts = accounts::list(client).await?;
+        Ok(Listing { accounts })
+    };
+    if args.watch.watch {
+        let page = |listing: &Listing, stream| match &listing.accounts[..] {
+            [] => format!("{NO_ACCOUNTS}\n"),
+            _ => listing.table().render(stream),
+        };
+        return watch(output, client, "accounts", fetch, page).await;
+    }
+    let listing = fetch().await?;
     if listing.accounts.is_empty() {
         return output.outcome(&args.result, &listing, NO_ACCOUNTS);
     }
@@ -155,10 +202,12 @@ async fn ls(output: &Output, client: &Client, args: &LsArgs) -> Result<(), Failu
 
 async fn create(output: &Output, client: &Client, args: &CreateArgs) -> Result<(), Failure> {
     let what = format!("create the account `{}`", args.name);
+    let path = new_path(&what, args.path.as_deref())?;
     let mut service = accounts::service(client);
     let request = |dry_run| CreateAccountRequest {
         name: args.name.clone(),
         dry_run,
+        path: path.clone(),
     };
     if args.dry_run.dry_run {
         let would = answer(&what, service.create_account(request(true))).await?;
@@ -177,6 +226,9 @@ async fn create(output: &Output, client: &Client, args: &CreateArgs) -> Result<(
             "deleting" => steps.insert(0, "delete the rest of the one that was here".to_owned()),
             _ => {}
         }
+        if !path.is_empty() {
+            steps.push(format!("have its runners start with the `PATH` {path}"));
+        }
         return show_changes(output, &args.result, &[Change { what, steps }]);
     }
     let start = async {
@@ -194,14 +246,22 @@ struct Changed {
     dry_run: bool,
 }
 
+/// Checks a `PATH` that was given, as the daemon will. An empty one is none, and nobody can give that.
+fn new_path(what: &str, path: Option<&str>) -> Result<String, Failure> {
+    let path = path.map(SearchPath::parse).transpose();
+    let path = path.map_err(|invalid| Failure::invalid(what, invalid))?;
+    Ok(path.map(|path| path.to_string()).unwrap_or_default())
+}
+
 async fn adopt(output: &Output, client: &Client, args: &AdoptArgs) -> Result<(), Failure> {
+    let what = format!("adopt the user `{}` as an account", args.user);
     let request = AdoptAccountRequest {
         name: args.name.clone(),
         user: args.user.clone(),
         allow_administrator: args.allow_admin,
         dry_run: args.dry_run,
+        path: new_path(&what, args.path.as_deref())?,
     };
-    let what = format!("adopt the user `{}` as an account", args.user);
     let mut service = accounts::service(client);
     let adopted = answer(&what, service.adopt_account(request)).await?;
     let account = Entry::new(adopted.account.unwrap_or_default());
@@ -235,15 +295,78 @@ async fn adopt(output: &Output, client: &Client, args: &AdoptArgs) -> Result<(),
     output.outcome(&args.result, &changed, &done)
 }
 
-async fn rm(output: &Output, client: &Client, args: &RmArgs) -> Result<(), Failure> {
-    let what = format!("remove the account `{}`", args.name);
-    let mut accounts = accounts::list(client).await?;
-    let Some(index) = accounts.iter().position(|known| known.name == args.name) else {
+/// The account with this name.
+fn named(mut accounts: Vec<Entry>, name: &str) -> Result<Entry, Failure> {
+    let Some(index) = accounts.iter().position(|known| known.name == name) else {
         let known = accounts.iter().map(|known| known.name.as_str());
         let list = "fartlek account ls";
-        return Err(Failure::no_such("account", &args.name, known, list));
+        return Err(Failure::no_such("account", name, known, list));
     };
-    let account = accounts.swap_remove(index);
+    Ok(accounts.swap_remove(index))
+}
+
+/// The `PATH` that an account's runners start with.
+#[derive(Serialize)]
+struct StartsWith<'a> {
+    account: &'a str,
+    /// `null` if it is the default one, and the daemon did not say what that is.
+    path: Option<&'a str>,
+    /// Whether it is the default one, because the account has none of its own.
+    default: bool,
+}
+
+async fn path(output: &Output, client: &Client, args: &PathArgs) -> Result<(), Failure> {
+    let what = format!("set the `PATH` of the account `{}`", args.name);
+    let new = new_path(&what, args.path.as_deref())?;
+    let (all, default) = accounts::list_with_default_path(client).await?;
+    let account = named(all, &args.name)?;
+    let default = default.as_deref();
+    if new.is_empty() && !args.default {
+        let shown = StartsWith {
+            account: &account.name,
+            path: account.path.as_deref().or(default),
+            default: account.path.is_none(),
+        };
+        if shown.default {
+            output.detail("This is the default one, because the account has none of its own.");
+        }
+        let text = shown.path.unwrap_or("the default one");
+        return output.answer(&args.result, &shown, &printable(text));
+    }
+    let shown = match &*new {
+        "" => match default {
+            Some(default) => format!("the default `PATH` {default}"),
+            None => "the default `PATH`".to_owned(),
+        },
+        new => format!("the `PATH` {new}"),
+    };
+    if args.dry_run.dry_run {
+        let steps = vec![format!("have its runners start with {shown}")];
+        return show_changes(output, &args.result, &[Change { what, steps }]);
+    }
+    let request = SetAccountPathRequest {
+        name: args.name.clone(),
+        path: new,
+    };
+    let mut service = accounts::service(client);
+    let set = answer(&what, service.set_account_path(request)).await?;
+    let runners = runners::list(client).await?;
+    let runners = runners.iter().filter(|r| r.account == account.name);
+    let changed = Changed {
+        account: Entry::new(set.account.unwrap_or_default()),
+        dry_run: false,
+    };
+    let done = format!(
+        "Runners that use the account `{}` start with {shown}. {}",
+        args.name,
+        runners::applies_at_start(runners)
+    );
+    output.outcome(&args.result, &changed, &done)
+}
+
+async fn rm(output: &Output, client: &Client, args: &RmArgs) -> Result<(), Failure> {
+    let what = format!("remove the account `{}`", args.name);
+    let account = named(accounts::list(client).await?, &args.name)?;
     if account.kind == "managed" {
         return delete(output, client, args, &account).await;
     }
