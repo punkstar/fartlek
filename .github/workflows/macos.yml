@@ -57,6 +57,8 @@ jobs:
       # What makes services, or runs programs as another user, needs root and changes the machine. This
       # one is thrown away. Only the tests themselves run as root, not cargo.
       - name: Tests that change the machine
+        # Also when the check found something, so that one run says all that is wrong.
+        if: ${{ !cancelled() }}
         env:
           CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: "sudo -E FARTLEK_TEST_DESTRUCTIVE=1"
         run: cargo test --workspace -- --ignored destructive --test-threads=1
