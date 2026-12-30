@@ -1,7 +1,10 @@
 //! A pretend machine. Simulation mode (D-011) and most tests run against it.
 //!
-//! Its users, services and programs exist only in memory. It never runs a program, and it
-//! refuses paths outside the one directory it is given, except for the names of programs.
+//! Its users and programs exist only in memory, and it refuses paths outside the one directory it
+//! is given, except for the names of programs. It never runs a program, with one exception.
+//!
+//! Its services exist only in memory too, until [`FakePlatform::run_services`] makes them real
+//! processes. Simulation mode does that. Tests of the daemon's own rules do not need it.
 //!
 //! Directories that are given to a user are real ones in that directory. Whose they are is only
 //! written down beside them, because giving a real file away takes root.
@@ -15,6 +18,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use fartlek_core::package::MachineKind;
@@ -23,9 +27,13 @@ use tokio::time::Instant;
 
 use crate::{
     Accounts, Command, Directories, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT,
-    OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result, ServiceName,
-    ServiceSpec, ServiceState, ServiceStatus, Supervisor, User, token_file::TokenFile,
+    OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result, STOP_GRACE,
+    ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User, token_file::TokenFile,
 };
+
+mod services;
+
+use services::Services;
 
 /// A keychain that is a file in this directory, so that a second one finds what a first one
 /// saved. Linux has the same, in the user's own directory.
@@ -64,7 +72,11 @@ struct Machine {
     /// Programs that exist wherever a file with their name does.
     scripts: HashMap<String, Program>,
     ran: VecDeque<Ran>,
+    /// The services that exist only in memory.
     services: BTreeMap<ServiceName, Service>,
+    /// The ones that are real, in place of those.
+    real_services: Option<Arc<Services>>,
+    pace: Arc<Mutex<Pace>>,
     /// The directories that were given to a user, by name. Any other belongs to root.
     owners: BTreeMap<PathBuf, String>,
     faults: HashMap<Call, Fault>,
@@ -97,6 +109,8 @@ impl Default for Machine {
             scripts: HashMap::new(),
             ran: VecDeque::new(),
             services: BTreeMap::new(),
+            real_services: None,
+            pace: Arc::default(),
             owners: BTreeMap::new(),
             faults: HashMap::new(),
             countdown: None,
@@ -118,6 +132,24 @@ enum Process {
     Stopped,
     Running,
     Dead { restarts_at: Instant },
+}
+
+/// How long the service manager waits. A test can make it hurry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pace {
+    /// In place of [`RESTART_DELAY`].
+    pub restart_after: Duration,
+    /// In place of [`STOP_GRACE`].
+    pub stop_grace: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            restart_after: RESTART_DELAY,
+            stop_grace: STOP_GRACE,
+        }
+    }
 }
 
 /// When something goes wrong with a call. Whoever made it cannot tell which it was.
@@ -356,22 +388,53 @@ impl FakePlatform {
         self.machine().owners.get(dir).cloned()
     }
 
+    /// Makes its services real processes from now on, which go on without this one. If there are
+    /// some already in its directory, it goes on with them. This has to be called on a Tokio
+    /// runtime, which looks after them.
+    pub fn run_services(&self) -> Result<()> {
+        let pace = self.machine().pace.clone();
+        let services = Services::open(&self.dir, pace);
+        let services = services.map_err(|error| Error::Failed {
+            what: format!("look after the services in {:?}", self.dir),
+            why: error.to_string(),
+        })?;
+        self.machine().real_services = Some(Arc::new(services));
+        Ok(())
+    }
+
+    /// Changes how long the service manager waits, from the next time on.
+    pub fn set_pace(&self, pace: Pace) {
+        let machine = self.machine();
+        *machine.pace.lock().unwrap_or_else(PoisonError::into_inner) = pace;
+    }
+
+    fn real_services(&self) -> Option<Arc<Services>> {
+        self.machine().real_services.clone()
+    }
+
     /// What a service was created with.
     pub fn service(&self, name: &ServiceName) -> Option<ServiceSpec> {
+        if let Some(real) = self.real_services() {
+            return real.spec(name);
+        }
         let machine = self.machine();
         machine.services.get(name).map(|found| found.spec.clone())
     }
 
     /// Ends a running service's process, as a crash would. Returns whether there was one.
     pub fn kill_service(&self, name: &ServiceName) -> bool {
+        if let Some(real) = self.real_services() {
+            return real.kill(name);
+        }
         let mut machine = self.machine();
+        let restart_after = machine.pace().restart_after;
         let Ok(service) = machine.service(name) else {
             return false;
         };
         let running = matches!(service.process, Process::Running);
         if running {
             service.process = Process::Dead {
-                restarts_at: Instant::now() + RESTART_DELAY,
+                restarts_at: Instant::now() + restart_after,
             };
         }
         running
@@ -552,6 +615,10 @@ impl Machine {
                 why: format!("it belongs to {owner:?}, and nobody else may"),
             }),
         }
+    }
+
+    fn pace(&self) -> Pace {
+        *self.pace.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Finds a service, first starting it again if it died long enough ago.
@@ -742,79 +809,138 @@ impl Exec for FakePlatform {
     }
 }
 
+/// The services that exist only in memory.
+impl Machine {
+    fn create(&mut self, spec: ServiceSpec) {
+        let stopped = Service {
+            spec: spec.clone(),
+            process: Process::Stopped,
+            runs: 0,
+        };
+        self.services.insert(spec.name, stopped);
+    }
+
+    fn start(&mut self, name: &ServiceName) -> Result<()> {
+        let service = self.service(name)?;
+        if let Process::Stopped = service.process {
+            service.process = Process::Running;
+            service.runs = 1;
+        }
+        Ok(())
+    }
+
+    fn inspect(&mut self, name: &ServiceName) -> Option<ServiceStatus> {
+        let service = self.service(name).ok()?;
+        let state = match service.process {
+            Process::Stopped => ServiceState::Stopped,
+            Process::Running => ServiceState::Running,
+            Process::Dead { .. } => ServiceState::Restarting,
+        };
+        let runs = service.runs;
+        Some(ServiceStatus { state, runs })
+    }
+}
+
+impl FakePlatform {
+    /// Finds a service, in memory or real.
+    fn require_service(&self, name: &ServiceName) -> Result<ServiceSpec> {
+        let found = self.service(name);
+        found.ok_or_else(|| Error::NoSuchService(name.clone()))
+    }
+}
+
+fn failed(verb: &str, name: &ServiceName) -> impl FnOnce(std::io::Error) -> Error {
+    let what = format!("{verb} the service for {name}");
+    move |error| Error::Failed {
+        what,
+        why: error.to_string(),
+    }
+}
+
 #[async_trait]
 impl Supervisor for FakePlatform {
     async fn create(&self, service: ServiceSpec) -> Result<()> {
-        self.make_on(Call::CreateService, |machine| {
+        self.make(Call::CreateService, async {
             service.check()?;
-            machine.require_account(&service.user)?;
+            self.machine().require_account(&service.user)?;
             self.require_inside(&service.working_dir)?;
             self.require_inside(&service.output)?;
-            if machine.services.contains_key(&service.name) {
+            if self.service(&service.name).is_some() {
                 return Err(Error::ServiceExists(service.name));
             }
-            let stopped = Service {
-                spec: service.clone(),
-                process: Process::Stopped,
-                runs: 0,
-            };
-            machine.services.insert(service.name, stopped);
-            Ok(())
+            let name = service.name.clone();
+            match self.real_services() {
+                Some(real) => real.create(service).map_err(failed("create", &name)),
+                None => {
+                    self.machine().create(service);
+                    Ok(())
+                }
+            }
         })
         .await
     }
 
     async fn start(&self, name: &ServiceName) -> Result<()> {
-        self.make_on(Call::StartService, |machine| {
-            let user = machine.service(name)?.spec.user.clone();
-            machine.require_account(&user)?;
-            let service = machine.service(name)?;
-            if let Process::Stopped = service.process {
-                service.process = Process::Running;
-                service.runs = 1;
+        self.make(Call::StartService, async {
+            let user = self.require_service(name)?.user;
+            self.machine().require_account(&user)?;
+            let real = self.real_services();
+            let user = self.machine().users.get(&user).cloned();
+            match real.zip(user) {
+                Some((real, user)) => {
+                    let started = real.start(name, &user).await;
+                    started.map_err(failed("start", name))
+                }
+                None => self.machine().start(name),
             }
-            Ok(())
         })
         .await
     }
 
     async fn stop(&self, name: &ServiceName) -> Result<()> {
-        self.make_on(Call::StopService, |machine| {
-            machine.service(name)?.process = Process::Stopped;
-            Ok(())
+        self.make(Call::StopService, async {
+            self.require_service(name)?;
+            match self.real_services() {
+                Some(real) => real.stop(name).await.map_err(failed("stop", name)),
+                None => {
+                    self.machine().service(name)?.process = Process::Stopped;
+                    Ok(())
+                }
+            }
         })
         .await
     }
 
     async fn remove(&self, name: &ServiceName) -> Result<()> {
-        self.make_on(Call::RemoveService, |machine| {
-            let removed = machine.services.remove(name);
-            removed.map_or_else(|| Err(Error::NoSuchService(name.clone())), |_| Ok(()))
+        self.make(Call::RemoveService, async {
+            self.require_service(name)?;
+            match self.real_services() {
+                Some(real) => real.remove(name).await.map_err(failed("remove", name)),
+                None => {
+                    self.machine().services.remove(name);
+                    Ok(())
+                }
+            }
         })
         .await
     }
 
     async fn inspect(&self, name: &ServiceName) -> Result<Option<ServiceStatus>> {
-        self.make_on(Call::InspectService, |machine| {
-            let Ok(service) = machine.service(name) else {
-                return Ok(None);
-            };
-            let state = match service.process {
-                Process::Stopped => ServiceState::Stopped,
-                Process::Running => ServiceState::Running,
-                Process::Dead { .. } => ServiceState::Restarting,
-            };
-            Ok(Some(ServiceStatus {
-                state,
-                runs: service.runs,
-            }))
+        self.make(Call::InspectService, async {
+            Ok(match self.real_services() {
+                Some(real) => real.inspect(name),
+                None => self.machine().inspect(name),
+            })
         })
         .await
     }
 
     async fn list(&self) -> Result<Vec<ServiceName>> {
-        self.make_on(Call::ListServices, |machine| {
-            Ok(machine.services.keys().cloned().collect())
+        self.make(Call::ListServices, async {
+            Ok(match self.real_services() {
+                Some(real) => real.list(),
+                None => self.machine().services.keys().cloned().collect(),
+            })
         })
         .await
     }
