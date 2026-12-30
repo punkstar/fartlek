@@ -14,6 +14,7 @@ use ratatui::style::{Color, Modifier};
 use crate::dashboard::Dashboard;
 use crate::keys::Key;
 use crate::machine::Machine;
+use crate::orders::Orders;
 use crate::testing::{Screen, being, both, doing, in_state, named, start};
 use crate::view::{Context, View};
 
@@ -501,6 +502,7 @@ fn tui_23_space_selects_several_runners() {
 fn chosen(dashboard: &Dashboard, machine: &Machine) -> Vec<String> {
     dashboard.chosen(Context {
         machine,
+        orders: &Orders::default(),
         now: start(),
         body: Rect::new(0, 2, 80, 18),
     })
@@ -517,9 +519,11 @@ fn tui_23_what_is_chosen_is_what_is_selected_and_shown_or_the_current_runner() {
     }
     say(&mut machine, Said::SnapshotComplete(SnapshotComplete {}));
     let mut dashboard = Dashboard::default();
+    let orders = Orders::default();
     let press = |dashboard: &mut Dashboard, machine: &Machine, keys: &[Key]| {
         let cx = Context {
             machine,
+            orders: &orders,
             now: start(),
             body: Rect::new(0, 2, 80, 18),
         };

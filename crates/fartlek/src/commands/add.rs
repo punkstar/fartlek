@@ -10,9 +10,10 @@ use fartlek_api::runners::v1::{
 };
 use fartlek_core::finding::accounts::warn_of_sharing;
 use fartlek_core::runner::{
-    self, GroupName, PoolName, RunnerName, Settings, default_name, default_pool_name, expand,
+    self, GroupName, RunnerName, Settings, check_free, default_name, default_pool_name, expand,
 };
 use fartlek_core::{Organisation, Repository, Target, looks_like_token};
+use fartlek_tui::NewRunner;
 use tonic::Status;
 
 use crate::accounts;
@@ -134,17 +135,10 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let mut taken: Vec<_> = runners.iter().map(|runner| runner.name.clone()).collect();
     // The daemon looks at this again. It comes first, so that GitHub is not asked for nothing.
     if let Some((names, pool)) = &named {
-        let is_taken = |name: &str| taken.iter().any(|taken| taken == name);
-        let is_pool = |name: &str| runners.iter().any(|r| r.pool.as_deref() == Some(name));
-        let taken = names.iter().find_map(|name| match name.as_str() {
-            text if is_taken(text) => Some(name.taken()),
-            text if is_pool(text) => Some(name.taken_by_pool()),
-            _ => None,
-        });
-        let of_runner = pool.as_ref().filter(|pool| is_taken(pool.as_str()));
-        if let Some(taken) = taken.or(of_runner.map(PoolName::taken_by_runner)) {
-            return Err(Failure::invalid(&what, taken));
-        }
+        let others = runners.iter();
+        let others = others.map(|r| (&*r.name, r.pool.as_deref().unwrap_or_default()));
+        let free = check_free(names, pool.as_ref(), &others.collect::<Vec<_>>());
+        free.map_err(|invalid| Failure::invalid(&what, invalid))?;
     }
 
     storage::require(&client, &what).await?;
@@ -182,15 +176,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
         target: &target,
         identity: RunnerIdentity {
             name: String::new(),
-            target: Some(ApiTarget {
-                host: target.host().name().to_owned(),
-                kind: Some(match &target {
-                    Target::Repository(repository) => Kind::Repository(repository.to_string()),
-                    Target::Organisation(organisation) => {
-                        Kind::Organisation(organisation.to_string())
-                    }
-                }),
-            }),
+            target: Some(for_the_daemon(&target)),
             account,
             group: group.as_ref().map(ToString::to_string).unwrap_or_default(),
             pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
@@ -357,12 +343,62 @@ fn settings(what: &str, args: &AddArgs) -> Result<RunnerSettings, Failure> {
     };
     let settings = Settings::new(labels, env, wanted);
     let settings = settings.map_err(|invalid| Failure::invalid(what, invalid))?;
-    let env = settings.env.into_iter();
     Ok(RunnerSettings {
+        run: run.into(),
+        ..recorded(settings)
+    })
+}
+
+/// Labels and variables, as the daemon wants them.
+fn recorded(settings: Settings) -> RunnerSettings {
+    let env = settings.env.into_iter();
+    RunnerSettings {
         labels: settings.labels.iter().map(ToString::to_string).collect(),
         env: env.map(|(name, value)| (name.to_string(), value)).collect(),
-        run: run.into(),
-    })
+        run: Run::Running.into(),
+    }
+}
+
+fn for_the_daemon(target: &Target) -> ApiTarget {
+    ApiTarget {
+        host: target.host().name().to_owned(),
+        kind: Some(match target {
+            Target::Repository(repository) => Kind::Repository(repository.to_string()),
+            Target::Organisation(organisation) => Kind::Organisation(organisation.to_string()),
+        }),
+    }
+}
+
+/// Begins to add one runner that the terminal interface was asked for, and returns the operation's number.
+/// The person has chosen its target from the ones that they can manage.
+pub async fn start_one(
+    output: &Output,
+    client: &Client,
+    name: &str,
+    new: &NewRunner,
+) -> Result<u64, Failure> {
+    let what = format!("add the runner `{name}`");
+    let invalid = |invalid| Failure::invalid(&what, invalid);
+    let target = Target::parse(&new.target).map_err(invalid)?;
+    let name = RunnerName::parse(name).map_err(invalid)?;
+    let labels = new.labels.iter().map(String::as_str);
+    let settings = Settings::new(labels, [], runner::Run::Running).map_err(invalid)?;
+    let connection = github::connect(output, Some(client), &what).await?;
+    let adding = Adding {
+        client,
+        connection: &connection,
+        target: &target,
+        identity: RunnerIdentity {
+            target: Some(for_the_daemon(&target)),
+            account: new.account.clone(),
+            pool: new.pool.clone().unwrap_or_default(),
+            ..Default::default()
+        },
+        settings: recorded(settings),
+        replace: false,
+    };
+    let request = adding.request_with_token(&name, &what).await?;
+    operation::started(what, adding.start(request)).await
 }
 
 /// The account that was named, or the only one there is. With more than one, nobody is guessed

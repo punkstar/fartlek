@@ -426,6 +426,43 @@ async fn tui_40_tui_43_a_target_is_chosen_from_what_github_says() {
     window.wait_for("4 of 4");
     window.type_in("PERSON\r");
     window.wait_for("Add a runner for pretend-person/app");
+    window.type_in("\x03");
+    window.finish();
+}
+
+/// The whole way, and what is on GitHub in the end.
+#[tokio::test]
+async fn tui_41_tui_42_runners_are_added() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    // One, with everything as it is filled in.
+    window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("Add a runner for pretend-person/app");
+    window.type_in("\r\r\r\r");
+    window.wait_for("● Added app.");
+    window.wait_for("● idle");
+    // Several, of which some have to wait.
+    window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("fartlek add pretend-person/app --name app-2 --account ci");
+    window.type_in("\t\tbig\t\x7f6\r");
+    window.wait_for("● Added 6 runners.");
+    window.wait_for("7 runners");
+    let shown = daemon.run(&["ls", "--json"]);
+    let shown: serde_json::Value = serde_json::from_str(&shown.stdout).unwrap();
+    let runners = shown["runners"].as_array().unwrap();
+    let pool = runners.iter().filter(|runner| runner["pool"] == "app-2");
+    let pool: Vec<_> = pool.collect();
+    assert_eq!(pool.len(), 6);
+    assert!(
+        pool.iter()
+            .all(|runner| runner["labels"] == serde_json::json!(["big"]))
+    );
+    assert_eq!(on_github(&daemon).await.len(), 7);
     window.type_in("q");
     window.finish();
 }

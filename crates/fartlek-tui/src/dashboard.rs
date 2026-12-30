@@ -340,6 +340,12 @@ impl View for Dashboard {
         About::Everything
     }
 
+    fn choose(&mut self, runner: &str) {
+        // It is not to be hidden.
+        self.filter = Filter::default();
+        self.place.choose(runner);
+    }
+
     fn status(&self, cx: Context) -> Line<'static> {
         let all: Vec<_> = cx.machine.known.runners.values().map(Row::new).collect();
         if self.filter.is_typed {
