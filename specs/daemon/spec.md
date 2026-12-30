@@ -34,9 +34,15 @@ covers the process itself, its socket, the rules every API call follows, and the
 | Daemon log | `/var/log/fartlek/daemon.log` | the journal |
 | Default storage root | `<state directory>/data` | the same |
 
-- **DMN-10** The state directory is owned by root and readable only by root.
+- ~~**DMN-10** The state directory is owned by root and readable only by root.~~
+  Replaced by DMN-12. Read strictly, it would lock a runner's account out of the default
+  storage root, which is inside the state directory (STO-1).
 - **DMN-11** These paths come from the platform seam's `Layout`. Nothing else in the code
   spells them out.
+- **DMN-12** The state directory is owned by root with mode `0711`. Only root can list it
+  or create anything in it, and every file directly in it, the store included, is
+  readable only by root. Other users can pass through it and nothing more, which is what
+  lets a runner's account reach the default storage root.
 
 ## The socket
 

@@ -85,46 +85,47 @@ The stack is built in this order. Planning items are part of it.
 3. F-002 API definitions and generated code
 4. P-1 The runner lifecycle, modelled
 5. F-005 Platform seam and the fake platform
-6. F-006 Store
-7. F-003 Daemon skeleton
-8. F-004 CLI foundations
-9. F-007 Operations and events
-10. F-008 Simulation mode, end to end
-11. F-010 GitHub client
-12. F-011a Signing in
-13. F-012 Runner packages
-14. F-013 Runner records and listing
-15. F-014 Existing accounts
-16. F-015 Installing and registering
-17. F-016a Services, in simulation
-18. F-017 Logs
-19. F-018 Jobs, live state and draining
-20. F-019 Removing and repairing
-21. F-020 Reconciling
-22. F-021a The daemon commands
-23. F-030a Managed accounts
-24. F-031 A runner's environment
-25. F-032a Account findings in doctor
-26. F-040 The storage root
-27. F-041a Availability
-28. F-042a Storage checks
-29. F-043a Homes on storage
-30. F-050 Organisations
-31. F-051 Pools and parallel work
-32. F-052 Labels
-33. F-053 The file: reading and planning
-34. F-054 The file: applying and exporting
-35. F-055 Doctor
-36. F-056 Setup
-37. F-057 CLI delights
-38. F-060 The shell of the TUI
-39. F-061 Dashboard
-40. F-062 Runner view: overview and jobs
-41. F-063 Runner view: logs
-42. F-064 Actions
-43. F-065 Adding a runner
-44. F-066 Doctor and the palette
-45. F-067 Demos and the README
+6. P-4 The state directory and the storage root, reconciled
+7. F-006 Store
+8. F-003 Daemon skeleton
+9. F-004 CLI foundations
+10. F-007 Operations and events
+11. F-008 Simulation mode, end to end
+12. F-010 GitHub client
+13. F-011a Signing in
+14. F-012 Runner packages
+15. F-013 Runner records and listing
+16. F-014 Existing accounts
+17. F-015 Installing and registering
+18. F-016a Services, in simulation
+19. F-017 Logs
+20. F-018 Jobs, live state and draining
+21. F-019 Removing and repairing
+22. F-020 Reconciling
+23. F-021a The daemon commands
+24. F-030a Managed accounts
+25. F-031 A runner's environment
+26. F-032a Account findings in doctor
+27. F-040 The storage root
+28. F-041a Availability
+29. F-042a Storage checks
+30. F-043a Homes on storage
+31. F-050 Organisations
+32. F-051 Pools and parallel work
+33. F-052 Labels
+34. F-053 The file: reading and planning
+35. F-054 The file: applying and exporting
+36. F-055 Doctor
+37. F-056 Setup
+38. F-057 CLI delights
+39. F-060 The shell of the TUI
+40. F-061 Dashboard
+41. F-062 Runner view: overview and jobs
+42. F-063 Runner view: logs
+43. F-064 Actions
+44. F-065 Adding a runner
+45. F-066 Doctor and the palette
+46. F-067 Demos and the README
 
 The macOS track follows, in this order, once its spikes have reported: F-016b, F-021b,
 F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to C-4 come after
@@ -181,7 +182,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 ### F-003 Daemon skeleton
 - **Goal:** A daemon that starts, serves `GetInfo` over a local socket to the right
   callers only, and stops cleanly.
-- **Rules:** DMN-1, DMN-3, DMN-5, DMN-10, DMN-11, DMN-20 to DMN-24, DMN-60, DMN-80, DMN-81.
+- **Rules:** DMN-1, DMN-3, DMN-5, DMN-11, DMN-12, DMN-20 to DMN-24, DMN-60, DMN-80, DMN-81.
 - **Depends on:** F-002, F-005. **Verify:** anywhere.
 - **Done when:**
   - `fartlek daemon run --simulate --dir <dir>` serves `GetInfo` on a socket in `<dir>`.
@@ -216,7 +217,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 
 ### F-006 Store
 - **Goal:** The database, its migrations and nothing in it yet.
-- **Rules:** DMN-70 to DMN-73.
+- **Rules:** DMN-70 to DMN-73; the store's file permissions in DMN-12.
 - **Depends on:** F-001. **Verify:** anywhere.
 - **Done when:**
   - The daemon creates the database on first start and migrates it on later starts.
@@ -260,6 +261,12 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
   [runners/lifecycle.md](runners/lifecycle.md) says what it found. CI checks the model
   whenever it changes.
 - **PR:** #5
+
+### P-4 The state directory and the storage root, reconciled
+- **Goal:** DMN-10 and STO-1 no longer contradict each other.
+- **Depends on:** nothing. Found by F-005.
+- **Done when:** DMN-12 replaces DMN-10, and the items that implement it name it.
+- **PR:** #7
 
 ### P-3 The plan amended for one stack
 - **Goal:** The plan and [CLAUDE.md](../CLAUDE.md) say how the MVP is built as one stack
