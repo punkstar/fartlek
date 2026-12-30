@@ -475,7 +475,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** on a throwaway Mac, a runner's service starts, restarts after its
   process is killed, gives up after repeated deaths, and stops within 30 seconds;
   `fartlek start` and `fartlek stop --now` drive it; the shim refuses to run as root.
-- **PR:** #25, #26, #27, #28
+- **PR:** #25, #26, #27, #28, part `b` #155
 
 ### F-017 Logs
 - **Goal:** Capture, rotate and show a runner's output.
