@@ -98,6 +98,16 @@ impl Row {
         matches!(self.state, RunnerState::Blocked | RunnerState::Failed)
     }
 
+    /// Whether it runs a job, and which, as a sentence.
+    pub fn what_it_runs(&self) -> String {
+        let Self { name, job, .. } = self;
+        match (self.has_a_job(), self.is_in_progress()) {
+            (true, true) => format!("{name} stops when its job {job} has ended."),
+            (true, false) => format!("{name} runs the job {job}."),
+            (false, _) => format!("{name} runs no job."),
+        }
+    }
+
     /// How long it has been in its state.
     pub fn in_state_for(&self, now: SystemTime) -> Option<Duration> {
         // A clock that was put back is no reason to say nothing.

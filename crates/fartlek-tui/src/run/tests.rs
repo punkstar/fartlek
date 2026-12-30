@@ -31,6 +31,14 @@ impl Outside for Panics {
         Err(Trouble::default())
     }
 
+    async fn look_at_removal(
+        &self,
+        _daemon: &Reached,
+        _runners: &[String],
+    ) -> Result<Vec<Vec<String>>, Trouble> {
+        Err(Trouble::default())
+    }
+
     fn explain(&self, _what: &str, _status: &Status) -> Trouble {
         Trouble::default()
     }

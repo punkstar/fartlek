@@ -65,12 +65,7 @@ pub struct RmArgs {
 pub async fn run(output: &Output, socket: Option<&Path>, args: &RmArgs) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
     let names = runners::all_named(&runners::list(&client).await?, &args.names)?;
-    let remover = Remover {
-        output,
-        client: &client,
-        args,
-        github: tokio::sync::OnceCell::new(),
-    };
+    let remover = Remover::new(output, &client, args.now, args.local);
     // Nobody is asked about something that cannot be done.
     let mut looks = vec![];
     for name in &names {
@@ -109,7 +104,7 @@ fn removing(name: &str) -> String {
 }
 
 /// What was seen of a runner, first here and then on GitHub: the model's `look`.
-struct Look {
+pub struct Look {
     runner: Entry,
     /// Whether GitHub may have a registration of it, as far as the daemon knows.
     on_github: bool,
@@ -117,20 +112,34 @@ struct Look {
     listed: Option<Listed>,
 }
 
-struct Remover<'a> {
+/// Looks at runners, and removes them. The terminal interface does it with this too.
+pub struct Remover<'a> {
     output: &'a Output,
     client: &'a Client,
-    args: &'a RmArgs,
+    /// Whether a job that runs is cancelled.
+    now: bool,
+    /// Whether GitHub is left out of it.
+    local: bool,
     /// Asked for once, and only if it is needed.
     github: tokio::sync::OnceCell<Connection>,
 }
 
-impl Remover<'_> {
-    async fn look(&self, name: &str) -> Result<Look, Failure> {
+impl<'a> Remover<'a> {
+    pub fn new(output: &'a Output, client: &'a Client, now: bool, local: bool) -> Self {
+        Self {
+            output,
+            client,
+            now,
+            local,
+            github: tokio::sync::OnceCell::new(),
+        }
+    }
+
+    pub async fn look(&self, name: &str) -> Result<Look, Failure> {
         let what = removing(name);
         let request = CheckRemovalRequest {
             name: name.to_owned(),
-            now: self.args.now,
+            now: self.now,
         };
         let mut daemon = RunnersServiceClient::new(self.client.channel.clone());
         let checked = tokio::time::timeout(PATIENCE, daemon.check_removal(request)).await;
@@ -142,7 +151,7 @@ impl Remover<'_> {
             on_github: checked.on_github,
             listed: None,
         };
-        if !self.args.local && look.on_github {
+        if !self.local && look.on_github {
             let listed = async {
                 let registration = look.registration()?;
                 registration.find(self.github(&what).await?, &what).await
@@ -160,7 +169,7 @@ impl Remover<'_> {
     /// Removes the runner's registration from GitHub, and then has the daemon remove the rest
     /// (RUN-95). Looks again first if a person took time to answer, and whenever the runner turns
     /// out to have been registered again (RUN-68).
-    async fn remove(&self, mut look: Look, look_first: bool) -> Result<u64, Failure> {
+    pub async fn remove(&self, mut look: Look, look_first: bool) -> Result<u64, Failure> {
         let name = look.runner.name.clone();
         let what = removing(&name);
         let mut look_again = look_first;
@@ -184,8 +193,8 @@ impl Remover<'_> {
             let request = RemoveRunnerRequest {
                 name: name.clone(),
                 registrations: look.runner.registrations,
-                now: self.args.now,
-                registration: Some(match self.args.local {
+                now: self.now,
+                registration: Some(match self.local {
                     true => Registration::LeaveOnGithub(LeaveOnGithub {}),
                     false => Registration::NotOnGithub(NotOnGithub {}),
                 }),
@@ -247,12 +256,21 @@ impl Look {
 
     /// What there is to agree to.
     fn change(&self, local: bool) -> Change {
-        let Entry { name, target, .. } = &self.runner;
         let mut steps = vec![];
         if let Some(job) = &self.runner.job {
             steps.push(format!("cancel the job `{job}`, which it is running"));
         }
-        steps.push(match self.listed {
+        steps.extend(self.steps(local));
+        Change {
+            what: removing(&self.runner.name),
+            steps,
+        }
+    }
+
+    /// The same without the job that it may be running.
+    pub fn steps(&self, local: bool) -> Vec<String> {
+        let Entry { name, target, .. } = &self.runner;
+        let on_github = match self.listed {
             _ if !self.on_github => {
                 "leave GitHub alone, which has no registration of it".to_owned()
             }
@@ -263,15 +281,10 @@ impl Look {
                 "leave alone the runner that GitHub lists as `{name}` for {target}, which \
                  something else registered"
             ),
-        });
-        steps.push(
-            "delete its service, its log, and its directory with all that its jobs left there"
-                .to_owned(),
-        );
-        Change {
-            what: removing(name),
-            steps,
-        }
+        };
+        let here =
+            "delete its service, its log, and its directory with all that its jobs left there";
+        vec![on_github, here.to_owned()]
     }
 
     /// Says that somebody else's runner is on GitHub and stays there (RUN-96).

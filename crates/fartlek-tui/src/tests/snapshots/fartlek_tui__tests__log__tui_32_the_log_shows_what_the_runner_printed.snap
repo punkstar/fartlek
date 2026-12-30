@@ -76,10 +76,10 @@ expression: "both(|screen| with(screen, printed()))"
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ following            / search · n next · f follow · w wrap · s start/stop · r restart · Tab next tab · ? help · q quit │
+│ following                / search · n next · f follow · w wrap · s start/stop · r restart · d remove · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹web›  green ‹  ● idle›  bold+reversed ‹ 3 Logs ›
 39  dim ‹─…›
-40  bold ‹/›  dim ‹ · ›  bold ‹n›  dim ‹ · ›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹/›  dim ‹ · ›  bold ‹n›  dim ‹ · ›  bold ‹f›  dim ‹ · ›  bold ‹w›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

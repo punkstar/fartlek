@@ -2,16 +2,16 @@
 
 use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 
-use crate::away;
+use crate::asking::{NOW, Page, When, offer, width};
 use crate::keys::{Binding, Key, Shown, action, shown};
 use crate::orders::{Act, Deed, Order};
 use crate::prose::{count, wrapped};
 use crate::runner::Row;
-use crate::scroll::{self, Scroll};
+use crate::scroll;
 use crate::theme;
-use crate::view::{Context, Next, View, page_in};
+use crate::view::{Context, Next, View};
 
 pub struct Stopping {
     /// To stop, or to restart.
@@ -19,14 +19,7 @@ pub struct Stopping {
     names: Vec<String>,
     /// Whether one of them stops after its job already. Then only `now` is something else.
     is_draining: bool,
-    page: Scroll,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum When {
-    AfterThisJob,
-    Now,
-    Never,
+    page: Page,
 }
 
 const AFTER: Binding<When> = Binding {
@@ -35,14 +28,6 @@ const AFTER: Binding<When> = Binding {
     shown: "a",
     hint: "a after this job",
     help: "do it when the job has ended",
-};
-/// A capital letter, because whoever is asked something takes a small one for a no.
-const NOW: Binding<When> = Binding {
-    on: &[Key::char('N')],
-    action: When::Now,
-    shown: "N",
-    hint: "N now",
-    help: "do it at once, and cancel the job",
 };
 const NEVER: Binding<When> = Binding {
     on: &[Key::of(KeyCode::Esc), Key::char('n')],
@@ -60,7 +45,7 @@ impl Stopping {
             act,
             names,
             is_draining: false,
-            page: Scroll::default(),
+            page: Page::default(),
         }
     }
 
@@ -79,7 +64,7 @@ impl Stopping {
     }
 
     fn lines(&self, cx: Context) -> Vec<Line<'static>> {
-        let width = page_in(cx.body).width.into();
+        let width = width(cx);
         let rows = self.rows(cx);
         let what = match &rows[..] {
             [] => {
@@ -96,43 +81,18 @@ impl Stopping {
         let title = format!("{}{} {what}?", verb[..1].to_uppercase(), &verb[1..]);
         let mut page = vec![Line::styled(title, theme::STRONG), Line::default()];
         for row in &rows {
-            let (name, job) = (&row.name, &row.job);
-            let text = match (row.has_a_job(), row.is_in_progress()) {
-                (true, true) => format!("{name} stops when its job {job} has ended."),
-                (true, false) => format!("{name} runs the job {job}."),
-                (false, _) => format!("{name} runs no job."),
-            };
-            page.extend(wrapped(&text, width));
+            page.extend(wrapped(&row.what_it_runs(), width));
         }
         let names: Vec<_> = rows.iter().map(|row| &*row.name).collect();
         let command = format!("fartlek {verb} {}", names.join(" "));
-        let mut offer = |key: &'static str, title: &'static str, text: &str, command: String| {
-            page.push(Line::default());
-            page.push(Line::from(vec![
-                Span::styled(format!("{key}  "), theme::STRONG),
-                Span::raw(title),
-            ]));
-            for line in wrapped(text, width - 3) {
-                page.push(indented(line));
-            }
-            for line in wrapped(&format!("`{command}`"), width - 3) {
-                page.push(indented(line));
-            }
-        };
         if !self.is_draining {
-            offer(
-                "a",
-                "After this job",
-                "It waits for the job to end, for 6 hours at most.",
-                command.clone(),
-            );
+            let text = "It waits for the job to end, for 6 hours at most.";
+            page.push(Line::default());
+            page.extend(offer("a", "After this job", text, &command, width));
         }
-        offer(
-            "N",
-            "Now",
-            "The job is cancelled.",
-            format!("{command} --now"),
-        );
+        let command = format!("{command} --now");
+        page.push(Line::default());
+        page.extend(offer("N", "Now", "The job is cancelled.", &command, width));
         page
     }
 
@@ -145,6 +105,7 @@ impl Stopping {
                 Act::Start => Deed::Start,
                 Act::Stop => Deed::Stop { now },
                 Act::Restart => Deed::Restart { now },
+                Act::Remove => Deed::Remove { now },
             }
         };
         let rows = self.rows(cx).into_iter();
@@ -155,11 +116,6 @@ impl Stopping {
                 .collect(),
         }
     }
-}
-
-fn indented(mut line: Line<'static>) -> Line<'static> {
-    line.spans.insert(0, Span::raw("   "));
-    line
 }
 
 impl View for Stopping {
@@ -179,9 +135,8 @@ impl View for Stopping {
     }
 
     fn press(&mut self, key: Key, cx: Context) -> Next {
-        if let Some(to) = action(scroll::KEYS, key) {
-            let (all, room) = (self.lines(cx).len(), page_in(cx.body).height.into());
-            self.page.go(to, all, room);
+        let lines = self.lines(cx).len();
+        if self.page.press(key, lines, cx) {
             return Next::Stay;
         }
         let Some(when) = action(self.bindings(), key) else {
@@ -198,8 +153,7 @@ impl View for Stopping {
     }
 
     fn scroll(&mut self, by: isize, cx: Context) {
-        let (all, room) = (self.lines(cx).len(), page_in(cx.body).height.into());
-        self.page.go_by(by, all, room);
+        self.page.scroll(by, self.lines(cx).len(), cx);
     }
 
     fn refresh(&mut self, cx: Context) {
@@ -210,21 +164,10 @@ impl View for Stopping {
     }
 
     fn status(&self, cx: Context) -> Line<'static> {
-        let below = self.lines(cx).len().saturating_sub(self.page.above());
-        match cx.machine.knows() && below > page_in(cx.body).height.into() {
-            true => Line::raw("more below"),
-            false => Line::default(),
-        }
+        self.page.status(self.lines(cx).len(), cx)
     }
 
     fn draw(&self, cx: Context, frame: &mut Buffer) {
-        let page = page_in(cx.body);
-        if away::draw(cx, page, frame) {
-            return;
-        }
-        let lines = self.lines(cx).into_iter().skip(self.page.above());
-        for (y, line) in (page.top()..page.bottom()).zip(lines) {
-            frame.set_line(page.x, y, &line, page.width);
-        }
+        self.page.draw(self.lines(cx), cx, frame);
     }
 }

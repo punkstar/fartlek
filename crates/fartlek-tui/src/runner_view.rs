@@ -286,13 +286,14 @@ impl View for RunnerView {
     fn wishes(&self) -> Wishes {
         let jobs = self.jobs.wish().filter(|_| self.tab == Tab::Jobs);
         // Once it was looked at, it goes on, so that it is where it was when somebody comes back to it.
-        [jobs, self.log.wish()]
+        [jobs, self.log.wish(), None]
     }
 
     fn hear(&mut self, wish: &Wish, answer: Answer, _cx: Context) {
         match wish {
             Wish::Jobs { .. } => self.jobs.hear(answer),
             Wish::Log { .. } => self.log.hear(answer),
+            Wish::Removal { .. } => {}
         }
     }
 

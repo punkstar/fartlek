@@ -13,6 +13,7 @@
 mod acts;
 mod adding;
 mod app;
+mod asking;
 mod away;
 mod dashboard;
 mod footer;
@@ -24,6 +25,7 @@ mod machine;
 mod orders;
 mod outside;
 mod prose;
+mod removing;
 mod run;
 mod runner;
 mod runner_view;

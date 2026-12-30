@@ -6,12 +6,15 @@ use insta::assert_snapshot;
 use crate::testing::{
     Screen, at_step, both, doing, failed, in_state, named, reached, simulated, succeeded,
 };
+use crate::wishes::{Answer, Wish};
 use crate::{Deed, Message, Trouble};
 use fartlek_api::daemon::v1::watch_response::Event as Said;
 
 const HOUR: Duration = Duration::from_secs(3600);
 const STOP: Deed = Deed::Stop { now: false };
 const STOP_NOW: Deed = Deed::Stop { now: true };
+const REMOVE: Deed = Deed::Remove { now: false };
+const REMOVE_NOW: Deed = Deed::Remove { now: true };
 const RESTART: Deed = Deed::Restart { now: false };
 const RESTART_NOW: Deed = Deed::Restart { now: true };
 
@@ -150,6 +153,184 @@ fn tui_81_tui_50_each_answer_does_what_it_says() {
         assert_eq!(screen.errands(), []);
         assert_eq!(screen.frame(), before);
     }
+}
+
+/// What the daemon and GitHub say about these runners.
+fn seen(runners: &[&str]) -> Answer {
+    let steps = |name: &&str| {
+        vec![
+            format!("remove its registration with acme/{name} from GitHub"),
+            "delete its service, its log, and its directory with all that its jobs left there"
+                .to_owned(),
+        ]
+    };
+    Answer::Removal(runners.iter().map(steps).collect())
+}
+
+#[test]
+fn tui_51_removing_names_what_goes_and_asks() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![named("web")]);
+        screen.press("d");
+        screen.answer(seen(&["web"]));
+    }));
+}
+
+#[test]
+fn tui_51_tui_50_removing_a_busy_runner_asks_when() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![busy("web")]);
+        screen.press("enter d");
+        screen.answer(seen(&["web"]));
+    }));
+}
+
+#[test]
+fn tui_51_tui_23_all_that_goes_is_named_for_several_runners() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![named("api"), busy("web")]);
+        screen.press("space space d");
+        screen.answer(seen(&["api", "web"]));
+    }));
+}
+
+#[test]
+fn tui_51_nothing_can_be_agreed_to_before_it_is_known() {
+    let mut screen = with(vec![named("web")]);
+    screen.press("d");
+    assert!(screen.text().contains("Looking what there is to remove"));
+    screen.press("y a N");
+    assert_eq!(screen.errands(), []);
+    // One that cannot be looked at cannot be removed.
+    screen.answer(Answer::Trouble(Trouble {
+        what: "remove the runner `web`".to_owned(),
+        why: "no GitHub token was found".to_owned(),
+        next: "Sign in with `gh auth login`.".to_owned(),
+    }));
+    assert_snapshot!(screen.frame());
+    screen.press("y a N");
+    assert_eq!(screen.errands(), []);
+}
+
+#[test]
+fn tui_81_tui_51_d_removes_after_a_yes_and_nothing_else_is_one() {
+    for open in ["", "enter", "enter 2", "enter 3"] {
+        let mut screen = with(vec![named("web")]);
+        screen.press(open);
+        screen.press("d");
+        screen.answer(seen(&["web"]));
+        // They are for a runner that runs a job.
+        screen.press("a N d enter space");
+        assert_eq!(screen.errands(), [], "{open}");
+        screen.press("y");
+        assert_eq!(screen.errands(), all(&["web"], REMOVE), "{open}");
+        assert!(screen.text().contains("Removing web…"), "{open}");
+    }
+    for no in ["n", "esc"] {
+        let mut screen = with(vec![named("web")]);
+        let before = screen.frame();
+        screen.press("d");
+        screen.answer(seen(&["web"]));
+        screen.press(no);
+        assert_eq!(screen.errands(), []);
+        assert_eq!(screen.frame(), before);
+    }
+}
+
+#[test]
+fn tui_81_tui_50_a_busy_runner_is_removed_after_its_job_or_now() {
+    let ask = || {
+        let mut screen = with(vec![named("api"), busy("web")]);
+        screen.press("space space d");
+        screen.answer(seen(&["api", "web"]));
+        screen
+    };
+    let mut screen = ask();
+    screen.press("y");
+    assert_eq!(screen.errands(), []);
+    screen.press("N");
+    let expected = [all(&["api"], REMOVE), all(&["web"], REMOVE_NOW)].concat();
+    assert_eq!(screen.errands(), expected);
+
+    let mut screen = ask();
+    screen.press("a");
+    let expected = [all(&["api"], REMOVE), all(&["web"], STOP)].concat();
+    assert_eq!(screen.errands(), expected);
+    screen.begin(1, 7);
+    screen.begin(2, 8);
+    screen.hear(succeeded(7));
+    assert!(screen.text().contains("Removing 2 runners: 1 of 2 done"));
+    // Only once it has stopped.
+    screen.hear(at_step(8, "Wait for its job to end"));
+    assert_eq!(screen.errands(), []);
+    screen.hear(succeeded(8));
+    assert_eq!(screen.errands(), all(&["web"], REMOVE));
+    screen.begin(3, 9);
+    screen.hear(succeeded(9));
+    assert!(screen.text().contains("● Removed 2 runners."));
+}
+
+/// Then it was not stopped, and its registration stays with it.
+#[test]
+fn tui_52_a_runner_whose_job_takes_too_long_is_not_removed() {
+    let mut screen = with(vec![busy("web")]);
+    screen.press("d");
+    screen.answer(seen(&["web"]));
+    screen.press("a");
+    assert_eq!(screen.errands(), all(&["web"], STOP));
+    screen.begin(1, 7);
+    screen.hear(failed(7, trouble("web")));
+    assert_eq!(screen.errands(), []);
+    assert!(screen.text().contains("Could not stop the runner web"));
+}
+
+/// It was registered again, or is gone. A job alone changes nothing of what goes.
+#[test]
+fn run_68_tui_51_what_goes_is_looked_at_again_when_the_runner_changed() {
+    let turn = |screen: &Screen| match &screen.app.wishes()[2] {
+        Some(Wish::Removal { runners, turn }) => Some((runners.clone(), *turn)),
+        _ => None,
+    };
+    let mut screen = with(vec![named("api"), named("web")]);
+    screen.press("space space d");
+    let both = vec!["api".to_owned(), "web".to_owned()];
+    assert_eq!(turn(&screen), Some((both.clone(), 1)));
+    screen.answer(seen(&["api", "web"]));
+    assert_eq!(turn(&screen), None);
+    screen.hear(Said::Runner(busy("web")));
+    assert_eq!(turn(&screen), None);
+    assert!(screen.text().contains("web runs the job build / test."));
+
+    let again = Runner {
+        registrations: 1,
+        ..named("web")
+    };
+    screen.hear(Said::Runner(again));
+    assert_eq!(turn(&screen), Some((both, 2)));
+    screen.answer(seen(&["api", "web"]));
+    screen.hear(Said::DeletedRunner("api".to_owned()));
+    assert_eq!(turn(&screen), Some((vec!["web".to_owned()], 3)));
+    screen.hear(Said::DeletedRunner("web".to_owned()));
+    assert_eq!(turn(&screen), None);
+    assert!(
+        screen
+            .text()
+            .contains("There is nothing to remove any more.")
+    );
+    screen.press("y");
+    assert_eq!(screen.errands(), []);
+}
+
+/// The log of the runner below is still listened to.
+#[test]
+fn tui_32_a_question_does_not_end_the_log_below_it() {
+    let mut screen = with(vec![named("web")]);
+    screen.press("l");
+    let log = screen.app.wishes()[1].clone();
+    assert!(log.is_some());
+    screen.press("d");
+    assert_eq!(screen.app.wishes()[1], log);
+    assert!(screen.app.wishes()[2].is_some());
 }
 
 #[test]

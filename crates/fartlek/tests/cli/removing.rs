@@ -35,7 +35,7 @@ fn with_stopped(names: &[&str]) -> SimulatedDaemon {
     daemon
 }
 
-async fn on_github(daemon: &SimulatedDaemon) -> Vec<String> {
+pub async fn on_github(daemon: &SimulatedDaemon) -> Vec<String> {
     let known = daemon.github().runners(&app()).await.expect("the runners");
     known.into_iter().map(|runner| runner.name).collect()
 }
