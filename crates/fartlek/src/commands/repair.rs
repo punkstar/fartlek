@@ -62,8 +62,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> R
     for name in &names {
         check(&client, name, args.now).await?;
         let runner = runners::named(&all, name)?;
-        let next = format!("To remove it from this machine, run `fartlek rm {name} --local`.");
-        let registration = Registration::of(runner, &repairing(name), &next)?;
+        let registration = Registration::of(runner, &repairing(name))?;
         repairs.push((runner, registration));
     }
     let repairer = Repairer {

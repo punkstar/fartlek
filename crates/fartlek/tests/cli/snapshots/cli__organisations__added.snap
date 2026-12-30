@@ -1,0 +1,33 @@
+---
+source: crates/fartlek/tests/cli/organisations.rs
+expression: "story.join(\"\\n\")"
+---
+$ fartlek add pretend-org --dry-run
+exit code 0
+--- standard output
+This would add the runner `pretend-org`:
+  - install GitHub's runner on this machine
+  - register it with pretend-org, in its default runner group
+  - start it
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek add Pretend-ORG --stopped
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+1          succeeded  add the runner pretend-org
+--- standard error
+Operation 1: add the runner pretend-org
+  ✓ Download and unpack GitHub's runner
+  ✓ Register it with GitHub
+  ✓ Check its registration
+
+$ fartlek add pretend-org --stopped --name=mini --group=Mac minis --dry-run
+exit code 0
+--- standard output
+This would add the runner `mini`:
+  - install GitHub's runner on this machine
+  - register it with pretend-org, in its runner group `Mac minis`
+Nothing was changed.
+--- standard error: nothing

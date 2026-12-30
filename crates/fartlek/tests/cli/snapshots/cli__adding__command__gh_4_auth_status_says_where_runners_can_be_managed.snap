@@ -13,7 +13,7 @@ acme/api            no
 acme/ios-app        no
 acme/mac-app        no
 acme/web            no
-example-org         unknown
+example-org (org)   no
 pretend-person/app  yes
 
 acme/api: GitHub shows this token no repository acme/api. Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
@@ -24,5 +24,5 @@ acme/mac-app: GitHub shows this token no repository acme/mac-app. Either it does
 
 acme/web: GitHub shows this token no repository acme/web. Either it does not exist or the token cannot see it. Check the spelling. If it is right, give the token access: a classic token needs the `repo` scope, and a fine-grained one has to include the repository.
 
-example-org: this version of Fartlek checks only repositories. Its page on GitHub shows its runners to whoever may manage them.
+example-org: GitHub shows this token no organisation example-org. Either it does not exist or the token cannot see it. Check the spelling. A person's account has no runners of its own, so if it is one, name one of its repositories, as `owner/name`. Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope.
 --- standard error: nothing

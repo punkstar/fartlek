@@ -116,6 +116,18 @@ impl GroupName {
                 .to_owned(),
         })
     }
+
+    /// Refuses a group for a target that can have none (RUN-2).
+    pub fn check(&self, target: &Target) -> Result<(), Invalid> {
+        match target {
+            Target::Organisation(_) => Ok(()),
+            Target::Repository(_) => Err(Invalid {
+                field: "group",
+                why: format!("{target} is a repository, and only organisations have runner groups"),
+                next: "Leave the group out.".to_owned(),
+            }),
+        }
+    }
 }
 
 impl Label {
@@ -193,12 +205,8 @@ impl Identity {
         group: Option<GroupName>,
         pool: Option<PoolName>,
     ) -> Result<Self, Invalid> {
-        if group.is_some() && matches!(target, Target::Repository(_)) {
-            return Err(Invalid {
-                field: "group",
-                why: format!("{target} is a repository, and only organisations have runner groups"),
-                next: "Leave the group out.".to_owned(),
-            });
+        if let Some(group) = &group {
+            group.check(&target)?;
         }
         Ok(Self {
             name,

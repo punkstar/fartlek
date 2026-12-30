@@ -76,6 +76,14 @@ impl Target {
         }
     }
 
+    /// What it is, in a word.
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Repository(_) => "repository",
+            Self::Organisation(_) => "organisation",
+        }
+    }
+
     /// Who it belongs to on GitHub. An organisation belongs to itself.
     pub fn owner(&self) -> &str {
         match self {

@@ -443,7 +443,7 @@ mod command {
         for (target, code) in [
             ("pretend-person/absent", 6),
             ("someone-else/library", 4),
-            ("pretend-org", 1),
+            ("other-org", 4),
             ("a/b/c", 2),
         ] {
             let shown = daemon.run(&["add", target]);
@@ -483,7 +483,8 @@ mod command {
         };
         assert_eq!(of(APP), true);
         assert_eq!(of("acme/api"), false);
-        assert_eq!(of("example-org"), Value::Null);
+        // The pretend GitHub has no such organisation.
+        assert_eq!(of("example-org"), false);
 
         // It gives up on GitHub after the first one that is not answered.
         daemon

@@ -107,11 +107,7 @@ impl fmt::Display for Error {
                 target,
                 runner: None,
             } => {
-                let kind = match target {
-                    Target::Repository(_) => "repository",
-                    Target::Organisation(_) => "organisation",
-                };
-                write!(f, "GitHub shows this token no {kind} {target}")
+                write!(f, "GitHub shows this token no {} {target}", target.kind())
             }
             Self::NotFound {
                 target,
@@ -240,6 +236,35 @@ impl Error {
                 "Check the network connection and try again.".to_owned()
             }
             Self::Nonsense(_) => "Try again in a moment.".to_owned(),
+        }
+    }
+}
+
+impl Error {
+    /// The same for a token that came from the `gh` tool, which can be given a scope with a command
+    /// (GH-31). By itself `gh` asks for one that may only see organisations.
+    pub fn next_step_with_gh(&self) -> String {
+        const ADD: &str = "`gh auth refresh --hostname github.com --scopes admin:org`";
+        let next = self.next_step();
+        match self {
+            Self::LacksScope {
+                target: Target::Organisation(_),
+            } => format!("Run {ADD}, which adds it, then try again. {OWNER}"),
+            // It is not about the token.
+            Self::Refused { status: 422, .. } => next,
+            // The scope may be what is missing, and GitHub did not say.
+            Self::NotAdministrator {
+                target: Target::Organisation(_),
+            }
+            | Self::NotFound {
+                target: Target::Organisation(_),
+                runner: None,
+            }
+            | Self::Refused {
+                target: Some(Target::Organisation(_)),
+                ..
+            } => format!("{next} The token is from the gh tool, and {ADD} adds the scope to it."),
+            _ => next,
         }
     }
 }

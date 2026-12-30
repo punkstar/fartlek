@@ -103,6 +103,8 @@ struct Status {
 #[derive(Serialize)]
 struct Access {
     target: String,
+    /// `repository`, `organisation`, or `unknown` if only a newer Fartlek knows.
+    target_kind: &'static str,
     /// `null` if nobody knows.
     can_manage_runners: Option<bool>,
     /// Why it cannot, or why nobody knows. Completes "because …".
@@ -152,7 +154,7 @@ impl Status {
                 None => ("unknown", AnsiColor::Yellow),
             };
             [
-                Cell::new(&access.target),
+                Cell::new(runners::target_and_kind(&access.target, access.target_kind)),
                 Cell::new(can).style(style.on_default()),
             ]
         };
@@ -213,30 +215,31 @@ async fn check(connection: &github::Connection, targets: BTreeSet<String>) -> Ve
     let mut no_answer: Option<Failure> = None;
     for target in targets {
         let unknown = |why: &str, next: &str| (None, Some(why.to_owned()), next.to_owned());
-        let (can_manage_runners, why, next) = match (Target::parse(&target), &no_answer) {
+        let known = Target::parse(&target);
+        let target_kind = known.as_ref().map_or("unknown", Target::kind);
+        let (can_manage_runners, why, next) = match (known, &no_answer) {
             (_, Some(failure)) => unknown(&failure.why, &failure.next),
-            (Ok(target @ Target::Repository(_)), None) => {
-                match connection.github.check(&target).await {
-                    Ok(_) => (Some(true), None, String::new()),
-                    Err(error) => {
-                        let failure = connection.failure("check it", &error);
-                        if failure.exit == Exit::CommandFailed {
-                            let answer = unknown(&failure.why, &failure.next);
-                            no_answer = Some(failure);
-                            answer
-                        } else {
-                            (Some(false), Some(failure.why), failure.next)
-                        }
+            (Ok(target), None) => match connection.github.check(&target).await {
+                Ok(_) => (Some(true), None, String::new()),
+                Err(error) => {
+                    let failure = connection.failure("check it", &error);
+                    if failure.exit == Exit::CommandFailed {
+                        let answer = unknown(&failure.why, &failure.next);
+                        no_answer = Some(failure);
+                        answer
+                    } else {
+                        (Some(false), Some(failure.why), failure.next)
                     }
                 }
-            }
-            _ => unknown(
-                "this version of Fartlek checks only repositories",
-                "Its page on GitHub shows its runners to whoever may manage them.",
+            },
+            (Err(_), None) => unknown(
+                "this program does not know what it is",
+                "Install the version of Fartlek that the daemon has.",
             ),
         };
         checked.push(Access {
             target,
+            target_kind,
             can_manage_runners,
             why,
             next,

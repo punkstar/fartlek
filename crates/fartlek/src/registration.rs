@@ -16,29 +16,20 @@ pub struct Registration {
 }
 
 impl Registration {
-    /// `what` completes "Could not …", and `next` is what to do about an organisation's runner.
-    pub fn of(runner: &Entry, what: &str, next: &str) -> Result<Self, Failure> {
-        let failed = |why: String, next: &str| Failure {
+    /// `what` completes "Could not …".
+    pub fn of(runner: &Entry, what: &str) -> Result<Self, Failure> {
+        let failed = |why: &str| Failure {
             exit: Exit::CommandFailed,
             what: what.to_owned(),
-            why,
-            next: next.to_owned(),
+            why: why.to_owned(),
+            next: "Install the version of Fartlek that the daemon has.".to_owned(),
         };
-        let Ok(target @ Target::Repository(_)) = Target::parse(&runner.target) else {
-            let why = format!(
-                "`{}` is no repository, and this version of Fartlek manages runners on GitHub only \
-                 for repositories",
-                runner.target
-            );
-            return Err(failed(why, next));
-        };
+        let target = Target::parse(&runner.target);
+        let target = target.map_err(|_| failed("this program does not know what it is for"))?;
         let known = RunnerName::parse(&runner.name).ok();
-        let (name, mark) = known.zip(Mark::parse(&runner.mark)).ok_or_else(|| {
-            failed(
-                "the daemon did not say what its registration is known by".to_owned(),
-                "Install the version of Fartlek that the daemon has.",
-            )
-        })?;
+        let (name, mark) = known
+            .zip(Mark::parse(&runner.mark))
+            .ok_or_else(|| failed("the daemon did not say what its registration is known by"))?;
         Ok(Self { target, name, mark })
     }
 
