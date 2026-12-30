@@ -1,5 +1,7 @@
 //! Until the real platforms are written, almost every call says so instead of doing something.
 
+use std::path::Path;
+
 use fartlek_platform::{
     Command, Environment, Error, Result, RunAs, ServiceName, ServiceSpec, native,
 };
@@ -60,6 +62,13 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.supervisor.remove(&name).await);
     assert_not_implemented(platform.supervisor.inspect(&name).await);
     assert_not_implemented(platform.supervisor.list().await);
+    let daemon = platform.daemon_service;
+    let program = Path::new("/usr/bin/true");
+    assert_not_implemented(daemon.changeable_by_others(program).await);
+    assert_not_implemented(daemon.install(program).await);
+    assert_not_implemented(daemon.restart().await);
+    assert_not_implemented(daemon.remove().await);
+    assert_not_implemented(daemon.inspect().await);
 }
 
 /// The proof of the checks on accounts on a real Mac: they are only as good as what the

@@ -19,8 +19,8 @@ MacOs, NothingAtChosenSocket
   That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate`.
 
 MacOs, RefusesThisUser
-  because it refused this user: only root and members of the `admin` group may use it.
-  Run the command again with `sudo`, or join the group with `sudo dseditgroup -o edit -a $USER -t user admin` and sign in again.
+  because it refused this user: only administrators of this Mac can use Fartlek.
+  Sign in as an administrator, or ask one to do this.
 
 MacOs, Other("it did not answer")
   because it did not answer.
@@ -43,8 +43,8 @@ Linux, NothingAtChosenSocket
   That socket was named with `--socket` or `FARTLEK_SOCKET`. Leave both out to reach this machine's own daemon, or start a pretend one with `fartlek daemon run --simulate`.
 
 Linux, RefusesThisUser
-  because it refused this user: only root and members of the `fartlek` group may use it.
-  Run the command again with `sudo`, or join the group with `sudo usermod -aG fartlek $USER` and sign in again.
+  because it refused this user: only members of the `fartlek` group may use it.
+  Join the group with `sudo usermod -aG fartlek $USER`, then sign in again.
 
 Linux, Other("it did not answer")
   because it did not answer.

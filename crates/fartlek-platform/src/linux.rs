@@ -1,5 +1,5 @@
-//! The Linux platform. Only saving a token and naming the machine are implemented yet: macOS
-//! comes first (D-002).
+//! The Linux platform. Only saving a token, naming the machine and telling who asks are implemented
+//! yet: macOS comes first (D-002).
 
 use std::path::{Path, PathBuf};
 
@@ -8,9 +8,9 @@ use fartlek_core::Secret;
 use fartlek_core::package::MachineKind;
 
 use crate::{
-    Accounts, Command, Directories, Error, Exec, Group, Hardware, Keychain, Layout, Output, Paths,
-    Place, Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, hardware,
-    token_file::TokenFile,
+    Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
+    Hardware, Keychain, Layout, Output, Paths, Place, ProcessIds, Result, ServiceName, ServiceSpec,
+    ServiceStatus, Supervisor, User, hardware, token_file::TokenFile,
 };
 
 pub struct Linux;
@@ -133,5 +133,32 @@ impl Supervisor for Linux {
 
     async fn list(&self) -> Result<Vec<ServiceName>> {
         not_implemented("list services")
+    }
+}
+
+#[async_trait]
+impl DaemonService for Linux {
+    fn caller_is_root(&self) -> bool {
+        ProcessIds::current().is_root()
+    }
+
+    async fn changeable_by_others(&self, _program: &Path) -> Result<Option<PathBuf>> {
+        not_implemented("tell who can change a program")
+    }
+
+    async fn install(&self, _program: &Path) -> Result<()> {
+        not_implemented("install the daemon")
+    }
+
+    async fn restart(&self) -> Result<()> {
+        not_implemented("restart the daemon")
+    }
+
+    async fn remove(&self) -> Result<()> {
+        not_implemented("remove the daemon's service")
+    }
+
+    async fn inspect(&self) -> Result<Option<DaemonServiceStatus>> {
+        not_implemented("look at the daemon's service")
     }
 }

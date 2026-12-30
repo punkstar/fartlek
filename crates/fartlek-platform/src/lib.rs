@@ -15,6 +15,7 @@
 use std::sync::Arc;
 
 mod accounts;
+mod daemon_service;
 mod directories;
 mod error;
 mod exec;
@@ -32,6 +33,7 @@ pub mod linux;
 pub mod macos;
 
 pub use accounts::{Accounts, Group, User};
+pub use daemon_service::{DAEMON_SERVICE, DaemonService, DaemonServiceStatus};
 pub use directories::Directories;
 pub use error::{Error, Result};
 pub use exec::{Command, Environment, Exec, MOST_OUTPUT, Output, RunAs};
@@ -43,7 +45,8 @@ pub use supervisor::{
     RESTART_DELAY, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor,
 };
 
-/// Everything the daemon asks of an operating system. Cloning it is cheap.
+/// Everything that is asked of an operating system: all but the last by the daemon, and the last by
+/// the commands that manage the daemon. Cloning it is cheap.
 #[derive(Clone)]
 pub struct Platform {
     pub layout: Arc<dyn Layout>,
@@ -52,13 +55,14 @@ pub struct Platform {
     pub directories: Arc<dyn Directories>,
     pub exec: Arc<dyn Exec>,
     pub supervisor: Arc<dyn Supervisor>,
+    pub daemon_service: Arc<dyn DaemonService>,
 }
 
 impl Platform {
     /// Uses one value for every part of the seam.
     fn from_one<P>(platform: P) -> Self
     where
-        P: Layout + Hardware + Accounts + Directories + Exec + Supervisor + 'static,
+        P: Layout + Hardware + Accounts + Directories + Exec + Supervisor + DaemonService + 'static,
     {
         let platform = Arc::new(platform);
         Self {
@@ -67,7 +71,8 @@ impl Platform {
             accounts: platform.clone(),
             directories: platform.clone(),
             exec: platform.clone(),
-            supervisor: platform,
+            supervisor: platform.clone(),
+            daemon_service: platform,
         }
     }
 }

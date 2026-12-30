@@ -27,6 +27,8 @@ pub enum Error {
     BadServiceName(String),
     NoSuchService(ServiceName),
     ServiceExists(ServiceName),
+    /// The daemon has no service of its own.
+    DaemonNotInstalled,
     /// The operating system refused or broke.
     Failed {
         /// Completes "Could not …".
@@ -60,6 +62,7 @@ impl fmt::Display for Error {
             ),
             Self::NoSuchService(name) => write!(f, "There is no service for {name}."),
             Self::ServiceExists(name) => write!(f, "There is already a service for {name}."),
+            Self::DaemonNotInstalled => f.write_str("The daemon is not installed."),
             Self::Failed { what, why } => write!(f, "Could not {what}: {why}."),
         }
     }

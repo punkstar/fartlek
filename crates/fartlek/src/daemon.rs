@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::{Error, GetInfoRequest, GetInfoResponse, Reason};
-use fartlek_platform::OperatingSystem;
+use fartlek_platform::{OperatingSystem, Platform};
 use tonic::transport::Channel;
 use tonic::{Code, Status};
 
@@ -45,7 +45,11 @@ pub async fn connect(output: &Output, chosen: Option<&Path>) -> Result<Client, F
     let client = match tokio::time::timeout(PATIENCE, greet(&socket.path)).await {
         Ok(Ok(client)) => client,
         Ok(Err(problem)) => {
-            let case = case_for(problem, socket.chosen, installed());
+            let installed = match socket.chosen {
+                true => Installed::Unknown,
+                false => installed(&fartlek_platform::native()).await,
+            };
+            let case = case_for(problem, socket.chosen, installed);
             return Err(unreachable(&case, &socket.path, OperatingSystem::CURRENT));
         }
         Err(_) => {
@@ -205,18 +209,20 @@ async fn greet(socket: &Path) -> Result<Client, Problem> {
 }
 
 /// Whether the operating system has the daemon as a service.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Installed {
-    #[cfg_attr(not(test), expect(dead_code, reason = "F-021a finds this out"))]
     Yes,
-    #[cfg_attr(not(test), expect(dead_code, reason = "F-021a finds this out"))]
     No,
     Unknown,
 }
 
-/// F-021a asks the platform here. Until then nothing can tell.
-fn installed() -> Installed {
-    Installed::Unknown
+async fn installed(platform: &Platform) -> Installed {
+    match platform.daemon_service.inspect().await {
+        Ok(Some(_)) => Installed::Yes,
+        Ok(None) => Installed::No,
+        // The daemon cannot be reached either way, and that is what there is to say.
+        Err(_) => Installed::Unknown,
+    }
 }
 
 /// Why the daemon cannot be reached.
@@ -281,17 +287,20 @@ fn unreachable(case: &Case, socket: &Path, system: OperatingSystem) -> Failure {
              `fartlek daemon run --simulate`."
                 .to_owned(),
         ),
-        Case::RefusesThisUser => (
-            format!(
-                "it refused this user: only root and members of the `{}` group may use it",
-                system.control_group()
+        Case::RefusesThisUser => match system.join_control_group() {
+            Some(join) => (
+                format!(
+                    "it refused this user: only members of the `{}` group may use it",
+                    system.control_group()
+                ),
+                format!("Join the group with `{join}`, then sign in again."),
             ),
-            format!(
-                "Run the command again with `sudo`, or join the group with `{}` and sign in \
-                 again.",
-                system.join_control_group()
+            // The group is the administrators' own. Nobody is told to join that (CLI-14).
+            None => (
+                "it refused this user: only administrators of this Mac can use Fartlek".to_owned(),
+                "Sign in as an administrator, or ask one to do this.".to_owned(),
             ),
-        ),
+        },
         Case::Other(why) => (
             why.clone(),
             format!(
@@ -310,6 +319,8 @@ fn unreachable(case: &Case, socket: &Path, system: OperatingSystem) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use fartlek_platform::fake::{Call, FakePlatform};
+
     use super::*;
 
     fn connecting(kind: ErrorKind) -> Problem {
@@ -345,6 +356,35 @@ mod tests {
             let case = case_for(refused, chosen, Installed::Yes);
             assert_eq!(case, Case::RefusesThisUser);
         }
+    }
+
+    #[tokio::test]
+    async fn cli_13_the_platform_says_whether_the_daemon_is_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = FakePlatform::new(dir.path()).unwrap();
+        let platform = fake.platform();
+        assert_eq!(installed(&platform).await, Installed::No);
+        let program = Path::new("/usr/local/bin/fartlek");
+        platform.daemon_service.install(program).await.unwrap();
+        assert_eq!(installed(&platform).await, Installed::Yes);
+        fake.fail_next(Call::InspectDaemon);
+        assert_eq!(installed(&platform).await, Installed::Unknown);
+    }
+
+    #[test]
+    fn cli_14_who_is_refused_is_told_what_fits_the_system() {
+        let refused = |system| {
+            let socket = Path::new("/path/to/daemon.sock");
+            unreachable(&Case::RefusesThisUser, socket, system)
+        };
+        let mac = refused(OperatingSystem::MacOs);
+        assert!(mac.why.contains("only administrators of this Mac"));
+        for suggested in ["`", "sudo", "group"] {
+            let Failure { why, next, .. } = &mac;
+            assert!(!format!("{why} {next}").contains(suggested), "{mac:?}");
+        }
+        let linux = refused(OperatingSystem::Linux);
+        assert!(linux.next.contains("`sudo usermod -aG fartlek $USER`"));
     }
 
     #[test]

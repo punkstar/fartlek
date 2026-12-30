@@ -1,15 +1,16 @@
-//! The macOS platform. Only naming the machine is implemented yet: the rest waits for the
-//! spikes in `specs/spikes/`.
+//! The macOS platform. Only naming the machine and telling who asks are implemented yet: the rest
+//! waits for the spikes in `specs/spikes/`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use fartlek_core::Secret;
 use fartlek_core::package::MachineKind;
 
 use crate::{
-    Accounts, Command, Directories, Error, Exec, Group, Hardware, Keychain, Layout, Output, Paths,
-    Place, Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, hardware,
+    Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
+    Hardware, Keychain, Layout, Output, Paths, Place, ProcessIds, Result, ServiceName, ServiceSpec,
+    ServiceStatus, Supervisor, User, hardware,
 };
 
 pub struct MacOs;
@@ -116,5 +117,32 @@ impl Supervisor for MacOs {
 
     async fn list(&self) -> Result<Vec<ServiceName>> {
         not_implemented("list services")
+    }
+}
+
+#[async_trait]
+impl DaemonService for MacOs {
+    fn caller_is_root(&self) -> bool {
+        ProcessIds::current().is_root()
+    }
+
+    async fn changeable_by_others(&self, _program: &Path) -> Result<Option<PathBuf>> {
+        not_implemented("tell who can change a program")
+    }
+
+    async fn install(&self, _program: &Path) -> Result<()> {
+        not_implemented("install the daemon")
+    }
+
+    async fn restart(&self) -> Result<()> {
+        not_implemented("restart the daemon")
+    }
+
+    async fn remove(&self) -> Result<()> {
+        not_implemented("remove the daemon's service")
+    }
+
+    async fn inspect(&self) -> Result<Option<DaemonServiceStatus>> {
+        not_implemented("look at the daemon's service")
     }
 }
