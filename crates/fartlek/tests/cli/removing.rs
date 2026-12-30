@@ -227,14 +227,15 @@ async fn run_65_run_97_a_removal_that_stops_after_github_forgot_the_runner_says_
     let daemon = with_stopped(&["web"]);
     daemon.run(&["start", "web"]);
     wait_for_state(&daemon, RunnerState::Idle).await;
-    daemon.slow_github(FORGET, 3_000).await;
+    daemon.break_github(FORGET, GithubFault::Hold).await;
     let rm = daemon.command(&["rm", "web", "--yes", "--verbose"]);
     let started = rm.start();
-    // It has looked by the time that it asks GitHub for this.
-    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    // It has looked by then, and gets no further.
+    started.wait_for_note("Removing its registration from GitHub.");
     daemon
         .tell("web", Order::StartJob("build".to_owned()))
         .await;
+    daemon.break_github(FORGET, GithubFault::Unspecified).await;
     let refused = started.finish();
     assert_eq!(refused.code, 7, "{refused}");
     assert!(
