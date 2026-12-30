@@ -193,7 +193,8 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
     a Mac is faster, and went unseen for seven pull requests. The planner now also starts
     the macOS workflow by hand on the top of the stack at the end of each milestone, and
     before the stack is reported finished.
-  - A newer push to a branch cancels the run for the older one.
+  - A newer push to a branch cancels the run for the older one. Changed by F-009: a run
+    on `main` is left to finish.
   - The toolchain is pinned in the repository.
   - `fartlek --version` prints a version.
   - `.github/dependabot.yml`, which Nick added with its ecosystem left blank, covers
@@ -288,6 +289,28 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
     against it and returns its output and exit code.
   - Nothing outside the temporary directory is read or written; a test checks.
 - **PR:** #16
+
+### F-009 CI that starts warm
+- **Goal:** A pull request's first run starts from what `main` has already compiled, and
+  a run spends less time compiling and waiting.
+- **Depends on:** F-001. **Verify:** anywhere; the cache only once this is on `main`.
+- **Outside the stack.** It is built on `main`, because a cache that `main` saved is the
+  only one that every pull request can read. Nick asked for it on 2026-12-30 and the
+  planner built it.
+- **Found by:** the first 146 runs on Linux. The first run of every pull request, 68 of
+  68, found no cache: one pull request cannot read what another saved, a push to a
+  branch of the stack runs nothing, and every run on `main` was cancelled by the next
+  merge. With a cache, a run still took five and a half minutes, most of it tests that
+  wait on a clock while two run at a time.
+- **Done when:**
+  - a run on `main` is left to finish when a newer push arrives, so that it saves its
+    cache; of the pushes that arrive meanwhile, the newest runs next. Anywhere else a
+    newer push still cancels the run for the older one;
+  - only a run on `main` saves a cache, and a pull request starts from `main`'s;
+  - CI compiles without debug information and runs eight tests at once. Both are set in
+    the workflows, so `cargo xtask check` on anyone's machine is as it was;
+  - the same checks run as before: no lint and no test is dropped or loosened.
+- **PR:** #80
 
 ### P-1 The runner lifecycle, modelled
 - **Goal:** A TLA+ model of a runner's life, checked, before the code that implements it.
