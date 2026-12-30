@@ -904,7 +904,7 @@ On the Mac mini, with an existing account and the default storage root:
   command for each; a storage root somewhere else loses what Fartlek wrote there and
   keeps its directory; a test plants a link inside a directory that a runner's account
   could write to and shows that nothing is deleted through it.
-- **PR:** #PRN
+- **PR:** #125
 
 ### F-071 Free space in the header
 - **Goal:** The dashboard shows how much room the storage root has, as the spec's
