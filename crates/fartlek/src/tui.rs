@@ -7,7 +7,7 @@ use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRun
 use fartlek_tui::{Deed, Errand, Options, Outside, Reached, SignIn, Trouble};
 use tonic::Status;
 
-use crate::commands::rm::Remover;
+use crate::commands::rm::{How, Remover};
 use crate::commands::running::{restart_one, start_one, stop_one};
 use crate::daemon::{self, Client, Machine};
 use crate::failure::{Exit, Failure};
@@ -55,8 +55,9 @@ impl Outside for Program {
         let client = daemon::connect(&self.output, self.socket.as_deref()).await;
         let client = client.map_err(trouble)?;
         let machine = (!client.info.simulated).then_some(&Machine::This);
+        let differs = daemon::version_differs(&client.info.version, machine);
         Ok(Reached {
-            update: daemon::how_to_update(&client.info, machine),
+            update: differs.map(|differs| differs.next),
             info: client.info,
             channel: client.channel,
         })
@@ -104,7 +105,11 @@ impl Outside for Program {
             }
             Deed::Remove { now } => {
                 let client = client(daemon);
-                let remover = Remover::new(&self.output, &client, now, false);
+                let how = How {
+                    now,
+                    ..How::default()
+                };
+                let remover = Remover::new(&self.output, &client, how);
                 // Things may be different since the person was asked.
                 match remover.look(&name).await {
                     Ok(look) => remover.remove(look, false).await,
@@ -122,11 +127,15 @@ impl Outside for Program {
     ) -> Result<Vec<Vec<String>>, Trouble> {
         let client = client(daemon);
         // A job is no reason not to look. The person is asked about it.
-        let remover = Remover::new(&self.output, &client, true, false);
+        let how = How {
+            now: true,
+            ..How::default()
+        };
+        let remover = Remover::new(&self.output, &client, how);
         let mut steps = vec![];
         for name in runners {
             let look = remover.look(name).await.map_err(trouble)?;
-            steps.push(look.steps(false));
+            steps.push(look.steps(how));
         }
         Ok(steps)
     }

@@ -1,0 +1,17 @@
+---
+source: crates/fartlek/tests/cli/doctor.rs
+expression: "doctor(\"0.0.9\", &[])"
+---
+$ fartlek doctor
+exit code 5
+--- standard output
+DMN-61: This is fartlek [VERSION], but the daemon is 0.0.9. What only the newer one knows does not work until then. Run `sudo fartlek daemon install` to bring the daemon up to date.
+
+GH-6: You are not signed in to GitHub, because no GitHub token was found. Runners cannot be added, repaired or removed without GitHub. Sign in with `gh auth login`, pipe a token into `fartlek auth login --with-token`, or put one in `FARTLEK_GITHUB_TOKEN`.
+
+ACC-28, ACC-43, ACC-44, ACC-45, ACC-46, STO-30, STO-31, STO-32, STO-33, STO-34, STO-35, RUN-5, RUN-46, RUN-82: This could not be checked. The daemon is an older one, which does not look for what is wrong.
+
+GH-4: This could not be checked. Which targets the token has to manage the runners of is not known, because the daemon does not know how, because it is not the same version as this program.
+--- standard error
+error: Could not say that all is well, because 2 things need attention, and 2 could not be checked.
+  `fartlek doctor` lists each of them, with what to do.

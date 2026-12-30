@@ -1,0 +1,41 @@
+---
+source: crates/fartlek/tests/cli/pools.rs
+expression: "format!(\"{would}\\n{}\", added.without_starts())"
+---
+$ fartlek add pretend-person/app --name web --count 3 --labels xcode --stopped --dry-run
+exit code 0
+--- standard output
+This would add the runner `web-1`:
+  - install GitHub's runner on this machine
+  - register it with pretend-person/app
+This would add the runner `web-2`:
+  - install GitHub's runner on this machine
+  - register it with pretend-person/app
+This would add the runner `web-3`:
+  - install GitHub's runner on this machine
+  - register it with pretend-person/app
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek add pretend-person/app --name web --count 3 --labels xcode --stopped
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+1          succeeded  add the runner web-1
+2          succeeded  add the runner web-2
+3          succeeded  add the runner web-3
+
+3 added.
+--- standard error
+Operation 1: add the runner web-1
+  ✓ Download and unpack GitHub's runner
+  ✓ Register it with GitHub
+  ✓ Check its registration
+Operation 2: add the runner web-2
+  ✓ Download and unpack GitHub's runner
+  ✓ Register it with GitHub
+  ✓ Check its registration
+Operation 3: add the runner web-3
+  ✓ Download and unpack GitHub's runner
+  ✓ Register it with GitHub
+  ✓ Check its registration

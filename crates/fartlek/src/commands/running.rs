@@ -15,13 +15,12 @@ use crate::daemon;
 use crate::failure::Failure;
 use crate::operation::{self, WaitArgs};
 use crate::output::{Output, ResultArgs};
-use crate::runners::{self, Entry};
+use crate::runners::{self, Entry, NOBODY, NamesArgs};
 
 #[derive(Args)]
 pub struct StartArgs {
-    /// The runners to start.
-    #[arg(required = true, value_name = "NAME")]
-    names: Vec<String>,
+    #[command(flatten)]
+    names: NamesArgs,
 
     #[command(flatten)]
     dry_run: DryRunArgs,
@@ -35,9 +34,8 @@ pub struct StartArgs {
 
 #[derive(Args)]
 pub struct StopArgs {
-    /// The runners to stop.
-    #[arg(required = true, value_name = "NAME")]
-    names: Vec<String>,
+    #[command(flatten)]
+    names: NamesArgs,
 
     #[command(flatten)]
     when: WhenArgs,
@@ -54,9 +52,8 @@ pub struct StopArgs {
 
 #[derive(Args)]
 pub struct RestartArgs {
-    /// The runners to stop and start again.
-    #[arg(required = true, value_name = "NAME")]
-    names: Vec<String>,
+    #[command(flatten)]
+    names: NamesArgs,
 
     #[command(flatten)]
     when: WhenArgs,
@@ -118,7 +115,10 @@ pub async fn start(
 ) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
     let all = runners::list(&client).await?;
-    let names = runners::all_named(&all, &args.names)?;
+    let names = args.names.pick(&all)?;
+    if names.is_empty() && !args.dry_run.dry_run {
+        return operation::nothing_to_do(output, &args.result, NOBODY);
+    }
     let request = |name: &String, dry_run| StartRunnerRequest {
         name: name.clone(),
         dry_run,
@@ -141,7 +141,10 @@ pub async fn start(
 pub async fn stop(output: &Output, socket: Option<&Path>, args: &StopArgs) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
     let all = runners::list(&client).await?;
-    let names = runners::all_named(&all, &args.names)?;
+    let names = args.names.pick(&all)?;
+    if names.is_empty() && !args.dry_run.dry_run {
+        return operation::nothing_to_do(output, &args.result, NOBODY);
+    }
     let request = |name: &String, dry_run| StopRunnerRequest {
         name: name.clone(),
         now: args.when.now,
@@ -167,7 +170,10 @@ pub async fn restart(
 ) -> Result<(), Failure> {
     let client = daemon::connect(output, socket).await?;
     let all = runners::list(&client).await?;
-    let names = runners::all_named(&all, &args.names)?;
+    let names = args.names.pick(&all)?;
+    if names.is_empty() && !args.dry_run.dry_run {
+        return operation::nothing_to_do(output, &args.result, NOBODY);
+    }
     let request = |name: &String, dry_run| RestartRunnerRequest {
         name: name.clone(),
         now: args.when.now,
