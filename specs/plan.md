@@ -149,12 +149,21 @@ The stack is built in this order. Planning items are part of it.
 64. F-058 A runner that may be busy
 65. P-14 What the tracks found
 66. F-059 A process that outlived its storage
+67. F-068 Two changes at once, and dry runs that ask
+68. F-069 Stopping what has nothing to stop, and what cannot wait
+69. F-070 Uninstalling leaves nothing
+70. F-071 Free space in the header
+71. F-072 Tests the tracks left thin
 
 Items 46 to 61 were not built in this order. They were built as four tracks and are
 merged in the order D-015 gives. P-13 and F-029 are based on `main`, change nothing a
 track changes, and can be merged at any time. F-058 changes what `status` says and how
 the daemon listens, which the tracks also touch, so it is built on top of the joined
-stack. So is F-059, which changes how the daemon looks after runners on storage.
+stack. So is F-059, which changes how the daemon looks after runners on storage. F-053
+and F-054 were begun on top of F-051 once the first three tracks were joined, and are
+joined on top of the TUI. P-14 is based on P-13. F-068 to F-072 come from what the tracks
+noticed. They are small, and go on top of the joined stack in any order; F-071 needs the
+TUI below it.
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
 F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
@@ -830,6 +839,12 @@ On the Mac mini, with an existing account and the default storage root:
   does not do. Four are corrected here: STO-22, the order of `stopped` and `blocked` in
   STO-24, ACC-21 and ACC-25. The fifth is the code's fault and becomes F-059. The readings
   that the four tracks took are written into the specs they belong to.
+  Where a track noticed that the code and a rule disagree and the rule should win, there
+  is an item: F-068 to F-072. DMN-15 is new: `daemon uninstall` deletes the state
+  directory when nothing is left in it. CFG-22 gains the two rows it lacked, for an
+  account that is in the file and on the machine and is not the same. D-015's order is
+  corrected: the file comes after the TUI. `CLAUDE.md` gains what three failed checks
+  taught.
 
 ### F-059 A process that outlived its storage
 - **Goal:** No runner goes on with files it lost.
@@ -842,6 +857,69 @@ On the Mac mini, with an existing account and the default storage root:
   came back is left alone; the test
   `sto_24_a_process_goes_on_if_the_storage_is_back_before_its_runner_is_looked_at`, which
   records what the code did, is replaced by one that shows the rule.
+
+### F-068 Two changes at once, and dry runs that ask
+- **Goal:** No change to a runner's variables is undone by another made at the same
+  moment, and a dry run finds what the real command would find.
+- **Rules:** RUN-3, CLI-22.
+- **Depends on:** F-052, F-057, P-14. **Verify:** anywhere.
+- **Done when:** two `fartlek env` commands that set different variables of one runner
+  at the same moment both hold afterwards, shown by a test that makes them overlap on
+  purpose and not by luck; `env --dry-run` and `account path --dry-run` ask the daemon
+  and are refused where the real command would be, for a runner that another operation
+  is changing and for a name that does not exist; a daemon too old to answer that is
+  told apart, as `add --dry-run` does it; the pull request lists every other command
+  that takes `--dry-run`, says whether it asks the daemon, and changes none of them.
+
+### F-069 Stopping what has nothing to stop, and what cannot wait
+- **Goal:** `stop --all` succeeds when everything that ran was stopped, and `--now` is
+  never kept waiting behind installations.
+- **Rules:** CLI-30, RUN-92.
+- **Depends on:** F-051, P-14. **Verify:** anywhere.
+- **Done when:** on a machine with a failed runner, `stop --all` and `stop` of its pool
+  stop the others, leave the failed one alone, say so with `--verbose` and end with 0;
+  `stop` of the failed runner by its own name is refused as before; `start --all` with a
+  failed runner still ends with 5; while 4 runners are being installed, `stop --now` of
+  a fifth begins at once, and a plain `stop` waits for its place as before.
+
+### F-070 Uninstalling leaves nothing
+- **Goal:** After the steps of CLI-55 nothing of Fartlek is on the machine.
+- **Rules:** DMN-15, CLI-55.
+- **Depends on:** F-026, F-055, P-14. **Verify:** anywhere; the real directories in
+  F-021b.
+- **Done when:** in simulation, after `rm --all`, `account rm` for each managed account
+  and `daemon uninstall`, the pretend machine's state directory is gone, and `doctor`
+  says that nothing is left and names no directory; with a stopped runner still in the
+  store, with an account, and with a directory in the storage root that belongs to no
+  runner, `uninstall` leaves the state directory, says what is in it and names the
+  command for each; a storage root somewhere else loses what Fartlek wrote there and
+  keeps its directory; a test plants a link inside a directory that a runner's account
+  could write to and shows that nothing is deleted through it.
+
+### F-071 Free space in the header
+- **Goal:** The dashboard shows how much room the storage root has, as the spec's
+  picture does.
+- **Rules:** TUI-20, TUI-11, STO-34.
+- **Depends on:** F-061, F-042, P-14. **Verify:** anywhere.
+- **Done when:** what `Watch` sends about storage says how much room there is, measured
+  through the platform seam without starting a process, and sent again at least once a
+  minute while it changes and somebody watches; the fake platform can be told how much
+  room there is; the header shows it, and below STO-34's threshold it is amber with what
+  to do, each with a snapshot; a daemon too old to say it leaves the header as it is
+  today.
+
+### F-072 Tests the tracks left thin
+- **Goal:** Four things that the tracks tested too little, or by luck, are tested.
+- **Rules:** CLI-31, CLI-42, CLI-54, DMN-23, DMN-50.
+- **Depends on:** F-051, F-056, F-057. **Verify:** anywhere.
+- **Done when:** the completion test's snapshot lists every option that takes a value,
+  with the kind of name it completes or that it completes none, so that a new option
+  which names something and is not mapped is seen in review; `jobs --watch` with a
+  pool's name has a test; `setup` without any token has a test in simulation that shows
+  what it does: the steps before the sign-in are done, it ends with the exit code that
+  CLI-12 gives a missing sign-in, and run again after signing in it goes on from there;
+  the test `dmn_23_dmn_50_accounts_are_watched_and_changes_are_logged_with_who_made_them`
+  waits for the line it reads and passes 300 times in a row with 16 at once.
 
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
@@ -989,6 +1067,8 @@ run for real, and nothing in CI stands in for them.
 | That a program a job left running in a session of its own can be ended | S-1 |
 | `doctor` and `setup` on a real Mac, where today both stop because macOS has no layout yet (CLI-53, CLI-54) | The macOS track; `setup`'s test for a real Mac is written, ignored, and has never run |
 | The zsh and fish completion scripts, which no test has run | Nobody yet: the build machine has neither shell |
+| That a completion script made by one version of the completion library works with the next: the library calls that part of itself unstable | By hand at each upgrade of the library; its version is fixed in `Cargo.lock` |
+| That GitHub lists repositories with the one last pushed to first when asked with `sort=pushed`, and which permission it names when it will not list organisations: both are from memory | C-1 |
 | The TUI on a Mac's terminals, and with a token that has expired | C-4 |
 
 Proven since this list was first written:
@@ -1045,3 +1125,24 @@ Each has what the planner would do. Merging the plan accepts these; a comment ch
    files that are no longer there, and a job that fails oddly an hour later is worse than
    a runner that restarts. The cost is a restart, and a lost job, after an absence that
    the runner might have survived.
+9. **An account that is in the file and on the machine, and not the same.** CFG-22 had
+   no row for it. Decided while you were away, because F-053 needed it: a different
+   `path` is changed in place; a different `kind` or `user` is refused, with the runners
+   in the file that use it, and the rest of the plan goes on. The other choice is to
+   replace the account, which deletes a home.
+10. **What `daemon uninstall` deletes.** REL-15 and CLI-55 say that nothing is left.
+    F-055 found the state directory still there, with the default storage root in it.
+    Decided in DMN-15, built by F-070: `uninstall` deletes it when the store has no
+    runner and no account and the storage root holds only what Fartlek put there for
+    itself. Otherwise it stays, and `uninstall` says what is in it. The other choice is
+    to leave it always and have `doctor` name the command that deletes it, which is what
+    the code does today.
+11. **The dashboard's order.** The spec's picture had a blocked runner in its place by
+    name. The TUI puts whoever needs a person at the top, also when that parts a pool.
+    The planner kept the code and changed the picture (TUI-21).
+12. **Stopping.** Two decisions from what F-051 noticed, built by F-069: `stop --all`
+    leaves a failed runner alone and succeeds, where today it ends with 5; and
+    `stop --now` no longer waits for one of the 4 places.
+13. **Five more small items.** F-068 to F-072 come from what the tracks noticed. None
+    changes what the product is for. Say if you would rather leave any of them until
+    after the MVP. F-072, the tests, is the one the planner would keep in any case.

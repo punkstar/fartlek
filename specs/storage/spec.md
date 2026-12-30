@@ -93,7 +93,13 @@ A storage root on an external volume may not be there. Fartlek never guesses.
   the ordinary command works. Once no runner and no managed account is left, another
   storage root can be chosen (STO-14). What stays on a lost volume still belongs to the
   user ids that owned it. If the volume ever comes back, those ids may be somebody
-  else's by then, and the commands say so.
+  else's by then, and the commands say so. What is left is said twice: in the question,
+  and as a warning once the command has begun, because `--yes` skips the question. An
+  account's `--leave-data` still ends what runs as its user (ACC-24), because the id is
+  free afterwards. The ordinary `rm` and `account rm` name `--leave-data` when they are
+  refused for want of storage. Being refused because the storage is there ends with exit
+  code 1. Until the daemon has noticed that the storage went, a runner still counts as
+  busy, and `rm --leave-data` asks for `--now`.
 
 ## Checks
 

@@ -11,20 +11,32 @@ admin screen.
 
 - **TUI-1** It is live. Everything on screen changes as the machine changes, without a
   refresh key and without polling the daemon.
+  GitHub cannot tell Fartlek anything, so it is asked: who is signed in is asked when a
+  daemon answers, every 10 minutes after that, and every 30 seconds while nobody is. What
+  the daemon said is dropped when the daemon goes away, because nobody knows whether it
+  still holds.
 - **TUI-2** It starts instantly. The first frame is drawn before the daemon has answered,
   and fills in when it does.
 - **TUI-3** Everything can be done from the keyboard, and the keys for the current screen
   are always shown at the bottom. `?` shows all of them.
+  The keys shown are the ones that work. In a narrow window the least important go first
+  and `? help` stays. Below 100 columns the bottom has two lines, one for the counts and
+  one for the keys.
 - **TUI-4** The mouse works too: click to select, scroll to scroll, click a tab to open
   it.
 - **TUI-5** It never traps anyone. `q` or Ctrl-C leaves from any screen, `Esc` goes back
   one step, and leaving never cancels work the daemon is doing.
+  While text is typed `q` is a letter, and Ctrl-C leaves from there too. Leaving ends
+  with exit code 0, also when a signal ended it.
 - **TUI-6** It can do nothing the CLI cannot. Every action in the TUI is an API call the
   CLI also makes, and where it helps the TUI shows the equivalent command.
 - **TUI-7** It respects the terminal: the terminal's own colours by default, light and
   dark backgrounds, `NO_COLOR`, any width from 60 columns up, and resizing at any moment.
   Below 60 columns or 15 rows it says the window is too small, and recovers when it
   grows.
+  It opens only when standard input and standard output are both a terminal and `TERM`
+  is not `dumb`; otherwise `fartlek` prints help. `--color always` wins over `NO_COLOR`,
+  as in the CLI (CLI-3).
 - **TUI-8** It restores the terminal exactly as it found it when it exits, including when
   it crashes.
 
@@ -42,7 +54,10 @@ admin screen.
 | `failed` | `✗` | red |
 
 - **TUI-11** Amber means one thing everywhere in Fartlek: a person is needed. A blocked
-  runner, an expired sign-in and a missing volume are amber. Nothing else is.
+  runner, an expired sign-in, a missing volume, a storage root that is nearly full
+  (STO-34) and a daemon of another version than the program (DMN-61) are amber. Nothing
+  else is. What nobody can do anything about is not amber: a GitHub that does not answer
+  is shown as unknown.
 - **TUI-12** Motion is used only for work in progress. Nothing idle moves.
 
 ## Screens in the first version
@@ -56,26 +71,42 @@ keys.
  fartlek · mini.local                      daemon ● · storage ● 412 GB free · github ● octocat
  ────────────────────────────────────────────────────────────────────────────────────────────────
    STATE      NAME        TARGET              ACCOUNT   JOB                          FOR
+ ▲ blocked    mac-app     acme/mac-app        desktop   needs a desktop session      6m
  ◆ busy       ios-app-1   acme/ios-app        ci        build-and-test / ios         3m 12s
  ● idle       ios-app-2   acme/ios-app        ci        —                            41m
+ ○ stopped    shared      example-org (org)   ci        —                            1d
  ● idle       web         acme/web            ci        —                            2h
- ▲ blocked    mac-app     acme/mac-app        desktop   needs a desktop session      6m
- ○ stopped    shared      example-org         ci        —                            1d
  ────────────────────────────────────────────────────────────────────────────────────────────────
  5 runners · 1 busy · 1 needs you            enter open · a add · s start/stop · l logs · ? help
 ```
 
 - **TUI-20** The header shows the daemon, the storage root and the GitHub sign-in, each
   with its state. When one needs a person, the header says what to do in a few words.
-- **TUI-21** Runners are grouped by pool and sorted so that anything needing a person is
-  at the top. `/` filters by any text in the row. `o` changes the order.
+  What to do has a line of its own below the first, for each thing that needs a person.
+  The storage root's free space is shown as in the picture. It is at most a minute old,
+  and amber below STO-34's threshold. When the first line does not fit, words go before
+  symbols: first the words of what is well, then the words of storage and GitHub. The
+  three symbols, and the daemon's word when it is not well, are there at every width from
+  60 columns. Which words are there depends on the window's width alone; the machine's
+  name gets what is left and is cut short. A simulated daemon's machine is called a
+  pretend machine.
+- **TUI-21** Runners that need a person are at the top, also when that parts a pool: what
+  needs somebody is what the dashboard is for. Below them runners are in the order of
+  their names, counted as people count, `web-2` before `web-10`, which keeps a pool
+  together. `o` goes round name, state, target and time, and an arrow in the headings
+  shows which it is. `/` filters: every word typed has to be somewhere in the row, in
+  capital or small letters. The time does not count, or rows would come and go by
+  themselves. An organisation is marked `(org)`, as in `fartlek ls`. In a narrow window
+  the account's column goes first.
 - **TUI-22** A row's "FOR" column counts up live.
 - **TUI-23** Several rows can be selected with `space`, and actions then apply to all of
-  them.
+  them. `space` also goes on to the next runner. `Esc` drops the filter, and then the
+  selection. Nothing is done to a selected runner that the filter hides.
 - **TUI-24** With no runners, the dashboard is not an empty table. It says what Fartlek
   is in a sentence and offers `a` to add the first runner.
 - **TUI-25** With no daemon, the dashboard says so and shows the command that installs or
-  starts it, and connects by itself once the daemon is there.
+  starts it, and connects by itself once the daemon is there. It looks again every second,
+  and the words for each case are the CLI's (CLI-13, CLI-14).
 
 ### Runner
 
@@ -83,13 +114,33 @@ Opened with `enter`. Three tabs: Overview, Jobs, Logs.
 
 - **TUI-30** Overview shows everything `fartlek status <name>` shows, and for a blocked
   or failed runner, the reason and the one thing to do next.
+  For a runner that needs a person, why and what to do stand at the top; for the others
+  the way out stands below the rest. The target's page on GitHub is a line of its own.
+  Extra environment variables are listed by name only, as in `status`.
 - **TUI-31** Jobs lists the runner's history, newest first, with result and duration,
   and a small chart of durations over time.
+  The chart has a bar for each job that ended, the newest at the right, as many as fit.
+  A job whose end was never announced is in the list and not in the chart. The chart
+  needs two jobs and a page of 12 lines; below that the list has all the room. A result
+  has a symbol as well as a word (TUI-10). The jobs are asked for when the tab is opened
+  and again when the runner's state changes, not on a timer.
 - **TUI-32** Logs follows the runner's log. `f` toggles following, `/` searches, `n` and
   `N` step through matches, `w` toggles wrapping, `g` and `G` jump to the ends. Scrolling
   up pauses following and a marker shows that newer lines are waiting.
+  Only `f` and `G` begin to follow again; scrolling down to the end does not. The marker
+  is at the bottom, as `paused · ↓ 12 newer lines`, so that it covers no line of the log.
+  Long lines are cut short until `w` is pressed. A search is text, not a pattern, and
+  capital and small letters are the same. While it is typed the window goes to the
+  nearest match. `n` and `N` go from line to line, and round at the ends. A match stops
+  following. `Esc` while typing goes back to where the search began; `Esc` later ends
+  the search, and only then goes back to the dashboard. The log is read from when the
+  tab is first opened until the runner is left, so a look at another tab keeps the
+  place. After the daemon was away it begins again at the end. Colours that a job prints
+  are spelled out, not shown (RUN-76).
 - **TUI-33** The log view keeps up with a runner printing thousands of lines a second
   without falling behind or using unbounded memory.
+  It keeps the last 50,000 lines, or 16 MB if that is less, and searches in those. At
+  the oldest of them the bottom says that `fartlek logs <name>` has older ones.
 
 ### Adding a runner
 
@@ -143,6 +194,9 @@ between tabs and fields. `Esc` goes back. `q` quits. Numbers `1` to `9` jump to 
 
 - **TUI-80** Every screen has snapshot tests of its rendered frame at 80×24 and 120×40,
   in each state it can show, driven by a simulated daemon.
+  The snapshots are driven by the daemon's own API messages, made by the test so that
+  times are fixed. Other tests run the real program in a real terminal against a
+  simulated daemon. No test waits for text that depends on the machine's name.
 - **TUI-81** Every key in this spec has a test that presses it and checks what changed.
 - **TUI-82** The demos in the README are recorded by script against simulation mode, so
   they are regenerated, not re-performed, when the interface changes.
