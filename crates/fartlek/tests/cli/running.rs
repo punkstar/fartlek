@@ -15,7 +15,7 @@ use rustix::process::Signal;
 use tonic::{Code, Status};
 
 use crate::adding::{create, end, error, request, runner};
-use crate::harness::{Shown, SimulatedDaemon, fartlek};
+use crate::harness::{SimulatedDaemon, fartlek};
 
 const LISTENING: &str = "Listening for Jobs";
 
@@ -290,17 +290,6 @@ mod command {
         daemon
     }
 
-    /// Without the lines that say that a step has started. A step may be over before the command
-    /// sees that.
-    fn without_starts(mut shown: Shown) -> Shown {
-        let lines = shown
-            .stderr
-            .lines()
-            .filter(|line| !line.starts_with("  … "));
-        shown.stderr = lines.map(|line| format!("{line}\n")).collect();
-        shown
-    }
-
     fn states(daemon: &SimulatedDaemon) -> Vec<String> {
         let shown = daemon.run(&["ls", "--json"]).stdout;
         let shown: Value = serde_json::from_str(&shown).expect("one JSON document");
@@ -335,14 +324,14 @@ mod command {
     #[tokio::test]
     async fn cli_40_start_and_stop_show_what_they_do() {
         let daemon = with_stopped(&["web"]);
-        assert_snapshot!("start", without_starts(daemon.run(&["start", "web"])));
+        assert_snapshot!("start", daemon.run(&["start", "web"]).without_starts());
         all_are_idle(&daemon).await;
         assert_snapshot!(
             "stop_now",
-            without_starts(daemon.run(&["stop", "web", "--now"]))
+            daemon.run(&["stop", "web", "--now"]).without_starts()
         );
         assert_eq!(states(&daemon), ["stopped"]);
-        assert_snapshot!("stop", without_starts(daemon.run(&["stop", "web"])));
+        assert_snapshot!("stop", daemon.run(&["stop", "web"]).without_starts());
     }
 
     /// A daemon whose runner `web` runs the job `build`.
@@ -392,7 +381,7 @@ mod command {
         let daemon = with_busy().await;
         // Whoever follows it leaves, and it goes on.
         let left = daemon.command(&["stop", "web"]).interrupted_at(WAITING);
-        assert_snapshot!("stop_left", without_starts(left));
+        assert_snapshot!("stop_left", left.without_starts());
         wait_until("draining", async || states(&daemon) == ["draining"]).await;
         let detail = daemon.run(&["status", "web"]).stdout;
         assert!(detail.contains("`fartlek stop web --now`"), "{detail}");
@@ -412,11 +401,13 @@ mod command {
     async fn run_51_a_stop_that_takes_too_long_says_how_to_force_it() {
         let daemon = with_busy().await;
         let timed_out = daemon.run(&["stop", "web", "--timeout", "1s"]);
-        assert_snapshot!("timed_out", without_starts(timed_out));
+        assert_snapshot!("timed_out", timed_out.without_starts());
         assert_eq!(states(&daemon), ["busy"]);
         assert_snapshot!(
             "only_if_idle",
-            without_starts(daemon.run(&["restart", "web", "--timeout", "0s"]))
+            daemon
+                .run(&["restart", "web", "--timeout", "0s"])
+                .without_starts()
         );
         assert_eq!(states(&daemon), ["busy"]);
         let both = daemon.run(&["stop", "web", "--now", "--timeout", "1s"]);
@@ -438,7 +429,7 @@ mod command {
         assert_eq!(now.code, 0, "{now}");
         assert_eq!(states(&daemon), ["stopped"]);
         assert_eq!(last_result(&daemon), "canceled");
-        assert_snapshot!("replaced", without_starts(daemon.run(&["follow", "3"])));
+        assert_snapshot!("replaced", daemon.run(&["follow", "3"]).without_starts());
     }
 
     #[tokio::test]
@@ -447,7 +438,7 @@ mod command {
         let restarting = daemon.command(&["restart", "web"]).start();
         wait_until("draining", async || states(&daemon) == ["draining"]).await;
         finish(&daemon).await;
-        assert_snapshot!("restart", without_starts(restarting.finish()));
+        assert_snapshot!("restart", restarting.finish().without_starts());
         assert_eq!(last_result(&daemon), "succeeded");
         all_are_idle(&daemon).await;
         assert_eq!(daemon.runner_log("web").matches(LISTENING).count(), 2);
@@ -489,7 +480,7 @@ mod command {
         let daemon = with_stopped(&["api", "web"]);
         assert_snapshot!(
             "start_several",
-            without_starts(daemon.run(&["start", "web", "api", "web"]))
+            daemon.run(&["start", "web", "api", "web"]).without_starts()
         );
         all_are_idle(&daemon).await;
         for names in [&["web"][..], &["web", "api"]] {
@@ -523,7 +514,9 @@ mod command {
         assert_snapshot!("not_ready", daemon.run(&["start", "api"]));
         assert_snapshot!(
             "some_fail",
-            without_starts(daemon.run(&["start", "api", "app", "shared"]))
+            daemon
+                .run(&["start", "api", "app", "shared"])
+                .without_starts()
         );
         let all = daemon.run(&["start", "api", "shared"]);
         assert_eq!(all.code, 1, "{all}");
@@ -533,7 +526,7 @@ mod command {
     async fn run_6_run_36_starting_a_runner_without_its_user_says_what_it_waits_for() {
         let daemon = with_stopped(&["web"]);
         daemon.remove_user("ci").await;
-        assert_snapshot!("blocked", without_starts(daemon.run(&["start", "web"])));
+        assert_snapshot!("blocked", daemon.run(&["start", "web"]).without_starts());
         assert_eq!(states(&daemon), ["blocked"]);
     }
 
