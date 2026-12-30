@@ -544,6 +544,23 @@ async fn tui_43_without_an_account_nothing_has_to_be_typed() {
     window.finish();
 }
 
+/// What `fartlek setup` does in another window is seen here, as the page says.
+#[test]
+fn tui_24_a_machine_is_set_up_while_the_dashboard_is_open() {
+    let daemon = SimulatedDaemon::start();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("`fartlek setup`");
+    let shown = daemon.run(&["setup", "--yes", "--no-runner"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_without("`fartlek setup`");
+    window.wait_for("Press a to add the first runner.");
+    let shown = daemon.run(&["setup", "--yes", "--runner", "pretend-person/app"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_for("● idle");
+    window.type_in("q");
+    window.finish();
+}
+
 /// Whoever leaves at once has still pressed the key before.
 #[tokio::test]
 async fn tui_5_tui_50_what_was_asked_for_is_done_although_the_person_leaves() {
