@@ -249,7 +249,9 @@ mod escape {
             "--fail-at",
             "finish",
         ];
-        let commands: [(&[&str], i32); 10] = [
+        let add = ["add", "pretend-person/app", "--account", "ci"];
+        let unknown = ["add", "pretend-person/other", "--account", "ci"];
+        let commands: [(&[&str], i32); 12] = [
             (&["version"], 0),
             (&["ls"], 0),
             (&["status", "web"], 0),
@@ -257,6 +259,8 @@ mod escape {
             (&["account", "adopt", "a", "--user", "root"], 1),
             (&["account", "rm", "ci"], 1),
             (&["auth", "status"], 0),
+            (&add, 0),
+            (&unknown, 6),
             (&["pretend", "thing", "--step-time", "0"], 0),
             (&fails, 1),
             (&["follow", "1"], 0),

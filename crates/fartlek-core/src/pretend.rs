@@ -7,7 +7,7 @@ use crate::account::AccountName;
 use crate::runner::{
     Blocked, Failed, Identity, PoolName, Run, Runner, RunnerName, Settings, State,
 };
-use crate::{Invalid, Target};
+use crate::{Invalid, Repository, Target};
 
 /// The steps of a pretend operation, in order.
 pub const STEPS: [&str; 4] = ["prepare", "register", "configure", "finish"];
@@ -94,6 +94,15 @@ pub fn github_call<'a>(name: &str, known: &[&'a str]) -> Result<&'a str, Invalid
         why: format!("the fake GitHub does not answer {name:?}"),
         next: format!("It answers {}.", known.join(", ")),
     })
+}
+
+/// What to say about a repository that the fake GitHub does not have.
+pub fn unknown_repository(repository: &Repository) -> Invalid {
+    Invalid {
+        field: "repository",
+        why: format!("the fake GitHub has no {repository}"),
+        next: "Name one that it has.".to_owned(),
+    }
 }
 
 /// How long the fake GitHub waits before it answers.

@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/adding.rs
+expression: "daemon.run(&[\"add\", APP])"
+---
+$ fartlek add pretend-person/app
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-person/app, because this machine has more than one account.
+  Say which one its jobs run as with `--account <name>`. `fartlek account ls` shows them.

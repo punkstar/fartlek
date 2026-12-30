@@ -1,0 +1,229 @@
+//! `fartlek add <target>`
+
+use std::path::Path;
+
+use clap::Args;
+use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
+use fartlek_api::runners::v1::target::Kind;
+use fartlek_api::runners::v1::{
+    CreateRunnerRequest, Run, RunnerIdentity, RunnerSettings, Secret, Target as ApiTarget,
+};
+use fartlek_core::runner::{self, RunnerName, Settings, default_name};
+use fartlek_core::{Repository, Target, looks_like_token};
+
+use crate::accounts;
+use crate::daemon::{self, Client};
+use crate::failure::{Exit, Failure};
+use crate::github::{self, Connection};
+use crate::operation::{self, WaitArgs};
+use crate::output::{Output, ResultArgs};
+use crate::runners;
+
+#[derive(Args)]
+pub struct AddArgs {
+    /// The repository whose jobs it runs, written `owner/name`.
+    target: String,
+
+    /// What to call it, here and on GitHub. Without this it is called after the repository, with
+    /// a number if that name is taken.
+    #[arg(long)]
+    name: Option<String>,
+
+    /// The account that its jobs run as. It can be left out if there is only one.
+    #[arg(long)]
+    account: Option<String>,
+
+    /// More labels, on top of the ones that GitHub's runner adds by itself.
+    #[arg(long, value_delimiter = ',', value_name = "LABEL,…")]
+    labels: Vec<String>,
+
+    /// An environment variable for its jobs. Can be given more than once.
+    #[arg(long, value_name = "NAME=VALUE")]
+    env: Vec<String>,
+
+    /// Take the name over if GitHub already has a runner that is called this.
+    #[arg(long)]
+    replace: bool,
+
+    /// Do not start it. For now, a runner is never started.
+    #[arg(long)]
+    stopped: bool,
+
+    #[command(flatten)]
+    wait: WaitArgs,
+
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Result<(), Failure> {
+    if looks_like_token(&args.target) {
+        // It is not repeated (GH-7).
+        return Err(Failure {
+            exit: Exit::WrongCommandLine,
+            what: "add a runner".to_owned(),
+            why: "what was given looks like a token, and not like a repository".to_owned(),
+            next: "Name the repository, as `owner/name`. A token goes to `fartlek auth login \
+                   --with-token`, and never on a command line."
+                .to_owned(),
+        });
+    }
+    let what = format!("add a runner for {}", args.target);
+    // Everything that can be wrong with the command line comes first. GitHub is asked for a token
+    // only when it will be used (GH-23).
+    let target = Target::parse(&args.target).map_err(|invalid| Failure::invalid(&what, invalid))?;
+    let Target::Repository(repository) = target else {
+        return Err(Failure {
+            exit: Exit::CommandFailed,
+            what,
+            why: format!(
+                "`{}` is an organisation, and this version of Fartlek adds runners only to \
+                 repositories",
+                args.target
+            ),
+            next: "Name one of its repositories, as `owner/name`.".to_owned(),
+        });
+    };
+    let settings = settings(&what, args)?;
+    let name = args.name.as_deref().map(RunnerName::parse).transpose();
+    let name = name.map_err(|invalid| Failure::invalid(&what, invalid))?;
+
+    let client = daemon::connect(output, socket).await?;
+    let account = account(output, &client, &what, args.account.as_deref()).await?;
+    let runners = runners::list(&client).await?;
+    let mut taken: Vec<_> = runners.into_iter().map(|runner| runner.name).collect();
+    if let Some(name) = name
+        .as_ref()
+        .filter(|name| taken.iter().any(|t| t == name.as_str()))
+    {
+        return Err(Failure::invalid(&what, name.taken()));
+    }
+
+    let connection = github::connect(output, Some(&client), &what).await?;
+    let failed = |error| connection.failure(&what, &error);
+    let checked = connection.github.check(&repository).await;
+    // From here on it is the one that GitHub named, which may be another.
+    let repository = checked.map_err(failed)?;
+    let name = match name {
+        Some(name) => name,
+        None => {
+            if !args.replace {
+                taken.extend(names_on_github(&connection, &what, &repository).await?);
+            }
+            let target = Target::Repository(repository.clone());
+            default_name(&target, taken.iter().map(String::as_str))
+        }
+    };
+    if !args.stopped {
+        output.warn(&format!(
+            "The runner `{name}` will be stopped, because this version of Fartlek cannot start \
+             runners yet."
+        ));
+    }
+    let token = connection.github.registration_token(&repository).await;
+    let token = token.map_err(failed)?;
+    let request = CreateRunnerRequest {
+        identity: Some(RunnerIdentity {
+            name: name.to_string(),
+            target: Some(ApiTarget {
+                host: repository.host().name().to_owned(),
+                kind: Some(Kind::Repository(repository.to_string())),
+            }),
+            account,
+            ..Default::default()
+        }),
+        settings: Some(settings),
+        replace: args.replace,
+        registration_token: Some(Secret {
+            value: token.expose().to_owned(),
+        }),
+    };
+    let mut service = RunnersServiceClient::new(client.channel.clone());
+    let start = async {
+        let answer = service.create_runner(request).await?;
+        Ok(answer.into_inner().operation_id)
+    };
+    operation::run(output, &client, &args.wait, &args.result, &what, start).await
+}
+
+/// Checks the labels and variables as the daemon will.
+fn settings(what: &str, args: &AddArgs) -> Result<RunnerSettings, Failure> {
+    let mut env = vec![];
+    for variable in &args.env {
+        // What was given is not repeated, because it may be meant for nobody's eyes.
+        env.push(variable.split_once('=').ok_or_else(|| Failure {
+            exit: Exit::WrongCommandLine,
+            what: what.to_owned(),
+            why: "an `--env` does not say what the variable's value is".to_owned(),
+            next: "Write it as `--env NAME=VALUE`.".to_owned(),
+        })?);
+    }
+    let labels = args.labels.iter().map(String::as_str);
+    // Whether or not `--stopped` is given, until F-016a.
+    let settings = Settings::new(labels, env, runner::Run::Stopped);
+    let settings = settings.map_err(|invalid| Failure::invalid(what, invalid))?;
+    let env = settings.env.into_iter();
+    Ok(RunnerSettings {
+        labels: settings.labels.iter().map(ToString::to_string).collect(),
+        env: env.map(|(name, value)| (name.to_string(), value)).collect(),
+        run: Run::Stopped.into(),
+    })
+}
+
+/// The account that was named, or the only one there is. With more than one, nobody is guessed
+/// (ACC-4).
+async fn account(
+    output: &Output,
+    client: &Client,
+    what: &str,
+    named: Option<&str>,
+) -> Result<String, Failure> {
+    let accounts = accounts::list(client).await?;
+    let mut names = accounts.iter().map(|account| account.name.as_str());
+    if let Some(named) = named {
+        return match names.clone().any(|name| name == named) {
+            true => Ok(named.to_owned()),
+            false => Err(Failure::no_such(
+                "account",
+                named,
+                names,
+                "fartlek account ls",
+            )),
+        };
+    }
+    match (names.next(), names.next()) {
+        (Some(only), None) => {
+            output.detail(&format!(
+                "Using the account `{only}`, because there is no other."
+            ));
+            Ok(only.to_owned())
+        }
+        (None, _) => Err(Failure {
+            exit: Exit::NoSuchThing,
+            what: what.to_owned(),
+            why: "this machine has no account for its jobs to run as".to_owned(),
+            next: "Make a user one with `fartlek account adopt <name> --user <user>`, then run \
+                   the command again."
+                .to_owned(),
+        }),
+        (Some(_), Some(_)) => Err(Failure {
+            exit: Exit::WrongCommandLine,
+            what: what.to_owned(),
+            why: "this machine has more than one account".to_owned(),
+            next: "Say which one its jobs run as with `--account <name>`. `fartlek account ls` \
+                   shows them."
+                .to_owned(),
+        }),
+    }
+}
+
+/// The names that runners of this repository have on other machines, or had here.
+async fn names_on_github(
+    connection: &Connection,
+    what: &str,
+    repository: &Repository,
+) -> Result<Vec<String>, Failure> {
+    let runners = connection.github.runners(repository).await;
+    let runners = runners.map_err(|error| connection.failure(what, &error))?;
+    Ok(runners.into_iter().map(|runner| runner.name).collect())
+}

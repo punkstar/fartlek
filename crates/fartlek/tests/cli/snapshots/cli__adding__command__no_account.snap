@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/adding.rs
+expression: "daemon.run(&[\"add\", APP])"
+---
+$ fartlek add pretend-person/app
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-person/app, because this machine has no account for its jobs to run as.
+  Make a user one with `fartlek account adopt <name> --user <user>`, then run the command again.

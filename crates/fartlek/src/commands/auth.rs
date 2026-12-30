@@ -1,18 +1,22 @@
-//! `fartlek auth status`, `login` and `logout`. They need no daemon.
+//! `fartlek auth status`, `login` and `logout`. They need no daemon. `status` says more if there
+//! is one.
 
+use std::collections::BTreeSet;
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
+use anstyle::AnsiColor;
 use clap::{Args, Subcommand};
-use fartlek_core::{Host, Secret, parse_token};
+use fartlek_core::{Host, Secret, Target, parse_token};
 use fartlek_github::{GitHub, Source, variable_in_use};
 use fartlek_platform::{Error, Keychain, Place, keychain};
 use serde::Serialize;
 
 use crate::failure::{Exit, Failure};
-use crate::output::{Output, Report, ResultArgs};
-use crate::table::{Cell, Column, Table};
-use crate::{daemon, github};
+use crate::output::{Output, ResultArgs};
+use crate::table::{Cell, Column, Table, printable};
+use crate::terminal::Stream;
+use crate::{daemon, github, runners};
 
 /// More than a token has.
 const MOST_READ: u64 = 64 * 1024;
@@ -82,12 +86,26 @@ struct Status {
     variable: Option<&'static str>,
     /// The file, if it came from one.
     file: Option<PathBuf>,
+    /// Every target of this machine's runners. `null` if there is no daemon to say.
+    targets: Option<Vec<Access>>,
     #[serde(skip)]
     shown: String,
 }
 
+/// Whether the token can manage the runners of a target (GH-4).
+#[derive(Serialize)]
+struct Access {
+    target: String,
+    /// `null` if nobody knows.
+    can_manage_runners: Option<bool>,
+    /// Why it cannot, or why nobody knows. Completes "because …".
+    why: Option<String>,
+    #[serde(skip)]
+    next: String,
+}
+
 impl Status {
-    fn new(login: String, source: Option<&Source>) -> Self {
+    fn new(login: String, source: Option<&Source>, targets: Option<Vec<Access>>) -> Self {
         let (token_from, variable, file) = match source {
             Some(Source::Variable(name)) => ("environment", Some(*name), None),
             Some(Source::Saved(place)) => {
@@ -103,18 +121,121 @@ impl Status {
             token_from,
             variable,
             file,
+            targets,
             shown,
         }
     }
 }
 
-impl Report<2> for Status {
-    fn table(&self) -> Table<2> {
-        Table {
+impl Status {
+    fn page(&self, stream: Stream) -> String {
+        let me = Table {
             columns: [Column::new("LOGIN", 2), Column::new("TOKEN FROM", 1)],
             rows: vec![[Cell::new(&self.login), Cell::new(&self.shown)]],
+        };
+        let mut page = me.render(stream);
+        let targets = self.targets.as_deref().unwrap_or_default();
+        if targets.is_empty() {
+            return page;
+        }
+        let row = |access: &Access| {
+            let (can, style) = match access.can_manage_runners {
+                Some(true) => ("yes", AnsiColor::Green),
+                Some(false) => ("no", AnsiColor::Red),
+                None => ("unknown", AnsiColor::Yellow),
+            };
+            [
+                Cell::new(&access.target),
+                Cell::new(can).style(style.on_default()),
+            ]
+        };
+        let targets_table = Table {
+            columns: [
+                Column::new("TARGET", 2),
+                Column::new("CAN MANAGE RUNNERS", 1),
+            ],
+            rows: targets.iter().map(row).collect(),
+        };
+        page += &format!("\n{}", targets_table.render(stream));
+        // Not in the table, because a terminal that is too narrow would cut it short.
+        for access in targets {
+            if let Some(why) = &access.why {
+                let text = format!("{}: {why}. {}", access.target, access.next);
+                page += &format!("\n{}\n", printable(&text));
+            }
+        }
+        page
+    }
+}
+
+/// The targets of this machine's runners, each once. `None` if there is no daemon to say, which
+/// is no reason not to say who somebody is.
+async fn targets(output: &Output, client: Option<&daemon::Client>) -> Option<BTreeSet<String>> {
+    let own;
+    let client = match client {
+        Some(client) => client,
+        None => match daemon::connect(output, None).await {
+            Ok(client) => {
+                own = client;
+                &own
+            }
+            Err(Failure { what, why, .. }) => {
+                output.detail(&format!(
+                    "The targets of this machine's runners are not checked, because Fartlek \
+                     could not {what}: {why}."
+                ));
+                return None;
+            }
+        },
+    };
+    match runners::list(client).await {
+        Ok(runners) => Some(runners.into_iter().map(|runner| runner.target).collect()),
+        Err(Failure { why, .. }) => {
+            output.warn(&format!(
+                "The targets of this machine's runners were not checked, because {why}."
+            ));
+            None
         }
     }
+}
+
+/// Asks GitHub about each target.
+async fn check(connection: &github::Connection, targets: BTreeSet<String>) -> Vec<Access> {
+    let mut checked = vec![];
+    // Once GitHub does not answer, it is not asked again: each time could take minutes.
+    let mut no_answer: Option<Failure> = None;
+    for target in targets {
+        let unknown = |why: &str, next: &str| (None, Some(why.to_owned()), next.to_owned());
+        let (can_manage_runners, why, next) = match (Target::parse(&target), &no_answer) {
+            (_, Some(failure)) => unknown(&failure.why, &failure.next),
+            (Ok(Target::Repository(repository)), None) => {
+                match connection.github.check(&repository).await {
+                    Ok(_) => (Some(true), None, String::new()),
+                    Err(error) => {
+                        let failure = connection.failure("check it", &error);
+                        if failure.exit == Exit::CommandFailed {
+                            let answer = unknown(&failure.why, &failure.next);
+                            no_answer = Some(failure);
+                            answer
+                        } else {
+                            (Some(false), Some(failure.why), failure.next)
+                        }
+                    }
+                }
+            }
+            _ => unknown(
+                "this version of Fartlek checks only repositories",
+                "Its page on GitHub shows its runners to whoever may manage them.",
+            ),
+        };
+        checked.push(Access {
+            target,
+            can_manage_runners,
+            why,
+            next,
+        });
+    }
+    checked
 }
 
 async fn status(
@@ -126,8 +247,12 @@ async fn status(
     let connection = github::connect(output, client, WHAT).await?;
     let me = connection.github.who_am_i().await;
     let me = me.map_err(|error| connection.failure(WHAT, &error))?;
-    let status = Status::new(me.login, connection.source.as_ref());
-    output.result(&args.result, &status)
+    let targets = match targets(output, client).await {
+        Some(targets) => Some(check(&connection, targets).await),
+        None => None,
+    };
+    let status = Status::new(me.login, connection.source.as_ref(), targets);
+    output.page(&args.result, &status, |stream| status.page(stream))
 }
 
 #[derive(Serialize)]

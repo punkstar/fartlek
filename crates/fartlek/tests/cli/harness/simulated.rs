@@ -4,8 +4,8 @@ use std::process::ExitStatus;
 use fartlek_api::runners::v1::Runner;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
 use fartlek_api::simulation::v1::{
-    AddPretendRunnerRequest, GithubFault, RemovePretendUserRequest, SetGithubFaultRequest,
-    SetPretendUserRequest,
+    AddGithubRunnerRequest, AddPretendRunnerRequest, GithubFault, RemovePretendUserRequest,
+    SetGithubFaultRequest, SetPretendUserRequest,
 };
 use fartlek_github::GitHub;
 use rustix::process::Signal;
@@ -164,6 +164,16 @@ impl SimulatedDaemon {
         };
         let mut client = SimulationServiceClient::new(self.connect().await);
         client.set_github_fault(request).await.expect("a fault set");
+    }
+
+    /// Gives its fake GitHub a runner that is on no machine here.
+    pub async fn add_github_runner(&self, repository: &str, name: &str) {
+        let request = AddGithubRunnerRequest {
+            repository: repository.to_owned(),
+            name: name.to_owned(),
+        };
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        client.add_github_runner(request).await.expect("a runner");
     }
 
     /// Its fake GitHub, as its clients use it.
