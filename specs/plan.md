@@ -149,8 +149,10 @@ The stack is built in this order. Planning items are part of it.
 64. F-058 A runner that may be busy
 
 Items 46 to 61 were not built in this order. They were built as four tracks and are
-merged in the order D-015 gives. P-13, F-029 and F-058 are based on `main`, change
-nothing a track changes, and can be merged at any time.
+merged in the order D-015 gives. P-13 and F-029 are based on `main`, change nothing a
+track changes, and can be merged at any time. F-058 changes what `status` says and how
+the daemon listens, which the tracks also touch, so it is built on top of the joined
+stack.
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
 F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
