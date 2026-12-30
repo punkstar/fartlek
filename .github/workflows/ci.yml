@@ -8,10 +8,20 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main is left to finish, because it saves the cache that every pull request
+  # starts from. Anywhere else a newer push cancels the run for the older one.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
+
+env:
+  # No debug information. Nothing in CI reads it, and the test programs are smaller and
+  # quicker to build without it. A test that fails still says where it failed.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  # Most of what a test does is wait, and these machines have two cores, so more tests
+  # run at once than there are cores.
+  RUST_TEST_THREADS: "8"
 
 jobs:
   linux:
@@ -30,5 +40,9 @@ jobs:
           rustup toolchain install "$version" --no-self-update --profile minimal --component rustfmt --component clippy
           rustup override set "$version"
       - uses: Swatinem/rust-cache@v2
+        with:
+          # A pull request can read a cache that main saved, and cannot read one that
+          # another pull request saved. So only main saves one.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # This installs buf with npm. GitHub's machines come with Node.js.
       - run: cargo xtask check
