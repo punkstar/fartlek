@@ -243,6 +243,7 @@ impl Daemon {
             storage,
             store: store.clone(),
             platform: platform.clone(),
+            hub: hub.clone(),
         };
         let mut kinds = adder.kinds();
         kinds.extend(managed.kinds());
@@ -347,6 +348,7 @@ impl Daemon {
             "The daemon is listening."
         );
 
+        let findings = Findings::new(accounts.users(), operations.hub().clone(), storage.checks());
         let (tell_server, told) = oneshot::channel::<()>();
         // The gate goes around everything: a service added here is behind it too.
         let server = Server::builder()
@@ -355,7 +357,7 @@ impl Daemon {
                 simulated,
                 started_at,
                 processor_cores,
-                findings: Findings::new(accounts.users(), operations.hub().clone()),
+                findings,
                 hub: operations.hub().clone(),
             }))
             .add_service(AccountsServiceServer::new(accounts::Service {

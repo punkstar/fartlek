@@ -24,6 +24,27 @@ pub struct Volume {
     pub ignores_ownership: bool,
 }
 
+/// Whether a volume keeps whose a file is, and who may open it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ownership {
+    Kept,
+    /// Its filesystem has no place for that.
+    NoneOnThisFilesystem,
+    /// It could, and is mounted so that nobody pays attention to it.
+    Ignored,
+}
+
+/// What came of trying to read and write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Access {
+    Works,
+    /// The system's privacy protection refuses it, which goes by programs and not by users. On a Mac it
+    /// can refuse even root.
+    RefusedByPrivacy,
+    /// Something else refuses it: what the system said.
+    Refused(String),
+}
+
 /// Why a volume cannot hold the storage root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsuitable {
@@ -34,6 +55,17 @@ pub struct Unsuitable {
 }
 
 impl Volume {
+    pub fn ownership(&self) -> Ownership {
+        let name = self.filesystem.to_ascii_lowercase();
+        if WITHOUT_OWNERS.contains(&&*name) {
+            Ownership::NoneOnThisFilesystem
+        } else if self.ignores_ownership {
+            Ownership::Ignored
+        } else {
+            Ownership::Kept
+        }
+    }
+
     /// Refuses a volume on which nothing would keep one account from another's files (STO-12).
     /// `machine` is what the advice is for.
     pub fn check(&self, machine: MachineKind) -> Result<(), Unsuitable> {
@@ -49,8 +81,8 @@ impl Volume {
             );
         }
         let is_mac = matches!(machine, MachineKind::MacArm64 | MachineKind::MacX64);
-        let name = self.filesystem.to_ascii_lowercase();
-        if WITHOUT_OWNERS.contains(&&*name) {
+        let ownership = self.ownership();
+        if ownership == Ownership::NoneOnThisFilesystem {
             let good = if is_mac { "APFS" } else { "ext4" };
             return refuse(
                 format!(
@@ -64,7 +96,7 @@ impl Volume {
                 ),
             );
         }
-        if self.ignores_ownership {
+        if ownership == Ownership::Ignored {
             let how = match is_mac {
                 true => format!(
                     "Turn that off with `sudo diskutil enableOwnership {}`",

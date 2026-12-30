@@ -46,7 +46,7 @@ pub struct Unchecked {
 
 #[derive(Serialize)]
 pub struct Thing {
-    /// `account`, `runner`, `user`, or `unknown` if only a newer Fartlek knows.
+    /// `account`, `runner`, `user`, `storage-root`, or `unknown` if only a newer Fartlek knows.
     pub kind: &'static str,
     /// `null` if the kind is unknown.
     pub name: Option<String>,
@@ -58,6 +58,7 @@ impl Thing {
             Some(Kind::Account(name)) => ("account", Some(name)),
             Some(Kind::Runner(name)) => ("runner", Some(name)),
             Some(Kind::User(name)) => ("user", Some(name)),
+            Some(Kind::StorageRoot(path)) => ("storage-root", Some(path)),
             None => ("unknown", None),
         };
         Self { kind, name }

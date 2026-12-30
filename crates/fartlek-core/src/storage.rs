@@ -7,4 +7,4 @@ mod volume;
 
 pub use availability::{Marker, Unavailable};
 pub use root::{StorageId, StorageRecord, StorageRoot, in_use};
-pub use volume::{Unsuitable, Volume};
+pub use volume::{Access, Ownership, Unsuitable, Volume};

@@ -73,6 +73,12 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.supervisor.inspect(&name).await);
     assert_not_implemented(platform.supervisor.list().await);
     assert_not_implemented(platform.volumes.holding(Path::new("/")).await);
+    let root = Path::new("/");
+    assert_not_implemented(platform.volumes.free_space(root).await);
+    assert_not_implemented(platform.volumes.mounts_by_itself(root).await);
+    assert_not_implemented(platform.volumes.needs_unlocking(root).await);
+    assert_not_implemented(platform.volumes.access(root, None).await);
+    assert_not_implemented(platform.volumes.access(root, Some("ci")).await);
     assert_not_implemented(platform.volumes.changes().map(|_| ()));
     let daemon = platform.daemon_service;
     let program = Path::new("/usr/bin/true");

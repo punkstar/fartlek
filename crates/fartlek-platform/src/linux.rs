@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use fartlek_core::Secret;
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
-use fartlek_core::storage::Volume;
+use fartlek_core::storage::{Access, Volume};
 
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
@@ -158,6 +158,22 @@ impl Supervisor for Linux {
 impl Volumes for Linux {
     async fn holding(&self, _path: &Path) -> Result<Option<Volume>> {
         not_implemented("say which volume a directory is on")
+    }
+
+    async fn free_space(&self, _path: &Path) -> Result<u64> {
+        not_implemented("say how much space is free")
+    }
+
+    async fn mounts_by_itself(&self, _path: &Path) -> Result<bool> {
+        not_implemented("say whether a volume is mounted before anybody signs in")
+    }
+
+    async fn needs_unlocking(&self, _path: &Path) -> Result<bool> {
+        not_implemented("say whether a volume has to be unlocked")
+    }
+
+    async fn access(&self, _dir: &Path, _user: Option<&str>) -> Result<Access> {
+        not_implemented("find out who can use a volume")
     }
 
     fn changes(&self) -> Result<MountChanges> {

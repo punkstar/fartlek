@@ -15,11 +15,12 @@ use std::time::Duration;
 use fartlek_api::daemon::v1 as api;
 use fartlek_api::daemon::v1::about::Kind;
 use fartlek_core::finding::accounts::{Facts, UserFound, judge};
-use fartlek_core::finding::{About, Finding, Home, Mode, Report, Unchecked};
+use fartlek_core::finding::{About, Finding, Home, Mode, Report, Unchecked, storage};
 use fartlek_platform::Accounts;
 
 use crate::accounts::rights;
 use crate::hub::Hub;
+use crate::storage::Checks;
 
 /// How long the system gets to say what a directory is. One that is on another machine may never
 /// answer.
@@ -27,18 +28,45 @@ const PATIENCE: Duration = Duration::from_secs(2);
 
 /// Looks for findings.
 pub struct Findings {
+    storage: Checks,
     users: Arc<dyn Accounts>,
     hub: Hub,
 }
 
 impl Findings {
-    pub fn new(users: Arc<dyn Accounts>, hub: Hub) -> Self {
-        Self { users, hub }
+    pub fn new(users: Arc<dyn Accounts>, hub: Hub, storage: Checks) -> Self {
+        Self {
+            storage,
+            users,
+            hub,
+        }
     }
 
     /// Everything that there is to say about the machine now.
     pub async fn look(&self) -> Report {
-        self.accounts().await
+        let mut report = self.accounts().await;
+        report.add(self.storage().await);
+        report
+    }
+
+    /// STO-30 to STO-35, and what ACC-43 says about a storage volume.
+    async fn storage(&self) -> Report {
+        match self.storage.look().await {
+            Ok(checks) => storage::report(checks),
+            Err(error) => {
+                tracing::error!("{error}");
+                let unchecked = Unchecked {
+                    rules: storage::RULES.to_vec(),
+                    about: vec![],
+                    why: "The operating system did not say which kind of machine this is."
+                        .to_owned(),
+                };
+                Report {
+                    findings: vec![],
+                    unchecked: vec![unchecked],
+                }
+            }
+        }
     }
 
     /// ACC-43 to ACC-46. The system is asked anew, and not what it said at the last look.
@@ -129,6 +157,7 @@ fn about(about: About) -> api::About {
         About::Account(name) => Kind::Account(name.to_string()),
         About::Runner(name) => Kind::Runner(name.to_string()),
         About::User(name) => Kind::User(name),
+        About::Storage(path) => Kind::StorageRoot(path.to_string_lossy().into_owned()),
     };
     api::About { kind: Some(kind) }
 }

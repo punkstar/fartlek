@@ -1,7 +1,7 @@
 //! What is wrong with a machine, as `fartlek doctor` tells it (CLI-53).
 //!
 //! The daemon gathers facts, and the functions here judge them. Each part of Fartlek has its own: the
-//! ones about accounts are in [`accounts`]. What a rule needs and nobody could find out is no reason
+//! ones about accounts are in [`accounts`], and those about storage in [`storage`]. What a rule needs and nobody could find out is no reason
 //! to say that all is well, so it is reported too, as [`Unchecked`].
 
 use std::path::PathBuf;
@@ -10,6 +10,7 @@ use crate::account::AccountName;
 use crate::runner::RunnerName;
 
 pub mod accounts;
+pub mod storage;
 
 /// Something that needs a person's attention. Nothing about it is stored: it is there for as long as
 /// the machine is like this.
@@ -36,6 +37,8 @@ pub enum About {
     Runner(RunnerName),
     /// A user of the operating system, by the system's name. It need not be an account's.
     User(String),
+    /// The storage root, by its path.
+    Storage(PathBuf),
 }
 
 /// Something that could not be found out. Until it is, that there is no finding means nothing.
@@ -54,6 +57,14 @@ pub struct Unchecked {
 pub struct Report {
     pub findings: Vec<Finding>,
     pub unchecked: Vec<Unchecked>,
+}
+
+impl Report {
+    /// Adds what came of looking at another part of the machine.
+    pub fn add(&mut self, more: Self) {
+        self.findings.extend(more.findings);
+        self.unchecked.extend(more.unchecked);
+    }
 }
 
 /// Who may do what with a directory, as far as it could be found out.
