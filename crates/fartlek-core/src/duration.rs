@@ -14,6 +14,25 @@ pub fn short_duration(duration: Duration) -> String {
     }
 }
 
+/// Reads a duration such as `90s`, `10m`, `1h30m` or `2d`.
+pub fn parse_duration(text: &str) -> Option<Duration> {
+    let mut rest = text;
+    let mut seconds: u64 = 0;
+    // From the largest unit to the smallest, each at most once.
+    for (unit, length) in [('d', 86_400), ('h', 3600), ('m', 60), ('s', 1)] {
+        let Some((number, after)) = rest.split_once(unit) else {
+            continue;
+        };
+        if number.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let part = number.parse::<u64>().ok()?.checked_mul(length)?;
+        seconds = seconds.checked_add(part)?;
+        rest = after;
+    }
+    (rest.is_empty() && !text.is_empty()).then(|| Duration::from_secs(seconds))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -35,6 +54,38 @@ mod tests {
         ];
         for (seconds, text) in cases {
             assert_eq!(short_duration(Duration::from_secs(seconds)), text);
+        }
+    }
+
+    #[test]
+    fn run_71_a_duration_is_read_as_people_write_it() {
+        let cases = [
+            ("0s", 0),
+            ("90s", 90),
+            ("10m", 600),
+            ("1h30m", 5400),
+            ("2d", 172_800),
+            ("1d1h1m1s", 90_061),
+        ];
+        for (text, seconds) in cases {
+            assert_eq!(parse_duration(text), Some(Duration::from_secs(seconds)));
+        }
+        let wrong = [
+            "",
+            "10",
+            "m",
+            "-1m",
+            "+1m",
+            "1.5h",
+            "1m1h",
+            "1m1m",
+            "10 m",
+            "10min",
+            "99999999999999999d",
+            "2026-12-29",
+        ];
+        for text in wrong {
+            assert_eq!(parse_duration(text), None, "{text:?}");
         }
     }
 }

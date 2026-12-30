@@ -180,17 +180,17 @@ impl Fartlek {
     }
 
     fn run_and(self, meanwhile: impl FnOnce(&Child, &Capture)) -> Shown {
-        let line = self.line.clone();
-        let named = self.named.clone();
-        let running = self.spawn();
-        meanwhile(&running.process.0, &running.stderr);
-        let (status, stdout, stderr) = running.wait();
-        Shown {
-            line,
-            named,
-            code: status.code().expect("an exit code"),
-            stdout,
-            stderr,
+        let started = self.start();
+        meanwhile(&started.running.process.0, &started.running.stderr);
+        started.finish()
+    }
+
+    /// Starts a command that goes on until something else ends it.
+    pub fn start(self) -> Started {
+        Started {
+            line: self.line.clone(),
+            named: self.named.clone(),
+            running: self.spawn(),
         }
     }
 
@@ -208,6 +208,31 @@ impl Fartlek {
         Running {
             process: KilledOnDrop(process),
             _keyboard: self.keyboard,
+            stdout,
+            stderr,
+        }
+    }
+}
+
+pub struct Started {
+    line: String,
+    named: Vec<(PathBuf, &'static str)>,
+    running: Running,
+}
+
+impl Started {
+    /// Waits until this text is on standard output.
+    pub fn wait_for(&self, text: &str) {
+        self.running.stdout.wait_for(text);
+    }
+
+    /// Waits for its end.
+    pub fn finish(self) -> Shown {
+        let (status, stdout, stderr) = self.running.wait();
+        Shown {
+            line: self.line,
+            named: self.named,
+            code: status.code().expect("an exit code"),
             stdout,
             stderr,
         }

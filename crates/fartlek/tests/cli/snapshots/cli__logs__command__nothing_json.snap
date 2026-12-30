@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/logs.rs
+expression: "daemon.run(&[\"logs\", \"web\", \"--json\"])"
+---
+$ fartlek logs web --json
+exit code 0
+--- standard output
+{
+  "runner": "web",
+  "lines": []
+}
+--- standard error
+warning: web has printed nothing.

@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/logs.rs
+expression: "daemon.run(&[\"logs\", \"web\"])"
+---
+$ fartlek logs web
+exit code 0
+--- standard output: nothing
+--- standard error
+warning: web has printed nothing.

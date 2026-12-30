@@ -304,3 +304,91 @@ async fn run_73_the_runner_s_own_diagnostic_logs_stay_where_they_are() {
     assert_eq!(fs::read_to_string(&file).unwrap(), said);
     assert_eq!(fs::read_dir(diagnostics).unwrap().count(), 1);
 }
+
+mod command {
+    use insta::assert_snapshot;
+    use serde_json::Value;
+
+    use super::*;
+
+    /// Prints this, and waits until it is in the log. It has to end a line.
+    async fn has_printed(daemon: &SimulatedDaemon, printed: &str) {
+        daemon.tell("web", print(printed)).await;
+        let there = async || daemon.runner_log("web").ends_with(printed);
+        wait_until("being in the log", there).await;
+    }
+
+    #[tokio::test]
+    async fn run_71_run_72_it_prints_the_log_from_where_it_is_told_to() {
+        let daemon = SimulatedDaemon::start_with_account();
+        add_web(&daemon).await;
+        has_printed(&daemon, "one\ntwo √\nthree\n").await;
+        assert_snapshot!("lines", daemon.run(&["logs", "web", "--lines", "2"]));
+        assert_snapshot!(
+            "prefix",
+            daemon.run(&["logs", "web", "--lines", "2", "--prefix"])
+        );
+        let all = daemon.run(&["logs", "web"]);
+        assert_eq!(all.stdout, daemon.runner_log("web"), "{all}");
+        let recent = daemon.run(&["logs", "web", "--since", "1h", "--quiet"]);
+        assert_eq!(recent.stdout, all.stdout);
+
+        // A script gets one document.
+        let shown = daemon.run(&["logs", "web", "-n", "2", "--json"]);
+        assert_eq!(shown.code, 0, "{shown}");
+        let shown: Value = serde_json::from_str(&shown.stdout).expect("one JSON document");
+        assert_eq!(shown["runner"], "web");
+        let lines = shown["lines"].as_array().unwrap();
+        let texts: Vec<_> = lines.iter().map(|line| &line["text"]).collect();
+        assert_eq!(texts, ["two √", "three"]);
+        let time = lines[0]["time"].as_str().unwrap();
+        let since = daemon.run(&["logs", "web", "--since", time]);
+        assert!(since.stdout.ends_with("two √\nthree\n"), "{since}");
+    }
+
+    #[tokio::test]
+    async fn run_72_a_job_cannot_take_over_the_terminal_of_whoever_reads_its_log() {
+        let daemon = SimulatedDaemon::start_with_account();
+        add_web(&daemon).await;
+        // It clears the screen, changes the title, hides what it says and rings.
+        let hostile = "\x1b[2J\x1b]0;owned\x07\x1b[8mhidden\rover\u{9b}1A\u{202e}\tend\r\n";
+        has_printed(&daemon, hostile).await;
+        let args = ["logs", "web", "--lines", "1"];
+        assert_snapshot!("terminal", daemon.command(&args).on_terminal(80).run());
+        // Another program gets what was printed. The harness takes the last `\r` for a terminal's.
+        let shown = daemon.run(&args);
+        assert_eq!(shown.stdout, hostile.replace("\r\n", "\n"));
+    }
+
+    #[tokio::test]
+    async fn run_71_it_follows_until_the_daemon_stops_and_says_how_to_go_on() {
+        let daemon = SimulatedDaemon::start_with_account();
+        add_web(&daemon).await;
+        has_printed(&daemon, "before\n").await;
+        let args = ["logs", "web", "--follow", "--lines", "1"];
+        let text = daemon.command(&args).start();
+        let json = daemon.command(&[&args[..], &["--json"]].concat()).start();
+        text.wait_for("before\n");
+        json.wait_for("before");
+        has_printed(&daemon, "after\n").await;
+        text.wait_for("after\n");
+        json.wait_for("after");
+        assert!(daemon.end(Signal::TERM).status.success());
+        assert_snapshot!("daemon_stopped", text.finish());
+        let json = json.finish();
+        assert_eq!(json.code, 3, "{json}");
+        let lines = json.stdout.lines();
+        let lines = lines.map(|line| serde_json::from_str::<Value>(line).expect("a document"));
+        let texts: Vec<_> = lines.map(|line| line["text"].clone()).collect();
+        assert_eq!(texts, ["before", "after"]);
+    }
+
+    #[test]
+    fn cli_10_cli_12_what_cannot_be_printed_is_explained() {
+        let daemon = SimulatedDaemon::start_with_runners();
+        assert_snapshot!("nothing", daemon.run(&["logs", "web"]));
+        assert_snapshot!("nothing_json", daemon.run(&["logs", "web", "--json"]));
+        assert_snapshot!("mistyped", daemon.run(&["logs", "webb"]));
+        assert_snapshot!("not_a_time", daemon.run(&["logs", "web", "--since", "10"]));
+    }
+}

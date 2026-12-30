@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/logs.rs
+expression: "daemon.run(&[\"logs\", \"web\", \"--lines\", \"2\", \"--prefix\"])"
+---
+$ fartlek logs web --lines 2 --prefix
+exit code 0
+--- standard output
+web | two √
+web | three
+--- standard error: nothing

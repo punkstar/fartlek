@@ -15,6 +15,7 @@ Commands:
   status       Show runners in detail, or a summary of the machine
   start        Start runners, now and whenever this machine starts
   stop         Stop runners
+  logs         Print a runner's log
   follow       Follow an operation until it has ended, and show its result
   account      Manage the accounts that runners run as
   auth         Manage how you are signed in to GitHub

@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/logs.rs
+expression: text.finish()
+---
+$ fartlek logs web --follow --lines 1
+exit code 3
+--- standard output
+before
+after
+--- standard error
+error: Could not read the log of `web`, because the daemon stopped.
+  The runner and its log go on without the daemon. When that runs again, see what you missed with `fartlek logs web`.

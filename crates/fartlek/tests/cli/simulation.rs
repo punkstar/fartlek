@@ -270,7 +270,7 @@ mod escape {
         ];
         let add = ["add", "pretend-person/app", "--account", "ci"];
         let unknown = ["add", "pretend-person/other", "--account", "ci"];
-        let commands: [(&[&str], i32); 14] = [
+        let commands: [(&[&str], i32); 15] = [
             (&["version"], 0),
             (&["ls"], 0),
             (&["status", "web"], 0),
@@ -282,6 +282,7 @@ mod escape {
             (&unknown, 6),
             (&["stop", "app", "--now"], 0),
             (&["start", "app"], 0),
+            (&["logs", "app"], 0),
             (&["pretend", "thing", "--step-time", "0"], 0),
             (&fails, 1),
             (&["follow", "1"], 0),
