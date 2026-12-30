@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package fartlek.simulation.v1;
+
+import "fartlek/daemon/v1/secret.proto";
+
+// What only a simulated daemon can do. A daemon that manages a real machine does not have
+// this service, and answers calls to it with UNIMPLEMENTED.
+service SimulationService {
+  // Starts an operation that only pretends to work, to try the API and its clients on.
+  //
+  // Its steps are "prepare", "register", "configure" and "finish". Each writes one file in
+  // the simulation's directory, and undoing it deletes that file.
+  rpc StartPretendOperation(StartPretendOperationRequest) returns (StartPretendOperationResponse);
+}
+
+message StartPretendOperationRequest {
+  // The pretend thing to change: 1 to 64 lower-case letters, digits, "-", "_" and ".",
+  // starting with a letter or a digit.
+  string name = 1;
+
+  // If it is set, the steps up to and including "register" need it.
+  fartlek.daemon.v1.Secret secret = 2;
+
+  // How long each step takes, at most 60000.
+  uint32 step_milliseconds = 3;
+
+  // The step that fails. Empty for none.
+  string fail_at = 4;
+
+  // Where the operation stops and waits for ever, so that the daemon can be killed there.
+  // Once the daemon has restarted, it does not wait there again.
+  Hold hold = 5;
+}
+
+message Hold {
+  string step = 1;
+  Moment moment = 2;
+}
+
+enum Moment {
+  MOMENT_UNSPECIFIED = 0;
+
+  // Before the step has done anything.
+  MOMENT_BEFORE = 1;
+
+  // After the step took effect, and before that is recorded.
+  MOMENT_AFTER = 2;
+
+  // The same two, for undoing the step.
+  MOMENT_BEFORE_UNDO = 3;
+  MOMENT_AFTER_UNDO = 4;
+}
+
+message StartPretendOperationResponse {
+  uint64 operation_id = 1;
+}

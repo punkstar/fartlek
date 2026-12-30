@@ -40,6 +40,7 @@ tokio-stream = "0.1.19"
 tonic = { version = "0.14.11", default-features = false, features = ["codegen"] }
 tonic-prost = "0.14.11"
 tonic-prost-build = { version = "0.14.11", default-features = false }
+tonic-types = "0.14.11"
 tower = { version = "0.5.3", default-features = false }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "json"] }

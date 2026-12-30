@@ -3,8 +3,10 @@
 //! Everything in `generated/` is written by `cargo xtask gen`. Never edit it by hand.
 
 mod client;
+mod error;
 #[rustfmt::skip]
 mod generated;
+mod secret;
 
 pub use client::{ConnectError, connect};
 pub use generated::fartlek::*;

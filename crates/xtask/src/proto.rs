@@ -124,6 +124,8 @@ fn generated_from(proto_dir: &Path) -> Result<Files, String> {
         // The generated `connect` opens network connections. Ours goes to a local socket.
         .build_transport(false)
         .emit_rerun_if_changed(false)
+        // `fartlek-api` writes this one by hand, so that it does not show the secret.
+        .skip_debug([".fartlek.daemon.v1.Secret"])
         .out_dir(out.path())
         .include_file("mod.rs")
         .compile_with_config(config, &definitions, &[proto_dir.to_owned(), include])
@@ -246,8 +248,6 @@ mod tests {
     use super::*;
     use crate::workspace_root;
 
-    const DAEMON: &str = "proto/fartlek/daemon/v1/daemon.proto";
-
     /// A repository holding the real `proto/`, with nothing on `origin/main` yet.
     struct Repository(tempfile::TempDir);
 
@@ -255,9 +255,12 @@ mod tests {
         fn new() -> Self {
             let repository = Self(tempfile::tempdir().unwrap());
             let root = repository.root();
-            fs::create_dir_all(root.join(DAEMON).parent().unwrap()).unwrap();
-            for file in ["proto/buf.yaml", DAEMON] {
-                fs::copy(workspace_root().join(file), root.join(file)).unwrap();
+            let mut files = definitions_in(&workspace_root().join("proto")).unwrap();
+            files.push(workspace_root().join("proto/buf.yaml"));
+            for file in files {
+                let copy = root.join(file.strip_prefix(workspace_root()).unwrap());
+                fs::create_dir_all(copy.parent().unwrap()).unwrap();
+                fs::copy(file, copy).unwrap();
             }
             git(root, &["init", "--quiet"]).unwrap();
             repository.commit_as_main("--allow-empty");
@@ -285,11 +288,17 @@ mod tests {
             self.commit_as_main("--allow-empty");
         }
 
+        /// Changes the one definition that has this text.
         fn edit(&self, from: &str, to: &str) {
-            let path = self.root().join(DAEMON);
-            let before = fs::read_to_string(&path).unwrap();
-            assert!(before.contains(from));
-            fs::write(path, before.replace(from, to)).unwrap();
+            let mut edited = 0;
+            for path in definitions_in(&self.root().join("proto")).unwrap() {
+                let before = fs::read_to_string(&path).unwrap();
+                if before.contains(from) {
+                    fs::write(path, before.replace(from, to)).unwrap();
+                    edited += 1;
+                }
+            }
+            assert_eq!(edited, 1, "{from}");
         }
     }
 
@@ -332,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn a_change_incompatible_with_main_is_refused() {
+    fn dmn_33_a_change_incompatible_with_main_is_refused() {
         let repository = Repository::new();
         repository.put_definitions_on_main();
         assert_eq!(check_compatible(repository.root()), Ok(()));
@@ -350,6 +359,9 @@ mod tests {
                 "  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);\n",
                 "",
             ),
+            // The reasons that clients decide by.
+            ("REASON_SECRET_LOST = 7;", "REASON_SECRET_GONE = 7;"),
+            ("REASON_SECRET_LOST = 7;", "REASON_SECRET_LOST = 70;"),
         ];
         for (from, to) in edits {
             let repository = Repository::new();
