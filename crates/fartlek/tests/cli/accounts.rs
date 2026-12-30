@@ -288,10 +288,8 @@ async fn dmn_23_dmn_50_accounts_are_watched_and_changes_are_logged_with_who_made
     assert_eq!(daemon.run(&["account", "rm", "ci", "--yes"]).code, 0);
     assert_eq!(next().await, Event::DeletedAccount("ci".to_owned()));
 
-    let log = daemon.log();
     for event in ["A user was adopted.", "An account was removed."] {
-        let line = log.lines().find(|line| line.contains(event));
-        let line = line.unwrap_or_else(|| panic!("{event} is not in {log}"));
+        let line = daemon.logged(event);
         assert!(line.contains("uid="), "{line}");
     }
 }

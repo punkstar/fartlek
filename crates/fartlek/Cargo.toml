@@ -20,8 +20,10 @@ fartlek-core = { path = "../fartlek-core" }
 fartlek-daemon = { path = "../fartlek-daemon" }
 fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
+miette.workspace = true
+fartlek-tui = { path = "../fartlek-tui" }
 prost-types.workspace = true
-rustix = { workspace = true, features = ["termios"] }
+rustix = { workspace = true, features = ["system", "termios"] }
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -41,3 +43,4 @@ tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-th
 tokio-rustls.workspace = true
 tokio-stream = { workspace = true, features = ["net"] }
 tonic = { workspace = true, features = ["router", "server"] }
+vt100.workspace = true

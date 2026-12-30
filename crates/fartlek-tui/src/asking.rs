@@ -1,0 +1,96 @@
+//! What views have in common that ask a person before something happens: a page that can be longer than the
+//! window, and the answers.
+
+use ratatui::buffer::Buffer;
+use ratatui::text::{Line, Span};
+
+use crate::away;
+use crate::keys::{Binding, Key, action};
+use crate::prose::wrapped;
+use crate::scroll::{self, Scroll};
+use crate::theme;
+use crate::view::{Context, page_in};
+
+/// The answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    /// Yes, and a job is waited for.
+    AfterThisJob,
+    Now,
+    Never,
+}
+
+/// A capital letter, because whoever is asked something takes a small one for a no.
+pub const NOW: Binding<When> = Binding {
+    on: &[Key::char('N')],
+    action: When::Now,
+    shown: "N",
+    hint: "N now",
+    help: "do it at once, and cancel the job",
+};
+
+/// An answer that a person can give: its key, what it means, and the command that does the same (TUI-6).
+pub fn offer(
+    key: &'static str,
+    title: &'static str,
+    text: &str,
+    command: &str,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from(vec![
+        Span::styled(format!("{key}  "), theme::STRONG),
+        Span::raw(title),
+    ])];
+    let texts = [text, &format!("`{command}`")];
+    let texts = texts.iter().filter(|text| !text.is_empty());
+    for mut line in texts.flat_map(|text| wrapped(text, width.saturating_sub(3))) {
+        line.spans.insert(0, Span::raw("   "));
+        lines.push(line);
+    }
+    lines
+}
+
+/// How wide a page is.
+pub fn width(cx: Context) -> usize {
+    page_in(cx.body).width.into()
+}
+
+/// The page, of which a part is in the window. Whoever has it makes its lines anew each time.
+#[derive(Default)]
+pub struct Page {
+    scroll: Scroll,
+}
+
+impl Page {
+    /// Returns whether this was a key that moves the page.
+    pub fn press(&mut self, key: Key, lines: usize, cx: Context) -> bool {
+        let to = action(scroll::KEYS, key);
+        if let Some(to) = to {
+            self.scroll.go(to, lines, page_in(cx.body).height.into());
+        }
+        to.is_some()
+    }
+
+    pub fn scroll(&mut self, by: isize, lines: usize, cx: Context) {
+        self.scroll.go_by(by, lines, page_in(cx.body).height.into());
+    }
+
+    pub fn status(&self, lines: usize, cx: Context) -> Line<'static> {
+        let below = lines.saturating_sub(self.scroll.above());
+        match cx.machine.knows() && below > page_in(cx.body).height.into() {
+            true => Line::raw("more below"),
+            false => Line::default(),
+        }
+    }
+
+    pub fn draw(&self, lines: Vec<Line>, cx: Context, frame: &mut Buffer) {
+        let page = page_in(cx.body);
+        if away::draw(cx, page, frame) {
+            return;
+        }
+        let lines = lines.iter().skip(self.scroll.above());
+        for (y, line) in (page.top()..page.bottom()).zip(lines) {
+            frame.set_line(page.x, y, line, page.width);
+        }
+    }
+}

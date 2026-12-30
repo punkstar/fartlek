@@ -10,3 +10,25 @@ rust-version.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# `use-dev-tty` is about how it waits for the terminal: without it, a key that arrives together with a
+# change of the window's size is not seen until the next one. It reads standard input all the same.
+crossterm = { workspace = true, features = ["bracketed-paste", "events", "use-dev-tty"] }
+fartlek-api = { path = "../fartlek-api" }
+fartlek-core = { path = "../fartlek-core" }
+futures-util.workspace = true
+ratatui = { workspace = true, features = ["crossterm_0_29"] }
+rustix = { workspace = true, features = ["termios"] }
+tokio = { workspace = true, features = ["macros", "rt", "signal", "sync", "time"] }
+tonic.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+rustix = { workspace = true, features = ["fs", "pty"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-stream = { workspace = true, features = ["net"] }
+tonic = { workspace = true, features = ["router", "server"] }
+vt100.workspace = true

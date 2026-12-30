@@ -116,6 +116,23 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> R
     ended.and(warned)
 }
 
+/// Begins to repair one runner as `fartlek repair <name>` does, for a command that has asked already.
+/// Returns the operation's number.
+pub async fn begin(output: &Output, client: &Client, name: &str) -> Result<u64, Failure> {
+    let what = repairing(name);
+    let all = runners::list(client).await?;
+    let runner = runners::named(&all, name)?;
+    let registration = Registration::of(runner, &what)?;
+    let repairer = Repairer {
+        output,
+        client,
+        connection: github::connect(output, Some(client), &what).await?,
+        replace: false,
+        now: false,
+    };
+    repairer.start(runner, &registration).await
+}
+
 fn repairing(name: &str) -> String {
     format!("repair the runner `{name}`")
 }

@@ -1,0 +1,35 @@
+---
+source: crates/fartlek/tests/cli/config.rs
+expression: story
+---
+$ fartlek plan
+exit code 0
+--- standard output
+This machine is as ./fartlek.toml says. There is nothing to change.
+--- standard error: nothing
+
+$ fartlek plan --file other file.toml --prune
+exit code 0
+--- standard output
+To make this machine as other file.toml says:
+
+Create
+  runner web: for pretend-person/app; as the account `ci`
+
+1 to create.
+Nothing was changed. To do it, run `fartlek apply --file 'other file.toml' --prune`.
+--- standard error: nothing
+
+$ fartlek plan --file gone.toml
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not plan what to change, because there is no file gone.toml.
+  Name one that is there with `--file`.
+
+$ fartlek plan --file .
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not plan what to change, because . cannot be read: Is a directory (os error 21).
+  Put that right, or name another file with `--file`.
