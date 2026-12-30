@@ -36,6 +36,11 @@ impl Place {
         self.above = self.above.min(self.at).max(least).min(most);
     }
 
+    /// Makes this one current, once it is in the list.
+    pub fn choose(&mut self, name: &str) {
+        self.current = Some(name.to_owned());
+    }
+
     pub fn current(&self) -> Option<&str> {
         self.current.as_deref()
     }

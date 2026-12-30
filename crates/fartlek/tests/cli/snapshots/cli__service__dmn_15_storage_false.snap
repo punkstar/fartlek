@@ -1,0 +1,20 @@
+---
+source: crates/fartlek/tests/cli/service.rs
+expression: story
+---
+$ fartlek daemon uninstall --dry-run --simulate --dir [DIR]
+exit code 0
+--- standard output
+This would remove the daemon's service:
+  - stop the daemon
+  - delete the installed copy of the program, [DIR]/program/fartlek
+  - delete the state directory [DIR]/state, with the history of jobs and what Fartlek downloaded
+  - leave the storage root [DIR]/Volumes/Data/fartlek, which is not there now
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek daemon uninstall --yes --simulate --dir [DIR]
+exit code 0
+--- standard output
+The daemon is not installed any more. The state directory [DIR]/state was deleted. The storage root was [DIR]/Volumes/Data/fartlek. It is not there now, so what Fartlek keeps in it was not deleted.
+--- standard error: nothing

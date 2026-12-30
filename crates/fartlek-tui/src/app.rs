@@ -235,6 +235,13 @@ impl App {
         for index in 0..self.views.len() {
             self.with_view_at(index, |view, cx| view.refresh(cx));
         }
+        let over = self.views.iter().enumerate().skip(1);
+        let mut over = over.filter_map(|(index, view)| Some((index, view.is_over()?.to_owned())));
+        if let Some((index, runner)) = over.next_back() {
+            self.views.remove(index);
+            self.views[0].choose(&runner);
+            self.with_view_at(0, |view, cx| view.refresh(cx));
+        }
     }
 
     /// What is to be asked of the daemon for the orders since the last time. Whoever takes an errand has
@@ -286,6 +293,7 @@ impl App {
         let body = self.layout().body;
         let cx = Context {
             machine: &self.machine,
+            orders: &self.orders,
             now: self.now,
             body,
         };
@@ -295,6 +303,7 @@ impl App {
     fn context(&self) -> Context<'_> {
         Context {
             machine: &self.machine,
+            orders: &self.orders,
             now: self.now,
             body: self.layout().body,
         }

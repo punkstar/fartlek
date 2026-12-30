@@ -290,7 +290,7 @@ impl<'a> Remover<'a> {
         let what = removing(name);
         let connection = self.github(&what).await?;
         let registration = look.registration()?;
-        let stops = look.runner.job.is_some();
+        let stops = look.runner.is_busy();
         if stops {
             runners::stop_now(self.output, self.client, &what, name).await?;
         }
@@ -348,10 +348,7 @@ impl Look {
 
     /// What there is to agree to.
     fn change(&self, how: How) -> Change {
-        let mut steps = vec![];
-        if let Some(job) = &self.runner.job {
-            steps.push(format!("cancel the job `{job}`, which it is running"));
-        }
+        let mut steps: Vec<_> = self.runner.cancels().into_iter().collect();
         steps.extend(self.steps(how));
         Change {
             what: removing(&self.runner.name),

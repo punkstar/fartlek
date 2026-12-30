@@ -16,7 +16,7 @@ const HOUR: Duration = Duration::from_secs(3600);
 
 fn draining(job: &str) -> State {
     State::Draining {
-        job: job.to_owned(),
+        job: Some(job.to_owned()),
     }
 }
 
@@ -85,6 +85,38 @@ async fn run_50_a_runner_is_stopped_when_its_job_ends_and_drains_until_then() {
     assert!(!web.runs().await);
     let succeeded = ("a".to_owned(), Some(JobResult::Succeeded));
     assert_eq!(web.jobs().await, [succeeded]);
+}
+
+/// Whatever nobody could read may have been the start of a job.
+#[tokio::test]
+async fn run_99_run_50_a_runner_that_may_run_a_job_is_waited_for() {
+    let hidden = |web: &Heard| {
+        let file = web.machine.log_dir().join("runner.1.log");
+        (file.clone(), file.with_extension("aside"))
+    };
+    let mut web = heard().await;
+    web.hear(line("Listening for Jobs")).await;
+    let (file, aside) = hidden(&web);
+    std::fs::rename(&file, &aside).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
+    let id = web.begin(Change::Stop(after_job(HOUR))).await;
+    let unsure = State::Draining { job: None };
+    web.wait_for(unsure.clone()).await;
+    tokio::time::sleep(DRAIN_LOOKS_EVERY * 2).await;
+    assert!(web.runs().await);
+    assert_eq!(web.state(), unsure);
+
+    // The next daemon goes on with that.
+    let mut web = web.meanwhile("").await;
+    web.wait_for(unsure).await;
+    assert!(web.runs().await);
+    std::fs::remove_file(&file).unwrap();
+    std::fs::rename(&aside, &file).unwrap();
+    // The end of a job that nobody heard start.
+    web.print(ended("b"));
+    assert_eq!(web.daemon.end(id).await.state, OperationState::Succeeded);
+    assert_eq!(web.state(), State::Stopped);
+    assert_eq!(web.jobs().await, []);
 }
 
 #[tokio::test]

@@ -94,7 +94,7 @@ pub struct RunnerStatus {
     /// When it entered its state.
     #[prost(message, optional, tag = "2")]
     pub since: ::core::option::Option<::prost_types::Timestamp>,
-    /// The job it runs. Set while it is busy or draining.
+    /// The job it runs. Set while it is busy or draining, unless `unsure_since` is.
     #[prost(string, tag = "3")]
     pub job: ::prost::alloc::string::String,
     /// Set while it is blocked.
@@ -114,6 +114,11 @@ pub struct RunnerStatus {
     /// knows. Then its jobs are not seen.
     #[prost(enumeration = "OutputSeen", tag = "8")]
     pub output_seen: i32,
+    /// Set while nobody knows whether it runs a job, because part of what it printed was missed: since
+    /// when that is so. It is busy or draining then, and `job` is empty, until it says that a job has
+    /// started or ended, or that it listens for one.
+    #[prost(message, optional, tag = "9")]
+    pub unsure_since: ::core::option::Option<::prost_types::Timestamp>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -208,7 +213,7 @@ pub enum RunnerState {
     Starting = 4,
     /// It is listening for jobs.
     Idle = 5,
-    /// It is running a job.
+    /// It is running a job, or may be: see `unsure_since`.
     Busy = 6,
     /// It is running a job, and will stop when that ends.
     Draining = 7,
@@ -549,6 +554,35 @@ pub struct SetRunnerEnvRequest {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SetRunnerEnvResponse {
+    /// The runner as it is recorded now.
+    #[prost(message, optional, tag = "1")]
+    pub runner: ::core::option::Option<Runner>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ChangeRunnerEnvRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// The variables to set. Written as in RunnerSettings.
+    #[prost(map = "string, string", tag = "2")]
+    pub set: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+    /// The names of variables to take away. One that is not there is no failure, and one that is in
+    /// `set` too is.
+    #[prost(string, repeated, tag = "3")]
+    pub unset: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Whether to take away all that are not in `set`.
+    #[prost(bool, tag = "4")]
+    pub clear: bool,
+    /// Only check whether that would work now.
+    #[prost(bool, tag = "5")]
+    pub dry_run: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ChangeRunnerEnvResponse {
     /// The runner as it is recorded now.
     #[prost(message, optional, tag = "1")]
     pub runner: ::core::option::Option<Runner>,
@@ -1019,6 +1053,9 @@ pub mod runners_service_client {
         /// A runner that is running keeps the ones it was started with until it is stopped and started, or
         /// restarted.
         ///
+        /// Whoever read them first and changes some of them this way undoes what somebody else changed
+        /// meanwhile. ChangeRunnerEnv does not.
+        ///
         /// Fails with REASON_NO_SUCH_RUNNER if there is none, and with REASON_OPERATION_IN_PROGRESS while
         /// something else is changing it.
         pub async fn set_runner_env(
@@ -1044,6 +1081,40 @@ pub mod runners_service_client {
             req.extensions_mut()
                 .insert(
                     GrpcMethod::new("fartlek.runners.v1.RunnersService", "SetRunnerEnv"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Sets some of the extra environment variables of a runner's jobs, takes some away, and leaves the
+        /// others as they are at that moment. Two of these for one runner at the same time both hold. A
+        /// runner that is running keeps the ones it was started with, as with SetRunnerEnv.
+        ///
+        /// Fails as SetRunnerEnv does. One that waits for another of these is not refused.
+        pub async fn change_runner_env(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ChangeRunnerEnvRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ChangeRunnerEnvResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/ChangeRunnerEnv",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.runners.v1.RunnersService",
+                        "ChangeRunnerEnv",
+                    ),
                 );
             self.inner.unary(req, path, codec).await
         }
@@ -1368,6 +1439,9 @@ pub mod runners_service_server {
         /// A runner that is running keeps the ones it was started with until it is stopped and started, or
         /// restarted.
         ///
+        /// Whoever read them first and changes some of them this way undoes what somebody else changed
+        /// meanwhile. ChangeRunnerEnv does not.
+        ///
         /// Fails with REASON_NO_SUCH_RUNNER if there is none, and with REASON_OPERATION_IN_PROGRESS while
         /// something else is changing it.
         async fn set_runner_env(
@@ -1375,6 +1449,18 @@ pub mod runners_service_server {
             request: tonic::Request<super::SetRunnerEnvRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetRunnerEnvResponse>,
+            tonic::Status,
+        >;
+        /// Sets some of the extra environment variables of a runner's jobs, takes some away, and leaves the
+        /// others as they are at that moment. Two of these for one runner at the same time both hold. A
+        /// runner that is running keeps the ones it was started with, as with SetRunnerEnv.
+        ///
+        /// Fails as SetRunnerEnv does. One that waits for another of these is not refused.
+        async fn change_runner_env(
+            &self,
+            request: tonic::Request<super::ChangeRunnerEnvRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ChangeRunnerEnvResponse>,
             tonic::Status,
         >;
         /// Records the labels of a runner, all of them, in place of the ones it has. A runner that is
@@ -1874,6 +1960,52 @@ pub mod runners_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetRunnerEnvSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/ChangeRunnerEnv" => {
+                    #[allow(non_camel_case_types)]
+                    struct ChangeRunnerEnvSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::UnaryService<super::ChangeRunnerEnvRequest>
+                    for ChangeRunnerEnvSvc<T> {
+                        type Response = super::ChangeRunnerEnvResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ChangeRunnerEnvRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::change_runner_env(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ChangeRunnerEnvSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

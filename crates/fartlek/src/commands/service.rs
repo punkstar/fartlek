@@ -9,11 +9,14 @@ use std::time::Duration;
 
 use clap::Args;
 use fartlek_api::daemon::v1::GetInfoResponse;
+use fartlek_core::storage::{StorageId, StorageRecord, StorageRoot};
+use fartlek_daemon::leaving::{self, Files, Recorded};
 use fartlek_platform::fake::FakePlatform;
 use fartlek_platform::{DaemonServiceStatus, Error, OperatingSystem, Paths, Platform, ServiceName};
 use serde::Serialize;
 use tokio::time::{Instant, sleep};
 
+use crate::accounts;
 use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::daemon::{self, Installed, Machine};
 use crate::failure::{Exit, Failure};
@@ -22,6 +25,10 @@ use crate::runners;
 use crate::running::for_a_shell;
 use crate::storage;
 use crate::table::{Cell, Column, Table};
+
+mod left;
+
+use left::{Left, Own};
 
 /// How long a daemon that was just started gets until it answers.
 const START: Duration = Duration::from_secs(30);
@@ -127,23 +134,9 @@ struct Started {
 struct Removed {
     /// Whether there was a service.
     changed: bool,
+    /// The directories that were deleted.
+    deleted: Vec<String>,
     left: Left,
-}
-
-/// What is there without the daemon.
-#[derive(Serialize)]
-struct Left {
-    /// The runners in the store. None of them has a service (DMN-14). `null` if there is no daemon to
-    /// ask, because nothing else opens the store.
-    runners: Option<Vec<String>>,
-    /// `null` if there is none.
-    state_directory: Option<String>,
-    /// `null` if there is no daemon to ask which one is in use.
-    storage_root: Option<String>,
-    /// The one that a machine has until somebody chooses another, where nobody knows whether somebody
-    /// has.
-    #[serde(skip)]
-    default_storage_root: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -240,27 +233,44 @@ pub async fn uninstall(
     if !args.dry_run.dry_run {
         target.require_root(UNINSTALL, typed)?;
     }
-    let changed = target.look(UNINSTALL).await?.is_some();
+    let found = target.look(UNINSTALL).await?;
+    let changed = found.is_some();
     target.require_no_runners().await?;
-    let left = target.left().await?;
-    let copy = target.paths(UNINSTALL)?.daemon_program;
-    let changes: Vec<_> = changed.then(|| left.change(&copy)).into_iter().collect();
+    let paths = target.paths(UNINSTALL)?;
+    let running = found.is_some_and(|found| found.running);
+    let files = target.own_files(&paths, running).await;
+    let copy = changed.then_some(&*paths.daemon_program);
+    let is_root = target.platform.daemon_service.caller_is_root();
+    let change = target.own(&paths, &files).change(copy, is_root);
+    let changes: Vec<_> = change.into_iter().collect();
     if args.dry_run.dry_run {
         return show_changes(output, &args.result, &changes);
     }
-    if changed {
+    if !changes.is_empty() {
         // Somebody may have started one meanwhile.
         if confirm_changes(output, &args.ask, UNINSTALL, &changes)? {
             target.require_no_runners().await?;
         }
     }
     target.uninstall(changed).await?;
+    // What was said to stay does, whatever has changed since (CLI-20). The rest is looked at once more
+    // before it is deleted, because an operation that was in progress could have added something.
+    let files = match files.stay() {
+        true => files,
+        false => target.delete_own_files(&paths).await?,
+    };
+    let own = target.own(&paths, &files);
     let start = match changed {
         true => "The daemon is not installed any more.",
         false => "The daemon was not installed.",
     };
-    let text = format!("{start}{}", left.sentences(&target.machine));
-    output.outcome(&args.result, &Removed { changed, left }, &text)
+    let text = format!("{start}{}", own.sentences());
+    let removed = Removed {
+        changed,
+        deleted: own.deleted(),
+        left: own.left(),
+    };
+    output.outcome(&args.result, &removed, &text)
 }
 
 pub async fn restart(
@@ -616,12 +626,7 @@ impl Target {
             let start = self.machine.command(start);
             format!("The daemon is not running, so start it first with `{start}`. ")
         };
-        let on = match self.machine {
-            Machine::This => String::new(),
-            Machine::Pretend(_) => {
-                format!("FARTLEK_SOCKET={} ", for_a_shell(&socket.to_string_lossy()))
-            }
-        };
+        let on = self.on(&socket);
         Err(Failure {
             exit: Exit::Refused,
             what: UNINSTALL.to_owned(),
@@ -632,30 +637,49 @@ impl Target {
         })
     }
 
-    async fn left(&self) -> Result<Left, Failure> {
-        let (runners, storage) = match daemon::ask(&self.socket()?).await {
-            Ok(client) => (
-                runners::list(&client).await.ok(),
-                storage::get(&client).await.ok(),
-            ),
-            Err(_) => (None, None),
+    /// Looks at Fartlek's own files. `running` is whether the service's daemon runs.
+    async fn own_files(&self, paths: &Paths, running: bool) -> Files {
+        // Only the daemon opens the store as long as there is one.
+        let recorded = match daemon::ask(&paths.socket).await {
+            Ok(client) => recorded(&client).await,
+            Err(_) => None,
         };
-        let runners = runners.map(|all| all.into_iter().map(|runner| runner.name).collect());
-        let paths = self.paths(UNINSTALL)?;
-        let there = |path: PathBuf| {
-            // What cannot be looked at is there.
-            let there = path.try_exists().unwrap_or(true);
-            there.then(|| path.to_string_lossy().into_owned())
-        };
-        Ok(Left {
-            runners,
-            default_storage_root: match storage {
-                Some(_) => None,
-                None => there(paths.default_storage_root()),
-            },
-            storage_root: storage.map(|storage| storage.path),
-            state_directory: there(paths.state_dir),
+        let mut files = leaving::look(paths, recorded).await;
+        if !running && files.state_dir.is_some() && daemon::is_there(&paths.socket).await {
+            files.unknown = Some(leaving::IN_USE.to_owned());
+        }
+        files
+    }
+
+    /// Deletes them, if nothing of anyone's is among them (DMN-15). The daemon has gone.
+    async fn delete_own_files(&self, paths: &Paths) -> Result<Files, Failure> {
+        leaving::delete(paths).await.map_err(|why| Failure {
+            exit: Exit::CommandFailed,
+            what: "delete Fartlek's own files".to_owned(),
+            why,
+            next: "The daemon is not installed any more. Put that right, then run the command again. It \
+                   finishes what is left to do."
+                .to_owned(),
         })
+    }
+
+    fn own<'a>(&'a self, paths: &Paths, files: &'a Files) -> Own<'a> {
+        Own {
+            files,
+            default_storage_root: paths.default_storage_root(),
+            machine: &self.machine,
+            on: self.on(&paths.socket),
+        }
+    }
+
+    /// What goes in front of a command that asks this machine's daemon for something.
+    fn on(&self, socket: &Path) -> String {
+        match self.machine {
+            Machine::This => String::new(),
+            Machine::Pretend(_) => {
+                format!("FARTLEK_SOCKET={} ", for_a_shell(&socket.to_string_lossy()))
+            }
+        }
     }
 
     fn how_to_reach(&self) -> Result<String, Failure> {
@@ -749,70 +773,6 @@ fn change_to_install(found: Option<&DaemonServiceStatus>, program: &Path, copy: 
     }
 }
 
-impl Left {
-    fn files(&self) -> Vec<String> {
-        let state = self.state_directory.iter();
-        let state = state.map(|path| format!("the state directory {path}"));
-        let storage = self.storage_root.iter();
-        let storage = storage.map(|path| format!("the storage root {path}"));
-        // Only the daemon knows which one it is.
-        let default = self
-            .default_storage_root
-            .iter()
-            .map(|path| format!("the storage root, which is {path} unless another one was chosen"));
-        state.chain(storage).chain(default).collect()
-    }
-
-    fn change(&self, copy: &Path) -> Change {
-        let mut steps = vec![
-            "stop the daemon".to_owned(),
-            format!(
-                "delete the installed copy of the program, {}",
-                copy.display()
-            ),
-        ];
-        steps.extend(match &self.runners {
-            Some(runners) if runners.is_empty() => None,
-            Some(runners) => Some(format!(
-                "leave these runners in the store, where none of them runs: {}",
-                runners.join(", ")
-            )),
-            None if self.state_directory.is_none() => None,
-            None => Some("leave any runners in the store, where none of them runs".to_owned()),
-        });
-        steps.extend(self.files().iter().map(|file| format!("leave {file}")));
-        Change {
-            what: UNINSTALL.to_owned(),
-            steps,
-        }
-    }
-
-    fn sentences(&self, machine: &Machine) -> String {
-        let mut text = String::new();
-        let files = self.files();
-        if !files.is_empty() {
-            text += &format!(" Left as they were: {}.", files.join(" and "));
-        }
-        let runners = match &self.runners {
-            Some(runners) if runners.is_empty() => return text,
-            Some(runners) => format!(
-                "These runners are still in the store, and none of them runs: {}.",
-                runners.join(", ")
-            ),
-            None if self.state_directory.is_none() => return text,
-            None => {
-                "Any runners that were not removed are still in the store, and none of them runs."
-                    .to_owned()
-            }
-        };
-        text += &format!(
-            " {runners} To use or remove them, install the daemon again with `{}`.",
-            machine.command("install")
-        );
-        text
-    }
-}
-
 impl Report<2> for Status {
     fn table(&self) -> Table<2> {
         let service = match (self.service.installed, self.service.running) {
@@ -855,6 +815,22 @@ fn with_sudo(typed: &[String]) -> String {
     let words = std::iter::once(program).chain(words.map(String::as_str));
     let words: Vec<_> = words.map(for_a_shell).collect();
     format!("sudo {}", words.join(" "))
+}
+
+/// What the daemon says that its store has. `None` if it does not say all of it.
+async fn recorded(client: &daemon::Client) -> Option<Recorded> {
+    let runners = runners::list(client).await.ok()?;
+    let accounts = accounts::list(client).await.ok()?;
+    let storage = storage::get(client).await.ok()?;
+    Some(Recorded {
+        runners: runners.into_iter().map(|runner| runner.name).collect(),
+        accounts: accounts.into_iter().map(|account| account.name).collect(),
+        storage: Some(StorageRecord {
+            id: StorageId::parse(&storage.id?)?,
+            root: StorageRoot::parse(&storage.path).ok()?,
+            volume: storage.recorded_volume,
+        }),
+    })
 }
 
 #[cfg(test)]

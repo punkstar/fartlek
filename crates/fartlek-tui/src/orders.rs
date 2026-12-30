@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, SystemTime};
 
 use fartlek_api::daemon::v1::{Operation, OperationState, StepState};
+use fartlek_core::runner::AT_ONCE;
 use ratatui::text::{Line, Span};
 
 use crate::machine::{Link, Machine, Trouble};
@@ -36,8 +37,21 @@ pub enum Deed {
     Remove {
         now: bool,
     },
+    /// Adds it, and starts it.
+    Add(NewRunner),
     /// Gives it these labels in place of the ones that were chosen before.
     Label(Vec<String>),
+}
+
+/// What there is to say about a runner that does not exist yet, beside its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewRunner {
+    /// `owner/name` for a repository, or an organisation's name.
+    pub target: String,
+    /// The name that stands for it and others that are made with it.
+    pub pool: Option<String>,
+    pub account: String,
+    pub labels: Vec<String>,
 }
 
 /// What an errand can come back with if all is well.
@@ -66,6 +80,7 @@ pub enum Act {
     Restart,
     Remove,
     Label,
+    Add,
 }
 
 impl Act {
@@ -77,6 +92,7 @@ impl Act {
             Self::Restart => "restart",
             Self::Remove => "remove",
             Self::Label => "label",
+            Self::Add => "add",
         }
     }
 
@@ -87,6 +103,7 @@ impl Act {
             Self::Restart => "Restarting",
             Self::Remove => "Removing",
             Self::Label => "Labelling",
+            Self::Add => "Adding",
         }
     }
 
@@ -97,6 +114,7 @@ impl Act {
             Self::Restart => "Restarted",
             Self::Remove => "Removed",
             Self::Label => "Labelled",
+            Self::Add => "Added",
         }
     }
 }
@@ -114,6 +132,7 @@ pub struct Order {
 pub enum About<'a> {
     Everything,
     Runner(&'a str),
+    Runners(&'a [String]),
     Nothing,
 }
 
@@ -122,6 +141,7 @@ impl About<'_> {
         match self {
             Self::Everything => true,
             Self::Runner(name) => name == runner,
+            Self::Runners(names) => names.iter().any(|name| name == runner),
             Self::Nothing => false,
         }
     }
@@ -153,9 +173,13 @@ struct Work {
     /// What comes after that.
     then: VecDeque<Deed>,
     state: State,
+    /// The last operation that began for it.
+    operation: Option<u64>,
 }
 
 enum State {
+    /// Others are first.
+    Waits,
     /// The errand with this number is on its way.
     Asked(u64),
     /// The daemon is at it.
@@ -237,7 +261,11 @@ impl Orders {
                 continue;
             };
             work.push(Work {
-                state: ask(&mut self.number, &mut self.errands, &runner, &deed),
+                state: match deed {
+                    Deed::Add(_) => State::Waits,
+                    _ => ask(&mut self.number, &mut self.errands, &runner, &deed),
+                },
+                operation: None,
                 runner,
                 deed,
                 then,
@@ -269,6 +297,9 @@ impl Orders {
         let of_errand =
             |work: &&mut Work| matches!(work.state, State::Asked(number) if number == errand);
         if let Some(work) = work.find(of_errand) {
+            if let Ok(Begun::Operation(operation)) = answer {
+                work.operation = Some(operation);
+            }
             work.state = match answer {
                 Ok(Begun::Done) => State::Done,
                 Ok(Begun::Operation(operation)) => State::Followed {
@@ -329,12 +360,54 @@ impl Orders {
                 placed.ended.get_or_insert(now);
             }
         }
+        if machine.knows() {
+            self.add_the_next();
+        }
         let is_old = |since: SystemTime| passed(since, now) >= STAYS;
         self.placed.retain(|placed| {
             let is_well = placed.work.iter().all(|work| work.trouble().is_none());
             !(is_well && placed.ended.is_some_and(is_old))
         });
         self.refused.take_if(|(_, since)| is_old(*since));
+    }
+
+    /// Lets runners be added whose turn it is. The daemon works on so many at once and no more (RUN-92).
+    /// GitHub's token for one is asked for just before it is used, and would wait with it (GH-23).
+    fn add_the_next(&mut self) {
+        let mut work = self.placed.iter_mut().flat_map(|placed| &mut placed.work);
+        let mut at_work = 0;
+        let adds = work
+            .by_ref()
+            .filter(|work| matches!(work.deed, Deed::Add(_)));
+        let mut waiting = vec![];
+        for work in adds {
+            match work.state {
+                State::Waits => waiting.push(work),
+                State::Asked(_) | State::Followed { .. } => at_work += 1,
+                State::Done | State::Failed(_) => {}
+            }
+        }
+        for work in waiting.into_iter().take(AT_ONCE.saturating_sub(at_work)) {
+            work.state = ask(
+                &mut self.number,
+                &mut self.errands,
+                &work.runner,
+                &work.deed,
+            );
+        }
+    }
+
+    /// The last operation that began for a runner of an order.
+    pub fn operation(&self, runner: &str) -> Option<u64> {
+        let work = self.placed.iter().flat_map(|placed| &placed.work);
+        work.filter(|work| work.runner == runner)
+            .find_map(|work| work.operation)
+    }
+
+    /// Whether there is nothing more to say about these runners but that all is well.
+    pub fn is_settled(&self, runners: &[String]) -> bool {
+        let mut work = self.placed.iter().flat_map(|placed| &placed.work);
+        !work.any(|work| runners.contains(&work.runner) && !matches!(work.state, State::Done))
     }
 
     /// Drops the failures that [`lines`](Self::lines) shows. Returns whether there were any.
