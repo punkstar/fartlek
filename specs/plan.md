@@ -182,7 +182,9 @@ Building the stack showed three things the macOS track has to do that no item ow
   directory or a file that belongs to one: the `Exec` and `Directories` traits. A
   process under a bare id drops every group, takes the system's group for nobody, and
   is refused for the id 0 (RUN-98). `give` goes by the id and group it is handed.
-- **F-016b** also has to: keep `Supervisor::list` cheap, because it is called every 5
+- **F-016b** also has to: end what is left of a runner's process group once launchd has
+  ended its process, because launchd does not (RUN-53); wait until the process is gone,
+  because `launchctl bootout` returns before that; keep `Supervisor::list` cheap, because it is called every 5
   seconds, and have it return only labels of runners; take `ignore` off
   `macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store`; find out
   whether the shim can tell that no job is running when no end line was printed
@@ -384,6 +386,9 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 ### S-1 Services and accounts
 - [The spike](spikes/S-1-services-and-accounts.md). **Verify:** Mac mini.
 - **Blocks:** F-016, F-030.
+- **Result:** [findings](spikes/S-1/findings.md). What a restart does is still open, and is
+  found out in C-1.
+- **PR:** #138
 
 ### S-2 Storage and privacy
 - [The spike](spikes/S-2-storage-and-privacy.md). **Verify:** Mac mini.
