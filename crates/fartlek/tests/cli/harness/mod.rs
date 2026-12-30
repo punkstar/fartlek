@@ -331,13 +331,27 @@ impl Capture {
     }
 
     fn wait_for(&self, text: &str) {
+        self.wait_until(text, |shown| shown.contains(text).then_some(()));
+    }
+
+    /// Waits for the end of the line too, and returns the line.
+    fn wait_for_line(&self, text: &str) -> String {
+        self.wait_until(text, |shown| {
+            let mut lines = shown.split_inclusive('\n');
+            let line = lines.find(|line| line.contains(text) && line.ends_with('\n'));
+            line.map(str::to_owned)
+        })
+    }
+
+    /// Waits until `find` finds something in the output. `text` is what it looks for.
+    fn wait_until<T>(&self, text: &str, find: impl Fn(&str) -> Option<T>) -> T {
         let given_up = Instant::now() + Duration::from_secs(20);
         loop {
             // Looked at first, so that what it said last is not missed.
             let ended = self.reader.is_finished();
             let shown = self.so_far();
-            if shown.contains(text) {
-                return;
+            if let Some(found) = find(&shown) {
+                return found;
             }
             let waiting = !ended && Instant::now() < given_up;
             assert!(waiting, "it never said {text:?}: {shown}");

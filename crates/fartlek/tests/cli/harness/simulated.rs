@@ -139,6 +139,12 @@ impl SimulatedDaemon {
         self.running.stderr.so_far()
     }
 
+    /// Waits until its log has a line with this in it, and returns the whole line. The log comes
+    /// through a pipe, so it may come later than the answer to the call that it is about.
+    pub fn logged(&self, text: &str) -> String {
+        self.running.stderr.wait_for_line(text)
+    }
+
     /// What it printed on standard output so far.
     pub fn stdout(&self) -> String {
         self.running.stdout.so_far()
