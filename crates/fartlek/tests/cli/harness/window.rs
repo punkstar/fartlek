@@ -10,7 +10,7 @@ use std::thread::{JoinHandle, spawn};
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, WaitOptions, kill_process, waitpid};
-use rustix::termios::{Termios, Winsize, tcgetattr, tcsetwinsize};
+use rustix::termios::{LocalModes, Termios, Winsize, tcgetattr, tcsetwinsize};
 
 use super::{Fartlek, KilledOnDrop, terminal};
 
@@ -152,5 +152,8 @@ fn modes(terminal: &OwnedFd) -> String {
         local_modes,
         ..
     } = tcgetattr(terminal).expect("a terminal");
+    // Not a mode: macOS sets it itself when a terminal goes back to reading whole lines, and takes it
+    // away when somebody reads.
+    let local_modes = local_modes - LocalModes::PENDIN;
     format!("{input_modes:?} {output_modes:?} {control_modes:?} {local_modes:?}")
 }
