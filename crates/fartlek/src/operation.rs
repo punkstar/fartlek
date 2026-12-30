@@ -115,6 +115,15 @@ where
     batch.see_through(output, client, wait, result, None).await
 }
 
+/// Ends a command for several runners that has nothing to do to any. `why` is whole sentences.
+pub fn nothing_to_do(output: &Output, result: &ResultArgs, why: &str) -> Result<(), Failure> {
+    let nothing = Several::<Ended> {
+        operations: vec![],
+        left_on_github: None,
+    };
+    output.outcome(result, &nothing, why)
+}
+
 /// Operations that were started together.
 pub struct Batch<'a> {
     verb: &'a str,

@@ -1,0 +1,95 @@
+---
+source: crates/fartlek/tests/cli/pools.rs
+expression: story
+---
+$ fartlek rm --all --yes
+exit code 0
+--- standard output
+This machine has no runners, so there is nothing to do.
+--- standard error: nothing
+
+$ fartlek rm --all --dry-run
+exit code 0
+--- standard output
+There is nothing to do.
+--- standard error: nothing
+
+$ fartlek rm --all --yes --json
+exit code 0
+--- standard output
+{
+  "operations": []
+}
+--- standard error: nothing
+
+$ fartlek stop --all
+exit code 0
+--- standard output
+This machine has no runners, so there is nothing to do.
+--- standard error: nothing
+
+$ fartlek start --all
+exit code 0
+--- standard output
+This machine has no runners, so there is nothing to do.
+--- standard error: nothing
+
+$ fartlek restart --all
+exit code 0
+--- standard output
+This machine has no runners, so there is nothing to do.
+--- standard error: nothing
+
+$ fartlek repair --all
+exit code 0
+--- standard output
+This machine has no runners, so there is nothing to do.
+--- standard error: nothing
+
+$ fartlek status --all
+exit code 0
+--- standard output
+This machine has no runners yet. Add one with `fartlek add <owner>/<repository>`.
+--- standard error: nothing
+
+$ fartlek logs --all
+exit code 0
+--- standard output: nothing
+--- standard error
+warning: This machine has no runners yet. Add one with `fartlek add <owner>/<repository>`.
+
+$ fartlek logs --all --json
+exit code 0
+--- standard output
+{
+"logs": []
+}
+--- standard error: nothing
+
+$ fartlek rm
+exit code 2
+--- standard output: nothing
+--- standard error
+error: the following required arguments were not provided:
+  <NAME>...
+
+Usage: fartlek rm --socket <PATH> <NAME>...
+
+For more information, try '--help'.
+
+$ fartlek rm --all web
+exit code 2
+--- standard output: nothing
+--- standard error
+error: the argument '--all' cannot be used with '[NAME]...'
+
+Usage: fartlek rm --all --socket <PATH> [NAME]...
+
+For more information, try '--help'.
+
+$ fartlek stop wbe
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not find the runner `wbe`, because there is no runner with that name.
+  Run `fartlek ls` to see every runner.

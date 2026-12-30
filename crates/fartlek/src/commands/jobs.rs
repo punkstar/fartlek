@@ -25,9 +25,14 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Args)]
 pub struct JobsArgs {
-    /// The runners whose jobs to show. Without any, shows the jobs of all.
+    /// The runners whose jobs to show. The name of several that were added together stands for all of
+    /// them. Without any, shows the jobs of all.
     #[arg(value_name = "NAME")]
     names: Vec<String>,
+
+    /// Show the jobs of all, also of runners that were removed. It is the same without any name.
+    #[arg(long, conflicts_with = "names")]
+    all: bool,
 
     /// Show jobs that started at this time or later: how long ago, such as `10m` or `2d`, or a time,
     /// such as `2026-12-29T17:18:00Z`, which is in UTC unless it says otherwise.
@@ -167,17 +172,24 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &JobsArgs) -> Res
         .map(|result| api::JobResult::from(*result).into());
     let client = daemon::connect(output, socket).await?;
     let runners = runners::list(&client).await?;
+    let mut names = vec![];
+    for name in &args.names {
+        // One that is neither may be a runner that was removed.
+        let is_runner = runners.iter().any(|runner| runner.name == *name);
+        match runners::of_pool(&runners, name) {
+            pool if !is_runner && !pool.is_empty() => {
+                names.extend(pool.iter().map(|runner| runner.name.clone()));
+            }
+            _ => names.push(name.clone()),
+        }
+    }
     let request = ListJobsRequest {
-        runners: args.names.clone(),
+        runners: names.clone(),
         since,
         results: results.collect(),
     };
     // One that cannot be a runner's name is not one that was removed either.
-    for name in args
-        .names
-        .iter()
-        .filter(|name| RunnerName::parse(name).is_err())
-    {
+    for name in names.iter().filter(|name| RunnerName::parse(name).is_err()) {
         runners::named(&runners, name)?;
     }
 
@@ -199,7 +211,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &JobsArgs) -> Res
         jobs.extend(answer.jobs.into_iter().map(|job| Job::new(job, now)));
     }
     // A runner that was removed has a history, and one that never was has none.
-    for name in &args.names {
+    for name in &names {
         if !jobs.iter().any(|job| job.runner == *name) {
             runners::named(&runners, name)?;
         }

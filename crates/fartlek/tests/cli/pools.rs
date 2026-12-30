@@ -4,11 +4,13 @@ use std::collections::BTreeSet;
 
 use fartlek_api::daemon::v1::Reason;
 use fartlek_api::simulation::v1::GithubFault;
+use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use insta::assert_snapshot;
 use serde_json::{Value, json};
 
 use crate::adding::{app, create, error, request};
 use crate::harness::{Shown, SimulatedDaemon};
+use crate::running::wait_until;
 
 const APP: &str = "pretend-person/app";
 const TOKEN: &str = "POST /repos/{owner}/{repo}/actions/runners/registration-token";
@@ -178,4 +180,190 @@ async fn cfg_3_cli_30_a_name_that_is_taken_is_refused_before_anything_happens() 
     let mut more = request(&daemon, "web-3").await;
     more.identity.as_mut().unwrap().pool = "web".to_owned();
     create(&daemon, more).await.unwrap();
+}
+
+fn states(daemon: &SimulatedDaemon) -> Vec<String> {
+    let runners = json(&daemon.run(&["ls", "--json"]))["runners"].take();
+    let runners = runners.as_array().expect("a list").iter();
+    let named = |runner: &Value| format!("{} {}", runner["name"], runner["run"]).replace('"', "");
+    runners.map(named).collect()
+}
+
+/// Every command that takes the name of a runner takes that of a pool, and `--all`.
+#[tokio::test]
+async fn cli_30_a_pool_s_name_and_all_stand_for_runners_wherever_a_name_does() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add_pool(&daemon, "3");
+    assert_eq!(
+        daemon.run(&["add", APP, "--name", "api", "--stopped"]).code,
+        0
+    );
+    let does = |args: &[&str]| {
+        let shown = daemon.run(args);
+        assert_eq!(shown.code, 0, "{shown}");
+        shown
+    };
+    let run = |web: &str, api: &str| {
+        let web = (1..=3).map(|number| format!("web-{number} {web}"));
+        [format!("api {api}")]
+            .into_iter()
+            .chain(web)
+            .collect::<Vec<_>>()
+    };
+    does(&["start", "web"]);
+    assert_eq!(states(&daemon), run("running", "stopped"));
+    does(&["restart", "web", "--now"]);
+    // One that is named twice is one runner.
+    let stopped = json(&does(&["stop", "web-2", "web", "--now", "--json"]));
+    let stopped = stopped["operations"].as_array().unwrap().iter();
+    let stopped: Vec<_> = stopped.map(|one| one["what"].as_str().unwrap()).collect();
+    let expected = ["web-2", "web-1", "web-3"].map(|name| format!("stop the runner {name}"));
+    assert_eq!(stopped, expected);
+    assert_eq!(states(&daemon), run("stopped", "stopped"));
+    does(&["start", "--all"]);
+    assert_eq!(states(&daemon), run("running", "running"));
+    does(&["restart", "--all", "--now"]);
+    does(&["stop", "--all", "--now"]);
+    assert_eq!(states(&daemon), run("stopped", "stopped"));
+
+    let shown = |args: &[&str]| {
+        let runners = json(&does(args))["runners"].take();
+        let names = runners.as_array().unwrap().iter();
+        names
+            .map(|one| one["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        shown(&["status", "web", "--json"]),
+        ["web-1", "web-2", "web-3"]
+    );
+    assert_eq!(shown(&["status", "--all", "--json"]), names(&daemon));
+    does(&["jobs", "web"]);
+    does(&["jobs", "--all"]);
+
+    let removed = does(&["rm", "web", "--yes"]);
+    assert_eq!(removed.stdout.lines().count(), 4, "{removed}");
+    assert_eq!(names(&daemon), ["api"]);
+    assert_eq!(on_github(&daemon).await, ["api"]);
+    // The pool went with its last runner, and its name is free.
+    assert_eq!(daemon.run(&["status", "web"]).code, 6);
+    does(&["add", APP, "--name", "web", "--stopped"]);
+}
+
+/// What CLI-55 begins with: everything goes, here and on GitHub.
+#[tokio::test]
+async fn cli_30_cli_55_rm_all_removes_every_runner_and_can_be_run_again() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add_pool(&daemon, "5");
+    let all = ["rm", "--all", "--yes"];
+    assert_eq!(daemon.run(&["rm", "--all"]).code, 7, "it asks");
+    let removed = daemon.run(&all);
+    assert_eq!(removed.code, 0, "{removed}");
+    assert_eq!(names(&daemon), [""; 0]);
+    assert_eq!(on_github(&daemon).await, [""; 0]);
+    let mut story = String::new();
+    for args in [
+        &all[..],
+        &["rm", "--all", "--dry-run"],
+        &["rm", "--all", "--yes", "--json"],
+        &["stop", "--all"],
+        &["start", "--all"],
+        &["restart", "--all"],
+        &["repair", "--all"],
+        &["status", "--all"],
+        &["logs", "--all"],
+        &["logs", "--all", "--json"],
+    ] {
+        let shown = daemon.run(args);
+        assert_eq!(shown.code, 0, "{shown}");
+        story += &format!("{shown}\n");
+    }
+    for args in [&["rm"][..], &["rm", "--all", "web"], &["stop", "wbe"]] {
+        let shown = daemon.run(args);
+        assert_ne!(shown.code, 0, "{shown}");
+        story += &format!("{shown}\n");
+    }
+    assert_snapshot!("nobody", story);
+}
+
+/// Of the runners that were named together, only the ones that have to be are repaired.
+#[tokio::test]
+async fn cli_30_run_42_repair_leaves_alone_what_nothing_is_wrong_with() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add_pool(&daemon, "3");
+    let nothing = daemon.run(&["repair", "web", "--yes"]);
+    assert_eq!(nothing.code, 0, "{nothing}");
+    assert!(nothing.stdout.contains("None of these"), "{nothing}");
+    assert_eq!(daemon.run(&["repair", "web-1", "--yes"]).code, 1);
+    assert_eq!(daemon.run(&["start", "web"]).code, 0);
+    let lose = Order::LoseRegistration(Default::default());
+    daemon.tell("web-2", lose).await;
+    let state = || json(&daemon.run(&["status", "web-2", "--json"]))["runners"][0]["state"].take();
+    wait_until("failed", async || state() == "failed").await;
+    for name in ["web", "--all"] {
+        let would = daemon.run(&["repair", name, "--dry-run", "--json"]);
+        let changes = json(&would)["changes"].take();
+        assert_eq!(changes.as_array().unwrap().len(), 1, "{would}");
+        assert_eq!(changes[0]["what"], "repair the runner `web-2`");
+    }
+    let repaired = daemon.run(&["repair", "web", "--yes", "--verbose"]);
+    assert_eq!(repaired.code, 0, "{repaired}");
+    let left = "Leaving `web-1`, because nothing is wrong with it.";
+    assert!(repaired.stderr.contains(left), "{repaired}");
+    assert_ne!(state(), "failed");
+}
+
+#[tokio::test]
+async fn cli_30_run_72_the_logs_of_several_runners_say_whose_each_line_is() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let add = ["add", APP, "--name", "web", "--count", "2"];
+    assert_eq!(daemon.run(&add).code, 0);
+    let has = |name: &str, text: &str| daemon.runner_log(name).contains(text);
+    for name in ["web-1", "web-2"] {
+        wait_until("listening", async || has(name, "Listening for Jobs")).await;
+        let text = format!("only {name}\n");
+        daemon
+            .tell(name, Order::Print(text.clone().into_bytes()))
+            .await;
+        wait_until("printed", async || has(name, &text)).await;
+    }
+    let last = |lines: &str| {
+        let shown = daemon.run(&["logs", "web", "--lines", lines]);
+        assert_eq!(shown.code, 0, "{shown}");
+        shown.stdout
+    };
+    assert_eq!(last("1"), "web-1 | only web-1\nweb-2 | only web-2\n");
+    let logs = json(&daemon.run(&["logs", "--all", "--lines", "1", "--json"]))["logs"].take();
+    let texts = [0, 1].map(|at| (&logs[at]["runner"], &logs[at]["lines"][0]["text"]));
+    let (one, two) = (json!("only web-1"), json!("only web-2"));
+    assert_eq!(texts, [(&json!("web-1"), &one), (&json!("web-2"), &two)]);
+
+    // Followed, a line is held back until it is whole, whatever the other one prints.
+    let following = daemon.command(&["logs", "web", "--follow", "--lines", "0"]);
+    let following = following.start();
+    // Until it follows both, it misses what they print.
+    wait_until("following", async || {
+        for name in ["web-1", "web-2"] {
+            daemon.tell(name, Order::Print(b"hello\n".to_vec())).await;
+        }
+        let so_far = following.stdout_so_far();
+        ["web-1 | hello", "web-2 | hello"]
+            .iter()
+            .all(|line| so_far.contains(line))
+    })
+    .await;
+    daemon.tell("web-1", Order::Print(b"half a".to_vec())).await;
+    wait_until("half", async || has("web-1", "half a")).await;
+    daemon
+        .tell("web-2", Order::Print(b"whole\n".to_vec()))
+        .await;
+    following.wait_for("web-2 | whole\n");
+    daemon
+        .tell("web-1", Order::Print(b" line\n".to_vec()))
+        .await;
+    following.wait_for("web-1 | half a line\n");
+    // It ends with the last of them.
+    assert_eq!(daemon.run(&["rm", "web", "--now", "--yes"]).code, 0);
+    let ended = following.finish();
+    assert_eq!(ended.code, 0, "{ended}");
 }
