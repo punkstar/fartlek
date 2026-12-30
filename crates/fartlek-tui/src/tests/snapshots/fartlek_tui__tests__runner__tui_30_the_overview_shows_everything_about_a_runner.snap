@@ -6,7 +6,7 @@ expression: "both(|screen| open(screen, vec![ios()]))"
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
-│ ios-app-1  ◆ busy                                                              │
+│ ios-app-1  ◆ busy                                          1 Overview  2 Jobs  │
 │                                                                                │
 │ State       ◆ busy for 3m 12s                                                  │
 │ Job         build-and-test / ios                                               │
@@ -27,11 +27,11 @@ expression: "both(|screen| open(screen, vec![ios()]))"
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ j down · k up · ? help · q quit                                                │
+│ Tab next tab · j down · k up · ? help · q quit                                 │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
- 3  bold ‹ios-app-1›  blue ‹  ◆ busy›
+ 3  bold ‹ios-app-1›  blue ‹  ◆ busy›  bold+reversed ‹ 1 Overview ›
  5  dim ‹State       ›  blue ‹◆ busy›
  6  dim ‹Job         ›
  7  dim ‹Target      ›
@@ -45,13 +45,13 @@ expression: "both(|screen| open(screen, vec![ios()]))"
 15  dim ‹Mark        ›
 17  bold ‹`fartlek stop ios-app-1`›
 22  dim ‹─…›
-24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ ios-app-1  ◆ busy                                                                                                      │
+│ ios-app-1  ◆ busy                                                                                  1 Overview  2 Jobs  │
 │                                                                                                                        │
 │ State       ◆ busy for 3m 12s                                                                                          │
 │ Job         build-and-test / ios                                                                                       │
@@ -88,11 +88,11 @@ expression: "both(|screen| open(screen, vec![ios()]))"
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│                                                                                        j down · k up · ? help · q quit │
+│                                                                         Tab next tab · j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
- 3  bold ‹ios-app-1›  blue ‹  ◆ busy›
+ 3  bold ‹ios-app-1›  blue ‹  ◆ busy›  bold+reversed ‹ 1 Overview ›
  5  dim ‹State       ›  blue ‹◆ busy›
  6  dim ‹Job         ›
  7  dim ‹Target      ›
@@ -106,4 +106,4 @@ expression: "both(|screen| open(screen, vec![ios()]))"
 15  dim ‹Mark        ›
 17  bold ‹`fartlek stop ios-app-1`›
 39  dim ‹─…›
-40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

@@ -8,6 +8,7 @@ use fartlek_api::daemon::v1::watch_response::Event as Said;
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_api::runners::v1::{Run, Runner, RunnerSettings, RunnerState, Target, WayOut};
 use insta::assert_snapshot;
+use ratatui::style::Modifier;
 
 use crate::Message;
 use crate::testing::{Screen, being, both, doing, in_state, named};
@@ -252,6 +253,65 @@ fn tui_81_tui_4_an_overview_that_does_not_fit_scrolls() {
     screen.press("G");
     screen.resize(80, 24);
     assert!(screen.text().contains("State"));
+}
+
+#[test]
+fn tui_81_tui_4_every_way_to_a_tab_leads_there() {
+    let mut screen = Screen::new(80, 24);
+    open(&mut screen, vec![named("web")]);
+    let tab = |screen: &Screen| {
+        let frame = screen.draw();
+        let line = (0..80).map(|x| &frame[(x, 2)]);
+        let current = line.filter(|cell| cell.modifier.contains(Modifier::REVERSED));
+        let current: String = current.map(|cell| cell.symbol()).collect();
+        let shown = screen.text().contains("Should be");
+        assert_eq!(shown, current.contains("Overview"));
+        current
+    };
+    assert_eq!(tab(&screen), " 1 Overview ");
+    for (keys, there) in [
+        ("tab", " 2 Jobs "),
+        ("tab", " 1 Overview "),
+        ("shift-tab", " 2 Jobs "),
+        ("shift-tab", " 1 Overview "),
+        ("2", " 2 Jobs "),
+        ("2", " 2 Jobs "),
+        ("9", " 2 Jobs "),
+        ("1", " 1 Overview "),
+    ] {
+        screen.press(keys);
+        assert_eq!(tab(&screen), there, "{keys}");
+    }
+    screen.click("2 Jobs");
+    assert_eq!(tab(&screen), " 2 Jobs ");
+    // Nothing is there.
+    screen.click("web");
+    assert_eq!(tab(&screen), " 2 Jobs ");
+    screen.click("1 Overview");
+    assert_eq!(tab(&screen), " 1 Overview ");
+}
+
+#[test]
+fn tui_70_every_key_of_a_runner_is_in_its_help() {
+    let mut screen = Screen::new(80, 24);
+    open(&mut screen, vec![named("web")]);
+    screen.press("?");
+    let help = screen.text();
+    for key in [
+        "Tab",
+        "Shift-Tab",
+        "1",
+        "2",
+        "j ↓",
+        "k ↑",
+        "g Home",
+        "G End",
+        "?",
+        "Esc",
+        "q Ctrl-C",
+    ] {
+        assert!(help.contains(&format!("\n   {key} ")), "{key}");
+    }
 }
 
 #[test]

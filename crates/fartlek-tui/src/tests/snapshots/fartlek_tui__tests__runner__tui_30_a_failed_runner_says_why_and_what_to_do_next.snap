@@ -6,7 +6,7 @@ expression: "both(|screen| open(screen, vec![failed()]))"
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
-│ api  ✗ failed                                                                  │
+│ api  ✗ failed                                              1 Overview  2 Jobs  │
 │                                                                                │
 │ ✗ api has failed, because GitHub does not know its registration any more.      │
 │   To register it again, run `fartlek repair api`.                              │
@@ -27,11 +27,11 @@ expression: "both(|screen| open(screen, vec![failed()]))"
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ j down · k up · ? help · q quit                                                │
+│ Tab next tab · j down · k up · ? help · q quit                                 │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
- 3  bold ‹api›  red ‹  ✗ failed›
+ 3  bold ‹api›  red ‹  ✗ failed›  bold+reversed ‹ 1 Overview ›
  5  red ‹✗›
  6  bold ‹`fartlek repair api`›
  8  dim ‹State       ›  red ‹✗ failed›
@@ -42,13 +42,13 @@ expression: "both(|screen| open(screen, vec![failed()]))"
 13  dim ‹Registered  ›
 14  dim ‹Mark        ›
 22  dim ‹─…›
-24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ api  ✗ failed                                                                                                          │
+│ api  ✗ failed                                                                                      1 Overview  2 Jobs  │
 │                                                                                                                        │
 │ ✗ api has failed, because GitHub does not know its registration any more.                                              │
 │   To register it again, run `fartlek repair api`.                                                                      │
@@ -85,11 +85,11 @@ expression: "both(|screen| open(screen, vec![failed()]))"
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│                                                                                        j down · k up · ? help · q quit │
+│                                                                         Tab next tab · j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
- 3  bold ‹api›  red ‹  ✗ failed›
+ 3  bold ‹api›  red ‹  ✗ failed›  bold+reversed ‹ 1 Overview ›
  5  red ‹✗›
  6  bold ‹`fartlek repair api`›
  8  dim ‹State       ›  red ‹✗ failed›
@@ -100,4 +100,4 @@ expression: "both(|screen| open(screen, vec![failed()]))"
 13  dim ‹Registered  ›
 14  dim ‹Mark        ›
 39  dim ‹─…›
-40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

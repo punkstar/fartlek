@@ -6,12 +6,12 @@ expression: screen.frame()
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
-│ web                                                                            │
+│ web                                                        1 Overview  2 Jobs  │
 │                                                                                │
 │ There is no runner web any more.                                               │
 │                                                                                │
-│ It was removed. The history of its jobs stays for 90 days: `fartlek jobs web`. │
-│ Esc goes back to the dashboard.                                                │
+│ It was removed. The history of its jobs stays for 90 days. `fartlek jobs web`  │
+│ shows it, and so does the next tab. Esc goes back to the dashboard.            │
 │                                                                                │
 │                                                                                │
 │                                                                                │
@@ -27,11 +27,11 @@ expression: screen.frame()
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ j down · k up · ? help · q quit                                                │
+│ Tab next tab · j down · k up · ? help · q quit                                 │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
- 3  bold ‹web›
+ 3  bold ‹web›  bold+reversed ‹ 1 Overview ›
  7  bold ‹`fartlek jobs web`›
 22  dim ‹─…›
-24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹Tab›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

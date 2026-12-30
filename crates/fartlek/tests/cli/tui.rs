@@ -158,6 +158,31 @@ fn tui_30_the_overview_shows_what_status_shows() {
     }
 }
 
+/// From what a runner prints to the list, while it is on the screen.
+#[tokio::test]
+async fn tui_31_the_jobs_come_from_the_daemon_and_follow_what_happens() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let shown = daemon.run(&["add", "pretend-person/app", "--name", "web"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in("\r2");
+    window.wait_for("web has run no job in the last 90 days.");
+    let job = |name: &str| Order::StartJob(name.to_owned());
+    let finish = |result: &str| Order::FinishJob(result.to_owned());
+    daemon.tell("web", job("build / test")).await;
+    window.wait_for("◆ running    build / test");
+    daemon.tell("web", finish("Succeeded")).await;
+    window.wait_for("✓ succeeded  build / test");
+    daemon.tell("web", job("deploy")).await;
+    daemon.tell("web", finish("Failed")).await;
+    window.wait_for("✗ failed     deploy");
+    window.wait_for("2 jobs · 1 failed");
+    window.wait_for("How long the last 2 jobs took");
+    window.type_in("q");
+    window.finish();
+}
+
 /// The text with one space between two words, however it was laid out.
 fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
