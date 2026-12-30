@@ -26,6 +26,7 @@ mod layout;
 mod process;
 mod supervisor;
 mod token_file;
+mod volumes;
 
 pub mod fake;
 #[cfg(target_os = "linux")]
@@ -46,6 +47,8 @@ pub use supervisor::{
     RESTART_DELAY, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor,
 };
 
+pub use volumes::Volumes;
+
 /// Everything that is asked of an operating system: all but the last by the daemon, and the last by
 /// the commands that manage the daemon. Cloning it is cheap.
 #[derive(Clone)]
@@ -57,6 +60,7 @@ pub struct Platform {
     pub directories: Arc<dyn Directories>,
     pub exec: Arc<dyn Exec>,
     pub supervisor: Arc<dyn Supervisor>,
+    pub volumes: Arc<dyn Volumes>,
     pub daemon_service: Arc<dyn DaemonService>,
 }
 
@@ -71,6 +75,7 @@ impl Platform {
             + Directories
             + Exec
             + Supervisor
+            + Volumes
             + DaemonService
             + 'static,
     {
@@ -83,6 +88,7 @@ impl Platform {
             directories: platform.clone(),
             exec: platform.clone(),
             supervisor: platform.clone(),
+            volumes: platform.clone(),
             daemon_service: platform,
         }
     }

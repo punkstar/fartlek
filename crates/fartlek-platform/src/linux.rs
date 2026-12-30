@@ -7,11 +7,12 @@ use async_trait::async_trait;
 use fartlek_core::Secret;
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
+use fartlek_core::storage::Volume;
 
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
     Hardware, Keychain, Layout, ManagedUser, ManagedUsers, Output, Paths, Place, ProcessIds,
-    Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, hardware,
+    Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, Volumes, hardware,
     token_file::TokenFile,
 };
 
@@ -150,6 +151,13 @@ impl Supervisor for Linux {
 
     async fn list(&self) -> Result<Vec<ServiceName>> {
         not_implemented("list services")
+    }
+}
+
+#[async_trait]
+impl Volumes for Linux {
+    async fn holding(&self, _path: &Path) -> Result<Option<Volume>> {
+        not_implemented("say which volume a directory is on")
     }
 }
 

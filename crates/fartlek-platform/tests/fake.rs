@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
+use fartlek_core::storage::Volume;
 use fartlek_platform::fake::{Call, FakePlatform, When};
 use fartlek_platform::{
     Command, Environment, Error, MOST_OUTPUT, ManagedUser, Output, ProcessIds, RESTART_DELAY,
@@ -119,6 +120,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::RemoveService => platform.supervisor.remove(&web).await,
         Call::InspectService => platform.supervisor.inspect(&web).await.map(drop),
         Call::ListServices => platform.supervisor.list().await.map(drop),
+        Call::HoldingVolume => platform.volumes.holding(dir.path()).await.map(drop),
         Call::ChangeableByOthers => {
             let program = Path::new("/bin/fartlek");
             let found = platform.daemon_service.changeable_by_others(program);
@@ -136,7 +138,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 25] = [
+const EVERY_CALL: [Call; 26] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
@@ -156,6 +158,7 @@ const EVERY_CALL: [Call; 25] = [
     Call::RemoveService,
     Call::InspectService,
     Call::ListServices,
+    Call::HoldingVolume,
     Call::ChangeableByOthers,
     Call::InstallDaemon,
     Call::RestartDaemon,
@@ -251,6 +254,46 @@ async fn acc_12_the_control_group_can_be_the_administrators_own_as_on_macos() {
     fake.let_administrators_control();
     let group = accounts.control_group().await.unwrap();
     assert_eq!((&*group.name, group.makes_administrators), ("admin", true));
+}
+
+#[tokio::test]
+async fn sto_12_a_directory_is_on_the_volume_that_is_mounted_closest_above_it() {
+    let (dir, fake) = machine();
+    let volumes = fake.platform().volumes;
+    let outer = dir.path().join("Volumes/Data");
+    let inner = outer.join("backup/stick");
+    fs::create_dir_all(inner.join("fartlek")).unwrap();
+    let volume = |id: &str, at: &Path| Volume {
+        id: id.to_owned(),
+        mounted_at: at.to_owned(),
+        filesystem: "exfat".to_owned(),
+        is_network: true,
+        ignores_ownership: true,
+    };
+    let own = volumes.holding(&outer).await.unwrap().unwrap();
+    assert!(!own.is_network && !own.ignores_ownership);
+    let volumes_put = [volume("data", &outer), volume("stick", &inner)];
+    for volume in &volumes_put {
+        fake.put_volume(volume.clone());
+    }
+    for (path, expected) in [
+        (dir.path().to_owned(), &own),
+        (outer.clone(), &volumes_put[0]),
+        (outer.join("backup"), &volumes_put[0]),
+        (inner.join("fartlek"), &volumes_put[1]),
+    ] {
+        assert_eq!(
+            volumes.holding(&path).await.unwrap().as_ref(),
+            Some(expected)
+        );
+    }
+    assert_eq!(volumes.holding(&outer.join("absent")).await, Ok(None));
+    // Nothing else on this machine is looked at.
+    for outside in [Path::new("/"), &dir.path().join("../x")] {
+        assert!(volumes.holding(outside).await.is_err());
+    }
+    let relative = volumes.holding(Path::new("Volumes")).await;
+    assert_eq!(relative, Err(Error::NotAbsolute("Volumes".into())));
 }
 
 #[tokio::test]

@@ -11,6 +11,7 @@ pub mod pretend;
 pub mod runner;
 mod secret;
 mod size;
+pub mod storage;
 mod target;
 mod token;
 

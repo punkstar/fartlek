@@ -72,6 +72,7 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.supervisor.remove(&name).await);
     assert_not_implemented(platform.supervisor.inspect(&name).await);
     assert_not_implemented(platform.supervisor.list().await);
+    assert_not_implemented(platform.volumes.holding(Path::new("/")).await);
     let daemon = platform.daemon_service;
     let program = Path::new("/usr/bin/true");
     assert_not_implemented(daemon.changeable_by_others(program).await);

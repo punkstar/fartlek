@@ -42,21 +42,30 @@ pub fn plain_name(field: &'static str, what: &str, text: &str) -> Result<String,
     })
 }
 
+/// Text as a shell takes it for one word.
+pub fn quoted(text: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+    match text.chars().all(plain) {
+        true => text.to_owned(),
+        false => format!("'{}'", text.replace('\'', r"'\''")),
+    }
+}
+
 /// Names a few of many things in a sentence: "`a`, `b`, `c` and 4 more".
 pub fn some_of(names: &[&str]) -> String {
     const SHOWN: usize = 3;
-    let quoted = |names: &[&str]| {
+    let listed = |names: &[&str]| {
         let names: Vec<_> = names.iter().map(|name| format!("`{name}`")).collect();
         names.join(", ")
     };
     match names {
         [first @ .., last] if !first.is_empty() && names.len() <= SHOWN => {
-            format!("{} and `{last}`", quoted(first))
+            format!("{} and `{last}`", listed(first))
         }
-        _ if names.len() <= SHOWN => quoted(names),
+        _ if names.len() <= SHOWN => listed(names),
         _ => format!(
             "{} and {} more",
-            quoted(&names[..SHOWN]),
+            listed(&names[..SHOWN]),
             names.len() - SHOWN
         ),
     }

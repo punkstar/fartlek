@@ -1,11 +1,10 @@
 //! What weakens the separation that accounts are for (ACC-43 to ACC-46).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use super::{About, Finding, Home, Mode, Report, Unchecked};
 use crate::account::{Account, AccountName, Rights, UserName, excess_rights};
-use crate::name::some_of;
+use crate::name::{quoted, some_of};
 use crate::runner::Runner;
 
 /// Others may list what is in a directory.
@@ -193,7 +192,7 @@ fn open_home(home: &Home, report: &mut Report) {
     let about = vec![About::User(user.clone())];
     match mode {
         Mode::Is(mode) if mode & EVERYONE_CAN_READ != 0 => {
-            let command = format!("chmod o-rwx {}", quoted(path));
+            let command = format!("chmod o-rwx {}", quoted(&path.to_string_lossy()));
             report.findings.push(Finding {
                 rule: "ACC-43",
                 about,
@@ -212,16 +211,6 @@ fn open_home(home: &Home, report: &mut Report) {
             about,
             why: format!("Nobody knows who can read the home of `{user}`, because {why}."),
         }),
-    }
-}
-
-/// A path as a shell takes it for one word.
-fn quoted(path: &Path) -> String {
-    let path = path.to_string_lossy();
-    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
-    match path.chars().all(plain) {
-        true => path.into_owned(),
-        false => format!("'{}'", path.replace('\'', r"'\''")),
     }
 }
 
