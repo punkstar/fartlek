@@ -700,7 +700,7 @@ On the Mac mini, with an existing account and the default storage root:
   availability is known before the daemon first reconciles, so that a runner whose
   volume is absent is `blocked` and never `registration-lost`, and it is checked before
   a service is started.
-- **PR:** #67, #68
+- **PR:** #67, #68, #69
 
 ### F-042 Storage checks
 - **Rules:** STO-30 to STO-35.
