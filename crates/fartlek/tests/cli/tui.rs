@@ -454,8 +454,11 @@ async fn tui_60_d_shows_what_doctor_finds() {
     assert!(!findings.is_empty(), "{found}");
     let window = Window::open(daemon.command(&[]));
     window.resize(200, 80);
-    window.wait_for("6 runners");
+    // The dashboard says so by itself.
+    window.wait_for("D shows them");
     window.type_in("D");
+    // The dashboard has the same count. These keys are drawn last.
+    window.wait_for("j down · k up · ? help");
     window.wait_for(&format!("{} need you", findings.len()));
     let shown = words(&window.text());
     for finding in findings {

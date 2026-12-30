@@ -367,35 +367,37 @@ impl View for Dashboard {
                 Span::raw(format!("  {found} of {}", all.len())),
             ]);
         }
-        if all.is_empty() {
-            return Line::default();
-        }
-        let rows = self.rows(cx);
-        let mut status = match self.filter.words.is_empty() {
-            true => count(all.len(), "runner"),
-            false => {
-                let words = shorten(&self.filter.words, LONGEST_FILTER);
-                format!("/{words}: {} of {}", rows.len(), all.len())
+        let mut parts = vec![];
+        if !all.is_empty() {
+            let rows = self.rows(cx);
+            parts.push(Span::raw(match self.filter.words.is_empty() {
+                true => count(all.len(), "runner"),
+                false => {
+                    let words = shorten(&self.filter.words, LONGEST_FILTER);
+                    format!("/{words}: {} of {}", rows.len(), all.len())
+                }
+            }));
+            let selected = |row: &&Row| self.selected.contains(&row.name);
+            let selected = rows.iter().filter(selected).count();
+            if selected > 0 {
+                parts.push(Span::raw(format!("{selected} selected")));
             }
-        };
-        let selected = |row: &&Row| self.selected.contains(&row.name);
-        let selected = rows.iter().filter(selected).count();
-        if selected > 0 {
-            status += &format!(" · {selected} selected");
         }
+        let needs = needs_someone(&all, cx);
         let busy = all.iter().filter(|row| row.has_a_job()).count();
         if busy > 0 {
-            status += &format!(" · {busy} busy");
+            let busy = Span::raw(format!("{busy} busy"));
+            // What needs somebody is worth more than what is at work.
+            let width = |parts: &[Span]| parts.iter().map(|part| part.width() + 3).sum::<usize>();
+            if width(&parts) + busy.width() + 3 + width(&needs) <= cx.body.width.into() {
+                parts.push(busy);
+            }
         }
-        let mut status = Line::raw(status);
-        let waiting = match all.iter().filter(|row| row.needs_someone()).count() {
-            0 => return status,
-            1 => "1 needs you".to_owned(),
-            several => format!("{several} need you"),
-        };
-        status.push_span(Span::raw(" · "));
-        status.push_span(Span::styled(waiting, theme::NEEDS_SOMEONE));
-        status
+        parts.extend(needs);
+        Line::from_iter(parts.into_iter().enumerate().flat_map(|(index, part)| {
+            let between = (index > 0).then(|| Span::raw(" · "));
+            between.into_iter().chain([part])
+        }))
     }
 
     fn moves_in(&self, cx: Context) -> Option<Duration> {
@@ -439,6 +441,33 @@ impl View for Dashboard {
             table.draw_row(row, mark, cx.now, line(y), frame);
         }
     }
+}
+
+/// How much needs somebody: runners, and what is wrong with the machine as a whole, which the list does not
+/// show (TUI-60).
+fn needs_someone(runners: &[Row], cx: Context) -> Vec<Span<'static>> {
+    let (of_machine, not_checked) = cx.checkup.counts();
+    let waiting = runners.iter().filter(|row| row.needs_someone()).count() + of_machine;
+    let mut parts = vec![];
+    parts.extend(match waiting {
+        0 => None,
+        1 => Some(Span::styled("1 needs you", theme::NEEDS_SOMEONE)),
+        _ => {
+            let text = format!("{waiting} need you");
+            Some(Span::styled(text, theme::NEEDS_SOMEONE))
+        }
+    });
+    // Only if nothing else brings the person to the doctor, who says this too.
+    if of_machine == 0 && not_checked > 0 {
+        parts.push(Span::raw(format!("{not_checked} not checked")));
+    }
+    if of_machine + not_checked > 0 {
+        parts.push(Span::raw(match waiting + not_checked {
+            1 => "D shows it",
+            _ => "D shows them",
+        }));
+    }
+    parts
 }
 
 /// What Fartlek is, and how to begin (TUI-24).
