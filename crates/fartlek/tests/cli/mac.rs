@@ -80,6 +80,36 @@ fn cli_52_cli_53_a_mac_without_fartlek_says_that_there_is_no_daemon() {
     assert!(!paths().daemon_program.exists());
 }
 
+/// GitHub's own runner, unpacked and started by an account where the daemon puts one. It looks at every
+/// directory above its own before it does anything (STO-2, DMN-12). Asked for its version, it talks to
+/// nobody.
+fn real_runner_can_start_as(user: &str) {
+    const VERSION: &str = "2.339.0";
+    let kind = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        _ => "x64",
+    };
+    let runners = paths().default_storage_root().join("runners");
+    let dir = runners.join("fartlek-test");
+    let run = |program: &str, args: &[&str]| {
+        let ran = Command::new(program).args(args).output().expect(program);
+        let said = [ran.stdout, ran.stderr].concat();
+        let said = String::from_utf8_lossy(&said).into_owned();
+        assert!(ran.status.success(), "{program} {args:?}: {said}");
+        said
+    };
+    let place = dir.to_str().expect("text");
+    run("/usr/bin/install", &["-d", "-o", user, "-m", "700", place]);
+    let file = format!("actions-runner-osx-{kind}-{VERSION}.tar.gz");
+    let from = format!("https://github.com/actions/runner/releases/download/v{VERSION}/{file}");
+    let script = "cd \"$1\" && export HOME=\"$1\" && /usr/bin/curl -sSfL --retry 3 -o runner.tar.gz \
+                  \"$2\" && /usr/bin/tar -xzf runner.tar.gz && ./config.sh --version";
+    let args = ["-u", user, "/bin/sh", "-c", script, "sh", place, &from];
+    let said = run("/usr/bin/sudo", &args);
+    assert!(said.contains(VERSION), "{said}");
+    run("/bin/rm", &["-rf", place]);
+}
+
 #[test]
 #[ignore = "changes the machine"]
 fn destructive_dmn_2_dmn_13_dmn_15_acc_26_a_mac_gets_a_daemon_and_is_rid_of_it() {
@@ -116,6 +146,7 @@ fn destructive_dmn_2_dmn_13_dmn_15_acc_26_a_mac_gets_a_daemon_and_is_rid_of_it()
     let refused = fartlek(&["account", "adopt", "boss", "--user", &administrator]).run();
     assert_ne!(refused.code, 0, "{refused}");
     assert!(refused.stderr.contains("administrator"), "{refused}");
+    real_runner_can_start_as("nobody");
     works(&["account", "rm", "ci", "--yes"]);
 
     works(&["daemon", "uninstall", "--yes"]);
