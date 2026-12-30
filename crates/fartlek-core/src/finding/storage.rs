@@ -100,6 +100,24 @@ pub fn judge(facts: &Facts<'_>) -> Vec<Check> {
     ]
 }
 
+/// All that the checks found. What several of them could not find out for the same reason is said once.
+pub fn report(checks: Vec<Check>) -> Report {
+    let mut all = Report::default();
+    for check in checks {
+        all.findings.extend(check.report.findings);
+        for unchecked in check.report.unchecked {
+            let mut known = all.unchecked.iter_mut();
+            let same =
+                known.find(|known| known.about == unchecked.about && known.why == unchecked.why);
+            match same {
+                Some(same) => same.rules.extend(unchecked.rules),
+                None => all.unchecked.push(unchecked),
+            }
+        }
+    }
+    all
+}
+
 /// The beginning of a finding, which is about the storage root.
 struct Wrong {
     what: String,

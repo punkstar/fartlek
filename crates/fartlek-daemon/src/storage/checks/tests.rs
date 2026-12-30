@@ -85,7 +85,12 @@ async fn sto_30_without_the_storage_root_one_check_fails_and_the_rest_cannot_be_
     assert_eq!(report.findings[0].rule, "STO-30");
     let path = machine.data();
     assert_eq!(report.findings[0].about, [About::Storage(path)]);
-    assert_eq!(report.unchecked.len(), 5);
+    // It is said once, and not for each of them.
+    let [rest] = &report.unchecked[..] else {
+        panic!("{:?}", report.unchecked);
+    };
+    let rules = ["STO-31", "ACC-43", "STO-32", "STO-33", "STO-34", "STO-35"];
+    assert_eq!(rest.rules, rules);
     assert_eq!(machine.everything(), files);
     machine.plug_in();
     assert_eq!(machine.rules(&daemon).await, [""; 0]);
@@ -134,6 +139,11 @@ async fn sto_33_an_account_is_tried_in_a_directory_of_its_own() {
     };
     assert_eq!((ci.account.as_str(), ci.runners.len()), ("ci", 1));
     assert_eq!(ci.access, Ok(Access::Works));
+    // Who its user is, nobody says.
+    machine.fake.fail_always(Call::User);
+    let not_checked = machine.that(&daemon, Outcome::NotChecked).await;
+    assert_eq!(not_checked, ["STO-33"]);
+    machine.fake.recover(Call::User);
     // Its user is gone, or is another one by now. Both are said elsewhere.
     machine.fake.remove_user("ci");
     assert_eq!(machine.checks(&daemon).accounts(&runners).await.len(), 0);

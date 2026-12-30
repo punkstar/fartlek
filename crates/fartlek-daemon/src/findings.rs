@@ -15,8 +15,7 @@ use std::time::Duration;
 use fartlek_api::daemon::v1 as api;
 use fartlek_api::daemon::v1::about::Kind;
 use fartlek_core::finding::accounts::{Facts, UserFound, judge};
-use fartlek_core::finding::storage::RULES;
-use fartlek_core::finding::{About, Finding, Home, Mode, Report, Unchecked};
+use fartlek_core::finding::{About, Finding, Home, Mode, Report, Unchecked, storage};
 use fartlek_platform::Accounts;
 
 use crate::accounts::rights;
@@ -52,22 +51,22 @@ impl Findings {
 
     /// STO-30 to STO-35, and what ACC-43 says about a storage volume.
     async fn storage(&self) -> Report {
-        let mut report = Report::default();
         match self.storage.look().await {
-            Ok(checks) => checks
-                .into_iter()
-                .for_each(|check| report.add(check.report)),
+            Ok(checks) => storage::report(checks),
             Err(error) => {
                 tracing::error!("{error}");
-                report.unchecked.push(Unchecked {
-                    rules: RULES.to_vec(),
+                let unchecked = Unchecked {
+                    rules: storage::RULES.to_vec(),
                     about: vec![],
                     why: "The operating system did not say which kind of machine this is."
                         .to_owned(),
-                });
+                };
+                Report {
+                    findings: vec![],
+                    unchecked: vec![unchecked],
+                }
             }
         }
-        report
     }
 
     /// ACC-43 to ACC-46. The system is asked anew, and not what it said at the last look.
