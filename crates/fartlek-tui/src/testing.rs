@@ -146,14 +146,14 @@ impl Screen {
         })));
     }
 
-    /// Has the daemon answer what is wished for: the jobs, or the log.
+    /// Has the daemon answer what is wished for.
     pub fn answer(&mut self, answer: Answer) {
-        let [jobs, log, removal] = self.app.wishes();
+        let [jobs, log, github] = self.app.wishes();
         let wish = match answer {
             Answer::LogBegins | Answer::Log(_) | Answer::LogEnds => log,
             Answer::Jobs(_) => jobs,
-            Answer::Removal(_) => removal,
-            Answer::Trouble(_) => removal.or(jobs).or(log),
+            Answer::Removal(_) | Answer::Targets(_) | Answer::Checked(_) => github,
+            Answer::Trouble(_) => github.or(jobs).or(log),
         };
         let wish = wish.expect("a wish");
         self.tell(Message::Answered { wish, answer });

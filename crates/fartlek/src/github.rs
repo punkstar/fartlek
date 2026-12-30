@@ -121,6 +121,35 @@ pub fn cannot_use_keychain(what: &str, error: &fartlek_platform::Error) -> Failu
     }
 }
 
+/// What a person can add runners for.
+pub struct Targets {
+    pub repositories: Vec<String>,
+    pub organisations: Vec<String>,
+    /// Why the organisations are not known, if they are not. It completes "because …".
+    pub no_organisations: Option<String>,
+}
+
+impl Connection {
+    /// Lists what the person can add runners for. The repository that was pushed to last is first. An
+    /// organisation is one that the person is in, and may turn out to be somebody else's to manage.
+    pub async fn targets(&self, what: &str) -> Result<Targets, Failure> {
+        let repositories = self.github.repositories().await;
+        let repositories = repositories.map_err(|error| self.failure(what, &error))?;
+        let repositories = repositories.iter().filter(|found| found.administrator);
+        let repositories = repositories.map(|found| found.repository.to_string());
+        let (organisations, no_organisations) = match self.github.organisations().await {
+            Ok(organisations) => (organisations, None),
+            // Many tokens may not list them, and one can be typed all the same.
+            Err(error) => (vec![], Some(self.failure(what, &error).why)),
+        };
+        Ok(Targets {
+            repositories: repositories.collect(),
+            organisations: organisations.iter().map(ToString::to_string).collect(),
+            no_organisations,
+        })
+    }
+}
+
 async fn fake(output: &Output, client: &Client, what: &str) -> Result<GitHub, Failure> {
     let mut simulation = SimulationServiceClient::new(client.channel.clone());
     let asked = simulation.get_fake_github(GetFakeGithubRequest {});

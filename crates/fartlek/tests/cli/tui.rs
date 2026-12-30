@@ -409,6 +409,42 @@ async fn run_63_tui_52_a_removal_that_github_refuses_leaves_the_runner() {
     window.finish();
 }
 
+/// What GitHub says the person can add runners for, and what it says about one that they cannot.
+#[tokio::test]
+async fn tui_40_tui_43_a_target_is_chosen_from_what_github_says() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    window.type_in("a");
+    window.wait_for("pretend-person/app");
+    window.wait_for("pretend-org (org)");
+    assert!(!window.text().contains("someone-else/library"));
+    window.type_in("someone-else/library\r");
+    window.wait_for("Could not add a runner for someone-else/library");
+    // Written in another way, and shown in GitHub's.
+    window.type_in(&"\x7f".repeat(20));
+    window.wait_for("4 of 4");
+    window.type_in("PERSON\r");
+    window.wait_for("Add a runner for pretend-person/app");
+    window.type_in("q");
+    window.finish();
+}
+
+#[tokio::test]
+async fn tui_43_without_an_account_nothing_has_to_be_typed() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    window.type_in("a");
+    window.wait_for("this machine has no account");
+    // It goes on by itself.
+    daemon.adopt_ci();
+    window.wait_for("pretend-person/app");
+    window.type_in("\x03");
+    window.finish();
+}
+
 /// Whoever leaves at once has still pressed the key before.
 #[tokio::test]
 async fn tui_5_tui_50_what_was_asked_for_is_done_although_the_person_leaves() {

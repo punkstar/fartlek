@@ -4,12 +4,15 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRunnerRequest};
-use fartlek_tui::{Begun, Deed, Errand, Options, Outside, Reached, SignIn, Trouble};
+use fartlek_core::Target;
+use fartlek_tui::{
+    Begun, Checked, Deed, Errand, Options, Outside, Reached, SignIn, Targets, Trouble,
+};
 use tonic::Status;
 
-use crate::commands::label;
 use crate::commands::rm::{How, Remover};
 use crate::commands::running::{restart_one, start_one, stop_one};
+use crate::commands::{add, label};
 use crate::daemon::{self, Client, Machine};
 use crate::failure::{Exit, Failure};
 use crate::github;
@@ -144,6 +147,34 @@ impl Outside for Program {
             steps.push(look.steps(how));
         }
         Ok(steps)
+    }
+
+    async fn targets(&self, daemon: &Reached) -> Result<Targets, Trouble> {
+        const WHAT: &str = "list what you can add a runner for";
+        let found = async {
+            let connection = github::connect(&self.output, Some(&client(daemon)), WHAT).await?;
+            connection.targets(WHAT).await
+        };
+        let found = found.await.map_err(trouble)?;
+        Ok(Targets {
+            names: [found.organisations, found.repositories].concat(),
+            no_organisations: found.no_organisations,
+        })
+    }
+
+    async fn check_target(&self, daemon: &Reached, target: &str) -> Result<Checked, Trouble> {
+        let what = format!("add a runner for {target}");
+        let checked = async {
+            let target = Target::parse(target);
+            let target = target.map_err(|invalid| Failure::invalid(&what, invalid))?;
+            let connection = github::connect(&self.output, Some(&client(daemon)), &what).await?;
+            let target = connection.github.check(&target).await;
+            let target = target.map_err(|error| connection.failure(&what, &error))?;
+            let taken = add::names_on_github(&connection, &what, &target).await?;
+            let target = target.to_string();
+            Ok(Checked { target, taken })
+        };
+        checked.await.map_err(trouble)
     }
 
     fn explain(&self, what: &str, status: &Status) -> Trouble {

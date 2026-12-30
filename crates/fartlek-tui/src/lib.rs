@@ -43,6 +43,7 @@ mod theme;
 mod view;
 mod wishes;
 
+pub use adding::{Checked, Targets};
 pub use app::{App, Message};
 pub use machine::{SignIn, Trouble};
 pub use orders::{Begun, Deed, Errand};
