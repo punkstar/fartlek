@@ -48,14 +48,14 @@ exit code 1
 --- standard output: nothing
 --- standard error
 error: Could not remove the runner "idle", because Fartlek's storage root, "[DIR]/state/data", is not there now.
-  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again. If that volume is lost for good, run `fartlek rm idle --leave-data`, which leaves everything in its directory where it is.
 
 $ fartlek rm idle --local --yes
 exit code 1
 --- standard output: nothing
 --- standard error
 error: Could not remove the runner "idle", because Fartlek's storage root, "[DIR]/state/data", is not there now.
-  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again. If that volume is lost for good, run `fartlek rm idle --leave-data`, which leaves everything in its directory where it is.
 
 $ fartlek account create more
 exit code 1
@@ -69,7 +69,7 @@ exit code 1
 --- standard output: nothing
 --- standard error
 error: Could not delete the account "builds", because Fartlek's storage root, "[DIR]/state/data", is not there now.
-  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again.
+  If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there. Once it is, run the command again. If that volume is lost for good, run `fartlek account rm builds --leave-data`, which leaves its home where it is.
 
 $ fartlek logs idle
 exit code 1

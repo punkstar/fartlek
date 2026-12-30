@@ -17,6 +17,22 @@ pub fn short_duration(duration: Duration) -> String {
     }
 }
 
+/// The same in words, to go into a sentence: `for 2 hours`, or `3 minutes ago`.
+pub fn duration_in_words(duration: Duration) -> String {
+    let seconds = duration.as_secs();
+    let (count, unit) = match (seconds / 86_400, seconds / 3600, seconds / 60) {
+        (0, 0, 0) => (seconds, "second"),
+        (0, 0, minutes) => (minutes, "minute"),
+        (0, hours, _) => (hours, "hour"),
+        (days, _, _) => (days, "day"),
+    };
+    match count {
+        0 => "a moment".to_owned(),
+        1 => format!("1 {unit}"),
+        count => format!("{count} {unit}s"),
+    }
+}
+
 /// Reads a duration such as `90s`, `10m`, `1h30m` or `2d`.
 pub fn parse_duration(text: &str) -> Option<Duration> {
     let mut rest = text;
@@ -74,6 +90,26 @@ mod tests {
         ];
         for (seconds, text) in cases {
             assert_eq!(short_duration(Duration::from_secs(seconds)), text);
+        }
+    }
+
+    #[test]
+    fn a_duration_in_words_is_as_exact_as_a_sentence_needs() {
+        let cases = [
+            (0, "a moment"),
+            (1, "1 second"),
+            (59, "59 seconds"),
+            (60, "1 minute"),
+            (239, "3 minutes"),
+            (3_599, "59 minutes"),
+            (3_600, "1 hour"),
+            (7_200, "2 hours"),
+            (86_399, "23 hours"),
+            (86_400, "1 day"),
+            (900_000, "10 days"),
+        ];
+        for (seconds, text) in cases {
+            assert_eq!(duration_in_words(Duration::from_secs(seconds)), text);
         }
     }
 

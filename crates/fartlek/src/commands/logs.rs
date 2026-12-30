@@ -1,4 +1,4 @@
-//! `fartlek logs <name>`
+//! `fartlek logs <name…>`
 
 use std::path::Path;
 use std::str::FromStr;
@@ -7,22 +7,30 @@ use std::time::SystemTime;
 use clap::Args;
 use fartlek_api::daemon::v1::Reason;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
-use fartlek_api::runners::v1::{LogPiece, ReadLogRequest};
+use fartlek_api::runners::v1::{LogPiece, ReadLogRequest, ReadLogResponse};
 use fartlek_core::runner::log::{is_active, spelled_out};
 use fartlek_core::{Invalid, parse_duration};
 use prost_types::Timestamp;
 use serde::Serialize;
-use tonic::Status;
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
+use tonic::{Status, Streaming};
 
 use crate::daemon;
 use crate::failure::{Exit, Failure};
 use crate::output::Output;
-use crate::runners;
+use crate::runners::{self, NO_RUNNERS, NamesArgs};
+
+const MISSED: &str = "Some lines are missing here. They were deleted before they could be shown, because \
+                      the log has grown too much since.";
+
+/// How much of a line is held back until its end comes, in bytes. A job can print one without an end.
+const LONGEST_HELD: usize = 1024 * 1024;
 
 #[derive(Args)]
 pub struct LogsArgs {
-    /// The runner whose log to print.
-    name: String,
+    #[command(flatten)]
+    names: NamesArgs,
 
     /// Go on printing as the log grows, until Ctrl-C.
     #[arg(long, short)]
@@ -37,7 +45,7 @@ pub struct LogsArgs {
     #[arg(long, short = 'n', value_name = "NUMBER")]
     lines: Option<u64>,
 
-    /// Begin each line with the runner's name.
+    /// Begin each line with the runner's name. The lines of several runners always do.
     #[arg(long, conflicts_with = "json")]
     prefix: bool,
 
@@ -47,59 +55,178 @@ pub struct LogsArgs {
 }
 
 pub async fn run(output: &Output, socket: Option<&Path>, args: &LogsArgs) -> Result<(), Failure> {
-    let what = format!("read the log of `{}`", args.name.escape_default());
+    const WHAT: &str = "read a log";
     let since = args.since.as_deref();
     let since = since.map(|since| moment(since, SystemTime::now()));
     let since = since.transpose();
-    let since = since.map_err(|invalid| Failure::invalid(&what, invalid))?;
+    let since = since.map_err(|invalid| Failure::invalid(WHAT, invalid))?;
     let client = daemon::connect(output, socket).await?;
     let all = runners::list(&client).await?;
-    let name = &runners::named(&all, &args.name)?.name;
-    let request = ReadLogRequest {
-        name: name.clone(),
-        since,
-        lines: args.lines,
-        follow: args.follow,
-    };
-    let mut daemon = RunnersServiceClient::new(client.channel);
-    let answer = daemon.read_log(request).await;
-    let mut log = answer
-        .map_err(|status| daemon::failure(&what, &status))?
-        .into_inner();
-
+    let names = args.names.pick(&all)?;
+    let mut logs = vec![];
+    for name in &names {
+        let request = ReadLogRequest {
+            name: name.clone(),
+            since,
+            lines: args.lines,
+            follow: args.follow,
+        };
+        let mut daemon = RunnersServiceClient::new(client.channel.clone());
+        let answer = daemon.read_log(request).await;
+        let log = answer.map_err(|status| daemon::failure(&reading(name), &status))?;
+        logs.push((name.as_str(), log.into_inner()));
+    }
     let shape = match (args.json, args.follow) {
         (true, true) => Shape::JsonLines,
         (true, false) => Shape::Json,
         (false, _) if output.is_terminal() => Shape::Terminal,
         (false, _) => Shape::Bytes,
     };
-    let mut page = Page::new(name, shape, args.prefix);
-    // Nobody reads any more once this is false.
-    let mut wanted = output.bytes(page.begin().as_bytes())?;
-    while wanted {
-        let message = log.message().await;
-        let Some(message) = message.map_err(|status| interrupted(what.clone(), name, &status))?
-        else {
-            break;
-        };
-        if message.missed {
-            output.warn(
-                "Some lines are missing here. They were deleted before they could be shown, \
-                 because the log has grown too much since.",
-            );
+    let printer = Printer {
+        output,
+        args,
+        since,
+        shape,
+    };
+    match logs.pop() {
+        Some((name, log)) if args.names.names_alone(name) && logs.is_empty() => {
+            printer.print(name, log, args.prefix).await?;
+            Ok(())
         }
-        let text: Vec<u8> = message.pieces.iter().flat_map(|p| page.add(p)).collect();
-        wanted = output.bytes(&text)?;
+        last => {
+            logs.extend(last);
+            printer.print_several(logs).await
+        }
     }
-    if wanted {
-        output.bytes(page.end().as_bytes())?;
+}
+
+/// Completes "Could not …".
+fn reading(name: &str) -> String {
+    format!("read the log of `{name}`")
+}
+
+type Log = Streaming<ReadLogResponse>;
+
+/// Prints logs as the command line says.
+struct Printer<'a> {
+    output: &'a Output,
+    args: &'a LogsArgs,
+    since: Option<Timestamp>,
+    shape: Shape,
+}
+
+impl Printer<'_> {
+    /// Prints one after the other or, while they grow, whatever comes first. Each line says whose it
+    /// is. What `--json` prints is another document than for one runner, also if a pool has only one.
+    async fn print_several(&self, logs: Vec<(&str, Log)>) -> Result<(), Failure> {
+        if logs.is_empty() && self.shape != Shape::Json {
+            self.output.warn(NO_RUNNERS);
+            return Ok(());
+        }
+        if self.args.follow {
+            return self.follow_several(logs).await;
+        }
+        let is_json = self.shape == Shape::Json;
+        let mut separator = "{\n\"logs\": [\n";
+        for (name, log) in logs {
+            if is_json && !self.output.bytes(separator.as_bytes())? {
+                return Ok(());
+            }
+            separator = ",\n";
+            if !self.print(name, log, !is_json).await? {
+                return Ok(());
+            }
+        }
+        if is_json {
+            let end = if separator == ",\n" {
+                "]\n}\n"
+            } else {
+                "{\n\"logs\": []\n}\n"
+            };
+            self.output.bytes(end.as_bytes())?;
+        }
+        Ok(())
     }
-    if !args.follow && page.is_empty() && args.lines != Some(0) {
-        let since = since.map(|since| format!(" since {since}"));
-        let since = since.unwrap_or_default();
-        output.warn(&format!("{name} has printed nothing{since}."));
+
+    /// Goes on until every one of these runners is removed. A line is printed once it is whole, because
+    /// lines of two runners would be mixed up otherwise.
+    async fn follow_several(&self, logs: Vec<(&str, Log)>) -> Result<(), Failure> {
+        let mut pages: Vec<_> = logs
+            .iter()
+            .map(|(name, _)| (Page::new(name, self.shape, true), vec![]))
+            .collect();
+        let (sender, mut receiver) = mpsc::channel(logs.len());
+        // They end when this returns.
+        let mut readers = JoinSet::new();
+        for (index, (_, mut log)) in logs.into_iter().enumerate() {
+            let sender = sender.clone();
+            readers.spawn(async move {
+                while let Some(message) = log.message().await.transpose() {
+                    let is_over = message.is_err();
+                    if sender.send((index, message)).await.is_err() || is_over {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(sender);
+        while let Some((index, message)) = receiver.recv().await {
+            let (page, held) = &mut pages[index];
+            let name = page.runner;
+            let message = message.map_err(|status| interrupted(reading(name), name, &status))?;
+            if message.missed {
+                self.output.warn(&format!("{name}: {MISSED}"));
+            }
+            for piece in &message.pieces {
+                held.extend(page.add(piece));
+                if (page.at_start || held.len() > LONGEST_HELD)
+                    && !self.output.bytes(&std::mem::take(held))?
+                {
+                    return Ok(());
+                }
+            }
+        }
+        // The last line of a runner that was removed may have no end.
+        for (_, held) in &pages {
+            self.output.bytes(held)?;
+        }
+        Ok(())
     }
-    Ok(())
+
+    /// Prints one log. Returns whether somebody still reads.
+    async fn print(&self, name: &str, mut log: Log, prefix: bool) -> Result<bool, Failure> {
+        let Self {
+            output,
+            args,
+            since,
+            shape,
+        } = *self;
+        let mut page = Page::new(name, shape, prefix);
+        // Nobody reads any more once this is false.
+        let mut wanted = output.bytes(page.begin().as_bytes())?;
+        while wanted {
+            let message = log.message().await;
+            let Some(message) =
+                message.map_err(|status| interrupted(reading(name), name, &status))?
+            else {
+                break;
+            };
+            if message.missed {
+                output.warn(MISSED);
+            }
+            let text: Vec<u8> = message.pieces.iter().flat_map(|p| page.add(p)).collect();
+            wanted = output.bytes(&text)?;
+        }
+        if wanted {
+            output.bytes(page.end().as_bytes())?;
+        }
+        if !args.follow && page.is_empty() && args.lines != Some(0) {
+            let since = since.map(|since| format!(" since {since}"));
+            let since = since.unwrap_or_default();
+            output.warn(&format!("{name} has printed nothing{since}."));
+        }
+        Ok(wanted)
+    }
 }
 
 /// Reads what `--since` says.

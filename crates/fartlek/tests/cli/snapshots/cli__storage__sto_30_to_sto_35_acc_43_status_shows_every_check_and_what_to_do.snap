@@ -20,12 +20,21 @@ Unlocks without a person       yes
 --- standard error: nothing
 
 # All is well
+$ fartlek doctor
+exit code 5
+--- standard output
+ACC-28: The home of `ci`, "[DIR]/homes/ci", is not on the volume with the storage root. Jobs of `web` run as `ci`, so what they cache in that home fills another disk than the one that was chosen for runners. If they need not run as `ci`, remove these runners with `fartlek rm web`, and add them again with an account that `fartlek account create <name>` makes. Its home is in the storage root. Otherwise, see to it that the other disk has room.
+--- standard error
+error: Could not say that all is well, because 1 thing needs attention.
+  `fartlek doctor` lists each of them, with what to do.
+
+# All is well
 $ fartlek status
 exit code 0
 --- standard output
 1 runner: 1 stopped.
 
-ACC-28: The home of `ci`, "[DIR]/homes/ci", is not on the volume with the storage root. Jobs of `web` run as `ci`, so what they cache in that home fills another disk than the one that was chosen for runners. If they need not run as `ci`, remove these runners with `fartlek rm web`, and add them again with an account that `fartlek account create <name>` makes. Its home is in the storage root. Otherwise, see to it that the other disk has room.
+1 thing needs attention. `fartlek doctor` says what, and what to do about it.
 --- standard error: nothing
 
 # Everything is wrong
@@ -58,11 +67,9 @@ STO-35: The volume with the storage root, "[DIR]/Volumes/Data", is encrypted, an
 --- standard error: nothing
 
 # Everything is wrong
-$ fartlek status
-exit code 0
+$ fartlek doctor
+exit code 5
 --- standard output
-1 runner: 1 stopped.
-
 ACC-28: The home of `ci`, "[DIR]/homes/ci", is not on the volume with the storage root. Jobs of `web` run as `ci`, so what they cache in that home fills another disk than the one that was chosen for runners. If they need not run as `ci`, remove these runners with `fartlek rm web`, and add them again with an account that `fartlek account create <name>` makes. Its home is in the storage root. Otherwise, see to it that the other disk has room.
 
 STO-31: The volume with the storage root, "[DIR]/Volumes/Data", is mounted so that the system pays no attention to whose a file is. Every account can read and change the files of every other, so nothing keeps the jobs of one apart from those of another. Have the volume mounted with ownership turned on. How to do that so that it lasts, Fartlek cannot say yet. Until it is done, run only jobs that may see each other's files.
@@ -76,6 +83,17 @@ STO-33: The account `ci` cannot read and write in the storage root. The operatin
 STO-34: The volume with the storage root, "[DIR]/Volumes/Data", has only 3.1 GB free. Jobs fail when it is full. Below 20 GB there is little room for one that needs much. Delete what is not needed on that volume. A runner that is not needed any more goes with `fartlek rm <name>`, together with all that its jobs left.
 
 STO-35: The volume with the storage root, "[DIR]/Volumes/Data", is encrypted, and a person has to unlock it after a restart. Until then its runners are blocked, so a restart while nobody is there stops all jobs. Unlock it after each restart, and the runners start by themselves. How to have it unlocked without that, Fartlek cannot say yet.
+--- standard error
+error: Could not say that all is well, because 7 things need attention.
+  `fartlek doctor` lists each of them, with what to do.
+
+# Everything is wrong
+$ fartlek status
+exit code 0
+--- standard output
+1 runner: 1 stopped.
+
+7 things need attention. `fartlek doctor` says what, and what to do about it.
 --- standard error: nothing
 
 # Nobody knows
@@ -100,16 +118,25 @@ STO-33: This could not be checked. Nobody knows whether the account `ci` can rea
 --- standard error: nothing
 
 # Nobody knows
-$ fartlek status
-exit code 0
+$ fartlek doctor
+exit code 5
 --- standard output
-1 runner: 1 stopped.
-
 ACC-28: The home of `ci`, "[DIR]/homes/ci", is not on the volume with the storage root. Jobs of `web` run as `ci`, so what they cache in that home fills another disk than the one that was chosen for runners. If they need not run as `ci`, remove these runners with `fartlek rm web`, and add them again with an account that `fartlek account create <name>` makes. Its home is in the storage root. Otherwise, see to it that the other disk has room.
 
 STO-32, STO-33, STO-34, STO-35: This could not be checked. The operating system did not say.
 
 STO-33: This could not be checked. Nobody knows whether the account `ci` can read and write in the storage root. The operating system did not say.
+--- standard error
+error: Could not say that all is well, because 1 thing needs attention, and 2 could not be checked.
+  `fartlek doctor` lists each of them, with what to do.
+
+# Nobody knows
+$ fartlek status
+exit code 0
+--- standard output
+1 runner: 1 stopped.
+
+1 thing needs attention, and 2 could not be checked. `fartlek doctor` says what, and what to do about it.
 --- standard error: nothing
 
 # The volume is not there
@@ -134,12 +161,21 @@ STO-31, STO-32, STO-33, STO-34, STO-35: This could not be checked. The storage r
 --- standard error: nothing
 
 # The volume is not there
+$ fartlek doctor
+exit code 5
+--- standard output
+STO-30: Fartlek's storage root, "[DIR]/Volumes/Data/fartlek", is not there now. Everything that runners have is there, so none can run. If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there.
+
+ACC-28, STO-31, ACC-43, STO-32, STO-33, STO-34, STO-35, RUN-46: This could not be checked. The storage root is not there now.
+--- standard error
+error: Could not say that all is well, because 1 thing needs attention, and 1 could not be checked.
+  `fartlek doctor` lists each of them, with what to do.
+
+# The volume is not there
 $ fartlek status
 exit code 0
 --- standard output
 1 runner: 1 stopped.
 
-STO-30: Fartlek's storage root, "[DIR]/Volumes/Data/fartlek", is not there now. Everything that runners have is there, so none can run. If it is on a volume of its own, connect that volume, so that it is mounted where it was. The runners that wait for it then start by themselves. `fartlek storage status` shows whether it is there.
-
-ACC-28, STO-31, ACC-43, STO-32, STO-33, STO-34, STO-35: This could not be checked. The storage root is not there now.
+1 thing needs attention, and 1 could not be checked. `fartlek doctor` says what, and what to do about it.
 --- standard error: nothing

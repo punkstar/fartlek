@@ -235,6 +235,6 @@ fn acc_44_an_organisation_and_its_repository_are_two_targets() {
     let shown = succeeds(&daemon, &["add", WEBSITE, "--stopped"]);
     let warning = "has a runner that is not for pretend-org/website: `pretend-org`";
     assert!(shown.stderr.contains(warning), "{shown}");
-    let shown = succeeds(&daemon, &["status"]).stdout;
+    let shown = daemon.run(&["doctor"]).stdout;
     assert!(shown.contains("ACC-44: The account `ci`"), "{shown}");
 }

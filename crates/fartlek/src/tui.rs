@@ -54,8 +54,9 @@ impl Outside for Program {
         let client = daemon::connect(&self.output, self.socket.as_deref()).await;
         let client = client.map_err(trouble)?;
         let machine = (!client.info.simulated).then_some(&Machine::This);
+        let differs = daemon::version_differs(&client.info.version, machine);
         Ok(Reached {
-            update: daemon::how_to_update(&client.info, machine),
+            update: differs.map(|differs| differs.next),
             info: client.info,
             channel: client.channel,
         })

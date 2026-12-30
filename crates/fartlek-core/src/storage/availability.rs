@@ -48,6 +48,15 @@ impl Unavailable {
     }
 }
 
+/// The way out for a volume that never comes back (STO-26), as whole sentences to go after others.
+/// `remove` is the command that needs the storage root, and `files` what it leaves when it does not.
+pub fn if_lost(remove: &str, files: &str) -> String {
+    format!(
+        "If that volume is lost for good, run `{remove} --leave-data`, which leaves {files} where it \
+         is."
+    )
+}
+
 impl StorageRecord {
     /// Whether the storage root is available, when this is the marker at its path. Whatever else is
     /// there does not matter.
