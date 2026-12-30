@@ -475,6 +475,7 @@ On the Mac mini, with an existing account and the default storage root:
   [runners/spec.md](runners/spec.md) points at one model.
 - **Result:** done. The model F-022 was built against, which was in
   `specs/runners/next/`, is now [runners/lifecycle.tla](runners/lifecycle.tla).
+- **PR:** #44
 
 ### F-020 Reconciling
 - **Goal:** The daemon makes the machine match the store, at start and continuously.
