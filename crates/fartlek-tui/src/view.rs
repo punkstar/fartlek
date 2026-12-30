@@ -13,6 +13,7 @@ use crate::checkup::Checkup;
 use crate::keys::{Key, Shown};
 use crate::machine::Machine;
 use crate::orders::{About, Order, Orders};
+use crate::palette::Choice;
 use crate::wishes::{Answer, Wish, Wishes};
 
 /// What a view can know beside its own state.
@@ -37,6 +38,8 @@ pub enum Next {
     Open(Box<dyn View>),
     /// Leaves this view. The first one stays.
     Back,
+    /// Leaves this view, and then does this.
+    Choose(Choice),
     /// Has something done to runners. A view that was opened to ask about it is left.
     Do(Order),
 }
@@ -80,6 +83,11 @@ pub trait View {
     /// Which runners it shows. Below it stands what became of the orders for them.
     fn about(&self) -> About<'_> {
         About::Nothing
+    }
+
+    /// The runners that its keys do something to.
+    fn acts_on(&self, _cx: Context) -> Vec<String> {
+        vec![]
     }
 
     /// Whether it asks about an order. It is left with the answer.

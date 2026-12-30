@@ -190,6 +190,13 @@ fn room(cx: Context) -> usize {
     usize::from(cx.body.height.saturating_sub(1))
 }
 
+/// The keys that need no runner. They do the same wherever a person is.
+pub fn general_keys() -> Vec<Shown> {
+    let general = KEYS.iter();
+    let general = general.filter(|key| matches!(key.action, Action::Add | Action::Doctor));
+    general.map(Shown::from).collect()
+}
+
 impl Dashboard {
     fn rows(&self, cx: Context) -> Vec<Row> {
         rows(&cx.machine.known, self.order, &self.filter.words)
@@ -344,6 +351,10 @@ impl View for Dashboard {
             let known = &cx.machine.known.runners;
             self.selected.retain(|name| known.contains_key(name));
         }
+    }
+
+    fn acts_on(&self, cx: Context) -> Vec<String> {
+        self.chosen(cx)
     }
 
     fn about(&self) -> About<'_> {

@@ -68,20 +68,26 @@ pub struct Shown {
     pub help: &'static str,
 }
 
+impl<A> From<&Binding<A>> for Shown {
+    fn from(binding: &Binding<A>) -> Self {
+        Self {
+            key: binding.on.first().copied(),
+            shown: binding.shown,
+            hint: binding.hint,
+            help: binding.help,
+        }
+    }
+}
+
 pub fn shown<A>(bindings: &[Binding<A>]) -> Vec<Shown> {
-    let bindings = bindings.iter().map(|binding| Shown {
-        key: binding.on.first().copied(),
-        shown: binding.shown,
-        hint: binding.hint,
-        help: binding.help,
-    });
-    bindings.collect()
+    bindings.iter().map(Shown::from).collect()
 }
 
 /// What works on every screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Everywhere {
     Help,
+    Palette,
     Back,
     Quit,
 }
@@ -93,6 +99,13 @@ pub const EVERYWHERE: &[Binding<Everywhere>] = &[
         shown: "?",
         hint: "? help",
         help: "show every key, or hide them again",
+    },
+    Binding {
+        on: &[Key::char(':'), Key::ctrl('p')],
+        action: Everywhere::Palette,
+        shown: ": Ctrl-P",
+        hint: "",
+        help: "find an action or a runner by a few letters, and run it",
     },
     Binding {
         on: &[Key::of(KeyCode::Esc)],

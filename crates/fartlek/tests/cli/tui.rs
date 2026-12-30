@@ -561,6 +561,23 @@ fn tui_24_a_machine_is_set_up_while_the_dashboard_is_open() {
     window.finish();
 }
 
+#[tokio::test]
+async fn tui_71_an_action_and_a_runner_are_found_by_a_few_letters() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in(":rest");
+    window.wait_for("1 of ");
+    window.type_in("\r");
+    window.wait_for("● Restarted web.");
+    window.type_in("\x10we");
+    window.wait_for("idle · pretend-person/app");
+    window.type_in("\r");
+    window.wait_for("Should be");
+    window.type_in("q");
+    window.finish();
+}
+
 /// Whoever leaves at once has still pressed the key before.
 #[tokio::test]
 async fn tui_5_tui_50_what_was_asked_for_is_done_although_the_person_leaves() {
