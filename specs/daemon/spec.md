@@ -17,7 +17,10 @@ covers the process itself, its socket, the rules every API call follows, and the
   simulation mode.
 - **DMN-4** In simulation mode (`fartlek daemon run --simulate`) it uses the fake platform
   and the fake GitHub, keeps everything under one directory it is given, needs no
-  privileges and never touches a real account, service or volume.
+  privileges and never touches a real account, service or volume. The libraries it is
+  built on may read what the operating system says about itself and about what the
+  process may use (shared libraries, limits, the number of processors, random numbers).
+  They only read it, and it says nothing about the machine's people or their files.
 - **DMN-5** Only one daemon runs per machine. A second one finds the first, reports it
   and exits with a failure.
 - **DMN-6** Stopping the daemon does not stop any runner. Runners are services of the
@@ -74,6 +77,16 @@ covers the process itself, its socket, the rules every API call follows, and the
   the copy, because an operation that was in progress could have made one meanwhile. If
   it finds one then, it deletes nothing. The daemon is left stopped and installed, and
   the message says to start it again, stop the runner and run `uninstall` once more.
+- **DMN-15** When `daemon uninstall` has deleted the service and the copy, it deletes the
+  state directory too, if nothing of anyone's is left in it: the store has no runner and
+  no account, and the default storage root holds nothing but what Fartlek keeps there for
+  every runner, its marker and the packages it downloaded. Then nothing of Fartlek is left
+  on the machine (CLI-55, REL-15). If something is left, the state directory stays, and
+  `uninstall` says what is in it and names the command that removes each thing. The same
+  holds for a storage root that is somewhere else: what Fartlek itself wrote there goes,
+  and the directory that the person chose stays, empty. When that storage is not there,
+  `uninstall` says where it was. It never deletes, as root, inside a directory that a
+  runner's account could write to.
 
 ## The socket
 
