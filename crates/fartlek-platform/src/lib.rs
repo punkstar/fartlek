@@ -15,6 +15,7 @@
 use std::sync::Arc;
 
 mod accounts;
+mod directories;
 mod error;
 mod exec;
 mod hardware;
@@ -31,8 +32,9 @@ pub mod linux;
 pub mod macos;
 
 pub use accounts::{Accounts, Group, User};
+pub use directories::Directories;
 pub use error::{Error, Result};
-pub use exec::{Command, Environment, Exec, Output};
+pub use exec::{Command, Environment, Exec, MOST_OUTPUT, Output};
 pub use hardware::Hardware;
 pub use keychain::{Keychain, Place};
 pub use layout::{Layout, Paths};
@@ -47,6 +49,7 @@ pub struct Platform {
     pub layout: Arc<dyn Layout>,
     pub hardware: Arc<dyn Hardware>,
     pub accounts: Arc<dyn Accounts>,
+    pub directories: Arc<dyn Directories>,
     pub exec: Arc<dyn Exec>,
     pub supervisor: Arc<dyn Supervisor>,
 }
@@ -55,13 +58,14 @@ impl Platform {
     /// Uses one value for every part of the seam.
     fn from_one<P>(platform: P) -> Self
     where
-        P: Layout + Hardware + Accounts + Exec + Supervisor + 'static,
+        P: Layout + Hardware + Accounts + Directories + Exec + Supervisor + 'static,
     {
         let platform = Arc::new(platform);
         Self {
             layout: platform.clone(),
             hardware: platform.clone(),
             accounts: platform.clone(),
+            directories: platform.clone(),
             exec: platform.clone(),
             supervisor: platform,
         }

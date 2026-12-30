@@ -1,13 +1,15 @@
 //! The macOS platform. Only naming the machine is implemented yet: the rest waits for the
 //! spikes in `specs/spikes/`.
 
+use std::path::Path;
+
 use async_trait::async_trait;
 use fartlek_core::Secret;
 use fartlek_core::package::MachineKind;
 
 use crate::{
-    Accounts, Command, Error, Exec, Group, Hardware, Keychain, Layout, Output, Paths, Place,
-    Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, hardware,
+    Accounts, Command, Directories, Error, Exec, Group, Hardware, Keychain, Layout, Output, Paths,
+    Place, Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, hardware,
 };
 
 pub struct MacOs;
@@ -65,6 +67,17 @@ impl Accounts for MacOs {
 
     async fn control_group(&self) -> Result<Group> {
         not_implemented("look up groups")
+    }
+}
+
+#[async_trait]
+impl Directories for MacOs {
+    async fn give(&self, _path: &Path, _user: &str) -> Result<()> {
+        not_implemented("give a directory to a user")
+    }
+
+    async fn remove_empty(&self, _path: &Path) -> Result<bool> {
+        not_implemented("remove a user's directory")
     }
 }
 

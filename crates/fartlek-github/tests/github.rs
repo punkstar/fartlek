@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 use fartlek_core::Repository;
 use fartlek_core::package::{MachineKind, RunnerVersion};
 use fartlek_github::fake::{
-    Call, FakeGitHub, Fault, PRETEND_LOGIN, PRETEND_REPOSITORIES, PRETEND_TOKEN, PRETEND_VERSION,
+    Call, FakeGitHub, Fault, NotRegistered, PRETEND_LOGIN, PRETEND_REPOSITORIES, PRETEND_TOKEN,
+    PRETEND_VERSION,
 };
 use fartlek_github::{Error, GitHub, Limits, Releases, Result};
 use insta::assert_snapshot;
@@ -116,7 +117,7 @@ mod fake {
     #[tokio::test]
     async fn gh_40_every_call_it_names_has_a_route_and_needs_the_pretend_token() {
         let served = served();
-        for call in Call::ALL {
+        for call in Call::ALL.into_iter().filter(|call| call.is_fartleks()) {
             let theirs = Some("ghp_somebodys_own");
             assert_eq!(served.status(call.name(), theirs).await, 401, "{call:?}");
             let without = if call.needs_token() { 401 } else { 200 };
@@ -125,6 +126,30 @@ mod fake {
         assert_eq!(served.status("GET /nothing", None).await, 404);
         let token = Some(PRETEND_TOKEN);
         assert_eq!(served.status("GET /repos/a/b", token).await, 404);
+    }
+
+    #[tokio::test]
+    async fn gh_40_a_runner_registers_with_a_token_for_its_repository() {
+        let fake = FakeGitHub::default();
+        let [app, website] = ["pretend-person/app", "pretend-org/website"]
+            .map(|name| Repository::parse(name).unwrap());
+        let token = fake.make_registration_token(&app);
+        let register =
+            async |to, token: &str, replace| fake.register(to, token, "app", &[], replace).await;
+
+        for (to, token) in [(&website, &*token), (&app, "made-up")] {
+            let refused = register(to, token, false).await;
+            assert_eq!(refused, Err(NotRegistered::Refused(404)));
+        }
+        let id = register(&app, &token, false).await.unwrap();
+        let taken = register(&app, &token, false).await;
+        assert_eq!(taken, Err(NotRegistered::NameTaken));
+        assert_eq!(register(&app, &token, true).await, Ok(id));
+        fake.fault_next(Call::RegisterRunner, Fault::Fail);
+        let broken = register(&app, &token, true).await;
+        assert_eq!(broken, Err(NotRegistered::Refused(503)));
+        assert_eq!(fake.runner_names(&app), ["app"]);
+        assert!(fake.runner_names(&website).is_empty());
     }
 
     #[tokio::test]
@@ -214,7 +239,7 @@ mod calls {
         downloaded.await.unwrap();
 
         let asked = served.fake.asked();
-        for call in Call::ALL {
+        for call in Call::ALL.into_iter().filter(|call| call.is_fartleks()) {
             assert!(asked.iter().any(|asked| asked.call == call), "{call:?}");
         }
         let program = format!("fartlek/{}", env!("CARGO_PKG_VERSION"));

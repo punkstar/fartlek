@@ -29,6 +29,7 @@ use crate::accounts::Accounts;
 use crate::api::requested_by;
 use crate::operations::{Kinds, Operations};
 use crate::pretend::Pretender;
+use crate::pretend_runner;
 use crate::problem::Problem;
 use crate::runners::{self, Runners};
 use crate::socket::{self, SocketFile};
@@ -37,23 +38,28 @@ use crate::socket::{self, SocketFile};
 pub struct Simulation {
     machine: FakePlatform,
     pretender: Pretender,
-    github: UnixListener,
+    github: FakeGitHub,
+    listener: UnixListener,
     github_socket: SocketFile,
 }
 
 impl Simulation {
-    /// Opens the fake GitHub's socket. The caller holds the daemon's lock.
+    /// Opens the fake GitHub's socket, and puts the programs on the machine that install a
+    /// pretend runner. The caller holds the daemon's lock.
     pub async fn start(
         machine: FakePlatform,
         paths: &Paths,
         control_gid: u32,
     ) -> Result<Self, Error> {
         let socket = paths.socket.with_file_name("github.sock");
-        let (github, github_socket) = socket::listen(&socket, control_gid).await?;
+        let (listener, github_socket) = socket::listen(&socket, control_gid).await?;
+        let github = FakeGitHub::default();
+        pretend_runner::install(&machine, &github);
         Ok(Self {
             machine,
             pretender: Pretender::new(&paths.state_dir),
             github,
+            listener,
             github_socket,
         })
     }
@@ -74,15 +80,14 @@ impl Simulation {
         accounts: Accounts,
         runners: Runners,
     ) -> SimulationServiceServer<impl SimulationService> {
-        let github = FakeGitHub::default();
-        let serving = tokio::spawn(github.clone().serve(self.github));
+        let serving = tokio::spawn(self.github.clone().serve(self.listener));
         SimulationServiceServer::new(Service {
             machine: self.machine,
             pretender: self.pretender,
             operations,
             accounts,
             runners,
-            github,
+            github: self.github,
             github_socket: self.github_socket,
             _serving: AbortOnDrop(serving.abort_handle()),
         })

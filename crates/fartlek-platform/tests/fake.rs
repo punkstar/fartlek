@@ -1,13 +1,14 @@
 //! The fake platform keeps the promises the seam's documentation makes.
 
 use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::time::Duration;
 
 use fartlek_core::package::MachineKind;
-use fartlek_platform::fake::{Call, FakePlatform};
+use fartlek_platform::fake::{Call, FakePlatform, When};
 use fartlek_platform::{
-    Command, Environment, Error, Output, ProcessIds, RESTART_DELAY, Result, ServiceName,
-    ServiceSpec, ServiceState, ServiceStatus, User,
+    Command, Environment, Error, MOST_OUTPUT, Output, ProcessIds, RESTART_DELAY, Result,
+    ServiceName, ServiceSpec, ServiceState, ServiceStatus, User,
 };
 use tempfile::TempDir;
 
@@ -66,6 +67,14 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::User => platform.accounts.user("ci").await.map(drop),
         Call::UserById => platform.accounts.user_by_id(0).await.map(drop),
         Call::ControlGroup => platform.accounts.control_group().await.map(drop),
+        Call::GiveDirectory => {
+            let directories = platform.directories;
+            directories.give(&dir.path().join("given"), "ci").await
+        }
+        Call::RemoveDirectory => {
+            let absent = dir.path().join("absent");
+            platform.directories.remove_empty(&absent).await.map(drop)
+        }
         Call::Run => {
             let command = command(dir, "ci", "/bin/true");
             platform.exec.run(command).await.map(drop)
@@ -82,13 +91,15 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 13] = [
+const EVERY_CALL: [Call; 15] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
     Call::User,
     Call::UserById,
     Call::ControlGroup,
+    Call::GiveDirectory,
+    Call::RemoveDirectory,
     Call::Run,
     Call::CreateService,
     Call::StartService,
@@ -407,4 +418,152 @@ fn run_93_it_has_eight_cores_until_told_otherwise() {
     assert_eq!(hardware.cores(), Ok(8));
     fake.set_cores(2);
     assert_eq!(hardware.cores(), Ok(2));
+}
+
+/// What the daemon's steps are tested with: a call that did its work and then says it failed.
+#[tokio::test]
+async fn run_44_a_call_can_fail_after_it_took_effect() {
+    let (dir, fake) = machine();
+    fake.add_user("ci");
+    let platform = fake.platform();
+    let given = dir.path().join("given");
+    fake.fail_next_after(Call::GiveDirectory);
+    let error = platform.directories.give(&given, "ci").await;
+    assert!(matches!(error, Err(Error::Failed { .. })), "{error:?}");
+    assert_eq!(fake.owner(&given).as_deref(), Some("ci"));
+    platform.directories.give(&given, "ci").await.unwrap();
+
+    fake.fail_next_after(Call::CreateService);
+    let web = service(&dir, "web", "ci");
+    platform.supervisor.create(web).await.unwrap_err();
+    assert_eq!(platform.supervisor.list().await.unwrap(), [name("web")]);
+}
+
+#[tokio::test]
+async fn run_44_any_one_call_of_a_piece_of_work_can_fail_or_hang() {
+    let (dir, fake) = machine();
+    fake.add_user("ci");
+    let given = dir.path().join("given");
+    for (when, exists) in [(When::Before, false), (When::After, true)] {
+        fake.fail_after_calls(1, when);
+        make(Call::User, &dir, &fake).await.unwrap();
+        make(Call::GiveDirectory, &dir, &fake).await.unwrap_err();
+        assert_eq!(given.exists(), exists, "{when:?}");
+        fs::remove_dir(&given).ok();
+
+        let reached = fake.hang_after_calls(0, when);
+        let never = tokio::spawn({
+            let (directories, given) = (fake.platform().directories, given.clone());
+            async move { directories.give(&given, "ci").await }
+        });
+        assert_eq!(reached.await, Ok(Call::GiveDirectory));
+        assert!(!never.is_finished());
+        assert_eq!(given.exists(), exists, "{when:?}");
+        never.abort();
+        fs::remove_dir(&given).ok();
+    }
+    fake.fail_after_calls(9, When::Before);
+    assert!(fake.forget_countdown());
+    assert!(!fake.forget_countdown());
+}
+
+#[tokio::test]
+async fn run_14_a_directory_that_was_given_away_is_closed_to_everybody_else() {
+    let (dir, fake) = machine();
+    fake.add_user("ci");
+    fake.add_user("other");
+    fake.add_program("/bin/true", |_, _| async { printed("") });
+    let given = dir.path().join("given");
+    let directories = fake.platform().directories;
+    for _ in 0..2 {
+        directories.give(&given, "ci").await.unwrap();
+    }
+    let mode = fs::metadata(&given).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    assert!(directories.give(&given, "other").await.is_err());
+    let as_root = directories.give(&dir.path().join("b"), "root").await;
+    assert_eq!(as_root, Err(Error::RunsAsRoot("root".to_owned())));
+
+    let inside = given.join("inside");
+    fs::create_dir(&inside).unwrap();
+    // It is somebody's for as long as it exists, also on a machine that is started again.
+    let again = FakePlatform::new(dir.path()).unwrap();
+    again.add_user("ci");
+    again.add_user("other");
+    again.add_program("/bin/true", |_, _| async { printed("") });
+    for fake in [&fake, &again] {
+        for working_dir in [&given, &inside] {
+            let run = async |user: &str| {
+                let command = Command {
+                    working_dir: working_dir.clone(),
+                    ..command(&dir, user, "/bin/true")
+                };
+                fake.platform().exec.run(command).await
+            };
+            assert!(run("ci").await.is_ok());
+            assert!(matches!(run("other").await, Err(Error::Failed { .. })));
+        }
+    }
+
+    assert_eq!(directories.remove_empty(&given).await, Ok(false));
+    fs::remove_dir(&inside).unwrap();
+    for _ in 0..2 {
+        assert_eq!(directories.remove_empty(&given).await, Ok(true));
+    }
+    assert_eq!(fake.owner(&given), None);
+}
+
+#[tokio::test]
+async fn run_14_only_what_is_known_to_be_harmless_is_given_away() {
+    let (dir, fake) = machine();
+    fake.add_user("ci");
+    let directories = fake.platform().directories;
+    let path = |name: &str| dir.path().join(name);
+    fs::create_dir(path("elsewhere")).unwrap();
+    symlink(path("elsewhere"), path("link")).unwrap();
+    fs::write(path("file"), "").unwrap();
+    fs::create_dir_all(path("full/of/things")).unwrap();
+    for name in ["link", "file", "full", "no/parent", "../outside"] {
+        let given = directories.give(&path(name), "ci").await;
+        assert!(matches!(given, Err(Error::Failed { .. })), "{name}");
+    }
+    // An interrupted call leaves one like this.
+    directories.give(&path("elsewhere"), "ci").await.unwrap();
+}
+
+#[tokio::test]
+async fn a_script_is_wherever_a_file_with_its_name_is() {
+    let (dir, fake) = machine();
+    fake.add_user("ci");
+    fake.add_script("config.sh", |_, _| async { printed("configured") });
+    let path = dir.path().join("config.sh");
+    let mut configure = command(&dir, "ci", path.to_str().unwrap());
+    configure.args = vec!["--check".into()];
+    configure.env.set("TOKEN", "hunter2");
+    let exec = fake.platform().exec;
+    let missing = exec.run(configure.clone()).await;
+    assert_eq!(missing, Err(Error::NoSuchProgram(path.clone())));
+    assert_eq!(fake.ran(), []);
+
+    fs::write(&path, "").unwrap();
+    assert_eq!(exec.run(configure).await.unwrap().stdout, b"configured");
+    let ran = fake.ran();
+    assert_eq!((&*ran[0].user, &ran[0].program), ("ci", &path));
+    assert_eq!(ran[0].args, ["--check"]);
+    assert_eq!(ran[0].env, ["TOKEN"]);
+    assert!(!format!("{ran:?}").contains("hunter2"));
+}
+
+/// A job's account decides what its programs print.
+#[tokio::test]
+async fn only_the_end_of_a_long_output_is_kept() {
+    let (dir, fake) = machine();
+    fake.add_user("ci");
+    fake.add_program("/bin/chatty", |_, _| async {
+        printed(&format!("{}end", "a".repeat(MOST_OUTPUT)))
+    });
+    let exec = fake.platform().exec;
+    let output = exec.run(command(&dir, "ci", "/bin/chatty")).await.unwrap();
+    assert_eq!(output.stdout.len(), MOST_OUTPUT);
+    assert!(output.stdout.ends_with(b"aend"));
 }
