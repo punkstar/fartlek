@@ -166,12 +166,18 @@ message CreateRunnerRequest {
   // target. Without this, that is a failure.
   bool replace = 3;
 
-  // From GitHub, for this target, and requested just now. It is used for this operation alone.
+  // From GitHub, for this target, and requested just now. It is used for this operation alone. Not
+  // needed with `dry_run`.
   Secret registration_token = 4;
+
+  // Only check whether that would work now, as far as this machine is concerned: whether the name is
+  // free, whether something is where the runner's directory would be, and whether its account can be
+  // used. Only GitHub knows whether it has a runner by that name.
+  bool dry_run = 5;
 }
 
 message CreateRunnerResponse {
-  // To be followed with WatchOperation in fartlek.daemon.v1.
+  // To be followed with WatchOperation in fartlek.daemon.v1. Zero with `dry_run`.
   uint64 operation_id = 1;
 }
 

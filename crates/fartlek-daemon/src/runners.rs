@@ -220,12 +220,17 @@ impl Service {
             settings: wanted,
             replace,
             registration_token,
+            dry_run,
         } = request.into_inner();
         let identity = identity(&who.unwrap_or_default())?;
         let settings = settings(&wanted.unwrap_or_default())?;
-        let token = token("registration_token", registration_token)?;
         let now = SystemTime::now();
         let runner = Runner::new(identity, new_mark()?, settings, State::Installing, now, 0);
+        if dry_run {
+            self.adder.check(&self.operations, &runner).await?;
+            return Ok(0);
+        }
+        let token = token("registration_token", registration_token)?;
         self.adder
             .start(&self.operations, runner, replace, token, requested_by)
             .await

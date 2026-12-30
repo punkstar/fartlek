@@ -454,14 +454,20 @@ pub struct CreateRunnerRequest {
     /// target. Without this, that is a failure.
     #[prost(bool, tag = "3")]
     pub replace: bool,
-    /// From GitHub, for this target, and requested just now. It is used for this operation alone.
+    /// From GitHub, for this target, and requested just now. It is used for this operation alone. Not
+    /// needed with `dry_run`.
     #[prost(message, optional, tag = "4")]
     pub registration_token: ::core::option::Option<Secret>,
+    /// Only check whether that would work now, as far as this machine is concerned: whether the name is
+    /// free, whether something is where the runner's directory would be, and whether its account can be
+    /// used. Only GitHub knows whether it has a runner by that name.
+    #[prost(bool, tag = "5")]
+    pub dry_run: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CreateRunnerResponse {
-    /// To be followed with WatchOperation in fartlek.daemon.v1.
+    /// To be followed with WatchOperation in fartlek.daemon.v1. Zero with `dry_run`.
     #[prost(uint64, tag = "1")]
     pub operation_id: u64,
 }
