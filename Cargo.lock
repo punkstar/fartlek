@@ -327,6 +327,7 @@ dependencies = [
 name = "fartlek-store"
 version = "0.1.0"
 dependencies = [
+ "fartlek-core",
  "rusqlite",
  "tempfile",
  "tokio",

@@ -9,6 +9,7 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+fartlek-core = { path = "../fartlek-core" }
 rusqlite.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 

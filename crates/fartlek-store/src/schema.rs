@@ -13,7 +13,7 @@ use crate::files;
 /// To change the schema, add `migrations/<number>_<name>.sql` and list it here with
 /// `include_str!`. One that has been released is never edited, moved or removed. A migration
 /// runs inside a transaction, so it holds no `BEGIN` or `COMMIT`.
-pub const MIGRATIONS: &[&str] = &[];
+pub const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_operations.sql")];
 
 pub fn version(connection: &Connection) -> rusqlite::Result<u32> {
     connection.pragma_query_value(None, "user_version", |row| row.get(0))
