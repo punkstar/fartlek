@@ -7,6 +7,7 @@ pub mod auth;
 pub mod completions;
 pub mod follow;
 pub mod jobs;
+pub mod label;
 pub mod logs;
 pub mod ls;
 pub mod pretend;

@@ -182,24 +182,34 @@ impl<'a> Batch<'a> {
             }
         }
 
-        let failed = failures.len();
-        match failures.pop() {
-            None => Ok(()),
-            Some(only) if count == 1 => Err(only),
-            Some(last) => {
-                for failure in failures.iter().chain([&last]) {
-                    output.fail(failure);
-                }
-                Err(Failure {
-                    exit: match failed < count {
-                        true => Exit::SomeFailed,
-                        false => Exit::CommandFailed,
-                    },
-                    what: format!("{verb} {failed} of {count} runners"),
-                    why: "of what is said above".to_owned(),
-                    next: "Run `fartlek status <name>` to see how a runner is now.".to_owned(),
-                })
+        all_done(output, verb, count, failures)
+    }
+}
+
+/// Ends a command that did `verb` to `count` runners, of which these failed (CLI-15).
+pub fn all_done(
+    output: &Output,
+    verb: &str,
+    count: usize,
+    mut failures: Vec<Failure>,
+) -> Result<(), Failure> {
+    let failed = failures.len();
+    match failures.pop() {
+        None => Ok(()),
+        Some(only) if count == 1 => Err(only),
+        Some(last) => {
+            for failure in failures.iter().chain([&last]) {
+                output.fail(failure);
             }
+            Err(Failure {
+                exit: match failed < count {
+                    true => Exit::SomeFailed,
+                    false => Exit::CommandFailed,
+                },
+                what: format!("{verb} {failed} of {count} runners"),
+                why: "of what is said above".to_owned(),
+                next: "Run `fartlek status <name>` to see how a runner is now.".to_owned(),
+            })
         }
     }
 }

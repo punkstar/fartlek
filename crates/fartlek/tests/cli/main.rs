@@ -14,6 +14,7 @@ mod findings;
 mod following;
 mod homes;
 mod jobs;
+mod labels;
 mod logs;
 mod operations;
 mod organisations;

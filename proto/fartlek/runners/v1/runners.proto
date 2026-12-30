@@ -63,6 +63,18 @@ service RunnersService {
   // something else is changing it.
   rpc SetRunnerEnv(SetRunnerEnvRequest) returns (SetRunnerEnvResponse);
 
+  // Records the labels of a runner, all of them, in place of the ones it has. A runner that is
+  // registered again later gets them from there.
+  //
+  // The daemon cannot ask GitHub anything, so whoever wants to change a runner's labels first asks this
+  // with `dry_run`, then replaces the labels on GitHub, and then calls this. GitHub replaces all that
+  // people chose, so the runner's `mark` has to be sent along, which is not one of the labels here.
+  //
+  // Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
+  // read: look again. Fails with REASON_NO_SUCH_RUNNER if there is none, with REASON_RUNNER_NOT_READY
+  // if it is being removed, and with REASON_OPERATION_IN_PROGRESS while something else is changing it.
+  rpc SetRunnerLabels(SetRunnerLabelsRequest) returns (SetRunnerLabelsResponse);
+
   // Starts the operation that registers a runner again: it stops it, deletes all that is in the
   // runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
   // say that it should run.
@@ -220,6 +232,24 @@ message SetRunnerEnvRequest {
 }
 
 message SetRunnerEnvResponse {
+  // The runner as it is recorded now.
+  Runner runner = 1;
+}
+
+message SetRunnerLabelsRequest {
+  string name = 1;
+
+  // As in RunnerSettings.
+  repeated string labels = 2;
+
+  // The runner's `registrations`, as they were when it was looked for on GitHub.
+  uint32 registrations = 3;
+
+  // Only check whether that would work now.
+  bool dry_run = 4;
+}
+
+message SetRunnerLabelsResponse {
   // The runner as it is recorded now.
   Runner runner = 1;
 }

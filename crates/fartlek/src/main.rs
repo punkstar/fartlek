@@ -33,6 +33,7 @@ use commands::auth::{self, AuthCommand};
 use commands::completions::{self, CompletionsArgs};
 use commands::follow::{self, FollowArgs};
 use commands::jobs::{self, JobsArgs};
+use commands::label::{self, LabelArgs};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
 use commands::pretend::{self, PretendArgs};
@@ -77,6 +78,8 @@ enum Command {
     Rm(RmArgs),
     /// Register runners again whose registration was lost, or that never got one.
     Repair(RepairArgs),
+    /// Set the labels of runners, here and on GitHub.
+    Label(LabelArgs),
     /// Print a runner's log.
     Logs(LogsArgs),
     /// Show the jobs that runners have run.
@@ -280,6 +283,9 @@ fn main() -> ExitCode {
         Some(Command::Rm(args)) => wait_for(rm::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Repair(args)) => {
             wait_for(repair::run(&output, cli.global.socket.as_deref(), args))
+        }
+        Some(Command::Label(args)) => {
+            wait_for(label::run(&output, cli.global.socket.as_deref(), args))
         }
         Some(Command::Logs(args)) => {
             wait_for(logs::run(&output, cli.global.socket.as_deref(), args))

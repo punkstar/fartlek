@@ -313,6 +313,55 @@ impl Service {
         .await
     }
 
+    /// Records the labels of a runner, which the caller has given to its registration on GitHub
+    /// (RUN-3). Only the client can do that (D-007).
+    async fn set_labels(
+        &self,
+        request: Request<api::SetRunnerLabelsRequest>,
+    ) -> Result<Runner, Problem> {
+        let requested_by = requested_by(&request)?;
+        let api::SetRunnerLabelsRequest {
+            name,
+            labels,
+            registrations,
+            dry_run,
+        } = request.into_inner();
+        let labels = labels.iter().map(String::as_str);
+        let Settings { labels, .. } = Settings::new(labels, [], Run::Stopped)?;
+        let runner = self.runners.hub.runner(&name);
+        let name = runner.ok_or(Problem::NoSuchRunner)?.name().clone();
+        let claim = self.operations.claims().take(&subject(&name), None);
+        let claim = claim.map_err(|Taken(holder)| Problem::Busy(holder))?;
+        let runners = self.runners.clone();
+        to_the_end(async move {
+            let _claim = claim;
+            // It may have gone, or been registered again, before the claim was taken.
+            let find = || runners.hub.runner(name.as_str());
+            let runner = find().ok_or(Problem::NoSuchRunner)?;
+            if *runner.state() == State::Removing {
+                return Err(Problem::NotReady {
+                    why: "it is being removed".to_owned(),
+                    next: format!("To finish that, run `fartlek rm {name}`."),
+                });
+            }
+            runner.check_registration(registrations)?;
+            if dry_run {
+                return Ok(Runner::clone(&runner));
+            }
+            let change = |runner: &mut Runner| runner.settings.labels = labels;
+            runners.change(&name, change).await?;
+            tracing::info!(
+                runner = %name,
+                uid = requested_by.uid,
+                user = requested_by.name,
+                "A runner's labels were set."
+            );
+            let runner = find().ok_or(Problem::NoSuchRunner)?;
+            Ok(Runner::clone(&runner))
+        })
+        .await
+    }
+
     /// Zero is no operation, because nothing was to be started.
     async fn repair(&self, request: Request<api::RepairRunnerRequest>) -> Result<u64, Problem> {
         let requested_by = requested_by(&request)?;
@@ -519,6 +568,19 @@ impl RunnersService for Service {
         let set = self.set_env(request).await;
         let runner = set.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::SetRunnerEnvResponse {
+            runner: Some(to_api(&runner)),
+        }))
+    }
+
+    async fn set_runner_labels(
+        &self,
+        request: Request<api::SetRunnerLabelsRequest>,
+    ) -> Result<Response<api::SetRunnerLabelsResponse>, Status> {
+        let name = &request.get_ref().name;
+        let what = format!("set the labels of the runner {name:?}");
+        let set = self.set_labels(request).await;
+        let runner = set.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::SetRunnerLabelsResponse {
             runner: Some(to_api(&runner)),
         }))
     }
