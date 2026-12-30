@@ -3,7 +3,7 @@
 #![warn(clippy::print_stdout, clippy::print_stderr)]
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
@@ -37,6 +37,7 @@ use commands::pretend::{self, PretendArgs};
 use commands::repair::{self, RepairArgs};
 use commands::rm::{self, RmArgs};
 use commands::running::{self as start_stop, RestartArgs, StartArgs, StopArgs};
+use commands::service;
 use commands::status::{self, StatusArgs};
 use commands::version::{self, VersionArgs};
 use failure::{Exit, Failure};
@@ -157,6 +158,14 @@ impl GlobalArgs {
 
 #[derive(Subcommand)]
 enum DaemonCommand {
+    /// Install the daemon as a service, which starts now and whenever this machine starts.
+    Install(service::InstallArgs),
+    /// Remove the daemon's service. Runners go on running.
+    Uninstall(service::UninstallArgs),
+    /// Show whether the daemon is installed, running and up to date.
+    Status(service::StatusArgs),
+    /// Stop the daemon and start it again. Runners go on running.
+    Restart(service::RestartArgs),
     /// Run the daemon in the foreground, until Ctrl-C or SIGTERM.
     Run(RunArgs),
 }
@@ -225,6 +234,12 @@ fn main() -> ExitCode {
         Some(Command::Daemon(DaemonCommand::Run(args))) => {
             return running::run(&output, args.mode(), args.log_format.into());
         }
+        Some(Command::Daemon(command)) => wait_for(manage(
+            &output,
+            cli.global.socket.as_deref(),
+            command,
+            &args,
+        )),
         Some(Command::Shim { name }) => return shim(&output, name),
         Some(Command::PretendRunner { script }) => {
             return fartlek_daemon::run_pretend_runner(script);
@@ -281,6 +296,27 @@ fn main() -> ExitCode {
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => output.fail(&failure).into(),
+    }
+}
+
+/// Runs a command that manages the daemon's service. `args` is the whole command line.
+async fn manage(
+    output: &Output,
+    socket: Option<&Path>,
+    command: &DaemonCommand,
+    args: &[OsString],
+) -> Result<(), Failure> {
+    let typed: Vec<_> = args
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    match command {
+        DaemonCommand::Install(args) => service::install(output, socket, args, &typed).await,
+        DaemonCommand::Uninstall(args) => service::uninstall(output, socket, args, &typed).await,
+        DaemonCommand::Status(args) => service::status(output, socket, args).await,
+        DaemonCommand::Restart(args) => service::restart(output, socket, args, &typed).await,
+        // `main` has done this without a runtime, because the daemon has its own.
+        DaemonCommand::Run(_) => Ok(()),
     }
 }
 
@@ -357,7 +393,7 @@ mod tests {
     /// added here, and any other has to accept `--dry-run`.
     #[test]
     fn cli_22_every_command_that_changes_something_can_say_what_it_would_do() {
-        const CHANGE_NOTHING: [&str; 10] = [
+        const CHANGE_NOTHING: [&str; 11] = [
             "ls",
             "status",
             "logs",
@@ -367,6 +403,7 @@ mod tests {
             "completions",
             "account ls",
             "auth status",
+            "daemon status",
             // It is the daemon.
             "daemon run",
         ];

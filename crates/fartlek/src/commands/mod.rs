@@ -13,5 +13,6 @@ pub mod pretend;
 pub mod repair;
 pub mod rm;
 pub mod running;
+pub mod service;
 pub mod status;
 pub mod version;

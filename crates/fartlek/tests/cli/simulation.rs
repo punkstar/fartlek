@@ -184,8 +184,9 @@ mod escape {
                 .and_then(|rest| rest.split_once('>'))
                 .map(|(base, _)| base);
             let path = Path::new(base.unwrap_or("")).join(path);
-            // Its own place, which it asks the system for and gives to the shim's service.
-            if name == "readlink" && path == Path::new(program) {
+            // Its own place, which it asks the system for and gives to the shim's service, and
+            // to the daemon's own after it has made sure that no link is on the way.
+            if name == "readlink" && Path::new(program).starts_with(&path) {
                 continue;
             }
             let climbs = path.components().any(|part| part == Component::ParentDir);
@@ -295,16 +296,52 @@ mod escape {
         assert!(daemon.end(Signal::TERM).status.success());
 
         for number in 0..=count {
-            let trace = std::fs::read_to_string(trace(number)).unwrap();
-            // It did see what they do.
-            let socket = dir.join("daemon.sock");
-            assert!(trace.contains(&*socket.to_string_lossy()), "{trace}");
-            let wrong: Vec<_> = trace
-                .lines()
-                .filter_map(|line| complaint(line, &dir).map(|why| format!("{why}: {line}")))
-                .collect();
-            assert!(wrong.is_empty(), "command {number}:\n{}", wrong.join("\n"));
+            assert_kept_inside(&trace(number), &dir, "daemon.sock");
         }
         assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+    }
+
+    /// `uses` is a file in the directory that the command cannot do without.
+    fn assert_kept_inside(trace: &Path, dir: &Path, uses: &str) {
+        let shown = std::fs::read_to_string(trace).expect("a trace");
+        // It did see what they do.
+        let used = dir.join(uses);
+        assert!(shown.contains(&*used.to_string_lossy()), "{shown}");
+        let wrong: Vec<_> = shown
+            .lines()
+            .filter_map(|line| complaint(line, dir).map(|why| format!("{why}: {line}")))
+            .collect();
+        assert!(wrong.is_empty(), "{trace:?}:\n{}", wrong.join("\n"));
+    }
+
+    /// The same for the commands that install, restart and remove the daemon, and for the daemons
+    /// that they start.
+    #[test]
+    fn dmn_4_managing_a_pretend_daemon_touches_nothing_of_the_real_machine() {
+        let traces = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let name = dir.path().to_str().unwrap();
+        let machine = ["--simulate", "--dir", name];
+        let command = |args: &[&str]| fartlek(&[&["daemon"], args, &machine].concat());
+
+        // Watching goes on for as long as what a command has started, so these end together.
+        let mut started = vec![];
+        for command_name in ["install", "restart"] {
+            let trace = traces.path().join(command_name);
+            let running = command(&[command_name]).traced(&trace).start();
+            running.wait_for("The daemon ");
+            started.push((trace, running));
+        }
+        for args in [&["status"][..], &["uninstall", "--yes"]] {
+            let trace = traces.path().join(args[0]);
+            let shown = command(args).traced(&trace).run();
+            assert_eq!(shown.code, 0, "{shown}");
+            assert_kept_inside(&trace, dir.path(), "daemon-service.json");
+        }
+        for (trace, running) in started {
+            let shown = running.finish();
+            assert_eq!(shown.code, 0, "{shown}");
+            assert_kept_inside(&trace, dir.path(), "daemon-service.json");
+        }
     }
 }

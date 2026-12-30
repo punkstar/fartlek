@@ -1,0 +1,283 @@
+//! `fartlek daemon install`, `uninstall`, `status` and `restart`, on a pretend machine.
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use insta::assert_snapshot;
+use rustix::process::{Pid, Signal, geteuid, kill_process, test_kill_process};
+use serde_json::Value;
+use tempfile::TempDir;
+
+use crate::harness::{Fartlek, Shown, SimulatedDaemon, fartlek};
+
+/// A pretend machine on which nothing has been installed yet.
+struct Machine {
+    dir: TempDir,
+}
+
+/// Leaves no daemon behind, however the test ended. Runners end when the directory is deleted.
+impl Drop for Machine {
+    fn drop(&mut self) {
+        self.command(&["uninstall", "--yes"]).run();
+    }
+}
+
+impl Machine {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("a directory");
+        Self { dir }
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.dir.path().join("daemon.sock")
+    }
+
+    /// Prepares `fartlek daemon …` for this machine.
+    fn command(&self, args: &[&str]) -> Fartlek {
+        let dir = self.dir.path().to_str().expect("text");
+        let machine = ["--simulate", "--dir", dir];
+        fartlek(&[&["daemon"], args, &machine].concat())
+    }
+
+    /// Runs `fartlek daemon …`, which has to work.
+    fn does(&self, args: &[&str]) -> Shown {
+        let shown = self.command(args).run();
+        assert_eq!(shown.code, 0, "{shown}");
+        shown
+    }
+
+    /// Runs another command on this machine's daemon, which has to work.
+    fn run(&self, args: &[&str]) -> Shown {
+        let shown = fartlek(args).socket(&self.socket()).run();
+        assert_eq!(shown.code, 0, "{shown}");
+        shown
+    }
+
+    fn process(&self, record: &str) -> Pid {
+        let record = fs::read(self.dir.path().join(record)).expect("a record");
+        let record: Value = serde_json::from_slice(&record).expect("JSON");
+        let process = record["process"].as_i64().expect("a process");
+        Pid::from_raw(process.try_into().expect("a number")).expect("a process")
+    }
+
+    fn daemon(&self) -> Pid {
+        self.process("daemon-service.json")
+    }
+
+    /// Whatever differs from one machine to the next gets a name.
+    fn named(&self, shown: &Shown) -> String {
+        let program = fs::canonicalize(env!("CARGO_BIN_EXE_fartlek")).expect("the program");
+        shown
+            .to_string()
+            .replace(&*program.to_string_lossy(), "[PROGRAM]")
+            .replace(&*self.dir.path().to_string_lossy(), "[DIR]")
+    }
+}
+
+fn json(shown: &Shown) -> Value {
+    serde_json::from_str(&shown.stdout).expect("one JSON document")
+}
+
+#[test]
+fn dmn_2_a_daemon_is_installed_looked_at_restarted_and_removed() {
+    let machine = Machine::new();
+    let absent = machine.command(&["status"]).run();
+    assert_eq!(absent.code, 3, "{absent}");
+    let mut story = machine.named(&absent);
+    let nothing = fs::read_dir(machine.dir.path()).unwrap().count();
+    assert_eq!(nothing, 0, "looking changed something");
+    for command in [
+        &["install", "--dry-run"][..],
+        &["install"],
+        &["status"],
+        &["install"],
+        &["restart", "--dry-run"],
+        &["restart"],
+        &["uninstall", "--dry-run"],
+        &["uninstall", "--yes"],
+        &["uninstall"],
+    ] {
+        story += "\n";
+        story += &machine.named(&machine.does(command));
+    }
+    assert_snapshot!(story);
+    let gone = machine.command(&["status", "--json"]).run();
+    assert_eq!(gone.code, 3, "{gone}");
+    assert_eq!(json(&gone)["service"]["installed"], false);
+    let absent = machine.command(&["restart"]).run();
+    assert_eq!(absent.code, 1, "{absent}");
+    assert!(absent.stderr.contains("it is not installed"), "{absent}");
+}
+
+#[test]
+fn cli_2_each_prints_one_json_document() {
+    let machine = Machine::new();
+    let installed = json(&machine.does(&["install", "--json"]));
+    assert_eq!(installed["changed"], true);
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(installed["version"], version);
+    assert_eq!(
+        json(&machine.does(&["install", "--json"]))["changed"],
+        false
+    );
+
+    let status = json(&machine.does(&["status", "--json"]));
+    assert_eq!(status["client"]["version"], version);
+    assert_eq!(status["daemon"]["version"], version);
+    assert_eq!(status["daemon"]["simulated"], true);
+    let service = &status["service"];
+    assert_eq!(
+        (&service["installed"], &service["running"]),
+        (&true.into(), &true.into())
+    );
+    assert_eq!(service["program"], installed["program"]);
+    assert_eq!(status["socket"], &*machine.socket().to_string_lossy());
+
+    assert_eq!(json(&machine.does(&["restart", "--json"]))["changed"], true);
+    let removed = json(&machine.does(&["uninstall", "--yes", "--json"]));
+    assert_eq!(removed["changed"], true);
+    assert_eq!(removed["left"]["runners"], serde_json::json!([]));
+    assert!(removed["left"]["state_directory"].is_string());
+}
+
+/// A runner is the same process whatever happens to the daemon.
+#[test]
+fn dmn_6_runners_go_on_through_a_restart_and_after_uninstalling() {
+    let machine = Machine::new();
+    machine.does(&["install"]);
+    machine.run(&["add", "pretend-person/app", "--account", "ci"]);
+    let runner = machine.process("services/app.json");
+    let daemon = machine.daemon();
+
+    machine.does(&["restart"]);
+    assert_ne!(machine.daemon(), daemon);
+    assert_eq!(machine.process("services/app.json"), runner);
+    test_kill_process(runner).expect("the runner still runs");
+    let listed = json(&machine.run(&["ls", "--json"]));
+    assert!(
+        listed.to_string().contains("pretend-person/app"),
+        "{listed}"
+    );
+
+    let left = machine.does(&["uninstall", "--yes"]);
+    assert!(
+        left.stdout.contains("These runners go on running: app."),
+        "{left}"
+    );
+    for kept in ["the state directory ", "the storage root "] {
+        assert!(left.stdout.contains(kept), "{left}");
+    }
+    assert!(!machine.socket().exists());
+    assert_eq!(machine.process("services/app.json"), runner);
+    test_kill_process(runner).expect("the runner still runs");
+
+    // The daemon that is installed next finds it.
+    machine.does(&["install"]);
+    assert_eq!(machine.process("services/app.json"), runner);
+    machine.run(&["stop", "app", "--now"]);
+}
+
+#[test]
+fn dmn_2_a_daemon_that_died_is_seen_and_started_again() {
+    for again in ["install", "restart"] {
+        let machine = Machine::new();
+        machine.does(&["install"]);
+        kill_process(machine.daemon(), Signal::KILL).unwrap();
+        let given_up = Instant::now() + Duration::from_secs(20);
+        let dead = loop {
+            let shown = machine.command(&["status"]).run();
+            if shown.stdout.contains("installed, not running") {
+                break shown;
+            }
+            assert!(Instant::now() < given_up, "{shown}");
+        };
+        assert_eq!(dead.code, 3, "{dead}");
+        assert!(
+            dead.stderr.contains("fartlek daemon restart --simulate"),
+            "{dead}"
+        );
+        machine.does(&[again]);
+        machine.does(&["status"]);
+    }
+}
+
+#[test]
+fn cli_20_cli_21_removing_the_service_needs_a_yes() {
+    let machine = Machine::new();
+    machine.does(&["install"]);
+    let daemon = machine.daemon();
+    let refused = machine.command(&["uninstall"]).run();
+    assert_eq!(refused.code, 7, "{refused}");
+    assert!(refused.stderr.contains("`--yes`"), "{refused}");
+    let refused = machine.command(&["uninstall"]).typed("n\n").run();
+    assert_eq!(refused.code, 7, "{refused}");
+    machine.does(&["status"]);
+    assert_eq!(machine.daemon(), daemon);
+    let agreed = machine.command(&["uninstall"]).typed("y\n").run();
+    assert_eq!(agreed.code, 0, "{agreed}");
+}
+
+#[test]
+fn dmn_5_a_daemon_that_was_started_by_hand_is_not_disturbed() {
+    let machine = Machine::new();
+    let by_hand = SimulatedDaemon::start_in(machine.dir.path());
+    let shown = machine.does(&["status"]);
+    assert!(shown.stderr.contains("was started by hand"), "{shown}");
+    let refused = machine.command(&["install"]).run();
+    assert_eq!(refused.code, 1, "{refused}");
+    assert!(refused.stderr.contains("was started by hand"), "{refused}");
+    by_hand.run(&["version"]);
+
+    // Its socket is enough to look at it, but says nothing about a service.
+    let shown = by_hand.run(&["daemon", "status", "--json"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    assert_eq!(json(&shown)["service"]["installed"], Value::Null);
+    assert_eq!(json(&shown)["daemon"]["simulated"], true);
+}
+
+/// Whoever tries things out has named a socket, and forgets to say which machine is meant.
+#[test]
+fn cli_8_this_machine_is_not_changed_while_another_daemon_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("daemon.sock");
+    for name in ["install", "uninstall", "restart"] {
+        let refused = [
+            fartlek(&["daemon", name]).socket(&socket).run(),
+            fartlek(&["daemon", name, "--socket", "/a.sock"]).run(),
+            fartlek(&["daemon", name, "--dry-run"])
+                .socket(&socket)
+                .run(),
+        ];
+        for refused in refused {
+            assert_eq!(refused.code, 2, "{refused}");
+            assert!(refused.stderr.contains("names another daemon"), "{refused}");
+        }
+        // Half of what names a pretend machine is not enough, and never means the real one.
+        for half in [&["--simulate"][..], &["--dir", "/tmp"]] {
+            let refused = fartlek(&[&["daemon", name], half].concat()).run();
+            assert_eq!(refused.code, 2, "{refused}");
+        }
+        let absent = ["--simulate", "--dir", "/nonexistent/fartlek"];
+        let refused = fartlek(&[&["daemon", name], &absent[..]].concat()).run();
+        assert_eq!(refused.code, 1, "{refused}");
+        assert!(refused.stderr.contains("not a directory"), "{refused}");
+    }
+}
+
+/// On the real machine. As root, this changes something once the real service is written, so root
+/// becomes nobody first.
+#[test]
+fn cli_52_without_root_it_prints_the_sudo_command_with_what_was_typed() {
+    for name in ["install", "uninstall", "restart"] {
+        let mut command = fartlek(&["daemon", name, "--json"]);
+        if geteuid().is_root() {
+            command = command.uid(65534);
+        }
+        let shown = command.run();
+        assert_eq!((shown.code, &*shown.stdout), (1, ""), "{shown}");
+        let program = env!("CARGO_BIN_EXE_fartlek");
+        let line = format!("Run `sudo {program} daemon {name} --json`.");
+        assert!(shown.stderr.contains(&line), "{shown}");
+    }
+}

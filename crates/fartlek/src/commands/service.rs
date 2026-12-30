@@ -1,0 +1,704 @@
+//! `fartlek daemon install`, `uninstall`, `restart` and `status`.
+//!
+//! They have to work when no daemon does, so they ask the operating system themselves, through the
+//! platform seam. No other command does. Which machine they change is decided in one place,
+//! [`Target::new`]: this one, or with `--simulate` the pretend one in a directory.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use clap::Args;
+use fartlek_api::daemon::v1::GetInfoResponse;
+use fartlek_platform::fake::FakePlatform;
+use fartlek_platform::{DaemonServiceStatus, Error, OperatingSystem, Paths, Platform};
+use serde::Serialize;
+use tokio::time::{Instant, sleep};
+
+use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
+use crate::daemon::{self, Installed, Machine};
+use crate::failure::{Exit, Failure};
+use crate::output::{Output, Report, ResultArgs};
+use crate::running::for_a_shell;
+use crate::table::{Cell, Column, Table};
+
+/// How long a daemon that was just started gets until it answers.
+const START: Duration = Duration::from_secs(30);
+
+const ASK_EVERY: Duration = Duration::from_millis(50);
+
+const INSTALL: &str = "install the daemon";
+const UNINSTALL: &str = "remove the daemon's service";
+const RESTART: &str = "restart the daemon";
+const STATUS: &str = "look at the daemon";
+
+/// Which machine a command is about.
+#[derive(Args)]
+struct MachineArgs {
+    /// Do this on the pretend machine in `--dir`, and leave this one alone. Needs no root.
+    #[arg(long, requires = "dir")]
+    simulate: bool,
+
+    /// The pretend machine's directory, which must exist.
+    #[arg(long, requires = "simulate", value_name = "DIRECTORY")]
+    dir: Option<PathBuf>,
+}
+
+#[derive(Args)]
+pub struct InstallArgs {
+    #[command(flatten)]
+    machine: MachineArgs,
+
+    #[command(flatten)]
+    dry_run: DryRunArgs,
+
+    #[command(flatten)]
+    ask: AskArgs,
+
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+#[derive(Args)]
+pub struct UninstallArgs {
+    #[command(flatten)]
+    machine: MachineArgs,
+
+    #[command(flatten)]
+    dry_run: DryRunArgs,
+
+    #[command(flatten)]
+    ask: AskArgs,
+
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+#[derive(Args)]
+pub struct RestartArgs {
+    #[command(flatten)]
+    machine: MachineArgs,
+
+    #[command(flatten)]
+    dry_run: DryRunArgs,
+
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+#[derive(Args)]
+pub struct StatusArgs {
+    #[command(flatten)]
+    machine: MachineArgs,
+
+    #[command(flatten)]
+    result: ResultArgs,
+}
+
+/// The machine that a command is about.
+struct Target {
+    machine: Machine,
+    platform: Platform,
+}
+
+/// What `install` and `restart` print.
+#[derive(Serialize)]
+struct Started {
+    /// Whether the service had to be made, replaced, started or restarted.
+    changed: bool,
+    program: String,
+    version: String,
+    socket: String,
+}
+
+/// What `uninstall` prints.
+#[derive(Serialize)]
+struct Removed {
+    /// Whether there was a service.
+    changed: bool,
+    left: Left,
+}
+
+/// What is there without the daemon.
+#[derive(Serialize)]
+struct Left {
+    /// The runners that go on running.
+    runners: Vec<String>,
+    /// `null` if there is none.
+    state_directory: Option<String>,
+    /// `null` if there is none.
+    storage_root: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Status {
+    client: Client,
+    /// `null` when the daemon could not be reached.
+    daemon: Option<Daemon>,
+    service: Service,
+    socket: String,
+}
+
+#[derive(Serialize)]
+struct Client {
+    version: &'static str,
+}
+
+#[derive(Serialize)]
+struct Daemon {
+    version: String,
+    api_version: String,
+    simulated: bool,
+}
+
+#[derive(Serialize)]
+struct Service {
+    /// `null` when that is not known.
+    installed: Option<bool>,
+    running: Option<bool>,
+    program: Option<String>,
+}
+
+/// `typed` is the command line as the person gave it.
+pub async fn install(
+    output: &Output,
+    socket: Option<&Path>,
+    args: &InstallArgs,
+    typed: &[String],
+) -> Result<(), Failure> {
+    let target = Target::to_change(INSTALL, socket, &args.machine)?;
+    // To see what it would do takes no root.
+    if !args.dry_run.dry_run {
+        target.require_root(INSTALL, typed)?;
+    }
+    let program = std::env::current_exe().and_then(|program| program.canonicalize());
+    let program = program.map_err(|error| Failure {
+        exit: Exit::CommandFailed,
+        what: INSTALL.to_owned(),
+        why: format!("this program does not find itself: {error}"),
+        next: "Run it again by its whole path.".to_owned(),
+    })?;
+    let found = target.may_install(&program).await?;
+    let changes = target.changes_to_install(found.as_ref(), &program);
+    if args.dry_run.dry_run {
+        return show_changes(output, &args.result, &changes);
+    }
+    // It replaces something only if that is another program's service (CLI-20).
+    if found.is_some_and(|found| found.program != program) {
+        confirm_changes(output, &args.ask, INSTALL, &changes)?;
+    }
+    target.install(&program).await?;
+    let info = target.answers(START).await?;
+    let changed = !changes.is_empty();
+    let start = match changed {
+        true => "The daemon is installed and running.",
+        false => "The daemon was installed and running already.",
+    };
+    let program = program.to_string_lossy().into_owned();
+    let text = format!(
+        "{start} It is {program}, version {}, and starts whenever this machine does.{}",
+        info.version,
+        target.how_to_reach()?
+    );
+    let done = Started {
+        changed,
+        program,
+        version: info.version,
+        socket: target.socket()?.to_string_lossy().into_owned(),
+    };
+    output.outcome(&args.result, &done, &text)
+}
+
+pub async fn uninstall(
+    output: &Output,
+    socket: Option<&Path>,
+    args: &UninstallArgs,
+    typed: &[String],
+) -> Result<(), Failure> {
+    let target = Target::to_change(UNINSTALL, socket, &args.machine)?;
+    if !args.dry_run.dry_run {
+        target.require_root(UNINSTALL, typed)?;
+    }
+    let changed = target.look(UNINSTALL).await?.is_some();
+    let left = target.left().await?;
+    let changes: Vec<_> = changed.then(|| left.change()).into_iter().collect();
+    if args.dry_run.dry_run {
+        return show_changes(output, &args.result, &changes);
+    }
+    if changed {
+        confirm_changes(output, &args.ask, UNINSTALL, &changes)?;
+    }
+    target.uninstall().await?;
+    let start = match changed {
+        true => "The daemon is not installed any more.",
+        false => "The daemon was not installed.",
+    };
+    let text = format!("{start}{}", left.sentences(&target.machine));
+    output.outcome(&args.result, &Removed { changed, left }, &text)
+}
+
+pub async fn restart(
+    output: &Output,
+    socket: Option<&Path>,
+    args: &RestartArgs,
+    typed: &[String],
+) -> Result<(), Failure> {
+    let target = Target::to_change(RESTART, socket, &args.machine)?;
+    if !args.dry_run.dry_run {
+        target.require_root(RESTART, typed)?;
+    }
+    let found = target.may_restart().await?;
+    if args.dry_run.dry_run {
+        let what = match found.running {
+            true => "stop the daemon and start it again",
+            false => "start the daemon",
+        };
+        let change = Change {
+            what: what.to_owned(),
+            steps: vec!["leave the runners running".to_owned()],
+        };
+        return show_changes(output, &args.result, &[change]);
+    }
+    let restarted = target.platform.daemon_service.restart().await;
+    restarted.map_err(|error| target.failure(RESTART, &error))?;
+    let info = target.answers(START).await?;
+    let text = format!(
+        "The daemon was {}. Its version is {}. The runners were left as they were.",
+        if found.running {
+            "restarted"
+        } else {
+            "started"
+        },
+        info.version
+    );
+    let done = Started {
+        changed: true,
+        program: found.program.to_string_lossy().into_owned(),
+        version: info.version,
+        socket: target.socket()?.to_string_lossy().into_owned(),
+    };
+    output.outcome(&args.result, &done, &text)
+}
+
+/// Prints what there is to say even when the daemon cannot be reached, and then fails.
+pub async fn status(
+    output: &Output,
+    socket: Option<&Path>,
+    args: &StatusArgs,
+) -> Result<(), Failure> {
+    let target = Target::new(STATUS, &args.machine)?;
+    // A socket that was named is another daemon's, and this machine's service is not about that.
+    let named = socket.filter(|_| !args.machine.simulate);
+    let (socket, service) = match named {
+        Some(socket) => (socket.to_owned(), None),
+        None => {
+            let service = target.platform.daemon_service.inspect().await;
+            (target.socket()?, Some(service))
+        }
+    };
+    let asked = daemon::ask(&socket).await;
+    let known = service.as_ref().and_then(|service| service.as_ref().ok());
+    let found = known.and_then(Option::as_ref);
+    let status = Status {
+        client: Client {
+            version: daemon::CLIENT_VERSION,
+        },
+        daemon: asked.as_ref().ok().map(|client| Daemon {
+            version: client.info.version.clone(),
+            api_version: client.info.api_version.clone(),
+            simulated: client.info.simulated,
+        }),
+        service: Service {
+            installed: known.map(Option::is_some),
+            running: known.map(|found| found.as_ref().is_some_and(|found| found.running)),
+            program: found.map(|found| found.program.to_string_lossy().into_owned()),
+        },
+        socket: socket.to_string_lossy().into_owned(),
+    };
+    output.result(&args.result, &status)?;
+
+    if let Some(Err(error)) = &service {
+        let Failure { why, next, .. } = target.failure(STATUS, error);
+        output.warn(&format!(
+            "Could not look at the daemon's service, because {why}. {next}"
+        ));
+    }
+    let installed = match known {
+        Some(Some(_)) => Installed::Yes,
+        Some(None) => Installed::No,
+        None => Installed::Unknown,
+    };
+    let client = asked.map_err(|problem| {
+        let system = OperatingSystem::CURRENT;
+        daemon::why_not(
+            problem,
+            &socket,
+            named.is_some(),
+            installed,
+            system,
+            &target.machine,
+        )
+    })?;
+    if let Some(warning) = daemon::other_version(&client.info, Some(&target.machine)) {
+        output.warn(&warning);
+    }
+    let started_by_hand = "The daemon that answers was started by hand, so it does not start with \
+                           this machine.";
+    match known {
+        Some(None) => output.warn(&format!(
+            "{started_by_hand} Stop it, then install it with `{}`.",
+            target.machine.command("install")
+        )),
+        Some(Some(found)) if !found.running => output.warn(&format!(
+            "{started_by_hand} Stop it, then start the one that is installed with `{}`.",
+            target.machine.command("restart")
+        )),
+        _ => {}
+    }
+    Ok(())
+}
+
+impl Target {
+    /// The only place that decides between the real machine and a pretend one.
+    fn new(what: &str, args: &MachineArgs) -> Result<Self, Failure> {
+        let dir = match (args.simulate, &args.dir) {
+            (false, None) => {
+                return Ok(Self {
+                    machine: Machine::This,
+                    platform: fartlek_platform::native(),
+                });
+            }
+            (true, Some(dir)) => dir,
+            // The parser lets neither through. If it did, this would not touch the real machine.
+            _ => {
+                return Err(Failure {
+                    exit: Exit::WrongCommandLine,
+                    what: what.to_owned(),
+                    why: "`--simulate` and `--dir` only work together".to_owned(),
+                    next: "Give both for a pretend machine, or neither for this one.".to_owned(),
+                });
+            }
+        };
+        let pretend = std::path::absolute(dir)
+            .map_err(|error| error.to_string())
+            .and_then(|dir| {
+                let fake = FakePlatform::new(&dir).map_err(|error| error.to_string())?;
+                Ok((dir, fake))
+            });
+        let (dir, fake) = pretend.map_err(|why| Failure {
+            exit: Exit::CommandFailed,
+            what: what.to_owned(),
+            why: why.trim_end_matches('.').to_owned(),
+            next: "Name a directory that exists with `--dir`.".to_owned(),
+        })?;
+        fake.act_for_a_command();
+        Ok(Self {
+            machine: Machine::Pretend(dir),
+            platform: fake.platform(),
+        })
+    }
+
+    /// The same for a command that changes something. Whoever named a socket is using some other
+    /// daemon, which is usually a pretend one, and must not change this machine by accident.
+    fn to_change(what: &str, socket: Option<&Path>, args: &MachineArgs) -> Result<Self, Failure> {
+        if socket.is_some() && !args.simulate {
+            return Err(Failure {
+                exit: Exit::WrongCommandLine,
+                what: what.to_owned(),
+                why: "`--socket` or `FARTLEK_SOCKET` names another daemon, and this command \
+                      changes this machine's own"
+                    .to_owned(),
+                next: "Leave both out to change this machine, or name a pretend machine with \
+                       `--simulate --dir <directory>`."
+                    .to_owned(),
+            });
+        }
+        Self::new(what, args)
+    }
+
+    fn require_root(&self, what: &str, typed: &[String]) -> Result<(), Failure> {
+        if self.platform.daemon_service.caller_is_root() {
+            return Ok(());
+        }
+        Err(Failure {
+            exit: Exit::CommandFailed,
+            what: what.to_owned(),
+            why: "only root can change the services of a machine".to_owned(),
+            next: format!("Run `{}`.", with_sudo(typed)),
+        })
+    }
+
+    fn paths(&self) -> Result<Paths, Failure> {
+        let paths = self.platform.layout.paths();
+        paths.map_err(|error| self.failure(STATUS, &error))
+    }
+
+    fn socket(&self) -> Result<PathBuf, Failure> {
+        Ok(self.paths()?.socket)
+    }
+
+    async fn look(&self, what: &str) -> Result<Option<DaemonServiceStatus>, Failure> {
+        let found = self.platform.daemon_service.inspect().await;
+        found.map_err(|error| self.failure(what, &error))
+    }
+
+    /// Makes sure that this program can become the daemon. Returns the service that is there.
+    async fn may_install(&self, program: &Path) -> Result<Option<DaemonServiceStatus>, Failure> {
+        self.require_safe(INSTALL, program).await?;
+        let found = self.look(INSTALL).await?;
+        let running = found.as_ref().is_some_and(|found| found.running);
+        self.require_no_other(INSTALL, running).await?;
+        Ok(found)
+    }
+
+    async fn may_restart(&self) -> Result<DaemonServiceStatus, Failure> {
+        let found = self.look(RESTART).await?;
+        let found = found.ok_or_else(|| self.failure(RESTART, &Error::DaemonNotInstalled))?;
+        self.require_safe(RESTART, &found.program).await?;
+        self.require_no_other(RESTART, found.running).await?;
+        Ok(found)
+    }
+
+    /// Refuses to run as root what somebody else could have written.
+    async fn require_safe(&self, what: &str, program: &Path) -> Result<(), Failure> {
+        let changeable = self.platform.daemon_service.changeable_by_others(program);
+        let changeable = changeable
+            .await
+            .map_err(|error| self.failure(what, &error))?;
+        let Some(path) = changeable else {
+            return Ok(());
+        };
+        Err(Failure {
+            exit: Exit::CommandFailed,
+            what: what.to_owned(),
+            why: format!(
+                "the daemon is {} and runs as root, and users other than root can change {}",
+                program.display(),
+                path.display()
+            ),
+            next: "Put `fartlek` where only root can change it and every directory above it, then \
+                   run `daemon install` from there."
+                .to_owned(),
+        })
+    }
+
+    /// Refuses if a daemon answers that is not the service's. Only one can run (DMN-5), so the
+    /// service's own could not start.
+    async fn require_no_other(&self, what: &str, service_runs: bool) -> Result<(), Failure> {
+        if service_runs || !daemon::is_there(&self.socket()?).await {
+            return Ok(());
+        }
+        Err(Failure {
+            exit: Exit::CommandFailed,
+            what: what.to_owned(),
+            why: "a daemon that was started by hand is running, and there can only be one"
+                .to_owned(),
+            next: "Stop that one, with Ctrl-C where it was started, then run the command again."
+                .to_owned(),
+        })
+    }
+
+    fn changes_to_install(
+        &self,
+        found: Option<&DaemonServiceStatus>,
+        program: &Path,
+    ) -> Vec<Change> {
+        let start = "start it, now and whenever this machine starts".to_owned();
+        let shown = program.display();
+        let (what, steps) = match found {
+            None => (format!("install {shown} as the daemon"), vec![start]),
+            Some(found) if found.program != program => (
+                format!("install {shown} as the daemon"),
+                vec![
+                    format!("replace the daemon that is {}", found.program.display()),
+                    "leave the runners running".to_owned(),
+                    start,
+                ],
+            ),
+            Some(found) if !found.running => ("start the daemon".to_owned(), vec![]),
+            Some(_) => return vec![],
+        };
+        vec![Change { what, steps }]
+    }
+
+    /// Done even if nothing seems to be missing, so that it finishes what was interrupted.
+    async fn install(&self, program: &Path) -> Result<(), Failure> {
+        let installed = self.platform.daemon_service.install(program).await;
+        installed.map_err(|error| self.failure(INSTALL, &error))
+    }
+
+    /// The same for removing.
+    async fn uninstall(&self) -> Result<(), Failure> {
+        let removed = self.platform.daemon_service.remove().await;
+        removed.map_err(|error| self.failure(UNINSTALL, &error))
+    }
+
+    /// Waits until the daemon answers.
+    async fn answers(&self, patience: Duration) -> Result<GetInfoResponse, Failure> {
+        let paths = self.paths()?;
+        let given_up = Instant::now() + patience;
+        loop {
+            if let Ok(client) = daemon::ask(&paths.socket).await {
+                return Ok(client.info);
+            }
+            if Instant::now() >= given_up {
+                break;
+            }
+            sleep(ASK_EVERY).await;
+        }
+        let log = match &paths.daemon_log {
+            Some(log) => format!("Its log, {}, says why.", log.display()),
+            None => "Its log, which is in the journal, says why.".to_owned(),
+        };
+        Err(Failure {
+            exit: Exit::DaemonUnreachable,
+            what: "reach the daemon that was started".to_owned(),
+            why: format!(
+                "it did not answer at {} within {} seconds",
+                paths.socket.display(),
+                patience.as_secs()
+            ),
+            next: format!(
+                "It is still installed. {log} Then run `{}`.",
+                self.machine.command("restart")
+            ),
+        })
+    }
+
+    async fn left(&self) -> Result<Left, Failure> {
+        let runners = self.platform.supervisor.list().await;
+        let runners = runners.map_err(|error| self.failure(UNINSTALL, &error))?;
+        let paths = self.paths()?;
+        let there = |path: PathBuf| {
+            // What cannot be looked at is there.
+            let there = path.try_exists().unwrap_or(true);
+            there.then(|| path.to_string_lossy().into_owned())
+        };
+        Ok(Left {
+            runners: runners.iter().map(ToString::to_string).collect(),
+            storage_root: there(paths.default_storage_root()),
+            state_directory: there(paths.state_dir),
+        })
+    }
+
+    fn how_to_reach(&self) -> Result<String, Failure> {
+        if let Machine::This = self.machine {
+            return Ok(String::new());
+        }
+        let socket = self.socket()?;
+        Ok(format!(
+            " This is a pretend machine. To use it, put FARTLEK_SOCKET={} in front of a command. \
+             Before you delete its directory, run `{}`.",
+            for_a_shell(&socket.to_string_lossy()),
+            self.machine.command("uninstall")
+        ))
+    }
+
+    fn failure(&self, what: &str, error: &Error) -> Failure {
+        let (why, next) = match error {
+            Error::NotImplemented { platform, what } => (
+                format!("Fartlek cannot {what} on {platform} yet: that part is not implemented"),
+                "To try it on a pretend machine, add `--simulate --dir <directory>`.".to_owned(),
+            ),
+            Error::DaemonNotInstalled => (
+                "it is not installed".to_owned(),
+                format!("Install it with `{}`.", self.machine.command("install")),
+            ),
+            error => (
+                match error {
+                    Error::Failed { what, why } => format!("the system did not {what}: {why}"),
+                    error => error.to_string().trim_end_matches('.').to_owned(),
+                },
+                "Fix that, then run the command again. It finishes what is left to do.".to_owned(),
+            ),
+        };
+        Failure {
+            exit: Exit::CommandFailed,
+            what: what.to_owned(),
+            why,
+            next,
+        }
+    }
+}
+
+impl Left {
+    fn files(&self) -> Vec<String> {
+        let state = self.state_directory.iter();
+        let state = state.map(|path| format!("the state directory {path}"));
+        let storage = self.storage_root.iter();
+        let storage = storage.map(|path| format!("the storage root {path}"));
+        state.chain(storage).collect()
+    }
+
+    fn change(&self) -> Change {
+        let mut steps = vec!["stop the daemon".to_owned()];
+        if !self.runners.is_empty() {
+            let runners = self.runners.join(", ");
+            steps.push(format!("leave these runners running: {runners}"));
+        }
+        steps.extend(self.files().iter().map(|file| format!("leave {file}")));
+        Change {
+            what: UNINSTALL.to_owned(),
+            steps,
+        }
+    }
+
+    fn sentences(&self, machine: &Machine) -> String {
+        let mut text = String::new();
+        let files = self.files();
+        if !files.is_empty() {
+            text += &format!(" Left as they were: {}.", files.join(" and "));
+        }
+        if !self.runners.is_empty() {
+            text += &format!(
+                " These runners go on running: {}. To remove them, install the daemon again with \
+                 `{}` and use `fartlek rm`.",
+                self.runners.join(", "),
+                machine.command("install")
+            );
+        }
+        text
+    }
+}
+
+impl Report<2> for Status {
+    fn table(&self) -> Table<2> {
+        let service = match (self.service.installed, self.service.running) {
+            (Some(true), Some(true)) => "installed, running",
+            (Some(true), _) => "installed, not running",
+            (Some(false), _) => "not installed",
+            (None, _) => "not known",
+        };
+        let daemon = match &self.daemon {
+            Some(daemon) if daemon.simulated => format!("answers, {} (simulated)", daemon.version),
+            Some(daemon) => format!("answers, {}", daemon.version),
+            None => "not reached".to_owned(),
+        };
+        let mut rows = vec![["Service", service].map(Cell::new)];
+        if let Some(program) = &self.service.program {
+            rows.push(["Program", program].map(Cell::new));
+        }
+        rows.extend([
+            ["Daemon", &daemon].map(Cell::new),
+            ["Client", self.client.version].map(Cell::new),
+            ["Socket", &self.socket].map(Cell::new),
+        ]);
+        Table {
+            columns: [Column::new("PART", 2), Column::new("STATUS", 1)],
+            rows,
+        }
+    }
+}
+
+/// The command to run as root in place of the one that was typed (CLI-52).
+fn with_sudo(typed: &[String]) -> String {
+    let mut words = typed.iter();
+    // Root may look for programs in other places, so a path is kept.
+    let program = words.next().filter(|program| program.contains('/'));
+    let program = program.map_or("fartlek", String::as_str);
+    let words = std::iter::once(program).chain(words.map(String::as_str));
+    let words: Vec<_> = words.map(for_a_shell).collect();
+    format!("sudo {}", words.join(" "))
+}
+
+#[cfg(test)]
+mod tests;
