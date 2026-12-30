@@ -148,6 +148,9 @@ pub enum Fault {
     RateLimit(Duration),
     /// It is answered this much later.
     Slow(Duration),
+    /// It waits until something else is said about the call. Only for
+    /// [`fault_always`](FakeGitHub::fault_always).
+    Hold,
     /// The connection breaks in the middle of the answer.
     BreakOff,
     /// GitHub itself is broken. It asks to be tried again right away, so that nobody waits.
@@ -367,6 +370,7 @@ impl FakeGitHub {
         match self.take_fault(Call::RegisterRunner) {
             None => {}
             Some(Fault::Slow(time)) => tokio::time::sleep(time).await,
+            Some(Fault::Hold) => self.released(Call::RegisterRunner).await,
             Some(Fault::BadToken) => return Err(NotRegistered::Refused(401)),
             Some(Fault::Hide) => return Err(NotRegistered::Refused(404)),
             Some(Fault::Unprocessable) => return Err(NotRegistered::Refused(422)),
@@ -482,6 +486,18 @@ impl FakeGitHub {
             .with_state(self.clone())
     }
 
+    /// Returns once a call is not held any more.
+    async fn released(&self, call: Call) {
+        let is_held = || {
+            let world = self.world();
+            let planned = world.faults.get(&call);
+            planned.is_some_and(|planned| planned.fault == Fault::Hold)
+        };
+        while is_held() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     fn take_fault(&self, call: Call) -> Option<Fault> {
         let mut world = self.world();
         let planned = world.faults.get_mut(&call)?;
@@ -584,6 +600,7 @@ async fn before(
     if let Some(fault) = fake.take_fault(call) {
         match fault {
             Fault::Slow(time) => tokio::time::sleep(time).await,
+            Fault::Hold => fake.released(call).await,
             Fault::BreakOff => return break_off(next.run(request).await).await,
             other => return faulty(call, other),
         }
@@ -633,7 +650,7 @@ fn faulty(call: Call, fault: Fault) -> Response {
             let header = [(RETRY_AFTER, wait.as_secs().to_string())];
             (header, refusal(StatusCode::FORBIDDEN, message)).into_response()
         }
-        Fault::Slow(_) | Fault::BreakOff | Fault::Fail => {
+        Fault::Slow(_) | Fault::Hold | Fault::BreakOff | Fault::Fail => {
             let answer = refusal(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable");
             ([(RETRY_AFTER, "0")], answer).into_response()
         }

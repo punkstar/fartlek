@@ -226,6 +226,7 @@ impl Remover<'_> {
         if stops {
             self.stop(name).await?;
         }
+        self.output.detail("Removing its registration from GitHub.");
         let forgotten = registration.remove(connection, &what, id).await;
         forgotten.map_err(|mut failure| {
             if stops {

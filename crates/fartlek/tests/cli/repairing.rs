@@ -3,15 +3,17 @@
 
 use std::fs;
 
-use fartlek_api::daemon::v1::Reason;
+use fartlek_api::daemon::v1::{OperationState, Reason};
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
-use fartlek_api::runners::v1::{FailedReason, RepairRunnerRequest, RunnerState, RunnerStatus};
+use fartlek_api::runners::v1::{
+    FailedReason, RepairRunnerRequest, RunnerState, RunnerStatus, Secret,
+};
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use fartlek_api::simulation::v1::{GithubFault, LoseRegistration};
 use insta::assert_snapshot;
 use tonic::Status;
 
-use crate::adding::{app, error, runner};
+use crate::adding::{app, end, error, runner};
 use crate::harness::SimulatedDaemon;
 use crate::running::wait_until;
 
@@ -148,15 +150,25 @@ async fn run_68_a_removal_looks_again_when_the_runner_was_repaired_meanwhile() {
     let lose = Order::LoseRegistration(LoseRegistration {});
     daemon.tell("web", lose).await;
     wait_for_state(&daemon, RunnerState::Failed).await;
-    // GitHub still lists it, and this machine has nothing to take it back with. While the first one
-    // has GitHub delete it, the second one is at work.
+    // GitHub still lists it. While the first one has GitHub delete it, the second one is at work.
     let forget = "DELETE /repos/{owner}/{repo}/actions/runners/{id}";
-    daemon.slow_github(forget, 5_000).await;
-    let first = daemon.command(&["rm", "web", "--yes", "--verbose"]);
-    let removed = first.run_with("GitHub is the fake one", || {
-        let repaired = daemon.run(&["repair", "web", "--yes"]);
-        assert_eq!(repaired.code, 0, "{repaired}");
-    });
+    daemon.break_github(forget, GithubFault::Hold).await;
+    let first = daemon.command(&["rm", "web", "--yes", "--verbose"]).start();
+    first.wait_for_note("Removing its registration from GitHub.");
+    let token = daemon.github().registration_token(&app()).await.unwrap();
+    let request = RepairRunnerRequest {
+        name: "web".to_owned(),
+        registration_token: Some(Secret {
+            value: token.expose().to_owned(),
+        }),
+        ..Default::default()
+    };
+    let mut second = RunnersServiceClient::new(daemon.connect().await);
+    let started = second.repair_runner(request).await.unwrap();
+    let ended = end(&daemon, started.into_inner().operation_id).await;
+    assert_eq!(ended.state(), OperationState::Succeeded, "{ended:?}");
+    daemon.break_github(forget, GithubFault::Unspecified).await;
+    let removed = first.finish();
     assert_eq!(removed.code, 0, "{removed}");
     assert!(removed.stderr.contains("Looking again."), "{removed}");
     assert_eq!(daemon.github().runners(&app()).await.unwrap(), []);
