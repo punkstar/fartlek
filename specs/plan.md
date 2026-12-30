@@ -792,7 +792,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** `--count 3` adds three runners that share one download; a pool's name
   works wherever a runner's does; a failure in one does not stop the others; `fartlek rm
   --all` removes every runner, which the removal steps of CLI-55 need.
-- **PR:** #88, #90
+- **PR:** #88, #90, #95
 
 ### F-052 Labels, environment and paths
 - **Rules:** RUN-3 for labels; the labels call in [github/spec.md](github/spec.md); the
