@@ -1,0 +1,89 @@
+---
+source: crates/fartlek-tui/src/tests/mod.rs
+expression: "both(|screen| { screen.tell(Message::Unreachable(not_installed())); })"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                      daemon ▲ not reached │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  ▲ Could not reach the daemon, because it is not installed.                    │
+│                                                                                │
+│  Install it with `sudo fartlek daemon install`.                                │
+│                                                                                │
+│  This screen connects by itself as soon as the daemon answers.                 │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ ? help · q quit                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹fartlek›  dim ‹ · mini.local›  yellow ‹▲›
+ 2  dim ‹─…›
+ 4  yellow ‹▲›
+ 6  bold ‹sudo fartlek daemon install`›
+ 8  dim ‹This screen connects by itself as soon as the daemon answers.›
+22  dim ‹─…›
+24  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                                                              daemon ▲ not reached │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  ▲ Could not reach the daemon, because it is not installed.                                                            │
+│                                                                                                                        │
+│  Install it with `sudo fartlek daemon install`.                                                                        │
+│                                                                                                                        │
+│  This screen connects by itself as soon as the daemon answers.                                                         │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                        ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹fartlek›  dim ‹ · mini.local›  yellow ‹▲›
+ 2  dim ‹─…›
+ 4  yellow ‹▲›
+ 6  bold ‹sudo fartlek daemon install`›
+ 8  dim ‹This screen connects by itself as soon as the daemon answers.›
+39  dim ‹─…›
+40  bold ‹?›  dim ‹ · ›  bold ‹q›

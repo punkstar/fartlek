@@ -1,0 +1,284 @@
+//! Drives the application without a terminal, a daemon or a clock, and shows its frame as text.
+//!
+//! ```ignore
+//! let mut screen = Screen::new(80, 24);
+//! screen.tell(Message::FellBehind);
+//! screen.press("?");
+//! insta::assert_snapshot!(screen.frame());
+//! ```
+//!
+//! [`both`] does the same at the two sizes that every screen is shown in (TUI-80). To write or update
+//! snapshots, run `INSTA_UPDATE=always cargo test -p fartlek-tui` and read the difference.
+//!
+//! Below the frame is a list of what has a style, line by line, because a snapshot is plain text:
+//!
+//! ```text
+//!  1  bold ‹fartlek›  dim ‹ · mini.local›  green ‹●›
+//! ```
+
+use std::fmt::Write;
+use std::time::{Duration, SystemTime};
+
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent};
+use crossterm::event::{KeyEventKind, MouseEventKind};
+use fartlek_api::daemon::v1::watch_response::Event as Said;
+use fartlek_api::daemon::v1::{GetInfoResponse, SnapshotComplete, WatchResponse};
+use fartlek_api::runners::v1::{Runner, RunnerIdentity};
+use ratatui::buffer::{Buffer, Cell};
+use ratatui::layout::{Rect, Size};
+use ratatui::style::{Color, Modifier};
+
+use crate::{App, Message};
+
+/// When every test begins.
+pub fn start() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000)
+}
+
+/// An application in a window that nobody sees.
+pub struct Screen {
+    pub app: App,
+    size: Size,
+    now: SystemTime,
+}
+
+/// The frame after the same things happened at 80×24 and at 120×40.
+pub fn both(happen: impl Fn(&mut Screen)) -> String {
+    let frames = [(80, 24), (120, 40)].map(|(width, height)| {
+        let mut screen = Screen::new(width, height);
+        happen(&mut screen);
+        screen.frame()
+    });
+    frames.join("\n")
+}
+
+impl Screen {
+    pub fn new(width: u16, height: u16) -> Self {
+        Self::with_color(width, height, true)
+    }
+
+    pub fn with_color(width: u16, height: u16, color: bool) -> Self {
+        let (size, now) = (Size::new(width, height), start());
+        Self {
+            app: App::new("mini.local".to_owned(), color, size, now),
+            size,
+            now,
+        }
+    }
+
+    pub fn tell(&mut self, message: Message) {
+        self.app.update(message);
+    }
+
+    /// Has the terminal report something.
+    pub fn report(&mut self, event: Event) {
+        if let Some(message) = Message::from_terminal(event) {
+            self.tell(message);
+        }
+    }
+
+    /// Presses keys, one after the other: `"j j ctrl-c"`. Those without a letter are `up`, `down`,
+    /// `enter`, `esc`, `space` and `backspace`.
+    pub fn press(&mut self, keys: &str) {
+        for name in keys.split_whitespace() {
+            self.report(Event::Key(key(name)));
+        }
+    }
+
+    /// Clicks at the first place where this text is.
+    pub fn click(&mut self, text: &str) {
+        let frame = self.draw();
+        let found = (0..frame.area.height).find_map(|y| {
+            // By cells, because a letter can be several bytes, or two columns wide.
+            let cells: Vec<_> = (0..frame.area.width)
+                .map(|x| frame[(x, y)].symbol())
+                .collect();
+            (0..cells.len())
+                .find(|&x| cells[x..].concat().starts_with(text))
+                .map(|x| (x as u16, y))
+        });
+        let (column, row) = found.unwrap_or_else(|| panic!("there is no {text:?} to click at"));
+        self.mouse(MouseEventKind::Down(MouseButton::Left), column, row);
+    }
+
+    pub fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
+        self.report(Event::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }));
+    }
+
+    pub fn wait(&mut self, time: Duration) {
+        self.now += time;
+        self.app.look(self.now, self.size);
+    }
+
+    pub fn resize(&mut self, width: u16, height: u16) {
+        self.size = Size::new(width, height);
+        self.app.look(self.now, self.size);
+    }
+
+    /// Has the daemon say something about what it manages.
+    pub fn hear(&mut self, event: Said) {
+        self.tell(Message::Heard(Box::new(WatchResponse {
+            event: Some(event),
+        })));
+    }
+
+    /// Has the daemon answer, and say that there are these runners and nothing else.
+    pub fn connect(&mut self, runners: Vec<Runner>) {
+        self.tell(Message::Reached(Box::default()));
+        self.list(runners);
+    }
+
+    /// Has the daemon list everything.
+    pub fn list(&mut self, runners: Vec<Runner>) {
+        for runner in runners {
+            self.hear(Said::Runner(runner));
+        }
+        self.hear(Said::SnapshotComplete(SnapshotComplete {}));
+    }
+
+    pub fn draw(&self) -> Buffer {
+        let mut frame = Buffer::empty(Rect::from(((0, 0).into(), self.size)));
+        self.app.draw(&mut frame);
+        frame
+    }
+
+    /// The frame, for a snapshot.
+    pub fn frame(&self) -> String {
+        show(&self.draw())
+    }
+
+    /// The text of the frame alone.
+    pub fn text(&self) -> String {
+        let frame = self.draw();
+        let lines = (0..frame.area.height).map(|y| line(&frame, y));
+        lines.collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// A daemon that simulates.
+pub fn simulated() -> GetInfoResponse {
+    GetInfoResponse {
+        simulated: true,
+        ..Default::default()
+    }
+}
+
+/// A runner of which only the name is known.
+pub fn named(name: &str) -> Runner {
+    Runner {
+        identity: Some(RunnerIdentity {
+            name: name.to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+fn key(name: &str) -> KeyEvent {
+    let (name, modifiers) = match name.strip_prefix("ctrl-") {
+        Some(letter) => (letter, KeyModifiers::CONTROL),
+        None => (name, KeyModifiers::NONE),
+    };
+    let code = match name {
+        "up" => KeyCode::Up,
+        "down" => KeyCode::Down,
+        "enter" => KeyCode::Enter,
+        "esc" => KeyCode::Esc,
+        "space" => KeyCode::Char(' '),
+        "backspace" => KeyCode::Backspace,
+        letter => {
+            let mut letters = letter.chars();
+            match (letters.next(), letters.next()) {
+                (Some(letter), None) => KeyCode::Char(letter),
+                _ => panic!("there is no key {name:?}"),
+            }
+        }
+    };
+    // As a terminal reports a capital letter.
+    let shift = match code {
+        KeyCode::Char(letter) if letter.is_uppercase() => KeyModifiers::SHIFT,
+        _ => KeyModifiers::NONE,
+    };
+    KeyEvent::new_with_kind(code, modifiers | shift, KeyEventKind::Press)
+}
+
+/// The visible text of a line, without the spaces at its end.
+fn line(frame: &Buffer, y: u16) -> String {
+    let mut text = String::new();
+    let mut x = 0;
+    while x < frame.area.width {
+        let symbol = frame[(x, y)].symbol();
+        text.push_str(symbol);
+        // What a wide letter covers has nothing of its own.
+        x += (unicode_width::UnicodeWidthStr::width(symbol) as u16).max(1);
+    }
+    text.trim_end().to_owned()
+}
+
+fn show(frame: &Buffer) -> String {
+    let Rect { width, height, .. } = frame.area;
+    let edge = "─".repeat(width.into());
+    let mut page = format!("{width}×{height}\n┌{edge}┐\n");
+    let mut styles = String::new();
+    for y in 0..height {
+        let text = line(frame, y);
+        let room = usize::from(width).saturating_sub(unicode_width::UnicodeWidthStr::width(&*text));
+        let _ = writeln!(page, "│{text}{}│", " ".repeat(room));
+
+        let mut runs: Vec<(String, String)> = vec![];
+        for x in 0..width {
+            let cell = &frame[(x, y)];
+            let style = style(cell);
+            match runs.last_mut() {
+                Some((last, text)) if *last == style => text.push_str(cell.symbol()),
+                _ => runs.push((style, cell.symbol().to_owned())),
+            }
+        }
+        runs.retain(|(style, _)| !style.is_empty());
+        if !runs.is_empty() {
+            let _ = write!(styles, "{:>2}", y + 1);
+            for (style, text) in runs {
+                // A line across the window is not worth more than a word.
+                let text = match text.chars().all(|c| c == '─') {
+                    true => "─…",
+                    false => &text,
+                };
+                let _ = write!(styles, "  {style} ‹{text}›");
+            }
+            styles.push('\n');
+        }
+    }
+    let _ = write!(page, "└{edge}┘\n{styles}");
+    page
+}
+
+/// A cell's style in words. Empty for the terminal's own.
+fn style(cell: &Cell) -> String {
+    let mut words = vec![];
+    if cell.fg != Color::Reset {
+        words.push(cell.fg.to_string().to_lowercase());
+    }
+    if cell.bg != Color::Reset {
+        words.push(format!("on-{}", cell.bg.to_string().to_lowercase()));
+    }
+    let modifiers = cell.modifier.iter_names();
+    words.extend(modifiers.map(|(name, _)| name.to_lowercase()));
+    words.join("+")
+}
+
+/// Whether anything in the frame has a colour.
+pub fn has_color(frame: &Buffer) -> bool {
+    let mut cells = frame.content().iter();
+    cells.any(|cell| cell.fg != Color::Reset || cell.bg != Color::Reset)
+}
+
+/// Whether anything in the frame has this modifier.
+pub fn has(frame: &Buffer, modifier: Modifier) -> bool {
+    let mut cells = frame.content().iter();
+    cells.any(|cell| cell.modifier.contains(modifier))
+}
