@@ -1,0 +1,20 @@
+---
+source: crates/fartlek/tests/cli/setup.rs
+expression: shown(stopped)
+---
+$ fartlek setup --yes --runner pretend-person/app
+exit code 4
+--- standard output
+1 of 5. The daemon. It runs. `fartlek daemon status` shows more.
+
+2 of 5. Storage. Runners' files go into [DIR]/state/data. `fartlek storage status` checks whether runners can work there.
+
+3 of 5. An account. Jobs run as an account of their own, which keeps them away from your files. Nobody can sign in as it. This runs `fartlek account create ci`.
+OPERATION  STATE      WHAT
+1          succeeded  create the account ci
+--- standard error
+Operation 1: create the account ci
+  ✓ Create the user _fartlek-ci
+  ✓ Make its home
+error: Could not find out who you are on GitHub, because no GitHub token was found.
+  Sign in with `gh auth login`, pipe a token into `fartlek auth login --with-token`, or put one in `FARTLEK_GITHUB_TOKEN`. Then run `fartlek setup` again, which goes on from here.

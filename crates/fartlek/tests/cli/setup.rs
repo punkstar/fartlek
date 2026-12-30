@@ -194,6 +194,48 @@ async fn cli_54_gh_6_without_a_good_token_it_stops_there_and_asks_for_none() {
     assert_eq!(json(&runners)["runners"], json!([]));
 }
 
+/// A simulated daemon always comes with a GitHub that knows who the person is, so nobody is ever
+/// without a token there. Here the pretend machine passes for a real one, and its GitHub for github.com.
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_54_cli_12_gh_6_without_any_token_it_stops_there_and_goes_on_after_signing_in() {
+    use fartlek_github::fake::PRETEND_TOKEN;
+
+    use crate::harness::{DotCom, UnsimulatedDaemon};
+
+    let dot_com = DotCom::start();
+    let daemon = &dot_com.github;
+    let passes_for_real = UnsimulatedDaemon::in_front_of(daemon);
+    let setup = |more: &[&str]| {
+        let args = [&["setup", "--yes", "--runner", APP], more].concat();
+        let command = dot_com.command(&args);
+        command.socket(&passes_for_real.socket()).run()
+    };
+    let shown = |shown: Shown| named(daemon, &shown.without_starts());
+
+    let stopped = setup(&[]);
+    assert_eq!(stopped.code, 4, "{stopped}");
+    assert_snapshot!("cli_54_without_a_token", shown(stopped));
+    // What comes before it is done, and nothing after it is begun.
+    let accounts = json(&daemon.run(&["account", "ls", "--json"]));
+    assert_eq!(accounts["accounts"][0]["name"], "ci");
+    assert_eq!(accounts["accounts"][0]["state"], "ready");
+    let runners = || json(&daemon.run(&["ls", "--json"]))["runners"].take();
+    assert_eq!(runners(), json!([]));
+    // Nothing was signed in by that, so it stops at the same place, and has nothing to do before it.
+    let again = setup(&["--json"]);
+    assert_eq!((again.code, &*again.stdout), (4, ""), "{again}");
+
+    let login = dot_com.command(&["auth", "login", "--with-token"]);
+    let login = login.stdin(PRETEND_TOKEN).run();
+    assert_eq!(login.code, 0, "{login}");
+    let went_on = setup(&[]);
+    assert_eq!(went_on.code, 0, "{went_on}");
+    assert_snapshot!("cli_54_after_signing_in", shown(went_on));
+    listens(|args| daemon.run(args), "app");
+    assert_eq!(runners().as_array().unwrap().len(), 1);
+}
+
 /// Nothing is begun that would then stop for want of an answer.
 #[test]
 fn cli_21_without_a_terminal_every_answer_has_to_be_there_first() {

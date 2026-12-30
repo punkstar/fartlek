@@ -2,25 +2,52 @@
 source: crates/fartlek/src/completion.rs
 expression: "seen.join(\"\\n\")"
 ---
+--color: nothing
+--socket: nothing
+account adopt --path: nothing
+account adopt --user: nothing
 account adopt name: nothing
+account create --path: nothing
 account create name: nothing
 account path name: Accounts
 account path path: nothing
 account rm name: Accounts
-add account: Accounts
+add --account: Accounts
+add --count: nothing
+add --env: nothing
+add --group: nothing
+add --labels: nothing
+add --name: nothing
 add target: Targets
 completions shell: nothing
+daemon install --dir: nothing
+daemon restart --dir: nothing
+daemon run --dir: nothing
+daemon run --log-format: nothing
+daemon status --dir: nothing
+daemon uninstall --dir: nothing
+doctor --dir: nothing
+env --unset: nothing
 env names: Runners
 follow operation: nothing
+jobs --result: nothing
+jobs --since: nothing
 jobs names: Runners
+label --labels: nothing
 label names: Runners
+logs --lines: nothing
+logs --since: nothing
 logs names: Runners
 repair names: Runners
+restart --timeout: nothing
 restart names: Runners
 rm names: Runners
-setup account: Accounts
-setup runner: Targets
+setup --account: Accounts
+setup --dir: nothing
+setup --runner: Targets
+setup --storage: nothing
 start names: Runners
 status names: Runners
+stop --timeout: nothing
 stop names: Runners
 storage init path: nothing
