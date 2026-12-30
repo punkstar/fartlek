@@ -450,7 +450,7 @@ async fn account(
 }
 
 /// The names that runners of this target have on other machines, or had here.
-async fn names_on_github(
+pub async fn names_on_github(
     connection: &Connection,
     what: &str,
     target: &Target,

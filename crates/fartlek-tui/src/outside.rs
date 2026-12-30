@@ -13,7 +13,7 @@ use tonic::Status;
 use tonic::transport::Channel;
 
 use crate::wishes::{Wishes, serve};
-use crate::{Begun, Errand, Message, SignIn, Trouble};
+use crate::{Begun, Checked, Errand, Message, SignIn, Targets, Trouble};
 
 /// How long to wait before looking again for a daemon that could not be reached.
 pub const AGAIN: Duration = Duration::from_secs(1);
@@ -44,6 +44,12 @@ pub trait Outside {
         daemon: &Reached,
         runners: &[String],
     ) -> Result<Vec<Vec<String>>, Trouble>;
+
+    /// Asks GitHub what the person can add runners for: the repository that was pushed to last first.
+    async fn targets(&self, daemon: &Reached) -> Result<Targets, Trouble>;
+
+    /// Makes sure that the person can add runners for this.
+    async fn check_target(&self, daemon: &Reached, target: &str) -> Result<Checked, Trouble>;
 
     /// Says what a call that failed means. `what` completes "Could not …".
     fn explain(&self, what: &str, status: &Status) -> Trouble;

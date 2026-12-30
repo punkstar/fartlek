@@ -307,7 +307,7 @@ impl View for Dashboard {
                     return Next::Open(Box::new(RunnerView::at_log(name)));
                 }
             }
-            Action::Add => return Next::Open(Box::new(Adding)),
+            Action::Add => return Next::Open(Box::new(Adding::default())),
         }
         Next::Stay
     }

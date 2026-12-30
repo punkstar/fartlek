@@ -97,6 +97,14 @@ impl Outside for Surroundings {
         Err(Trouble::default())
     }
 
+    async fn targets(&self, _daemon: &Reached) -> Result<Targets, Trouble> {
+        Err(Trouble::default())
+    }
+
+    async fn check_target(&self, _daemon: &Reached, _target: &str) -> Result<Checked, Trouble> {
+        Err(Trouble::default())
+    }
+
     fn explain(&self, _what: &str, status: &Status) -> Trouble {
         trouble(status.message())
     }
