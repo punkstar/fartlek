@@ -793,6 +793,7 @@ On the Mac mini, with an existing account and the default storage root:
   side by side, joined into one order. DMN-4 says what the libraries under the daemon
   may read. RUN-99 says what holds when the daemon missed part of a runner's output.
   F-029 and F-058 are added. "Not proven yet" gains what the tracks could not show.
+- **PR:** #104
 
 ### F-029 Two tests that failed by luck
 - **Goal:** No check fails because of how many threads happened to run, or because of
