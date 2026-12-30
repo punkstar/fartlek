@@ -63,6 +63,9 @@ pub struct Entry {
     pub since: Option<String>,
     /// The job it runs, if it runs one.
     pub job: Option<String>,
+    /// Since when nobody has known whether it runs a job, because part of what it printed was missed.
+    /// It is `busy` or `draining` then, and has no `job`.
+    pub unsure_since: Option<String>,
     /// Why it is blocked or has failed, for programs, such as `registration-lost`.
     pub reason: Option<String>,
     /// The same for people. It completes "because …".
@@ -76,6 +79,8 @@ pub struct Entry {
     known_state: RunnerState,
     #[serde(skip)]
     entered: Option<SystemTime>,
+    #[serde(skip)]
+    missed: Option<SystemTime>,
 }
 
 /// How to get it out of its state (RUN-5).
@@ -312,6 +317,7 @@ impl Entry {
             since: status.since.map(|since| since.to_string()),
             reason: some(reason),
             job: some(status.job),
+            unsure_since: status.unsure_since.map(|since| since.to_string()),
             why: some(status.why),
             way_out: status.way_out.map(|way_out| WayOut {
                 advice: way_out.advice,
@@ -321,6 +327,9 @@ impl Entry {
             mark: runner.mark,
             known_state,
             entered: since,
+            missed: status
+                .unsure_since
+                .and_then(|since| SystemTime::try_from(since).ok()),
         }
     }
 
@@ -329,6 +338,28 @@ impl Entry {
     pub fn should_run(&self) -> bool {
         self.run == word(Run::Running.as_str_name(), "RUN_")
             && self.known_state != RunnerState::Removing
+    }
+
+    /// Whether it runs a job, or may run one (RUN-99).
+    pub fn is_busy(&self) -> bool {
+        matches!(self.known_state, RunnerState::Busy | RunnerState::Draining)
+    }
+
+    /// What stopping it at once does to its job, as a step that is done. `None` if it runs none.
+    pub fn cancels(&self) -> Option<String> {
+        self.is_busy().then(|| match &self.job {
+            Some(job) => format!("cancel the job `{job}`, which it is running"),
+            None => "end whatever it is doing, which may be a job: part of what it printed was \
+                     missed"
+                .to_owned(),
+        })
+    }
+
+    /// What was missed of what it printed, and when, if that matters still.
+    pub fn missed_in_words(&self) -> Option<String> {
+        let ago = SystemTime::now().duration_since(self.missed?);
+        let ago = duration_in_words(ago.unwrap_or_default());
+        Some(format!("part of it was missed, {ago} ago"))
     }
 
     /// Whether it waits for a person to do something.

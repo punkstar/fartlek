@@ -95,11 +95,16 @@ impl WhenArgs {
 impl WhenArgs {
     /// What stopping a runner means for the job that it runs now.
     fn steps(&self, runner: &Entry) -> Vec<String> {
-        let step = |job: &String| match self.now {
-            true => format!("cancel the job `{job}`, which it is running"),
-            false => format!("wait for its job `{job}` to end first"),
+        let waits = || match &runner.job {
+            Some(job) => format!("wait for its job `{job}` to end first"),
+            None => "wait until it says that it runs no job: part of what it printed was missed"
+                .to_owned(),
         };
-        runner.job.iter().map(step).collect()
+        let step = match self.now {
+            true => runner.cancels(),
+            false => runner.is_busy().then(waits),
+        };
+        step.into_iter().collect()
     }
 }
 

@@ -99,6 +99,7 @@ fn table(runner: &Entry) -> Table<2> {
         ),
         ("State", Some(Cell::new(state).style(runner.state_style()))),
         ("Job", runner.job.as_ref().map(Cell::new)),
+        ("Output", runner.missed_in_words().map(Cell::new)),
         ("Target", Some(runner.target_cell())),
         ("Group", group.map(Cell::new)),
         ("Account", Some(Cell::new(account))),
