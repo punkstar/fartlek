@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/missed.rs
+expression: "daemon.run(&[\"rm\", \"web\", \"--yes\"])"
+---
+$ fartlek rm web --yes
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not remove the runner "web", because part of what it printed was missed, so it may be running a job.
+  Stop it once it says that it runs no job with `fartlek stop web`, then remove it. To end whatever it is doing and remove it at once, run `fartlek rm web --now`.
