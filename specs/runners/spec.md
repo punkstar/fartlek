@@ -398,8 +398,8 @@ why.
 ## To be checked
 
 - Whether a runner's service starts after a restart of the Mac (RUN-32), and whether a
-  job can build and test with Xcode, use the iOS simulator and run a Homebrew tool.
-  S-1 did not find out. Checkpoint C-1.
+  job can run a Homebrew tool. S-1 did not find out. Checkpoint C-1, which showed already
+  that a job can build with Xcode and pass a UI test in the iOS simulator.
 - Whether jobs need more open files than the 256 that launchd allows a service.
   Checkpoint C-1.
 - Whether the shim must stay the parent, or may replace itself with the runner, for

@@ -7,10 +7,11 @@ Fartlek is built to set runners up for you, run several side by side, run their 
 under a user account that is not yours, and keep their data on an external volume if you
 want it there. macOS comes first and Linux second.
 
-> **Fartlek cannot run real jobs yet.** What you can use today is **simulation mode**: a
-> pretend machine and a pretend GitHub, with the real daemon, commands and terminal
-> interface on top. The parts that create users and services on a real Mac are not
-> written yet.
+> **Fartlek is young.** On a Mac it runs real jobs, as a user that you already have. It
+> cannot create users, keep a token in the keychain or give a job a desktop yet, and it
+> does not work on Linux. In **simulation mode** you can try all of it anywhere: a pretend
+> machine and a pretend GitHub, with the real daemon, commands and terminal interface on
+> top.
 
 ```
  fartlek · a pretend machine           daemon ● running · storage ● ready · github ● pretend-person
@@ -65,6 +66,33 @@ things out.
 
 To finish, stop the daemon with Ctrl-C and delete `~/fartlek-demo`. Runners you added go
 on running until that directory is gone.
+
+## Run a real job on a Mac
+
+You need an administrator's password, and a user on the Mac for the jobs to run as. That
+user must not be an administrator. Below it is called `runner`.
+
+```sh
+cargo build
+sudo ./target/debug/fartlek daemon install
+./target/debug/fartlek account adopt ci --user runner
+./target/debug/fartlek add <owner>/<repository> --account ci --name first
+```
+
+`add` takes your GitHub token from `gh`, if you are signed in there, or from
+`FARTLEK_GITHUB_TOKEN`. A job that says `runs-on: [self-hosted, macOS]` now runs on this
+Mac, and `./target/debug/fartlek logs first --follow` shows what the runner prints.
+
+Only use it for repositories whose contributors you trust. A job can do whatever its user
+can.
+
+To take everything away again:
+
+```sh
+./target/debug/fartlek rm first
+./target/debug/fartlek account rm ci
+sudo ./target/debug/fartlek daemon uninstall
+```
 
 ## The terminal interface
 
@@ -129,8 +157,6 @@ To try this one, start a pretend machine in a new directory with `--empty` added
 `daemon run`. The usual one already has an account called `ci`, of another kind.
 
 ## How it works
-
-This is the design. On a real machine it waits for the parts that are not written yet.
 
 - **A daemon runs as root and does the work.** The command line and the terminal
   interface run as you, and talk to it over a local socket.

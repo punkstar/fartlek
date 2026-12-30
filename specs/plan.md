@@ -678,6 +678,8 @@ On the Mac mini, with an existing account and the default storage root:
   the machine and from GitHub after `fartlek rm`. What happened, including everything
   that went wrong, is written to `specs/evidence/C-1.md`. One of the jobs runs a UI test in
   the iOS simulator, which S-1 left open.
+- **Result so far:** [evidence/C-1.md](evidence/C-1.md). Real jobs run, that UI test
+  included. The restart and the removal are still to come.
 
 ---
 
@@ -1155,18 +1157,12 @@ run for real, and nothing in CI stands in for them.
 
 | What | First proven by |
 |---|---|
-| The GitHub client against the real GitHub: every call in [github/spec.md](github/spec.md) | C-1 |
-| GitHub's real configuration script, run as an account | F-015b, then C-1 |
+| The GitHub client against the real GitHub: every call in [github/spec.md](github/spec.md). Adding and repairing a repository's runner worked in [C-1](evidence/C-1.md) | C-1 |
 | Removing a real registration through the API, and what GitHub answers for a busy runner | C-1 |
 | An organisation's runner, and what GitHub says to someone who may not manage its runners (GH-31) | C-1, with a real organisation (H-4) |
-| A program run under a user id that has no user | F-015b |
-| Services under launchd, and reconciling against it | F-016b |
-| The daemon installed as a system service | F-021b |
 | Anything on an external volume | F-041b, C-3 |
-| Who owns a runner's log files, and the groups of a process run under a bare user id | F-015b |
-| That an administrator is refused as a runner's account on a real Mac (ACC-11, ACC-12) | F-014b |
 | That a program a job left running in a session of its own can be ended | S-1 |
-| `doctor` and `setup` on a real Mac, where today both stop because macOS has no layout yet (CLI-53, CLI-54) | The macOS track; `setup`'s test for a real Mac is written, ignored, and has never run |
+| `doctor` and `setup` on a real Mac, beyond what `doctor` says on one without Fartlek (CLI-53, CLI-54) | C-1 for `doctor`. `setup`'s test for a real Mac makes a managed account, so F-030b |
 | The zsh and fish completion scripts, which no test has run | Nobody yet: the build machine has neither shell |
 | That a completion script made by one version of the completion library works with the next: the library calls that part of itself unstable | By hand at each upgrade of the library; its version is fixed in `Cargo.lock` |
 | That GitHub lists repositories with the one last pushed to first when asked with `sort=pushed`, and which permission it names when it will not list organisations: both are from memory | C-1 |
