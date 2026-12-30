@@ -845,6 +845,8 @@ On the Mac mini, with an existing account and the default storage root:
   account that is in the file and on the machine and is not the same. D-015's order is
   corrected: the file comes after the TUI. `CLAUDE.md` gains what three failed checks
   taught.
+  The readings that F-053 and F-054 took are in the config spec, and CFG-22 now lets
+  `apply` choose a storage root that can still be chosen.
 - **PR:** #110
 
 ### F-059 A process that outlived its storage
@@ -930,7 +932,10 @@ On the Mac mini, with an existing account and the default storage root:
   runner, through one helper, and
   `sto_26_what_goes_wrong_with_leave_data_says_so_with_the_same_option`, which failed in
   CI on 2026-12-30 because its `rm` was refused for that reason (DMN-41, RUN-45), passes
-  300 times in a row with 8 at once on a loaded machine.
+  300 times in a row with 8 at once on a loaded machine; the test
+  `run_31_the_shim_waits_for_a_runner_that_does_not_want_to_stop`, which failed once on
+  the build machine for a reason nobody has shown, is run 300 times the same way, and is
+  fixed if it fails and left with the count if it does not.
 
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
@@ -1080,6 +1085,7 @@ run for real, and nothing in CI stands in for them.
 | The zsh and fish completion scripts, which no test has run | Nobody yet: the build machine has neither shell |
 | That a completion script made by one version of the completion library works with the next: the library calls that part of itself unstable | By hand at each upgrade of the library; its version is fixed in `Cargo.lock` |
 | That GitHub lists repositories with the one last pushed to first when asked with `sort=pushed`, and which permission it names when it will not list organisations: both are from memory | C-1 |
+| That `plan` and `apply` find `/etc/fartlek/fartlek.toml` (CFG-10), and that a long `apply` never fails on a registration token that ran out (CFG-35) | C-4 |
 | The TUI on a Mac's terminals, and with a token that has expired | C-4 |
 
 Proven since this list was first written:
@@ -1141,6 +1147,11 @@ Each has what the planner would do. Merging the plan accepts these; a comment ch
    `path` is changed in place; a different `kind` or `user` is refused, with the runners
    in the file that use it, and the rest of the plan goes on. The other choice is to
    replace the account, which deletes a home.
+   Also decided for F-053: `apply` chooses the storage root itself on a machine that has
+   no runner and no managed account, after asking. CFG-22 had said to refuse always, and
+   CFG-31 had storage first among the changes. The charter's finish is a machine set up
+   from one file with its data on the external volume, so the file has to be able to say
+   where the data goes. On a machine that has runners it is still refused (STO-14).
 10. **What `daemon uninstall` deletes.** REL-15 and CLI-55 say that nothing is left.
     F-055 found the state directory still there, with the default storage root in it.
     Decided in DMN-15, built by F-070: `uninstall` deletes it when the store has no
