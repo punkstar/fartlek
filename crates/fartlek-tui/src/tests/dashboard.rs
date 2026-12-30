@@ -565,7 +565,7 @@ fn tui_70_every_key_of_the_dashboard_is_in_its_help() {
     let (_, keys) = spec.split_once("## Keys everywhere").unwrap();
     assert!(keys.contains("`j`/`k` and the arrow keys move. `g`/`G` jump to the ends."));
     for key in [
-        "j ↓", "k ↑", "g Home", "G End", "/", "o", "Space", "a", "?", "Esc", "q Ctrl-C",
+        "j ↓", "k ↑", "g Home", "G End", "/", "o", "Space", "a", "Enter", "?", "Esc", "q Ctrl-C",
     ] {
         assert!(help.contains(&format!("\n   {key} ")), "{key}");
     }

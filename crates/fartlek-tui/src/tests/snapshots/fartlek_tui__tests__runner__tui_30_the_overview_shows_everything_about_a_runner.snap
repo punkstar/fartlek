@@ -1,0 +1,109 @@
+---
+source: crates/fartlek-tui/src/tests/runner.rs
+expression: "both(|screen| open(screen, vec![ios()]))"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│ ios-app-1  ◆ busy                                                              │
+│                                                                                │
+│ State       ◆ busy for 3m 12s                                                  │
+│ Job         build-and-test / ios                                               │
+│ Target      acme/ios-app                                                       │
+│ On GitHub   https://github.com/acme/ios-app                                    │
+│ Account     ci (existing)                                                      │
+│ Pool        ios-app                                                            │
+│ Labels      xcode, arm                                                         │
+│ Environment CI_HOME, TOKEN                                                     │
+│ Should be   running                                                            │
+│ Registered  once                                                               │
+│ Mark        fartlek-0123456789abcdef                                           │
+│                                                                                │
+│ To stop it after this job, run `fartlek stop ios-app-1`.                       │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ j down · k up · ? help · q quit                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹ios-app-1›  blue ‹  ◆ busy›
+ 5  dim ‹State       ›  blue ‹◆ busy›
+ 6  dim ‹Job         ›
+ 7  dim ‹Target      ›
+ 8  dim ‹On GitHub   ›
+ 9  dim ‹Account     ›
+10  dim ‹Pool        ›
+11  dim ‹Labels      ›
+12  dim ‹Environment ›
+13  dim ‹Should be   ›
+14  dim ‹Registered  ›
+15  dim ‹Mark        ›
+17  bold ‹`fartlek stop ios-app-1`›
+22  dim ‹─…›
+24  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ ios-app-1  ◆ busy                                                                                                      │
+│                                                                                                                        │
+│ State       ◆ busy for 3m 12s                                                                                          │
+│ Job         build-and-test / ios                                                                                       │
+│ Target      acme/ios-app                                                                                               │
+│ On GitHub   https://github.com/acme/ios-app                                                                            │
+│ Account     ci (existing)                                                                                              │
+│ Pool        ios-app                                                                                                    │
+│ Labels      xcode, arm                                                                                                 │
+│ Environment CI_HOME, TOKEN                                                                                             │
+│ Should be   running                                                                                                    │
+│ Registered  once                                                                                                       │
+│ Mark        fartlek-0123456789abcdef                                                                                   │
+│                                                                                                                        │
+│ To stop it after this job, run `fartlek stop ios-app-1`.                                                               │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                        j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹ios-app-1›  blue ‹  ◆ busy›
+ 5  dim ‹State       ›  blue ‹◆ busy›
+ 6  dim ‹Job         ›
+ 7  dim ‹Target      ›
+ 8  dim ‹On GitHub   ›
+ 9  dim ‹Account     ›
+10  dim ‹Pool        ›
+11  dim ‹Labels      ›
+12  dim ‹Environment ›
+13  dim ‹Should be   ›
+14  dim ‹Registered  ›
+15  dim ‹Mark        ›
+17  bold ‹`fartlek stop ios-app-1`›
+39  dim ‹─…›
+40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

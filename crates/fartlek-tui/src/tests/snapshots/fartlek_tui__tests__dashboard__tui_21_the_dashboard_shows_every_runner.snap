@@ -27,7 +27,7 @@ expression: both(|screen| screen.connect(machine()))
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │ 5 runners · 1 busy · 1 needs you                                               │
-│ a add · Space select · / filter · o order · j down · k up · ? help · q quit    │
+│ Enter open · a add · Space select · / filter · o order · ? help · q quit       │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -39,7 +39,7 @@ expression: both(|screen| screen.connect(machine()))
  8  green ‹●›  green ‹idle›  bold ‹web›  dim ‹—›
 22  dim ‹─…›
 23  yellow ‹1 needs you›
-24  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -82,7 +82,7 @@ expression: both(|screen| screen.connect(machine()))
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ 5 runners · 1 busy · 1 needs you           a add · Space select · / filter · o order · j down · k up · ? help · q quit │
+│ 5 runners · 1 busy · 1 needs you     Enter open · a add · Space select · / filter · o order · j down · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -93,4 +93,4 @@ expression: both(|screen| screen.connect(machine()))
  7  dim ‹○›  dim ‹stopped›  bold ‹shared›  dim ‹—›
  8  green ‹●›  green ‹idle›  bold ‹web›  dim ‹—›
 39  dim ‹─…›
-40  yellow ‹1 needs you›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  yellow ‹1 needs you›  bold ‹Enter›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹Space›  dim ‹ · ›  bold ‹/›  dim ‹ · ›  bold ‹o›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
