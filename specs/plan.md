@@ -630,6 +630,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-016. **Verify:** anywhere; once on macOS.
 - **Done when:** a job's environment contains exactly what the spec lists, proven by a
   job that prints it; nothing from the daemon's or the caller's environment appears.
+- **PR:** #59
 
 ### F-032 Isolation, proven
 - **Rules:** ACC-40 to ACC-46.

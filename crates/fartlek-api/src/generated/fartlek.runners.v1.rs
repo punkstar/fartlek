@@ -527,6 +527,25 @@ pub struct RestartRunnerResponse {
     pub operation_id: u64,
 }
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetRunnerEnvRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// As in RunnerSettings.
+    #[prost(map = "string, string", tag = "2")]
+    pub env: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetRunnerEnvResponse {
+    /// The runner as it is recorded now.
+    #[prost(message, optional, tag = "1")]
+    pub runner: ::core::option::Option<Runner>,
+}
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RepairRunnerRequest {
     #[prost(string, tag = "1")]
@@ -948,6 +967,38 @@ pub mod runners_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Sets the extra environment variables of a runner's jobs, all of them, in place of the ones it has.
+        /// A runner that is running keeps the ones it was started with until it is stopped and started, or
+        /// restarted.
+        ///
+        /// Fails with REASON_NO_SUCH_RUNNER if there is none, and with REASON_OPERATION_IN_PROGRESS while
+        /// something else is changing it.
+        pub async fn set_runner_env(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetRunnerEnvRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetRunnerEnvResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/SetRunnerEnv",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("fartlek.runners.v1.RunnersService", "SetRunnerEnv"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Starts the operation that registers a runner again that has failed: it deletes all that is in the
         /// runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
         /// say that it should run.
@@ -1214,6 +1265,19 @@ pub mod runners_service_server {
             request: tonic::Request<super::RestartRunnerRequest>,
         ) -> std::result::Result<
             tonic::Response<super::RestartRunnerResponse>,
+            tonic::Status,
+        >;
+        /// Sets the extra environment variables of a runner's jobs, all of them, in place of the ones it has.
+        /// A runner that is running keeps the ones it was started with until it is stopped and started, or
+        /// restarted.
+        ///
+        /// Fails with REASON_NO_SUCH_RUNNER if there is none, and with REASON_OPERATION_IN_PROGRESS while
+        /// something else is changing it.
+        async fn set_runner_env(
+            &self,
+            request: tonic::Request<super::SetRunnerEnvRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetRunnerEnvResponse>,
             tonic::Status,
         >;
         /// Starts the operation that registers a runner again that has failed: it deletes all that is in the
@@ -1641,6 +1705,51 @@ pub mod runners_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RestartRunnerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/SetRunnerEnv" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetRunnerEnvSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::UnaryService<super::SetRunnerEnvRequest>
+                    for SetRunnerEnvSvc<T> {
+                        type Response = super::SetRunnerEnvResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetRunnerEnvRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::set_runner_env(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetRunnerEnvSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

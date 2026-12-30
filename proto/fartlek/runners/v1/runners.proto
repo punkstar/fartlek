@@ -55,6 +55,14 @@ service RunnersService {
   // does. One that is stopped is only started.
   rpc RestartRunner(RestartRunnerRequest) returns (RestartRunnerResponse);
 
+  // Sets the extra environment variables of a runner's jobs, all of them, in place of the ones it has.
+  // A runner that is running keeps the ones it was started with until it is stopped and started, or
+  // restarted.
+  //
+  // Fails with REASON_NO_SUCH_RUNNER if there is none, and with REASON_OPERATION_IN_PROGRESS while
+  // something else is changing it.
+  rpc SetRunnerEnv(SetRunnerEnvRequest) returns (SetRunnerEnvResponse);
+
   // Starts the operation that registers a runner again that has failed: it deletes all that is in the
   // runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
   // say that it should run.
@@ -195,6 +203,18 @@ message RestartRunnerRequest {
 message RestartRunnerResponse {
   // To be followed with WatchOperation in fartlek.daemon.v1.
   uint64 operation_id = 1;
+}
+
+message SetRunnerEnvRequest {
+  string name = 1;
+
+  // As in RunnerSettings.
+  map<string, string> env = 2;
+}
+
+message SetRunnerEnvResponse {
+  // The runner as it is recorded now.
+  Runner runner = 1;
 }
 
 message RepairRunnerRequest {

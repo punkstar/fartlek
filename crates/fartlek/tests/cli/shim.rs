@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use fartlek_core::runner::log::file_names;
+use fartlek_core::runner::log::{LOG_IN, file_names};
 use rustix::process::{
     Pid, Signal, geteuid, kill_process, kill_process_group, test_kill_process_group,
 };
@@ -38,8 +38,8 @@ fn service(run: &str) -> Service {
         .current_dir(dir.path())
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
-        .env("FARTLEK_RUNNER_ENV", "PATH,HOME")
-        .env("FARTLEK_RUNNER_LOG", logs.path())
+        .env("RUNNER_FARTLEK_ENV", "PATH,HOME")
+        .env(LOG_IN, logs.path())
         .stdin(Stdio::null());
     // As on a real machine, the directory stays root's, if these tests are root's.
     fs::set_permissions(logs.path(), fs::Permissions::from_mode(0o711)).expect("a way through");
@@ -189,6 +189,19 @@ fn run_31_the_shim_waits_for_a_runner_that_does_not_want_to_stop() {
     assert_eq!(shim.code(), Some(3));
 }
 
+/// The variables that `env` printed, in order, without the ones that the shell which started it
+/// makes itself.
+fn without_the_shell_s(log: &str) -> Vec<String> {
+    let own = ["PWD=", "SHLVL=", "_=", "OLDPWD="];
+    let lines = log.lines();
+    let mut env: Vec<_> = lines
+        .filter(|line| !own.iter().any(|own| line.starts_with(own)))
+        .map(str::to_owned)
+        .collect();
+    env.sort_unstable();
+    env
+}
+
 #[test]
 fn run_33_the_runner_gets_what_the_service_lists_and_nothing_else() {
     let mut service = service("#!/bin/sh\nexec /usr/bin/env\n");
@@ -198,24 +211,14 @@ fn run_33_the_runner_gets_what_the_service_lists_and_nothing_else() {
         .env("XPC_SERVICE_NAME", "from the service manager");
     let mut shim = service.start();
     assert_eq!(shim.code(), Some(0), "{}", service.log());
-    let log = service.log();
-    let mut env: Vec<_> = log
-        .lines()
-        // The shell's own.
-        .filter(|line| {
-            !["PWD=", "SHLVL=", "_=", "OLDPWD="]
-                .iter()
-                .any(|own| line.starts_with(own))
-        })
-        .collect();
-    env.sort_unstable();
+    let env = without_the_shell_s(&service.log());
     assert_eq!(env, ["HOME=/home/of ci", "PATH=/usr/bin:/bin"]);
 }
 
 #[test]
 fn run_31_only_a_service_runs_the_shim_and_never_as_root() {
     let mut by_hand = service("#!/bin/sh\necho started\n");
-    by_hand.command.env_remove("FARTLEK_RUNNER_ENV");
+    by_hand.command.env_remove("RUNNER_FARTLEK_ENV");
     assert_eq!(by_hand.start().code(), Some(1));
     assert_eq!(by_hand.log(), "");
     assert_eq!(
@@ -311,6 +314,71 @@ fn run_70_a_runner_does_not_run_without_a_log() {
     assert!(caught.contains("its log in"), "{caught}");
     assert!(caught.contains("`fartlek start web`"), "{caught}");
     assert!(!service.dir.path().join("started").exists());
+}
+
+/// The same with launchd, once there is a macOS platform: whatever launchd adds stops at the shim. It
+/// makes a service in the system's domain, so it has to be root, and the machine has to be one that is
+/// thrown away. `nobody` is who the runner is, and it has a `PATH` of its account's.
+///
+/// Whoever writes the macOS half of `Supervisor` takes `ignore` away. Until then,
+/// `cargo test -p fartlek -- --ignored macos_track` finds it, and it fails. It has never run.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "macOS track: services are not implemented on macOS yet"]
+async fn macos_track_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_environment() {
+    use fartlek_core::account::SearchPath;
+    use fartlek_core::runner::{Run, Settings, environment, service_environment};
+    use fartlek_platform::{Environment, ServiceName, ServiceSpec, native};
+
+    let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
+    assert!(allowed, "this changes the machine it runs on");
+    let platform = native();
+    let user = platform.accounts.user("nobody").await.unwrap().unwrap();
+    // `nobody` has to be able to run it, and a build is in somebody's home.
+    let place = tempfile::tempdir_in("/private/tmp").unwrap();
+    fs::set_permissions(place.path(), fs::Permissions::from_mode(0o711)).unwrap();
+    let program = place.path().join("fartlek");
+    fs::copy(env!("CARGO_BIN_EXE_fartlek"), &program).unwrap();
+
+    let path = SearchPath::parse("/opt/tools:/usr/bin:/bin").unwrap();
+    for path in [None, Some(&path)] {
+        let service = service("#!/bin/sh\nexec /usr/bin/env\n");
+        for owned in file_names().map(|name| service.logs.path().join(name)) {
+            chown(owned, Some(user.uid), Some(user.gid)).unwrap();
+        }
+        chown(service.dir.path(), Some(user.uid), Some(user.gid)).unwrap();
+        let settings = Settings::new([], [("MINE", "1")], Run::Running).unwrap();
+        let kind = platform.hardware.kind().unwrap();
+        let home = user.home.to_string_lossy();
+        let runner = environment(kind, &user.name, &home, path, &settings);
+        let expected = runner.iter().map(|(name, value)| format!("{name}={value}"));
+        let expected: Vec<_> = expected.collect();
+        let mut env = Environment::new();
+        for (name, value) in service_environment(runner) {
+            env.set(name, value);
+        }
+        env.set(LOG_IN, service.logs.path().to_string_lossy());
+
+        let name: ServiceName = "environment-test".parse().unwrap();
+        let spec = ServiceSpec {
+            name: name.clone(),
+            user: user.name.clone(),
+            program: program.clone(),
+            args: vec!["shim".into(), "environment-test".into()],
+            env,
+            working_dir: service.dir.path().to_owned(),
+            output: service.logs.path().join("service.log"),
+        };
+        platform.supervisor.create(spec).await.unwrap();
+        platform.supervisor.start(&name).await.unwrap();
+        let given_up = Instant::now() + Duration::from_secs(20);
+        while without_the_shell_s(&service.log()).len() < expected.len() {
+            assert!(Instant::now() < given_up, "{}", service.caught());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        platform.supervisor.remove(&name).await.unwrap();
+        assert_eq!(without_the_shell_s(&service.log()), expected);
+    }
 }
 
 /// The pretend runner, in the place of GitHub's.

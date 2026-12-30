@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime};
 use fartlek_api::accounts::v1 as api;
 use fartlek_api::accounts::v1::accounts_service_server::AccountsService;
 use fartlek_core::account::{
-    Account, AccountKind, AccountName, ControlGroup, ManagedState, Refusal, Rights, UserName,
-    UserStatus, check_user, same_user,
+    Account, AccountKind, AccountName, ControlGroup, ManagedState, Refusal, Rights, SearchPath,
+    UserName, UserStatus, check_user, same_user,
 };
 use fartlek_core::operation::{Failure, Reason, RequestedBy, Subject, SubjectKind};
 use fartlek_core::runner::{Runner, RunnerName};
@@ -85,6 +85,7 @@ impl Accounts {
             name,
             kind: AccountKind::Existing,
             user,
+            path: None,
         };
         // Names first, because what is wrong with them is easier to see.
         self.add(&account, true).await?;
@@ -130,6 +131,21 @@ impl Accounts {
             self.hub.delete_account(&name);
         }
         Ok(!dry_run)
+    }
+
+    /// Sets the `PATH` that an account's runners start with, from their next start on (ACC-30). `None`
+    /// is the default one.
+    pub async fn set_path(
+        &self,
+        name: &AccountName,
+        path: Option<SearchPath>,
+    ) -> Result<KnownAccount, Problem> {
+        let _claim = self.claim(name)?;
+        if !self.store.set_account_path(name, path.as_ref()).await? {
+            return Err(Problem::NoSuchAccount);
+        }
+        let known = self.hub.set_account_path(name, path);
+        known.ok_or(Problem::NoSuchAccount)
     }
 
     /// Lets nothing else change an account meanwhile, or says that something does (DMN-41).
@@ -344,7 +360,7 @@ pub fn rights(user: &User) -> Rights {
 }
 
 /// Finishes a change even if the caller hangs up, so that what is stored is also announced.
-async fn to_the_end<T: Send + 'static>(
+pub async fn to_the_end<T: Send + 'static>(
     change: impl Future<Output = Result<T, Problem>> + Send + 'static,
 ) -> Result<T, Problem> {
     // It fails only if it panicked or if the daemon is going away.
@@ -429,6 +445,30 @@ impl AccountsService for Service {
         Ok(Response::new(api::RemoveAccountResponse {}))
     }
 
+    async fn set_account_path(
+        &self,
+        request: Request<api::SetAccountPathRequest>,
+    ) -> Result<Response<api::SetAccountPathResponse>, Status> {
+        let requested_by = requested_by(&request);
+        let api::SetAccountPathRequest { name, path } = request.into_inner();
+        let what = format!("set the path of the account {name:?}");
+        let this = self.accounts.clone();
+        let set = to_the_end(async move {
+            let (requested_by, account) = (requested_by?, existing_name(&name)?);
+            let path = match &*path {
+                "" => None,
+                path => Some(SearchPath::parse(path)?),
+            };
+            let known = this.set_path(&account, path).await?;
+            log(&requested_by, &name, None, "An account's path was set.");
+            Ok(known)
+        });
+        let known = set.await.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::SetAccountPathResponse {
+            account: Some(to_api(&known)),
+        }))
+    }
+
     async fn create_account(
         &self,
         request: Request<api::CreateAccountRequest>,
@@ -511,7 +551,12 @@ fn existing_name(name: &str) -> Result<AccountName, Problem> {
 }
 
 pub fn to_api(known: &KnownAccount) -> api::Account {
-    let Account { name, kind, user } = &known.account;
+    let Account {
+        name,
+        kind,
+        user,
+        path,
+    } = &known.account;
     let (kind, state) = match kind {
         AccountKind::Existing => (api::AccountKind::Existing, api::AccountState::Ready),
         AccountKind::Managed(managed) => {
@@ -537,6 +582,7 @@ pub fn to_api(known: &KnownAccount) -> api::Account {
         administrator: rights.administrator || rights.root,
         controls_daemon: rights.in_control_group || rights.root,
         state: state.into(),
+        path: path.as_ref().map(ToString::to_string).unwrap_or_default(),
     }
 }
 

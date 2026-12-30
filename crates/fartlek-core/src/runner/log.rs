@@ -46,8 +46,9 @@ const HIGHEST: u64 = u64::MAX / 2;
 /// written down as a date.
 pub const LATEST: u64 = 253_402_300_799_999;
 
-/// Tells the shim in which directory the log is. The runner does not get it.
-pub const LOG_IN: &str = "FARTLEK_RUNNER_LOG";
+/// Tells the shim in which directory the log is. The runner does not get it, and nobody can set a
+/// variable that is called this (RUN-4).
+pub const LOG_IN: &str = "RUNNER_FARTLEK_LOG";
 
 /// The name of the file with this number, in the log's directory.
 pub fn file_name(number: u64) -> String {

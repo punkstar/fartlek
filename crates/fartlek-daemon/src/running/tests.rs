@@ -127,12 +127,12 @@ async fn run_30_run_31_run_33_a_service_runs_the_shim_as_the_account_with_a_clea
     let path = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
     let expected = [
         ("A", "1"),
-        ("FARTLEK_RUNNER_ENV", listed),
-        ("FARTLEK_RUNNER_LOG", log.to_str().unwrap()),
         ("HOME", home.to_str().unwrap()),
         ("LANG", "en_US.UTF-8"),
         ("LOGNAME", "ci"),
         ("PATH", path),
+        ("RUNNER_FARTLEK_ENV", listed),
+        ("RUNNER_FARTLEK_LOG", log.to_str().unwrap()),
         ("SHELL", "/bin/zsh"),
         ("TMPDIR", "/tmp"),
         ("USER", "ci"),

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use fartlek_core::account::{Account, AccountName, UserStatus};
+use fartlek_core::account::{Account, AccountName, SearchPath, UserStatus};
 use fartlek_core::operation::Operation;
 use fartlek_core::runner::{Runner, RunnerName};
 use tokio::sync::{mpsc, oneshot};
@@ -140,6 +140,20 @@ impl Hub {
     /// Announces a new account, after it was stored.
     pub fn put_account(&self, known: KnownAccount) {
         self.state().put_account(known);
+    }
+
+    /// Announces the `PATH` that an account's runners start with now, after it was stored. Returns the
+    /// account, if it is there.
+    pub fn set_account_path(
+        &self,
+        name: &AccountName,
+        path: Option<SearchPath>,
+    ) -> Option<KnownAccount> {
+        let mut state = self.state();
+        let mut known = KnownAccount::clone(state.accounts.get(name)?);
+        known.account.path = path;
+        state.put_account(known.clone());
+        Some(known)
     }
 
     /// Announces what is known of an account's user now. Returns `false` if that is nothing new,

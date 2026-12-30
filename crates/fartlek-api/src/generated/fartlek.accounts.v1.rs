@@ -26,6 +26,10 @@ pub struct Account {
     /// Whether runners can use it. An older daemon does not say, and has only ready ones.
     #[prost(enumeration = "AccountState", tag = "7")]
     pub state: i32,
+    /// The PATH that its runners start with: whole paths with ":" between them. Empty for the default
+    /// one.
+    #[prost(string, tag = "8")]
+    pub path: ::prost::alloc::string::String,
 }
 /// Where an account's user comes from.
 #[allow(clippy::all)]
@@ -179,6 +183,22 @@ pub struct RemoveAccountRequest {
 pub struct RemoveAccountResponse {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetAccountPathRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// Written as in Account. Empty for the default one.
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetAccountPathResponse {
+    /// The account as it is recorded now.
+    #[prost(message, optional, tag = "1")]
+    pub account: ::core::option::Option<Account>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CreateAccountRequest {
     /// What the account will be called. Its user is called "_fartlek-" and this.
     #[prost(string, tag = "1")]
@@ -246,7 +266,7 @@ pub mod accounts_service_client {
     /// in fartlek.daemon.v1.
     ///
     /// Creating and deleting a managed account are operations, which WatchOperation in fartlek.daemon.v1
-    /// follows. Adopting a user and removing that account again are over at once, so they are plain calls.
+    /// follows. The other changes are over at once, so they are plain calls.
     /// All of them are refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
     #[derive(Debug, Clone)]
     pub struct AccountsServiceClient<T> {
@@ -415,6 +435,39 @@ pub mod accounts_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Sets the PATH that an account's runners start with, in place of the one it has. A runner that is
+        /// running keeps the one it was started with until it is stopped and started, or restarted.
+        ///
+        /// Fails with REASON_NO_SUCH_ACCOUNT if there is none.
+        pub async fn set_account_path(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetAccountPathRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetAccountPathResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.accounts.v1.AccountsService/SetAccountPath",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.accounts.v1.AccountsService",
+                        "SetAccountPath",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Starts to create a managed account: a user that Fartlek makes, and its home. If there is one with
         /// this name already, whatever is missing of it is made, and nothing else happens. If that one was
         /// half deleted, the rest of it is deleted first.
@@ -563,6 +616,17 @@ pub mod accounts_service_server {
             tonic::Response<super::RemoveAccountResponse>,
             tonic::Status,
         >;
+        /// Sets the PATH that an account's runners start with, in place of the one it has. A runner that is
+        /// running keeps the one it was started with until it is stopped and started, or restarted.
+        ///
+        /// Fails with REASON_NO_SUCH_ACCOUNT if there is none.
+        async fn set_account_path(
+            &self,
+            request: tonic::Request<super::SetAccountPathRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetAccountPathResponse>,
+            tonic::Status,
+        >;
         /// Starts to create a managed account: a user that Fartlek makes, and its home. If there is one with
         /// this name already, whatever is missing of it is made, and nothing else happens. If that one was
         /// half deleted, the rest of it is deleted first.
@@ -602,7 +666,7 @@ pub mod accounts_service_server {
     /// in fartlek.daemon.v1.
     ///
     /// Creating and deleting a managed account are operations, which WatchOperation in fartlek.daemon.v1
-    /// follows. Adopting a user and removing that account again are over at once, so they are plain calls.
+    /// follows. The other changes are over at once, so they are plain calls.
     /// All of them are refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
     #[derive(Debug)]
     pub struct AccountsServiceServer<T> {
@@ -801,6 +865,52 @@ pub mod accounts_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RemoveAccountSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.accounts.v1.AccountsService/SetAccountPath" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetAccountPathSvc<T: AccountsService>(pub Arc<T>);
+                    impl<
+                        T: AccountsService,
+                    > tonic::server::UnaryService<super::SetAccountPathRequest>
+                    for SetAccountPathSvc<T> {
+                        type Response = super::SetAccountPathResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetAccountPathRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as AccountsService>::set_account_path(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetAccountPathSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

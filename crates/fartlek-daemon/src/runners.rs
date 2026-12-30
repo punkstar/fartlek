@@ -21,16 +21,17 @@ use fartlek_store::{Heard, RunnerAdded, Store};
 use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
 
+use crate::accounts::to_the_end;
 use crate::adding::Adder;
 use crate::api::requested_by;
 use crate::follow::Messages;
 use crate::history;
 use crate::hub::Hub;
 use crate::logs::{Wanted, milliseconds, read_log};
-use crate::operations::Operations;
+use crate::operations::{Operations, Taken};
 use crate::problem::Problem;
 use crate::removing::{Removal, Remover};
-use crate::running::{Change, Services, Wait, When};
+use crate::running::{Change, Services, Wait, When, subject};
 
 /// Every runner of this daemon. Clones are the same ones.
 #[derive(Clone)]
@@ -282,6 +283,36 @@ impl Service {
 }
 
 impl Service {
+    /// Sets the variables of a runner, which it has from its next start on (RUN-3).
+    async fn set_env(&self, request: Request<api::SetRunnerEnvRequest>) -> Result<Runner, Problem> {
+        let requested_by = requested_by(&request)?;
+        let api::SetRunnerEnvRequest { name, env } = request.into_inner();
+        let env = env.iter().map(|(name, value)| (&**name, &**value));
+        let Settings { env, .. } = Settings::new([], env, Run::Stopped)?;
+        let runner = self.runners.hub.runner(&name);
+        let name = runner.ok_or(Problem::NoSuchRunner)?.name().clone();
+        let claim = self.operations.claims().take(&subject(&name), None);
+        let claim = claim.map_err(|Taken(holder)| Problem::Busy(holder))?;
+        let runners = self.runners.clone();
+        to_the_end(async move {
+            let _claim = claim;
+            let change = |runner: &mut Runner| runner.settings.env = env;
+            runners.change(&name, change).await?;
+            // It may have gone before the claim was taken.
+            let runner = runners.hub.runner(name.as_str());
+            let runner = runner.ok_or(Problem::NoSuchRunner)?;
+            // Not what they are, because nobody knows what somebody put there.
+            tracing::info!(
+                runner = %name,
+                uid = requested_by.uid,
+                user = requested_by.name,
+                "A runner's variables were set."
+            );
+            Ok(Runner::clone(&runner))
+        })
+        .await
+    }
+
     /// Zero is no operation, because nothing was to be started.
     async fn repair(&self, request: Request<api::RepairRunnerRequest>) -> Result<u64, Problem> {
         let requested_by = requested_by(&request)?;
@@ -473,6 +504,21 @@ impl RunnersService for Service {
         let started = self.restart(request).await;
         let operation_id = started.map_err(|problem| problem.status(&what))?;
         Ok(Response::new(api::RestartRunnerResponse { operation_id }))
+    }
+
+    async fn set_runner_env(
+        &self,
+        request: Request<api::SetRunnerEnvRequest>,
+    ) -> Result<Response<api::SetRunnerEnvResponse>, Status> {
+        let what = format!(
+            "set the variables of the runner {:?}",
+            request.get_ref().name
+        );
+        let set = self.set_env(request).await;
+        let runner = set.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::SetRunnerEnvResponse {
+            runner: Some(to_api(&runner)),
+        }))
     }
 
     async fn repair_runner(

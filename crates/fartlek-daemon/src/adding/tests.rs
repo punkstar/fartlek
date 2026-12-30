@@ -54,6 +54,7 @@ pub async fn machine() -> Machine {
         name: AccountName::parse("ci").unwrap(),
         kind: AccountKind::Existing,
         user: UserName::parse("ci").unwrap(),
+        path: None,
     };
     store.add_account(&ci, false).await.unwrap();
     Machine {

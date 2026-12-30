@@ -8,7 +8,7 @@ import "fartlek/accounts/v1/account.proto";
 // in fartlek.daemon.v1.
 //
 // Creating and deleting a managed account are operations, which WatchOperation in fartlek.daemon.v1
-// follows. Adopting a user and removing that account again are over at once, so they are plain calls.
+// follows. The other changes are over at once, so they are plain calls.
 // All of them are refused with REASON_OPERATION_IN_PROGRESS while something else is changing the same account.
 service AccountsService {
   // Every account, ordered by name.
@@ -27,6 +27,12 @@ service AccountsService {
   // Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
   // uses it, and with REASON_OTHER_ACCOUNT_KIND if it is a managed one.
   rpc RemoveAccount(RemoveAccountRequest) returns (RemoveAccountResponse);
+
+  // Sets the PATH that an account's runners start with, in place of the one it has. A runner that is
+  // running keeps the one it was started with until it is stopped and started, or restarted.
+  //
+  // Fails with REASON_NO_SUCH_ACCOUNT if there is none.
+  rpc SetAccountPath(SetAccountPathRequest) returns (SetAccountPathResponse);
 
   // Starts to create a managed account: a user that Fartlek makes, and its home. If there is one with
   // this name already, whatever is missing of it is made, and nothing else happens. If that one was
@@ -82,6 +88,18 @@ message RemoveAccountRequest {
 }
 
 message RemoveAccountResponse {}
+
+message SetAccountPathRequest {
+  string name = 1;
+
+  // Written as in Account. Empty for the default one.
+  string path = 2;
+}
+
+message SetAccountPathResponse {
+  // The account as it is recorded now.
+  Account account = 1;
+}
 
 message CreateAccountRequest {
   // What the account will be called. Its user is called "_fartlek-" and this.

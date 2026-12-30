@@ -21,7 +21,36 @@ pub struct AccountName(String);
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UserName(String);
 
-text!(AccountName, UserName);
+/// The `PATH` that an account's runners start with (ACC-30): absolute directories with colons
+/// between them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchPath(String);
+
+text!(AccountName, UserName, SearchPath);
+
+impl SearchPath {
+    pub fn parse(text: &str) -> Result<Self, Invalid> {
+        let invalid = |why| {
+            let next = "Give whole paths with `:` between them, such as \
+                        `/opt/homebrew/bin:/usr/bin:/bin`.";
+            Err(Invalid {
+                field: "path",
+                why,
+                next: next.to_owned(),
+            })
+        };
+        if text.chars().any(char::is_control) {
+            return invalid("the path holds a control character".to_owned());
+        }
+        // Anything else would mean another directory in each step of a job. A shell takes nothing
+        // between two colons for the directory it is in, and only a shell knows what `~` is.
+        match text.split(':').find(|dir| !dir.starts_with('/')) {
+            None => Ok(Self(text.to_owned())),
+            Some("") => invalid("the path has an empty part".to_owned()),
+            Some(dir) => invalid(format!("{dir:?} does not start with `/`")),
+        }
+    }
+}
 
 impl AccountName {
     pub fn parse(text: &str) -> Result<Self, Invalid> {
@@ -174,6 +203,9 @@ pub struct Account {
     pub name: AccountName,
     pub kind: AccountKind,
     pub user: UserName,
+    /// The `PATH` of its runners. `None` is the default one (RUN-34). A change takes effect the next
+    /// time a runner starts.
+    pub path: Option<SearchPath>,
 }
 
 impl Account {
@@ -187,6 +219,7 @@ impl Account {
                 mark,
                 uid: None,
             }),
+            path: None,
         }
     }
 
@@ -492,6 +525,28 @@ mod tests {
         ] {
             let invalid = UserName::parse(user).unwrap_err();
             assert_eq!(invalid.field, "user", "{user:?}");
+        }
+    }
+
+    #[test]
+    fn acc_30_a_path_holds_whole_paths_and_nothing_else() {
+        for path in ["/bin", "/opt/my tools/bin:/usr/bin:/bin"] {
+            assert_eq!(SearchPath::parse(path).unwrap().as_str(), path);
+        }
+        for path in [
+            "",
+            ":/bin",
+            "/bin:",
+            "/a::/b",
+            "bin",
+            "~/bin:/bin",
+            "$HOME/bin",
+            "./a",
+            "/a\n",
+            "/a\0",
+        ] {
+            let invalid = SearchPath::parse(path).unwrap_err();
+            assert_eq!(invalid.field, "path", "{path:?}");
         }
     }
 
