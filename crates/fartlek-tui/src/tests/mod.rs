@@ -1,15 +1,17 @@
 //! What every screen does. What one screen does is in a module of its own.
 
 mod dashboard;
+mod header;
 
 use std::time::Duration;
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use fartlek_api::daemon::v1::GetInfoResponse;
 use fartlek_api::daemon::v1::watch_response::Event as Said;
 use insta::assert_snapshot;
 use ratatui::style::Modifier;
 
-use crate::testing::{Screen, both, has, has_color, named, simulated};
+use crate::testing::{Screen, both, has, has_color, named, reached, simulated};
 use crate::{Message, Trouble};
 
 fn not_installed() -> Trouble {
@@ -28,7 +30,7 @@ fn tui_2_the_first_frame_needs_no_daemon() {
 #[test]
 fn tui_2_a_list_that_is_not_complete_is_not_shown() {
     let mut screen = Screen::new(80, 24);
-    screen.tell(Message::Reached(Box::default()));
+    screen.tell(reached(GetInfoResponse::default()));
     screen.hear(Said::Runner(named("web")));
     assert!(screen.text().contains("Connecting to the daemon"));
     screen.list(vec![named("api")]);
@@ -50,6 +52,18 @@ fn tui_1_what_the_daemon_says_is_on_the_next_frame() {
 fn tui_25_without_a_daemon_it_says_what_to_run() {
     assert_snapshot!(both(|screen| {
         screen.tell(Message::Unreachable(not_installed()));
+    }));
+}
+
+/// The words are the CLI's for a Mac, where nobody is told to join a group (CLI-14).
+#[test]
+fn tui_25_cli_14_whoever_may_not_use_the_daemon_is_told_who_may() {
+    assert_snapshot!(both(|screen| {
+        screen.tell(Message::Unreachable(Trouble {
+            why: "it refused this user: only administrators of this Mac can use Fartlek".to_owned(),
+            next: "Sign in as an administrator, or ask one to do this.".to_owned(),
+            ..not_installed()
+        }));
     }));
 }
 
@@ -213,14 +227,17 @@ fn tui_12_only_work_in_progress_moves() {
     assert_eq!(moves(&mut screen), (true, true));
     screen.tell(Message::Unreachable(not_installed()));
     assert_eq!(moves(&mut screen), (false, false));
+    // GitHub is still asked.
+    screen.tell(reached(GetInfoResponse::default()));
+    assert_eq!(moves(&mut screen), (true, true));
     screen.connect(vec![]);
     assert_eq!(moves(&mut screen), (false, false));
 }
 
 #[test]
 fn dmn_4_a_pretend_machine_is_called_one() {
-    let mut screen = Screen::new(80, 24);
-    screen.tell(Message::Reached(Box::new(simulated())));
+    let mut screen = Screen::new(120, 40);
+    screen.tell(reached(simulated()));
     assert!(screen.text().contains("a pretend machine"));
     assert!(!screen.text().contains("mini.local"));
 }

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use fartlek_api::daemon::v1::watch_response::Event;
 use fartlek_api::daemon::v1::{GetInfoResponse, WatchResponse};
 use fartlek_api::runners::v1::Runner;
+use fartlek_api::storage::v1::Storage;
 
 /// Why something does not work, and what to do about it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -30,9 +31,21 @@ pub enum Link {
     Down(Trouble),
 }
 
+/// Whether the person is signed in to GitHub.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SignIn {
+    /// As this user.
+    As(String),
+    /// Not, or with a token that GitHub does not accept. A person has to do something about it.
+    Missing(Trouble),
+    /// GitHub did not say. Nobody can do anything but wait.
+    Unclear(Trouble),
+}
+
 /// Everything the daemon manages.
 #[derive(Debug, Default)]
 pub struct Known {
+    pub storage: Option<Storage>,
     pub runners: BTreeMap<String, Runner>,
 }
 
@@ -41,6 +54,11 @@ pub struct Machine {
     /// Who answers, once somebody has.
     pub info: Option<GetInfoResponse>,
     pub known: Known,
+    /// What to do about a daemon that is not the same version as this program (DMN-61).
+    pub update: Option<String>,
+    /// `None` until it is known. Nobody asks without a daemon, because a simulated one has a GitHub of
+    /// its own.
+    pub sign_in: Option<SignIn>,
     /// What the daemon says while it lists everything. It takes the place of what is known in one go,
     /// so that nobody ever sees half a list.
     incoming: Option<Known>,
@@ -52,12 +70,20 @@ impl Machine {
             link: Link::Connecting,
             info: None,
             known: Known::default(),
+            update: None,
+            sign_in: None,
             incoming: None,
         }
     }
 
-    pub fn reached(&mut self, info: GetInfoResponse) {
+    /// Whether the daemon answers, also if it has not said yet how everything is.
+    pub fn is_there(&self) -> bool {
+        self.incoming.is_some() || self.link == Link::Up
+    }
+
+    pub fn reached(&mut self, info: GetInfoResponse, update: Option<String>) {
         self.info = Some(info);
+        self.update = update;
         self.incoming = Some(Known::default());
     }
 
@@ -65,6 +91,8 @@ impl Machine {
     pub fn lost(&mut self) {
         self.link = Link::Connecting;
         self.known = Known::default();
+        self.update = None;
+        self.sign_in = None;
         self.incoming = None;
     }
 
@@ -105,11 +133,11 @@ impl Known {
             Event::DeletedRunner(name) => {
                 self.runners.remove(&name);
             }
+            Event::Storage(storage) => self.storage = Some(storage),
             Event::Operation(_)
             | Event::DeletedOperationId(_)
             | Event::Account(_)
             | Event::DeletedAccount(_)
-            | Event::Storage(_)
             | Event::SnapshotComplete(_) => {}
         }
     }

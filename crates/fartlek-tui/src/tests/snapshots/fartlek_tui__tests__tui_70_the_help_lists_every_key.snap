@@ -4,7 +4,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                       daemon ⠋ connecting │
+│ fartlek · mini.local                daemon ⠋ connecting · storage ? · github ? │
 │────────────────────────────────────────────────────────────────────────────────│
 │ Dashboard                                                                      │
 │   a           add a runner                                                     │
@@ -29,7 +29,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 │                                                                                │
 │ j down · k up · ? help · q quit                                                │
 └────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  blue ‹⠋›
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹? · ›  dim ‹?›
  2  dim ‹─…›
  3  bold ‹Dashboard›
  4  bold ‹  a           ›
@@ -49,7 +49,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                                                               daemon ⠋ connecting │
+│ fartlek · mini.local                                        daemon ⠋ connecting · storage ? unknown · github ? unknown │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ Dashboard                                                                                                              │
 │   a           add a runner                                                                                             │
@@ -90,7 +90,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                                                        j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹fartlek›  dim ‹ · mini.local›  blue ‹⠋›
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹?›  dim ‹ · ›  dim ‹?›
  2  dim ‹─…›
  3  bold ‹Dashboard›
  4  bold ‹  a           ›

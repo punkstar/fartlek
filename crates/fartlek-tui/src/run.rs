@@ -1,7 +1,7 @@
 //! Puts it together: waits for something to happen, tells the application, and draws.
 
 use std::io;
-use std::sync::Arc;
+use std::pin::pin;
 use std::time::{Duration, SystemTime};
 
 use tokio::signal::unix::{SignalKind, signal};
@@ -25,7 +25,7 @@ pub struct Options {
 /// terminal is then as it was (TUI-8).
 ///
 /// Standard input and standard output have to be a terminal.
-pub async fn run(options: Options, outside: Arc<dyn Outside>) -> io::Result<()> {
+pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
     // Before the terminal is changed, so that none of these ends the program without putting it back.
     let mut ends = [
         signal(SignalKind::terminate())?,
@@ -43,7 +43,7 @@ pub async fn run(options: Options, outside: Arc<dyn Outside>) -> io::Result<()> 
     let (keyboard, mut typed) = channel(QUEUE);
     read_terminal(keyboard)?;
     let (tell, mut told) = channel(QUEUE);
-    let mut following = tokio::spawn(follow(outside, tell));
+    let mut following = pin!(follow(outside, tell));
 
     while !app.is_leaving() {
         let moves_in = app.moves_in();
@@ -67,17 +67,11 @@ pub async fn run(options: Options, outside: Arc<dyn Outside>) -> io::Result<()> 
                 take_waiting(&mut app, &mut told);
             }
             () = pause(moves_in) => {}
-            ended = &mut following => {
-                // It never ends by itself. If it panicked, so does this.
-                if let Err(error) = ended && error.is_panic() {
-                    std::panic::resume_unwind(error.into_panic());
-                }
-                break;
-            }
+            // It goes on for as long as this does.
+            () = &mut following => break,
         }
         draw(&mut app, &mut terminal)?;
     }
-    following.abort();
     Ok(())
 }
 

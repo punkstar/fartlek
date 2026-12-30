@@ -25,11 +25,12 @@ use fartlek_api::daemon::v1::watch_response::Event as Said;
 use fartlek_api::daemon::v1::{GetInfoResponse, SnapshotComplete, WatchResponse};
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_api::runners::v1::{Runner, RunnerIdentity, RunnerState, RunnerStatus, Target};
+use fartlek_api::storage::v1::{MarkerState, Storage};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Modifier};
 
-use crate::{App, Message};
+use crate::{App, Message, SignIn};
 
 /// When every test begins.
 pub fn start() -> SystemTime {
@@ -59,9 +60,14 @@ impl Screen {
     }
 
     pub fn with_color(width: u16, height: u16, color: bool) -> Self {
+        Self::on("mini.local", width, height, color)
+    }
+
+    /// On a machine with this name. No test shows the name of the one it runs on.
+    pub fn on(host: &str, width: u16, height: u16, color: bool) -> Self {
         let (size, now) = (Size::new(width, height), start());
         Self {
-            app: App::new("mini.local".to_owned(), color, size, now),
+            app: App::new(host.to_owned(), color, size, now),
             size,
             now,
         }
@@ -136,9 +142,11 @@ impl Screen {
         })));
     }
 
-    /// Has the daemon answer, and say that there are these runners and nothing else.
+    /// Has the daemon answer, say that all is well, and list these runners.
     pub fn connect(&mut self, runners: Vec<Runner>) {
-        self.tell(Message::Reached(Box::default()));
+        self.tell(reached(GetInfoResponse::default()));
+        self.tell(Message::SignIn(SignIn::As("octocat".to_owned())));
+        self.hear(Said::Storage(storage()));
         self.list(runners);
     }
 
@@ -166,6 +174,23 @@ impl Screen {
         let frame = self.draw();
         let lines = (0..frame.area.height).map(|y| line(&frame, y));
         lines.collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// This daemon answers.
+pub fn reached(info: GetInfoResponse) -> Message {
+    Message::Reached {
+        info: Box::new(info),
+        update: None,
+    }
+}
+
+/// A storage root that is there.
+pub fn storage() -> Storage {
+    Storage {
+        path: "/Volumes/Build/fartlek".to_owned(),
+        marker: MarkerState::Matches.into(),
+        ..Default::default()
     }
 }
 

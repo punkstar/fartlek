@@ -8,6 +8,7 @@ use fartlek_api::daemon::v1::{
 };
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
+use tokio::task::LocalSet;
 use tokio_stream::wrappers::UnixListenerStream;
 use tonic::{Code, Request, Response};
 
@@ -61,7 +62,7 @@ struct Surroundings {
     tried: Mutex<u32>,
 }
 
-#[tonic::async_trait]
+#[tonic::async_trait(?Send)]
 impl Outside for Surroundings {
     async fn reach(&self) -> Result<Reached, Trouble> {
         let mut tried = self.tried.lock().unwrap();
@@ -71,8 +72,13 @@ impl Outside for Surroundings {
             _ => Ok(Reached {
                 info: GetInfoResponse::default(),
                 channel: self.channel.clone(),
+                update: None,
             }),
         }
+    }
+
+    async fn sign_in(&self, _daemon: &Reached) -> SignIn {
+        SignIn::As("octocat".to_owned())
     }
 
     fn explain(&self, _what: &str, status: &Status) -> Trouble {
@@ -119,12 +125,19 @@ async fn dmn_51_tui_25_it_starts_over_when_it_fell_behind_and_looks_for_a_daemon
         tried: Mutex::new(0),
     };
     let (tell, mut told) = mpsc::channel(1);
-    tokio::spawn(follow(Arc::new(outside), tell));
+    let following = LocalSet::new();
+    following.spawn_local(async move { follow(&outside, tell).await });
     let mut heard = vec![];
+    let mut sign_ins = 0;
     while heard.len() < 8 {
-        heard.push(match told.recv().await.unwrap() {
+        heard.push(match following.run_until(told.recv()).await.unwrap() {
             Message::Unreachable(trouble) => trouble.why,
-            Message::Reached(_) => "reached".to_owned(),
+            Message::SignIn(sign_in) => {
+                assert_eq!(sign_in, SignIn::As("octocat".to_owned()));
+                sign_ins += 1;
+                continue;
+            }
+            Message::Reached { .. } => "reached".to_owned(),
             Message::Heard(_) => "everything".to_owned(),
             Message::FellBehind => "fell behind".to_owned(),
             Message::Lost => "lost".to_owned(),
@@ -144,4 +157,6 @@ async fn dmn_51_tui_25_it_starts_over_when_it_fell_behind_and_looks_for_a_daemon
             "the script is over",
         ]
     );
+    // Each time it reached the daemon, because that may be another one.
+    assert!((1..=2).contains(&sign_ins), "{sign_ins}");
 }

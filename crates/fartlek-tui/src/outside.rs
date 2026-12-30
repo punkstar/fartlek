@@ -1,6 +1,5 @@
 //! What the interface needs from the program it is part of, and following the daemon with it.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
@@ -10,17 +9,26 @@ use tokio::sync::mpsc::Sender;
 use tonic::Status;
 use tonic::transport::Channel;
 
-use crate::{Message, Trouble};
+use crate::{Message, SignIn, Trouble};
 
 /// How long to wait before looking again for a daemon that could not be reached.
 const AGAIN: Duration = Duration::from_secs(1);
 
+/// How long to wait before asking GitHub again who the person is.
+const STILL_SIGNED_IN: Duration = Duration::from_secs(10 * 60);
+/// The same while nobody is signed in.
+const SIGNED_IN_NOW: Duration = Duration::from_secs(30);
+
 /// The rest of the program. The CLI has all of this already, with the same words for what goes wrong,
 /// so it is handed in.
-#[tonic::async_trait]
-pub trait Outside: Send + Sync + 'static {
+#[tonic::async_trait(?Send)]
+pub trait Outside {
     /// Connects to the daemon and asks who it is. This prints nothing.
     async fn reach(&self) -> Result<Reached, Trouble>;
+
+    /// Asks GitHub who the person is. Like everything a client of a simulated daemon asks GitHub, this
+    /// goes to the fake one.
+    async fn sign_in(&self, daemon: &Reached) -> SignIn;
 
     /// Says what a call that failed means. `what` completes "Could not …".
     fn explain(&self, what: &str, status: &Status) -> Trouble;
@@ -30,6 +38,8 @@ pub trait Outside: Send + Sync + 'static {
 pub struct Reached {
     pub info: GetInfoResponse,
     pub channel: Channel,
+    /// What to do if its version is not this program's (DMN-61). A whole sentence.
+    pub update: Option<String>,
 }
 
 /// How listening to the daemon ended.
@@ -44,16 +54,23 @@ enum End {
 
 /// Tells everything the daemon says, for as long as somebody listens. If the daemon is not there, or
 /// goes away, it looks for it until it is (TUI-25).
-pub async fn follow(outside: Arc<dyn Outside>, tell: Sender<Message>) {
+pub async fn follow(outside: &dyn Outside, tell: Sender<Message>) {
     loop {
         let trouble = match outside.reach().await {
             Err(trouble) => trouble,
             Ok(reached) => {
-                let info = Message::Reached(Box::new(reached.info));
-                if tell.send(info).await.is_err() {
+                let message = Message::Reached {
+                    info: Box::new(reached.info.clone()),
+                    update: reached.update.clone(),
+                };
+                if tell.send(message).await.is_err() {
                     return;
                 }
-                match listen(&*outside, reached.channel, &tell).await {
+                let end = tokio::select! {
+                    end = listen(outside, reached.channel.clone(), &tell) => end,
+                    () = ask_github(outside, &reached, &tell) => return,
+                };
+                match end {
                     End::NotWanted => return,
                     End::Refused(trouble) => trouble,
                     End::Gone => {
@@ -70,6 +87,22 @@ pub async fn follow(outside: Arc<dyn Outside>, tell: Sender<Message>) {
             return;
         }
         tokio::time::sleep(AGAIN).await;
+    }
+}
+
+/// Tells who the person is on GitHub, for as long as somebody listens. A token can expire while the screen
+/// is open, and a person can sign in meanwhile.
+async fn ask_github(outside: &dyn Outside, daemon: &Reached, tell: &Sender<Message>) {
+    loop {
+        let sign_in = outside.sign_in(daemon).await;
+        let again = match sign_in {
+            SignIn::As(_) => STILL_SIGNED_IN,
+            SignIn::Missing(_) | SignIn::Unclear(_) => SIGNED_IN_NOW,
+        };
+        if tell.send(Message::SignIn(sign_in)).await.is_err() {
+            return;
+        }
+        tokio::time::sleep(again).await;
     }
 }
 

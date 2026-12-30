@@ -12,15 +12,19 @@ use rustix::termios::{Termios, Winsize, tcgetattr, tcsetwinsize};
 use tonic::Status;
 
 use super::*;
-use crate::Trouble;
 use crate::outside::Reached;
+use crate::{SignIn, Trouble};
 
 struct Panics;
 
-#[tonic::async_trait]
+#[tonic::async_trait(?Send)]
 impl Outside for Panics {
     async fn reach(&self) -> Result<Reached, Trouble> {
         panic!("this panic is on purpose");
+    }
+
+    async fn sign_in(&self, _daemon: &Reached) -> SignIn {
+        SignIn::As("octocat".to_owned())
     }
 
     fn explain(&self, _what: &str, _status: &Status) -> Trouble {
@@ -35,7 +39,7 @@ async fn panics_on_its_terminal() {
         host: "mini.local".to_owned(),
         color: true,
     };
-    let _ = run(options, Arc::new(Panics)).await;
+    let _ = run(options, &Panics).await;
 }
 
 #[test]
