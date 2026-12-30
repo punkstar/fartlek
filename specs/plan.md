@@ -104,6 +104,7 @@ The stack is built in this order. Planning items are part of it.
 22. F-019 Removing and repairing
 23. P-6 Removal without a token
 24. F-022 Removal through the API only
+25. P-7 The model follows the code
 25. F-020 Reconciling
 26. F-021a The daemon commands
 27. F-030a Managed accounts
@@ -426,11 +427,14 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-019, which found the hole.
 - **Done when:** D-013 is recorded; RUN-94 to RUN-98 replace RUN-60, RUN-61, RUN-67 and
   RUN-69; RUN-26 to RUN-29 replace RUN-25 and say how a registration is marked and made
-  again; the TLA+ model follows the new order and checks that a runner something else
+  again; a TLA+ model follows the new order and checks that a runner something else
   registered is never removed; [runners/upstream.md](runners/upstream.md) says what
   GitHub's runner does when its registration is gone; F-022 is in this plan.
-- **Result:** the model holds with 245,571 distinct states. It no longer needs RUN-45,
-  which stays for a reason [runners/lifecycle.md](runners/lifecycle.md) gives.
+- **Result:** the new model holds with 245,571 distinct states. It no longer needs
+  RUN-45, which stays for a reason
+  [runners/next/lifecycle.md](runners/next/lifecycle.md) gives. The new model is in
+  `specs/runners/next/`, beside the old one, because a test ties the code's step names
+  to the old one's file. P-7 moves it into place after F-022.
 - **PR:** #39
 
 ### F-022 Removal through the API only
@@ -445,8 +449,10 @@ On the Mac mini, with an existing account and the default storage root:
   - `fartlek rm` finds the registration by name and mark, removes it through the API and
     only then asks the daemon for the rest;
   - the daemon's removal takes no token and starts no program from the runner's
-    directory; its steps are named as the model's are; the API has no removal token, and
-    neither the GitHub client nor the fake GitHub knows the removal-token call;
+    directory; its steps are named as they are in the model in `specs/runners/next/`,
+    and the test that ties them to `specs/runners/lifecycle.tla` still passes; the API
+    has no removal token, and neither the GitHub client nor the fake GitHub knows the
+    removal-token call;
   - a runner of the same name without the mark is left alone by `rm` and by `repair`, and
     each says so; `repair --replace` takes the name over;
   - `repair` removes the runner's own earlier registration through the API before it
@@ -457,7 +463,15 @@ On the Mac mini, with an existing account and the default storage root:
     `--local`; the platform seam can run a program under a user id that has no user, and
     the fake platform does;
   - a removal interrupted at any step is finished by running `fartlek rm` again; the
-    cases match the TLA+ model, `ForeignUntouched` included.
+    cases match the model in `specs/runners/next/`, `ForeignUntouched` included.
+
+### P-7 The model follows the code
+- **Goal:** One model again, showing removal as it is built.
+- **Depends on:** F-022.
+- **Done when:** the files in `specs/runners/next/` have replaced `lifecycle.tla`,
+  `lifecycle.cfg` and `lifecycle.md`, and the directory is gone; CI checks one model;
+  the test that ties the code's step names to the model passes against it;
+  [runners/spec.md](runners/spec.md) points at one model.
 
 ### F-020 Reconciling
 - **Goal:** The daemon makes the machine match the store, at start and continuously.
