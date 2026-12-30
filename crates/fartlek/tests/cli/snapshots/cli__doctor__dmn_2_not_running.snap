@@ -1,0 +1,15 @@
+---
+source: crates/fartlek/tests/cli/doctor.rs
+expression: "machine.named(&doctor(&machine, &[]))"
+---
+$ fartlek doctor --simulate --dir [DIR]
+exit code 5
+--- standard output
+DMN-2: The daemon cannot be reached, because it is not running: nothing answers at [DIR]/daemon.sock. Nobody can add, change or remove runners without it. Start it with `fartlek daemon restart --simulate --dir [DIR]`.
+
+ACC-28, ACC-43, ACC-44, ACC-45, ACC-46, STO-30, STO-31, STO-32, STO-33, STO-34, STO-35, RUN-5, RUN-46, RUN-82: This could not be checked. Only the daemon can look at storage, accounts and runners.
+
+GH-4, GH-6, GH-8: This could not be checked. Which GitHub this daemon's clients use is known once it answers.
+--- standard error
+error: Could not say that all is well, because 1 thing needs attention, and 2 could not be checked.
+  `fartlek doctor` lists each of them, with what to do.

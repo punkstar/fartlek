@@ -7,14 +7,14 @@ exit code 7
 --- standard output: nothing
 --- standard error
 error: Could not remove the daemon's service, because these runners still have services that need it: app, web.
-  Stop them with `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek stop app web`, then run the command again.
+  Stop them with `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek stop --all`, then run the command again.
 
 $ fartlek daemon uninstall --dry-run --simulate --dir [DIR]
 exit code 7
 --- standard output: nothing
 --- standard error
 error: Could not remove the daemon's service, because these runners still have services that need it: app, web.
-  Stop them with `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek stop app web`, then run the command again.
+  Stop them with `FARTLEK_SOCKET=[DIR]/daemon.sock fartlek stop --all`, then run the command again.
 
 $ fartlek daemon uninstall --simulate --dir [DIR]
 exit code 7

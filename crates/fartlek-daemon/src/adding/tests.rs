@@ -838,3 +838,74 @@ async fn run_21_dmn_35_the_token_reaches_the_script_and_nothing_else() {
         assert!(!found, "it is in {path:?}");
     }
 }
+
+/// That is why a job can write the `.env` of every runner that shares its account, and of no other.
+#[tokio::test]
+async fn acc_31_acc_44_every_runner_of_an_account_has_a_directory_that_all_its_jobs_can_change() {
+    let machine = machine().await;
+    let daemon = machine.daemon().await;
+    daemon.add_and_wait(&machine, false).await;
+    let another = daemon.add_another(&machine).await.unwrap();
+    assert_eq!(daemon.end(another).await.state, OperationState::Succeeded);
+    let another = machine.runner_dir().with_file_name("another");
+    let ci = Some(machine.uid());
+    assert_eq!(machine.fake.owner(&machine.runner_dir()), ci);
+    assert_eq!(machine.fake.owner(&another), ci);
+}
+
+/// Six at once, which is more than work at the same time. They share one download, and one that fails
+/// stops none of the others.
+#[tokio::test]
+async fn run_12_run_26_run_92_the_runners_of_a_pool_are_added_side_by_side() {
+    let machine = machine().await;
+    let daemon = machine.daemon().await;
+    machine.github.add_runner(&app(), "web-3", &[]).unwrap();
+    let base = RunnerName::parse("web").unwrap();
+    let (names, pool) = fartlek_core::runner::expand(&base, 6).unwrap();
+    let mut ids = vec![];
+    for name in &names {
+        let mut runner = runner_called(name.as_str(), Run::Stopped);
+        let identity = runner.identity();
+        let (target, account) = (identity.target().clone(), identity.account().clone());
+        let identity = Identity::new(name.clone(), target, account, None, pool.clone());
+        let (settings, since) = (runner.settings.clone(), runner.since());
+        let mark = runner.mark().clone();
+        runner = Runner::new(
+            identity.unwrap(),
+            mark,
+            settings,
+            State::Installing,
+            since,
+            0,
+        );
+        let token = Secret::new(machine.token()).unwrap();
+        let started = daemon
+            .adder
+            .start(&daemon.operations, runner, false, token, nick());
+        ids.push(started.await.unwrap());
+    }
+    for (name, id) in names.iter().zip(ids) {
+        let state = daemon.end(id).await.state;
+        let expected = match name.as_str() {
+            "web-3" => OperationState::Failed,
+            _ => OperationState::Succeeded,
+        };
+        assert_eq!(state, expected, "{name}");
+    }
+    let asked = machine.github.asked();
+    let downloads = asked
+        .iter()
+        .filter(|asked| asked.call == github::Call::Download);
+    assert_eq!(downloads.count(), 1);
+    let runners = daemon.operations.hub().runners();
+    let marks: std::collections::BTreeSet<_> = runners
+        .iter()
+        .map(|runner| runner.mark().as_str())
+        .collect();
+    assert_eq!(marks.len(), 6);
+    assert!(
+        runners
+            .iter()
+            .all(|runner| runner.identity().pool() == pool.as_ref())
+    );
+}

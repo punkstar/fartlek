@@ -186,3 +186,47 @@ async fn sto_20_a_volume_that_never_answers_is_not_available_and_is_not_asked_ag
     assert_eq!(marker_of(&root, &mut reading).await, Marker::Id(id));
     assert!(reading.is_none());
 }
+
+/// Something else was mounted, or this volume was gone for less than a moment. What counts is the marker.
+#[tokio::test(start_paused = true)]
+async fn sto_23_a_mount_event_alone_says_nothing_about_the_storage_root() {
+    let machine = machine().await;
+    let daemon = machine.daemon().await;
+    daemon.storage.keep_looking(&daemon.operations, || async {
+        panic!("there is no news");
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let other = machine.dir.path().join("other");
+    fs::create_dir(&other).unwrap();
+    machine.fake.take_volume_away(&other).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    machine.fake.bring_volume_back(&other).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(daemon.storage.is_available());
+
+    // And the same event is news if the marker is gone by then.
+    let mut client = subscribe(&daemon);
+    fs::remove_file(daemon.storage.root().marker()).unwrap();
+    machine.fake.take_volume_away(&other).unwrap();
+    assert!(!told(&mut client).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sto_23_a_volume_gets_2_seconds_to_answer() {
+    let machine = machine().await;
+    let daemon = machine.daemon().await;
+    let root = daemon.storage.root();
+    let id = daemon.storage.record().id.clone();
+    for (takes, in_time) in [(1_900, true), (2_100, false)] {
+        let answer = Marker::Id(id.clone());
+        let mut reading = Some(Reading {
+            root: root.clone(),
+            marker: tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(takes)).await;
+                answer
+            }),
+        });
+        let marker = marker_of(&root, &mut reading).await;
+        assert_eq!(matches!(marker, Marker::Id(_)), in_time, "{takes}");
+    }
+}

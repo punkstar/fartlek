@@ -9,6 +9,9 @@
 //! knows by the user's id, which is written down before the home is given away. What is in the home is
 //! deleted under that id, as with a runner's directory (RUN-64, RUN-98), and before the user is, so
 //! that no other user gets the id while there is still something that belongs to it.
+//!
+//! Only if the volume with the home is lost for good does the user go and the home stay (STO-26). Then
+//! there is no `delete.home`, and nothing here looks at where the home was.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,9 +19,11 @@ use std::time::Duration;
 
 use fartlek_core::Secret;
 use fartlek_core::account::{
-    Account, AccountKind, AccountName, Managed, ManagedState, UserStatus, check_user,
+    Account, AccountKind, AccountName, Managed, ManagedState, SearchPath, UserStatus, check_user,
 };
 use fartlek_core::operation::{Failure, Operation, Plan, Reason, RequestedBy, StepPlan};
+use fartlek_core::runner::default_path;
+use fartlek_core::storage::if_lost;
 use fartlek_platform::{ManagedUser, Platform, User};
 use fartlek_store::{AccountAdded, AccountRemoved, Store};
 use serde::{Deserialize, Serialize};
@@ -37,12 +42,17 @@ use crate::storage::{Storage, not_prepared};
 /// They are stored, so they never change.
 const CREATE: &str = "create-account";
 const DELETE: &str = "delete-account";
+const LEAVE: &str = "delete-account-and-leave-home";
 
 const CREATE_USER: &str = "create.user";
 const CREATE_HOME: &str = "create.home";
 const DELETE_HOME: &str = "delete.home";
 const DELETE_USER: &str = "delete.user";
 const DELETE_RECORD: &str = "delete.record";
+
+/// Where a program runs that works on no files. It is on every machine, whatever became of the storage
+/// root, and everybody may enter it.
+const ANYWHERE: &str = "/";
 
 /// How long counting what is in a home may take. A person waits for it.
 const LONGEST_COUNTING: Duration = Duration::from_secs(60);
@@ -80,16 +90,28 @@ impl ManagedAccounts {
             let restore = move |request: &str| {
                 let request: Request = serde_json::from_str(request).ok()?;
                 let name = AccountName::parse(&request.name).ok()?;
-                Some(Arc::new(this.work(name, how)) as Arc<dyn Work>)
+                // It was checked before it was stored.
+                let path = request.path.and_then(|path| SearchPath::parse(&path).ok());
+                Some(Arc::new(this.work(name, how, path)) as Arc<dyn Work>)
             };
             (kind, Box::new(restore) as _)
         };
-        Kinds::from([kind(CREATE, How::Create), kind(DELETE, How::Delete)])
+        Kinds::from([
+            kind(CREATE, How::Create),
+            kind(DELETE, How::Delete),
+            kind(LEAVE, How::Leave),
+        ])
     }
 
     /// Where the homes are.
     pub fn storage(&self) -> &Storage {
         &self.storage
+    }
+
+    /// The `PATH` that runners start with whose account has none of its own (RUN-34). `None` if the
+    /// system does not say what it is.
+    pub fn default_path(&self) -> Option<&'static str> {
+        self.platform.hardware.kind().ok().map(default_path)
     }
 
     /// Where the home of an account is (ACC-23, STO-3).
@@ -124,16 +146,18 @@ impl ManagedAccounts {
         })
     }
 
-    /// Starts to create an account, or to finish one.
+    /// Starts to create an account, or to finish one. With a `path`, its runners start with that
+    /// `PATH` (ACC-30).
     pub async fn create(
         &self,
         operations: &Operations,
         name: AccountName,
+        path: Option<SearchPath>,
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
         // Until the account is recorded, somebody could choose another storage root.
         let stays = self.storage.stays().await;
-        let work = Arc::new(self.work(name.clone(), How::Create));
+        let work = Arc::new(self.work(name.clone(), How::Create, path));
         let this = self.clone();
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
@@ -150,19 +174,22 @@ impl ManagedAccounts {
         operations.start_with(work, None, requested_by, save).await
     }
 
-    /// Finds out whether an account can be deleted now, and what would go with it (ACC-24).
+    /// Finds out whether an account can be deleted now, and what would go with it (ACC-24). With
+    /// `leave_data` its home would not (STO-26).
     pub async fn check_deletion(
         &self,
         operations: &Operations,
         name: &AccountName,
+        leave_data: bool,
     ) -> Result<Deletion, Problem> {
         let (known, managed) = self.find(name)?;
-        self.storage.check().await?;
+        self.check_storage(name, leave_data).await?;
         let free = operations.claims().check_free(&subject(name));
         free.map_err(|taken| Problem::Busy(taken.0))?;
         removed(self.store.remove_account(name, true).await?)?;
         let home = self.home(name);
         let home_bytes = match managed.uid {
+            _ if leave_data => None,
             Some(uid) if is_there(&home)? => self.count(&home, uid).await,
             _ => Some(0),
         };
@@ -178,14 +205,16 @@ impl ManagedAccounts {
         &self,
         operations: &Operations,
         name: AccountName,
+        leave_data: bool,
         requested_by: RequestedBy,
     ) -> Result<u64, Problem> {
-        let work = Arc::new(self.work(name.clone(), How::Delete));
+        let how = if leave_data { How::Leave } else { How::Delete };
+        let work = Arc::new(self.work(name.clone(), how, None));
         let this = self.clone();
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
             let (known, managed) = this.find(&name)?;
-            this.storage.check().await?;
+            this.check_storage(&name, leave_data).await?;
             let mut known = KnownAccount::clone(&known);
             known.account.kind = AccountKind::Managed(Managed {
                 state: ManagedState::Deleting,
@@ -199,6 +228,12 @@ impl ManagedAccounts {
             Ok(())
         };
         operations.start_with(work, None, requested_by, save).await
+    }
+
+    async fn check_storage(&self, name: &AccountName, leave_data: bool) -> Result<(), Problem> {
+        let command = command(name);
+        let checked = self.storage.check_removal(leave_data, &command, ITS_HOME);
+        checked.await
     }
 
     fn find(&self, name: &AccountName) -> Result<(Arc<KnownAccount>, Managed), Problem> {
@@ -233,15 +268,20 @@ impl ManagedAccounts {
         blocks.checked_mul(1024)
     }
 
-    fn work(&self, name: AccountName, how: How) -> Working {
+    fn work(&self, name: AccountName, how: How, path: Option<SearchPath>) -> Working {
         let again = match how {
             How::Create => format!(
                 "To go on where this stopped, run `fartlek account create {name}` again. To delete \
                  what there is, run `fartlek account rm {name}`."
             ),
-            How::Delete => format!(
-                "Put that right, then run `fartlek account rm {name}` again. It goes on where this \
-                 stopped."
+            How::Delete | How::Leave => format!(
+                "Put that right, then run `{}{}` again. It goes on where this stopped.",
+                command(&name),
+                if how == How::Leave {
+                    " --leave-data"
+                } else {
+                    ""
+                }
             ),
         };
         Working {
@@ -249,6 +289,7 @@ impl ManagedAccounts {
             managed: self.clone(),
             name,
             how,
+            path,
             again,
         }
     }
@@ -267,12 +308,25 @@ fn refuse(account: &Account, added: AccountAdded) -> Result<(), Problem> {
 #[derive(Serialize, Deserialize)]
 struct Request {
     name: String,
+    /// The `PATH` that a new account is to have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum How {
     Create,
     Delete,
+    /// Delete the user and the record, and leave the home where it was.
+    Leave,
+}
+
+/// What of an account is on the storage root, as a person reads it.
+const ITS_HOME: &str = "its home";
+
+/// The command that deletes an account.
+fn command(name: &AccountName) -> String {
+    format!("fartlek account rm {name}")
 }
 
 /// One account being created or deleted.
@@ -280,6 +334,8 @@ struct Working {
     managed: ManagedAccounts,
     name: AccountName,
     how: How,
+    /// The `PATH` that it is to have, if that was said.
+    path: Option<SearchPath>,
     home: PathBuf,
     /// What a person is told to do when a step fails, in whole sentences.
     again: String,
@@ -292,6 +348,10 @@ impl Working {
             why,
             next: self.again.clone(),
         }
+    }
+
+    fn gone(&self) -> Failure {
+        self.failed("the account's record is gone".to_owned())
     }
 
     /// What the operating system said goes to the log.
@@ -307,7 +367,7 @@ impl Working {
             let managed = account.managed()?.clone();
             Some((account, managed))
         });
-        managed.ok_or_else(|| self.failed("the account's record is gone".to_owned()))
+        managed.ok_or_else(|| self.gone())
     }
 
     /// Stores how far the account has come, and announces it. `status` is what is known of its user
@@ -333,7 +393,7 @@ impl Working {
             )
         })?;
         if !saved {
-            return Err(self.failed("the account's record is gone".to_owned()));
+            return Err(self.gone());
         }
         let known = hub.account(&self.name);
         let status = status.or(known.map(|known| known.status));
@@ -344,13 +404,12 @@ impl Working {
         Ok(())
     }
 
-    /// The new account is not the one whose runners started with this `PATH` (ACC-30).
-    async fn forget_path(&self) -> Result<(), Failure> {
+    async fn set_path(&self, path: Option<&SearchPath>) -> Result<(), Failure> {
         let ManagedAccounts { store, hub, .. } = &self.managed;
-        let stored = store.set_account_path(&self.name, None).await;
+        let stored = store.set_account_path(&self.name, path).await;
         let why = "the daemon could not change the account's record";
         stored.map_err(|error| self.broken(why, &error))?;
-        hub.set_account_path(&self.name, None);
+        hub.set_account_path(&self.name, path.cloned());
         Ok(())
     }
 
@@ -367,9 +426,13 @@ impl Working {
             // What is left is no account that anybody would want. It goes first.
             self.delete_home().await?;
             self.delete_user().await?;
-            self.forget_path().await?;
+            // The new account is not the one whose runners started with this `PATH` (ACC-30).
+            self.set_path(None).await?;
             self.change(ManagedState::Creating, None, Some(UserStatus::Unknown))
                 .await?;
+        }
+        if self.path.is_some() {
+            self.set_path(self.path.as_ref()).await?;
         }
         let (_, managed) = self.account()?;
         let wanted = ManagedUser {
@@ -457,30 +520,50 @@ impl Working {
     }
 
     async fn delete_home_of(&self, account: &Account, uid: u32) -> Result<(), Failure> {
+        // It would write to the home while that is deleted.
+        self.end_programs(account, uid).await?;
         let platform = &self.managed.platform;
-        // Jobs leave programs behind (RUN-31). They would write to the home while it is deleted, and
-        // belong to whoever gets the id next. If somebody else has it by now, theirs go on.
-        let user = self.user(account).await?;
-        let homes = self.managed.storage.root().homes();
-        if user.is_some_and(|user| user.uid == uid) && homes.is_dir() {
-            let what = "ending what still runs as its user";
-            let kill = (KILL, &KILL_ALL[..]);
-            // It also fails if there is nothing to end.
-            let ended = given::run_tool(platform, &homes, uid, what, kill, MOMENT).await;
-            ended.map_err(|why| self.failed(why))?;
-        }
         let removed = given::remove_directory(platform, &self.home, Some(uid)).await;
         removed.map_err(|why| self.failed(why))
     }
 
-    async fn require_storage(&self) -> Result<(), Failure> {
-        let there = self.managed.storage.check().await;
-        there.map_err(|unavailable| unavailable.failure(&self.again))
+    /// Ends what jobs left running (RUN-31), which would belong to whoever gets the id next. Only the
+    /// user that Fartlek made has anything ended. If somebody else has its id or its name by now, theirs
+    /// goes on (ACC-24).
+    async fn end_programs(&self, account: &Account, uid: u32) -> Result<(), Failure> {
+        let platform = &self.managed.platform;
+        let mark = &account.managed().ok_or_else(|| self.gone())?.mark;
+        let user = platform.managed_users.find(account.user.as_str(), mark);
+        let why = "the operating system did not say who its user is";
+        let user = user.await.map_err(|error| self.broken(why, &error))?;
+        if user.is_none_or(|user| user.uid != uid) {
+            return Ok(());
+        }
+        let what = "ending what still runs as its user";
+        let kill = (KILL, &KILL_ALL[..]);
+        // It also fails if there is nothing to end.
+        let ended = given::run_tool(platform, Path::new(ANYWHERE), uid, what, kill, MOMENT).await;
+        ended.map(drop).map_err(|why| self.failed(why))
     }
 
-    /// `delete.user`: deletes the user, if it is the one that Fartlek made.
+    async fn require_storage(&self) -> Result<(), Failure> {
+        let there = self.managed.storage.check().await;
+        let if_lost = match self.how {
+            // The account goes on being made, so nobody wants to be rid of it.
+            How::Create => String::new(),
+            How::Delete | How::Leave => format!(" {}", if_lost(&command(&self.name), ITS_HOME)),
+        };
+        let again = format!("{}{if_lost}", self.again);
+        there.map_err(|unavailable| unavailable.failure(&again))
+    }
+
+    /// `delete.user`: deletes the user, if it is the one that Fartlek made. If its home stays, what it
+    /// runs has not been ended yet.
     async fn delete_user(&self) -> Result<(), Failure> {
         let (account, managed) = self.account()?;
+        if let (How::Leave, Some(uid)) = (self.how, managed.uid) {
+            self.end_programs(&account, uid).await?;
+        }
         let (users, user) = (&self.managed.platform.managed_users, &account.user);
         match users.delete(user.as_str(), &managed.mark).await {
             Ok(true) => Ok(()),
@@ -547,9 +630,18 @@ impl Work for Working {
                     step(DELETE_RECORD, "Forget it".to_owned()),
                 ],
             ),
+            How::Leave => (
+                LEAVE,
+                "delete",
+                vec![
+                    step(DELETE_USER, format!("Delete the user {user}")),
+                    step(DELETE_RECORD, "Forget it".to_owned()),
+                ],
+            ),
         };
         let request = Request {
             name: self.name.to_string(),
+            path: self.path.as_ref().map(ToString::to_string),
         };
         Plan {
             kind,
