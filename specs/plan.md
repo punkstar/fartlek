@@ -47,6 +47,9 @@ Each item says where it can be verified:
 The MVP is built as one stack of pull requests (D-012). Each is built on the one below
 and they are merged from the bottom, with a merge commit.
 
+Since F-028 the stack has been built as tracks side by side, which are joined into one
+order before they are merged (D-015). What is merged is still one stack.
+
 ### Two tracks
 
 The **stack** holds everything that can be verified anywhere. When it is finished, the
@@ -141,6 +144,13 @@ The stack is built in this order. Planning items are part of it.
 59. F-065 Adding a runner
 60. F-066 Doctor and the palette
 61. F-067 Demos and the README
+62. P-13 Tracks, two tests that failed by luck, and a gap in what a runner said
+63. F-029 Two tests that failed by luck
+64. F-058 A runner that may be busy
+
+Items 46 to 61 were not built in this order. They were built as four tracks and are
+merged in the order D-015 gives. P-13, F-029 and F-058 are based on `main`, change
+nothing a track changes, and can be merged at any time.
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
 F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
@@ -778,6 +788,38 @@ On the Mac mini, with an existing account and the default storage root:
   STO-23, STO-24, ACC-21, ACC-25, ACC-31, RUN-3 and RUN-49 has a test, and where the
   code does something else the pull request says so and changes nothing.
 
+### P-13 Tracks, two tests that failed by luck, and a gap in what a runner said
+- Planning only. D-015 records how the stack has been built since F-028: four tracks
+  side by side, joined into one order. DMN-4 says what the libraries under the daemon
+  may read. RUN-99 says what holds when the daemon missed part of a runner's output.
+  F-029 and F-058 are added. "Not proven yet" gains what the tracks could not show.
+
+### F-029 Two tests that failed by luck
+- **Goal:** No check fails because of how many threads happened to run, or because of
+  the moment at which a file was looked at.
+- **Rules:** DMN-4, DMN-6, DMN-8, RUN-70, RUN-81.
+- **Depends on:** P-13. **Verify:** anywhere.
+- **Done when:** the test of DMN-4 lets the C library read
+  `/sys/devices/system/cpu/online`, which it does when it counts processors, and lets
+  through nothing else that is new; it still complains when that file is written to and
+  when another file beside it is read; it makes the read happen on every run. Every test
+  that gives a pretend runner an order writes the order aside and renames it, through one
+  helper, and a test shows that an order is never seen half written. The two tests that
+  failed on 2026-12-30, of DMN-4 and of a runner that goes on without the daemon, each
+  pass 300 times in a row with 8 at once on a loaded machine, and the pull request gives
+  the counts before and after.
+
+### F-058 A runner that may be busy
+- **Goal:** A job is never cancelled because the daemon missed its start.
+- **Rules:** RUN-99.
+- **Depends on:** P-13. **Verify:** anywhere.
+- **Done when:** in simulation, a runner that starts a job and then prints more than its
+  logs keep, while no daemon runs, is shown as `busy` by the next daemon; `stop` without
+  `--now` waits; `rm` without `--now` is refused; `status` says what was missed and since
+  when. The same holds when its output cannot be read. A start line, an end line and the
+  listening line after the gap each settle it, with a test for each. The history gains no
+  job that nobody heard start.
+
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
 - **Depends on:** F-015. **Verify:** anywhere.
@@ -922,6 +964,9 @@ run for real, and nothing in CI stands in for them.
 | Who owns a runner's log files, and the groups of a process run under a bare user id | F-015b |
 | That an administrator is refused as a runner's account on a real Mac (ACC-11, ACC-12) | F-014b |
 | That a program a job left running in a session of its own can be ended | S-1 |
+| `doctor` and `setup` on a real Mac, where today both stop because macOS has no layout yet (CLI-53, CLI-54) | The macOS track; `setup`'s test for a real Mac is written, ignored, and has never run |
+| The zsh and fish completion scripts, which no test has run | Nobody yet: the build machine has neither shell |
+| The TUI on a Mac's terminals, and with a token that has expired | C-4 |
 
 Proven since this list was first written:
 
@@ -960,3 +1005,13 @@ Each has what the planner would do. Merging the plan accepts these; a comment ch
    not to root, would let anything running as you become root. The cost is that an
    upgrade needs `sudo fartlek daemon install` again. Say so if you would rather have it
    another way.
+6. **A runner the daemon lost track of.** Decided in RUN-99 while you were away: when the
+   daemon has missed part of what a runner printed, it shows the runner as `busy` and
+   protects it until the runner says something that settles it. The other choice is to
+   believe the last thing heard. That is what the code did, and in simulation it let a
+   plain `stop` cancel a job. The cost of RUN-99 is that a runner which was in fact idle
+   stays `busy` until its next job, or until someone uses `--now`. A real runner prints a
+   few lines for each job, so the gap needs a long time without a daemon or a runner
+   printing in a loop.
+7. **Tracks.** Decided in D-015 after you said to stop waiting: four tracks side by side,
+   joined into one order before you merge. You still merge one stack from the bottom.

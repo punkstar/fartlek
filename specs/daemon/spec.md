@@ -17,7 +17,10 @@ covers the process itself, its socket, the rules every API call follows, and the
   simulation mode.
 - **DMN-4** In simulation mode (`fartlek daemon run --simulate`) it uses the fake platform
   and the fake GitHub, keeps everything under one directory it is given, needs no
-  privileges and never touches a real account, service or volume.
+  privileges and never touches a real account, service or volume. The libraries it is
+  built on may read what the operating system says about itself and about what the
+  process may use (shared libraries, limits, the number of processors, random numbers).
+  They only read it, and it says nothing about the machine's people or their files.
 - **DMN-5** Only one daemon runs per machine. A second one finds the first, reports it
   and exits with a failure.
 - **DMN-6** Stopping the daemon does not stop any runner. Runners are services of the

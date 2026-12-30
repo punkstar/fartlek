@@ -316,6 +316,15 @@ why.
   job lines are recognised, runners still work; they show `idle` while running jobs, and
   history stops. `fartlek doctor` notices a runner that has produced output but no
   recognised lines.
+- **RUN-99** The daemon can miss part of what a runner printed: the output was rotated
+  away while no daemon ran, or it cannot be read. Then it does not know whether a job is
+  running, and it does not guess. From the gap until the runner prints a start line, an
+  end line or the line that says it is listening, the runner is shown as `busy` with no
+  job named. `stop` waits for it (RUN-50), removing it is refused without `--now`
+  (RUN-65), and a drain waits. `status` says that part of its output was missed, since
+  when, and that `--now` ends whatever it is doing. The history gets no job that nobody
+  heard start. This takes nothing from RUN-81: it says what holds when not all of
+  RUN-81's lines were heard.
 - **RUN-83** Job history is kept for 90 days. At most 100,000 jobs are kept for one
   runner. History stays when its runner is removed.
 - **RUN-84** History is what the runner said, not what GitHub says. Fartlek does not ask
