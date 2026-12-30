@@ -16,6 +16,18 @@ use crate::package::MachineKind;
 /// (RUN-4).
 pub const LISTED_IN: &str = "RUNNER_FARTLEK_ENV";
 
+/// The `PATH` of a runner whose account has none of its own (RUN-34).
+pub fn default_path(machine: MachineKind) -> &'static str {
+    match machine {
+        MachineKind::MacArm64 | MachineKind::MacX64 => {
+            "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        }
+        MachineKind::LinuxArm64 | MachineKind::LinuxX64 => {
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        }
+    }
+}
+
 /// The environment of a runner whose jobs run as this user. `path` is the account's own `PATH`, if it
 /// has one (ACC-30). What a person set for the runner wins over what it would have otherwise.
 pub fn environment(
@@ -26,23 +38,18 @@ pub fn environment(
     settings: &Settings,
 ) -> BTreeMap<String, String> {
     // A user's own shell is not looked up, so that a runner starts with exactly what is here.
-    let (default_path, shell, language) = match machine {
-        MachineKind::MacArm64 | MachineKind::MacX64 => (
-            "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-            "/bin/zsh",
-            "en_US.UTF-8",
-        ),
-        MachineKind::LinuxArm64 | MachineKind::LinuxX64 => (
-            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            "/bin/bash",
-            "C.UTF-8",
-        ),
+    let (shell, language) = match machine {
+        MachineKind::MacArm64 | MachineKind::MacX64 => ("/bin/zsh", "en_US.UTF-8"),
+        MachineKind::LinuxArm64 | MachineKind::LinuxX64 => ("/bin/bash", "C.UTF-8"),
     };
     let every_runner_s = [
         ("HOME", home),
         ("LANG", language),
         ("LOGNAME", user),
-        ("PATH", path.map_or(default_path, SearchPath::as_str)),
+        (
+            "PATH",
+            path.map_or_else(|| default_path(machine), SearchPath::as_str),
+        ),
         ("SHELL", shell),
         // The one directory for this that every user of every system has.
         ("TMPDIR", "/tmp"),

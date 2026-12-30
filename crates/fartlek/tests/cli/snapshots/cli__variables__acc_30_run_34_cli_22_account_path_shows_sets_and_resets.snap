@@ -1,0 +1,66 @@
+---
+source: crates/fartlek/tests/cli/variables.rs
+expression: story
+---
+$ fartlek account path ci
+exit code 0
+--- standard output
+/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+--- standard error: nothing
+
+$ fartlek account path ci /opt/tools:/bin --dry-run
+exit code 0
+--- standard output
+This would set the `PATH` of the account `ci`:
+  - have its runners start with the `PATH` /opt/tools:/bin
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek account path ci /opt/tools:/bin
+exit code 0
+--- standard output
+Runners that use the account `ci` start with the `PATH` /opt/tools:/bin. This applies the next time Fartlek starts a runner. To do that now, run `fartlek restart web`.
+--- standard error: nothing
+
+$ fartlek account path ci
+exit code 0
+--- standard output
+/opt/tools:/bin
+--- standard error: nothing
+
+$ fartlek account path ci --json
+exit code 0
+--- standard output
+{
+  "account": "ci",
+  "path": "/opt/tools:/bin",
+  "default": false
+}
+--- standard error: nothing
+
+$ fartlek account path ci --default
+exit code 0
+--- standard output
+Runners that use the account `ci` start with the default `PATH` /opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin. This applies the next time Fartlek starts a runner. To do that now, run `fartlek restart web`.
+--- standard error: nothing
+
+$ fartlek account path ci bin
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not set the `PATH` of the account `ci`, because "bin" does not start with `/`.
+  Give whole paths with `:` between them, such as `/opt/homebrew/bin:/usr/bin:/bin`.
+
+$ fartlek account path ci
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not set the `PATH` of the account `ci`, because the path has an empty part.
+  Give whole paths with `:` between them, such as `/opt/homebrew/bin:/usr/bin:/bin`.
+
+$ fartlek account path ic
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not find the account `ic`, because there is no account with that name.
+  Run `fartlek account ls` to see every account.

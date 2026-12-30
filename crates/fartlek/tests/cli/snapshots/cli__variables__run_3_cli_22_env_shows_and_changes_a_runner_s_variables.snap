@@ -1,0 +1,59 @@
+---
+source: crates/fartlek/tests/cli/variables.rs
+expression: story
+---
+$ fartlek env api web
+exit code 0
+--- standard output
+`api` has no variables of its own.
+`web` has the variable `KEEP`.
+--- standard error: nothing
+
+$ fartlek env web A=hunter2 B= --dry-run
+exit code 0
+--- standard output
+This would set the variables of the runner `web`:
+  - set the variables `A`, `B`
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek env web A=hunter2 B=
+exit code 0
+--- standard output
+`web` has the variables `A`, `B`, `KEEP` now.
+This applies the next time Fartlek starts a runner. To do that now, run `fartlek restart web`.
+--- standard error: nothing
+
+$ fartlek env web --unset B --dry-run
+exit code 0
+--- standard output
+This would set the variables of the runner `web`:
+  - take away the variable `B`
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek env web --unset B --unset GONE
+exit code 0
+--- standard output
+`web` has the variables `A`, `KEEP` now.
+This applies the next time Fartlek starts a runner. To do that now, run `fartlek restart web`.
+--- standard error: nothing
+
+$ fartlek env api C=hunter3
+exit code 0
+--- standard output
+`api` has the variable `C` now.
+This applies the next time Fartlek starts a runner. To do that now, run `fartlek start api`.
+--- standard error: nothing
+
+$ fartlek env web api D=hunter4 --clear --dry-run
+exit code 0
+--- standard output
+This would set the variables of the runner `web`:
+  - set the variable `D`
+  - take away the variables `A`, `KEEP`
+This would set the variables of the runner `api`:
+  - set the variable `D`
+  - take away the variable `C`
+Nothing was changed.
+--- standard error: nothing
