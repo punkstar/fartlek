@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::name::quoted;
+use crate::finding::storage::turn_ownership_on;
 use crate::package::MachineKind;
 
 /// The filesystems that keep neither whose a file is nor who may open it, by the names that macOS and
@@ -97,21 +97,16 @@ impl Volume {
             );
         }
         if ownership == Ownership::Ignored {
-            let how = match is_mac {
-                true => format!(
-                    "Turn that off with `sudo diskutil enableOwnership {}`",
-                    quoted(&mounted_at)
-                ),
-                false => "Mount it without the options that give every file one owner, such as \
-                          `uid=`"
-                    .to_owned(),
-            };
             return refuse(
                 format!(
                     "{mounted_at} is mounted so that ownership is ignored, and every account could \
                      read the files of every other"
                 ),
-                format!("{how}, then run the command again."),
+                format!(
+                    "{} Once that is so, run the command again. Or choose a directory on another \
+                     volume.",
+                    turn_ownership_on(machine)
+                ),
             );
         }
         Ok(())
@@ -182,14 +177,16 @@ mod tests {
     }
 
     #[test]
-    fn sto_12_a_volume_that_ignores_ownership_is_refused_with_the_way_to_fix_it() {
+    fn sto_12_a_volume_that_ignores_ownership_is_refused_and_no_untried_advice_is_given() {
         let volume = Volume {
             ignores_ownership: true,
             ..volume()
         };
         let on_a_mac = refused(&volume, MachineKind::MacArm64);
-        let command = "`sudo diskutil enableOwnership '/Volumes/My Data'`";
-        assert!(on_a_mac.next.contains(command), "{on_a_mac:?}");
+        assert!(on_a_mac.next.contains("Fartlek cannot say yet"));
+        assert!(on_a_mac.next.contains("another volume"), "{on_a_mac:?}");
+        // Nobody has tried any command for it.
+        assert!(!on_a_mac.next.contains('`'), "{on_a_mac:?}");
         let on_linux = refused(&volume, MachineKind::LinuxArm64);
         assert!(on_linux.next.contains("`uid=`"), "{on_linux:?}");
     }

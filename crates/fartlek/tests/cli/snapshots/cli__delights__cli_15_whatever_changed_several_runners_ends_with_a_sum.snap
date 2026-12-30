@@ -1,0 +1,35 @@
+---
+source: crates/fartlek/tests/cli/delights.rs
+expression: "story.join(\"\\n\")"
+---
+$ fartlek start web lost api
+exit code 5
+--- standard output
+OPERATION  STATE      WHAT
+3          succeeded  start the runner web
+5          succeeded  start the runner api
+
+2 started, 1 failed.
+--- standard error
+Operation 3: start the runner web
+  ✓ Start its service
+Operation 5: start the runner api
+  ✓ Start its service
+error: Could not start the runner "lost", because it has failed: its registration is gone.
+  To register it again, run `fartlek repair lost`.
+error: Could not start 1 of 3 runners, because of what is said above.
+  Run `fartlek status <name>` to see how a runner is now.
+
+$ fartlek stop web api --now
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+6          succeeded  stop the runner web
+7          succeeded  stop the runner api
+
+2 stopped.
+--- standard error
+Operation 6: stop the runner web
+  ✓ Stop its service
+Operation 7: stop the runner api
+  ✓ Stop its service

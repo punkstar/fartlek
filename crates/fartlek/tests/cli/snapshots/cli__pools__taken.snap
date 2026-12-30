@@ -1,0 +1,32 @@
+---
+source: crates/fartlek/tests/cli/pools.rs
+expression: story
+---
+$ fartlek add pretend-person/app --name web
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-person/app, because this machine already has several runners that `web` stands for.
+  Choose another name. `fartlek ls` shows the ones in use.
+
+$ fartlek add pretend-person/app --name api --count 2
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not add 2 runners for pretend-person/app, because this machine already has a runner called `api`, and the name could then mean either.
+  Choose another name. `fartlek ls` shows the ones in use.
+
+$ fartlek add pretend-person/app --name web --count 3
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not add 3 runners for pretend-person/app, because this machine already has a runner called `web-1`.
+  Choose another name. `fartlek ls` shows the ones in use.
+
+$ fartlek add pretend-person/app --name web --count 0
+exit code 2
+--- standard output: nothing
+--- standard error
+error: invalid value '0' for '--count <NUMBER>': 0 is not in 1..=65535
+
+For more information, try '--help'.

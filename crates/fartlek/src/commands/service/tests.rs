@@ -232,7 +232,7 @@ async fn dmn_14_uninstalling_is_refused_while_a_runner_has_a_service() {
     assert_eq!(
         refused.next,
         "The daemon is not running, so start it first with `sudo fartlek daemon restart`. Stop \
-         them with `fartlek stop app web`, then run the command again."
+         them with `fartlek stop --all`, then run the command again."
     );
     // Without a service there is nothing to restart.
     target.platform.daemon_service.remove().await.unwrap();

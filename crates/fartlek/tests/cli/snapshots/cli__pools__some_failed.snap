@@ -1,0 +1,15 @@
+---
+source: crates/fartlek/tests/cli/pools.rs
+expression: "format!(\"{}\\n{}\", added.stdout, &added.stderr[errors..])"
+---
+OPERATION  STATE      WHAT
+1          succeeded  add the runner web-1
+2          failed     add the runner web-2
+3          succeeded  add the runner web-3
+
+2 added, 1 failed.
+
+error: Could not add the runner web-2, because GitHub already has a runner called `web-2` for pretend-person/app.
+  To take its name over, run `fartlek repair web-2 --replace`. To leave it alone, run `fartlek rm web-2` and add this runner with another name.
+error: Could not add 1 of 3 runners, because of what is said above.
+  Run `fartlek status <name>` to see how a runner is now.

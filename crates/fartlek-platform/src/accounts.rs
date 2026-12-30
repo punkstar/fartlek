@@ -42,6 +42,14 @@ pub trait ManagedUsers: Send + Sync {
     /// [`Error::UserExists`](crate::Error::UserExists), and is left as it is.
     async fn ensure(&self, user: &ManagedUser) -> Result<User>;
 
+    /// Finds the user with this name if it carries this mark. `None` means that there is no such user,
+    /// or that Fartlek did not make the one there is.
+    async fn find(&self, name: &str, mark: &Mark) -> Result<Option<User>>;
+
+    /// The names of all the users that carry one of Fartlek's marks, in order. Anybody may ask, also
+    /// after the store with the marks was deleted (CLI-55).
+    async fn list(&self) -> Result<Vec<String>>;
+
     /// Deletes the user with this name if it carries this mark, and the group that was made with it.
     /// Its home stays. Also deletes what is left of one that an interrupted call has deleted in part.
     ///
