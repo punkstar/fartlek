@@ -6,10 +6,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use fartlek_core::package::MachineKind;
+use fartlek_core::runner::Mark;
 use fartlek_platform::fake::{Call, FakePlatform, When};
 use fartlek_platform::{
-    Command, Environment, Error, MOST_OUTPUT, Output, ProcessIds, RESTART_DELAY, Result, RunAs,
-    ServiceName, ServiceSpec, ServiceState, ServiceStatus, User,
+    Command, Environment, Error, MOST_OUTPUT, ManagedUser, Output, ProcessIds, RESTART_DELAY,
+    Result, RunAs, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User,
 };
 use tempfile::TempDir;
 
@@ -57,6 +58,15 @@ fn status(state: ServiceState, runs: u32) -> Option<ServiceStatus> {
     Some(ServiceStatus { state, runs })
 }
 
+fn managed(dir: &TempDir, name: &str) -> ManagedUser {
+    ManagedUser {
+        name: name.to_owned(),
+        mark: Mark::new(7),
+        home: dir.path().join("data/homes").join(name),
+        uid: None,
+    }
+}
+
 /// Makes one call of the seam, on a machine that has the user `ci` and the service `web`.
 fn user(fake: &FakePlatform, name: &str) -> User {
     let mut users = fake.users().into_iter();
@@ -73,6 +83,15 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::User => platform.accounts.user("ci").await.map(drop),
         Call::UserById => platform.accounts.user_by_id(0).await.map(drop),
         Call::ControlGroup => platform.accounts.control_group().await.map(drop),
+        Call::EnsureUser => {
+            let new = managed(dir, "_fartlek-new");
+            platform.managed_users.ensure(&new).await.map(drop)
+        }
+        Call::DeleteUser => {
+            let absent = managed(dir, "_fartlek-absent");
+            let users = platform.managed_users;
+            users.delete(&absent.name, &absent.mark).await.map(drop)
+        }
         Call::GiveDirectory => {
             let directories = platform.directories;
             let ci = user(fake, "ci");
@@ -115,13 +134,15 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 21] = [
+const EVERY_CALL: [Call; 23] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
     Call::User,
     Call::UserById,
     Call::ControlGroup,
+    Call::EnsureUser,
+    Call::DeleteUser,
     Call::GiveDirectory,
     Call::GiveFile,
     Call::RemoveDirectory,
@@ -700,4 +721,103 @@ async fn run_43_only_the_services_of_runners_are_seen_and_touched() {
     for label in theirs {
         assert!(fake.running_service(label).is_some(), "{label}");
     }
+}
+
+/// What these mean on a real Mac is for F-030b to prove.
+#[tokio::test]
+async fn acc_1_acc_22_a_user_that_is_made_has_no_rights_and_cannot_sign_in() {
+    let (dir, fake) = machine();
+    fake.add_user("ci");
+    let platform = fake.platform();
+    let wanted = managed(&dir, "_fartlek-ci");
+    let made = platform.managed_users.ensure(&wanted).await.unwrap();
+    assert_eq!((&made.name, &made.home), (&wanted.name, &wanted.home));
+    assert!(!made.administrator && !made.in_control_group && !made.is_root());
+    let found = platform.accounts.user("_fartlek-ci").await.unwrap();
+    assert_eq!(found, Some(made.clone()));
+    assert!(!wanted.home.exists(), "its home is only named");
+
+    let details = fake.made_user("_fartlek-ci").unwrap();
+    assert!(details.hidden && !details.has_password && !details.can_sign_in);
+    assert_eq!(details.other_groups, [] as [u32; 0]);
+    // Its primary group is nobody else's.
+    let others = fake.users().into_iter().filter(|user| *user != made);
+    for other in others {
+        assert_ne!((other.uid, other.gid), (made.uid, made.gid));
+        assert_ne!(other.gid, made.gid);
+    }
+}
+
+#[tokio::test]
+async fn acc_21_a_user_without_the_mark_is_neither_taken_nor_deleted() {
+    let (dir, fake) = machine();
+    let users = fake.platform().managed_users;
+    let wanted = managed(&dir, "_fartlek-ci");
+    let exists = Err(Error::UserExists(wanted.name.clone()));
+    // Somebody else's, and then one that Fartlek made for something else.
+    fake.add_user("_fartlek-ci");
+    for _ in 0..2 {
+        let before = fake.users();
+        assert_eq!(users.ensure(&wanted).await, exists);
+        assert_eq!(users.delete(&wanted.name, &wanted.mark).await, Ok(false));
+        assert_eq!(fake.users(), before);
+        fake.remove_user("_fartlek-ci");
+        let other = ManagedUser {
+            mark: Mark::new(8),
+            ..wanted.clone()
+        };
+        users.ensure(&other).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn acc_25_a_user_that_was_half_made_is_finished_and_nothing_is_done_twice() {
+    let (dir, fake) = machine();
+    let users = fake.platform().managed_users;
+    let wanted = managed(&dir, "_fartlek-ci");
+    let half = fake.half_make_user(&wanted).unwrap();
+    assert!(!fake.made_user("_fartlek-ci").unwrap().hidden);
+    for _ in 0..2 {
+        assert_eq!(users.ensure(&wanted).await, Ok(half.clone()));
+        let details = fake.made_user("_fartlek-ci").unwrap();
+        assert!(details.hidden && !details.has_password && !details.can_sign_in);
+        assert_eq!(details.other_groups, [] as [u32; 0]);
+    }
+    for _ in 0..2 {
+        assert_eq!(users.delete(&wanted.name, &wanted.mark).await, Ok(true));
+        assert_eq!(fake.made_user("_fartlek-ci"), None);
+    }
+
+    // It can have the id again that it had, unless that is somebody's by now.
+    let again = ManagedUser {
+        uid: Some(half.uid),
+        ..wanted
+    };
+    assert_eq!(users.ensure(&again).await, Ok(half));
+    let taken = ManagedUser {
+        name: "_fartlek-other".to_owned(),
+        ..again
+    };
+    let refused = users.ensure(&taken).await.unwrap_err();
+    assert!(refused.to_string().contains("another user has the id"));
+}
+
+#[tokio::test]
+async fn dmn_8_users_that_were_made_are_there_when_the_machine_is_started_again() {
+    let (dir, fake) = machine();
+    let ci = fake.add_user("ci");
+    let wanted = managed(&dir, "_fartlek-ci");
+    let users = fake.platform().managed_users;
+    let made = users.ensure(&wanted).await.unwrap();
+    let details = fake.made_user("_fartlek-ci");
+
+    let again = FakePlatform::new(dir.path()).unwrap();
+    assert_eq!(user(&again, "_fartlek-ci"), made);
+    assert_eq!(again.made_user("_fartlek-ci"), details);
+    // Whatever Fartlek made, the ids of the others stay as they were.
+    assert_eq!(again.add_user("ci"), ci);
+    let users = again.platform().managed_users;
+    assert_eq!(users.delete(&wanted.name, &wanted.mark).await, Ok(true));
+    let empty = FakePlatform::new(dir.path()).unwrap();
+    assert_eq!(empty.made_user("_fartlek-ci"), None);
 }

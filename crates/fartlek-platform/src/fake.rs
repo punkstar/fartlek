@@ -1,6 +1,6 @@
 //! A pretend machine. Simulation mode (D-011) and most tests run against it.
 //!
-//! Its users and programs exist only in memory, and it refuses paths outside the one directory it
+//! Its programs exist only in memory, and so do its users, except the ones that Fartlek makes. It refuses paths outside the one directory it
 //! is given, except for the names of programs. It never runs a program, with one exception.
 //!
 //! Its services exist only in memory too, until [`FakePlatform::run_services`] makes them real
@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use fartlek_core::package::MachineKind;
+use fartlek_core::runner::Mark;
 use rustix::fs::OFlags;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -31,16 +32,20 @@ use crate::error::require_absolute;
 use crate::installed_copy::InstalledCopy;
 use crate::{
     Accounts, Command, DAEMON_SERVICE, DaemonService, DaemonServiceStatus, Directories,
-    Environment, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT, OperatingSystem,
-    Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result, RunAs, STOP_GRACE, ServiceName,
-    ServiceSpec, ServiceState, ServiceStatus, Supervisor, User, token_file::TokenFile,
+    Environment, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT, ManagedUser,
+    ManagedUsers, OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result,
+    RunAs, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User,
+    token_file::TokenFile,
 };
 
 mod daemon_service;
 mod services;
+mod users;
 
 use daemon_service::DaemonProcess;
 use services::Services;
+pub use users::MadeUser;
+use users::MadeUsers;
 
 /// A keychain that is a file in this directory, so that a second one finds what a first one
 /// saved. Linux has the same, in the user's own directory.
@@ -74,6 +79,8 @@ struct Machine {
     kind: MachineKind,
     cores: u32,
     users: BTreeMap<String, User>,
+    /// What else there is to know about the ones that Fartlek made.
+    made: MadeUsers,
     /// The control group's id, where it is not [`CONTROL_GID`].
     control_gid: Option<u32>,
     /// Whether the control group is the administrators' own, as on macOS.
@@ -121,6 +128,7 @@ impl Default for Machine {
             kind: MachineKind::MacArm64,
             cores: 8,
             users: BTreeMap::new(),
+            made: MadeUsers::new(),
             control_gid: None,
             administrators_control: false,
             programs: HashMap::new(),
@@ -246,6 +254,8 @@ pub enum Call {
     User,
     UserById,
     ControlGroup,
+    EnsureUser,
+    DeleteUser,
     GiveDirectory,
     GiveFile,
     RemoveDirectory,
@@ -264,8 +274,8 @@ pub enum Call {
 }
 
 impl FakePlatform {
-    /// A machine with root and no other user, no programs and no services. `dir` must
-    /// exist. Nothing is created in it.
+    /// A machine with root and the users that Fartlek made in this directory before, no programs and
+    /// no services. `dir` must exist. Nothing is created in it.
     pub fn new(dir: &Path) -> Result<Self> {
         let failed = |why: String| Error::Failed {
             what: format!("start a pretend machine in {dir:?}"),
@@ -280,6 +290,11 @@ impl FakePlatform {
         };
         let owners = fake.read_owners();
         fake.machine().owners = owners.map_err(|error| failed(error.to_string()))?;
+        let made = users::read(&fake.dir).map_err(|error| failed(error.to_string()))?;
+        for (name, made) in &made {
+            fake.put_user(made.user(name));
+        }
+        fake.machine().made = made;
         fake.put_user(User {
             name: "root".to_owned(),
             uid: 0,
@@ -375,8 +390,62 @@ impl FakePlatform {
         self.machine().users.values().cloned().collect()
     }
 
+    /// Takes a user away, whoever made it. One that Fartlek made is back when the machine is started
+    /// again.
     pub fn remove_user(&self, name: &str) {
-        self.machine().users.remove(name);
+        let mut machine = self.machine();
+        machine.users.remove(name);
+        machine.made.remove(name);
+    }
+
+    /// Everything about a user that Fartlek made. `None` for any other.
+    pub fn made_user(&self, name: &str) -> Option<MadeUser> {
+        self.machine().made.get(name).cloned()
+    }
+
+    /// Leaves a user as an interrupted [`ManagedUsers::ensure`] could: it exists, and is not yet all
+    /// that it has to be.
+    pub fn half_make_user(&self, wanted: &ManagedUser) -> Result<User> {
+        self.make_user(&mut self.machine(), wanted, MadeUser::half_made)
+    }
+
+    fn make_user(
+        &self,
+        machine: &mut Machine,
+        wanted: &ManagedUser,
+        make: fn(&ManagedUser, u32) -> MadeUser,
+    ) -> Result<User> {
+        let name = &wanted.name;
+        let failed = |why: String| Error::Failed {
+            what: format!("make the user {name:?}"),
+            why,
+        };
+        self.require_inside(&wanted.home)?;
+        if !is_plain_name(name) {
+            return Err(failed("that is no name for a user".to_owned()));
+        }
+        let made = machine.made.get(name);
+        let made = made.filter(|made| made.carries(&wanted.mark));
+        let uid = match (machine.users.get(name), made) {
+            (Some(user), Some(_)) => user.uid,
+            (Some(_), None) => return Err(Error::UserExists(name.clone())),
+            (None, _) => match wanted.uid {
+                Some(uid) if machine.users.values().any(|user| user.uid == uid) => {
+                    return Err(failed(format!("another user has the id {uid}")));
+                }
+                Some(uid) => uid,
+                None => users::free_id(machine.users.values())
+                    .ok_or_else(|| failed("no id is free".to_owned()))?,
+            },
+        };
+        let made = make(wanted, uid);
+        let user = made.user(name);
+        let mut all = machine.made.clone();
+        all.insert(name.clone(), made);
+        users::write(&self.dir, &all).map_err(|error| failed(error.to_string()))?;
+        machine.made = all;
+        machine.users.insert(name.clone(), user.clone());
+        Ok(user)
     }
 
     /// Says what happens when the program at `path` is run. The program is given the
@@ -801,6 +870,38 @@ impl Accounts for FakePlatform {
                 gid: machine.control_gid.unwrap_or(CONTROL_GID),
                 makes_administrators: machine.administrators_control,
             })
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl ManagedUsers for FakePlatform {
+    async fn ensure(&self, user: &ManagedUser) -> Result<User> {
+        self.make_on(Call::EnsureUser, |machine| {
+            self.make_user(machine, user, MadeUser::new)
+        })
+        .await
+    }
+
+    async fn delete(&self, name: &str, mark: &Mark) -> Result<bool> {
+        self.make_on(Call::DeleteUser, |machine| {
+            if !machine.users.contains_key(name) {
+                return Ok(true);
+            }
+            let made = machine.made.get(name);
+            if !made.is_some_and(|made| made.carries(mark)) {
+                return Ok(false);
+            }
+            let mut all = machine.made.clone();
+            all.remove(name);
+            users::write(&self.dir, &all).map_err(|error| Error::Failed {
+                what: format!("delete the user {name:?}"),
+                why: error.to_string(),
+            })?;
+            machine.made = all;
+            machine.users.remove(name);
+            Ok(true)
         })
         .await
     }
