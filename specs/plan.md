@@ -556,6 +556,7 @@ On the Mac mini, with an existing account and the default storage root:
   of the calls table. Two were the code's fault and are now rules: RUN-48, because
   taking over a directory of no runner loses what was in it, and ACC-5 by user id.
   CLI-15 writes down how a command for several names ends.
+- **PR:** #51
 
 ### F-025 What F-023 found, fixed
 - **Goal:** The two places where F-023 found the code at fault are put right.
