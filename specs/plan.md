@@ -830,6 +830,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-021, F-030, F-040, F-011. **Verify:** anywhere; once on macOS.
 - **Done when:** on a machine with nothing, `fartlek setup` leads to a running runner;
   run again, it changes nothing.
+- **PR:** #96
 
 ### F-057 CLI delights
 - **Rules:** the MVP list under "Delights" in [cli/spec.md](cli/spec.md); CLI-31, CLI-42.
