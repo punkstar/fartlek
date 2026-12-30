@@ -186,6 +186,7 @@ async fn dmn_2_dmn_13_uninstalling_finishes_whatever_an_earlier_one_left() {
             fake.fail_after_calls(calls, when);
             let uninstall = async || {
                 target.look(UNINSTALL).await?;
+                target.require_no_runners().await?;
                 target.left().await?;
                 target.uninstall().await
             };
@@ -200,6 +201,47 @@ async fn dmn_2_dmn_13_uninstalling_finishes_whatever_an_earlier_one_left() {
             }
         }
     }
+}
+
+/// Has a runner's service on the machine.
+fn plant_runner(dir: &TempDir, fake: &FakePlatform, name: &str) {
+    let service = ServiceSpec {
+        name: name.parse().unwrap(),
+        user: "ci".to_owned(),
+        program: dir.path().join("program/fartlek"),
+        args: vec![],
+        env: Environment::new(),
+        working_dir: dir.path().to_owned(),
+        output: dir.path().join("service.log"),
+    };
+    fake.plant_service(&format!("tech.nickjones.fartlek.runner.{name}"), service);
+}
+
+#[tokio::test]
+async fn dmn_14_uninstalling_is_refused_while_a_runner_has_a_service() {
+    let (dir, fake, target) = machine();
+    target.install(&program(&dir)).await.unwrap();
+    // The daemon's own service is not a runner's.
+    target.require_no_runners().await.unwrap();
+    plant_runner(&dir, &fake, "web");
+    plant_runner(&dir, &fake, "app");
+    let refused = target.require_no_runners().await.unwrap_err();
+    assert_eq!(refused.exit, Exit::Refused);
+    assert!(refused.why.ends_with(": app, web"), "{refused:?}");
+    // This one exists only in memory, so nothing answers.
+    assert_eq!(
+        refused.next,
+        "The daemon is not running, so start it first with `sudo fartlek daemon restart`. Stop \
+         them with `fartlek stop app web`, then run the command again."
+    );
+    // Without a service there is nothing to restart.
+    target.uninstall().await.unwrap();
+    let refused = target.require_no_runners().await.unwrap_err();
+    let install = "with `sudo fartlek daemon install`";
+    assert!(refused.next.contains(install), "{refused:?}");
+    // Nor is it done if nobody can tell.
+    fake.fail_next(Call::ListServices);
+    target.require_no_runners().await.unwrap_err();
 }
 
 #[tokio::test]

@@ -467,6 +467,7 @@ dependencies = [
  "prost-types",
  "rcgen",
  "rustix",
+ "semver",
  "serde",
  "serde_json",
  "strsim",

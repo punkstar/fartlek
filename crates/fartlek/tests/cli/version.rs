@@ -43,6 +43,14 @@ fn dmn_61_a_daemon_of_another_version_gets_one_warning_line() {
 }
 
 #[test]
+fn dmn_61_whoever_is_older_than_the_daemon_is_told_to_upgrade() {
+    let daemon = ScriptedDaemon::with_version("999.0.0");
+    let shown = fartlek(&["version"]).socket(&daemon.socket()).run();
+    assert_eq!(shown.stderr.lines().count(), 1);
+    assert_snapshot!(shown);
+}
+
+#[test]
 fn dmn_61_the_same_version_gets_no_warning() {
     let daemon = ScriptedDaemon::with_version(env!("CARGO_PKG_VERSION"));
     let shown = fartlek(&["version"]).socket(&daemon.socket()).run();

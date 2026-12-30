@@ -361,4 +361,6 @@ fn dmn_61_a_daemon_that_knows_no_runners_is_said_to_be_too_old() {
         .run();
     assert_eq!(shown.code, 1);
     assert!(shown.stderr.contains("not the same version"), "{shown}");
+    let next = "Bring it up to date with `sudo fartlek daemon install`";
+    assert!(shown.stderr.contains(next), "{shown}");
 }

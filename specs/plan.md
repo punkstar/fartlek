@@ -605,6 +605,7 @@ On the Mac mini, with an existing account and the default storage root:
   runners and the command that stops them, and changes nothing; with every runner
   stopped it removes the service and the copy and says that the stopped runners are
   still in the store; `--dry-run` says the same without changing anything.
+- **PR:** #55
 
 ### C-1 The first real runner
 - **Who:** Nick with Opus. **Verify:** Mac mini.

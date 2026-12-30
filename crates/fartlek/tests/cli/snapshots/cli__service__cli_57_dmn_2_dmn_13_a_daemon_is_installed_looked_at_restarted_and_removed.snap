@@ -67,6 +67,7 @@ exit code 0
 This would remove the daemon's service:
   - stop the daemon
   - delete the installed copy of the program, [DIR]/program/fartlek
+  - leave these runners in the store, where none of them runs: api, ios-app-1, ios-app-2, mac-app, shared, web
   - leave the state directory [DIR]/state
 Nothing was changed.
 --- standard error: nothing
@@ -74,11 +75,11 @@ Nothing was changed.
 $ fartlek daemon uninstall --yes --simulate --dir [DIR]
 exit code 0
 --- standard output
-The daemon is not installed any more. Left as they were: the state directory [DIR]/state.
+The daemon is not installed any more. Left as they were: the state directory [DIR]/state. These runners are still in the store, and none of them runs: api, ios-app-1, ios-app-2, mac-app, shared, web. To use or remove them, install the daemon again with `fartlek daemon install --simulate --dir [DIR]`.
 --- standard error: nothing
 
 $ fartlek daemon uninstall --simulate --dir [DIR]
 exit code 0
 --- standard output
-The daemon was not installed. Left as they were: the state directory [DIR]/state.
+The daemon was not installed. Left as they were: the state directory [DIR]/state. Any runners that were not removed are still in the store, and none of them runs. To use or remove them, install the daemon again with `fartlek daemon install --simulate --dir [DIR]`.
 --- standard error: nothing

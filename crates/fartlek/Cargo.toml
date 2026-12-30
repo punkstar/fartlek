@@ -22,6 +22,7 @@ fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
 prost-types.workspace = true
 rustix = { workspace = true, features = ["termios"] }
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 strsim.workspace = true

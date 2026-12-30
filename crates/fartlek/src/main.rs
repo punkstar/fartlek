@@ -160,7 +160,7 @@ impl GlobalArgs {
 enum DaemonCommand {
     /// Install the daemon as a service, which starts now and whenever this machine starts.
     Install(service::InstallArgs),
-    /// Remove the daemon's service. Runners go on running.
+    /// Remove the daemon's service. Every runner has to be stopped first.
     Uninstall(service::UninstallArgs),
     /// Show whether the daemon is installed, running and up to date.
     Status(service::StatusArgs),

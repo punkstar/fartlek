@@ -19,6 +19,13 @@ struct Machine {
 /// Leaves no daemon behind, however the test ended. Runners end when the directory is deleted.
 impl Drop for Machine {
     fn drop(&mut self) {
+        // The daemon is not uninstalled while a runner has a service (DMN-14).
+        let running = self.running();
+        if !running.is_empty() {
+            let names = running.iter().map(String::as_str);
+            let stop: Vec<_> = ["stop", "--now"].into_iter().chain(names).collect();
+            fartlek(&stop).socket(&self.socket()).run();
+        }
         self.command(&["uninstall", "--yes"]).run();
     }
 }
@@ -54,6 +61,15 @@ impl Machine {
         shown
     }
 
+    /// The runners that have a service.
+    fn running(&self) -> Vec<String> {
+        let records = fs::read_dir(self.dir.path().join("services"));
+        let files = records.into_iter().flatten().flatten();
+        let names = files.filter_map(|file| file.file_name().into_string().ok());
+        let names = names.filter_map(|name| Some(name.strip_suffix(".json")?.to_owned()));
+        names.collect()
+    }
+
     fn process(&self, record: &str) -> Pid {
         let record = fs::read(self.dir.path().join(record)).expect("a record");
         let record: Value = serde_json::from_slice(&record).expect("JSON");
@@ -77,6 +93,17 @@ impl Machine {
             .to_string()
             .replace(&*program.to_string_lossy(), "[PROGRAM]")
             .replace(&*self.dir.path().to_string_lossy(), "[DIR]")
+    }
+
+    /// A machine whose daemon is installed, with the account `ci` and no runners.
+    fn installed_with_account() -> Self {
+        let machine = Self::new();
+        // The service's daemon adds nothing to a machine that is already there.
+        let first = SimulatedDaemon::start_in(machine.dir.path());
+        first.adopt_ci();
+        first.end(Signal::TERM);
+        machine.does(&["install"]);
+        machine
     }
 }
 
@@ -153,13 +180,14 @@ fn cli_2_each_prints_one_json_document() {
     assert_eq!(json(&machine.does(&["restart", "--json"]))["changed"], true);
     let removed = json(&machine.does(&["uninstall", "--yes", "--json"]));
     assert_eq!(removed["changed"], true);
-    assert_eq!(removed["left"]["runners"], serde_json::json!([]));
+    let left = ["api", "ios-app-1", "ios-app-2", "mac-app", "shared", "web"];
+    assert_eq!(removed["left"]["runners"], serde_json::json!(left));
     assert!(removed["left"]["state_directory"].is_string());
 }
 
 /// A runner is the same process whatever happens to the daemon.
 #[test]
-fn dmn_6_runners_go_on_through_a_restart_and_after_uninstalling() {
+fn dmn_6_dmn_14_runners_go_on_through_a_restart_and_a_refused_uninstall() {
     let machine = Machine::new();
     machine.does(&["install"]);
     machine.run(&["add", "pretend-person/app", "--account", "ci"]);
@@ -176,22 +204,97 @@ fn dmn_6_runners_go_on_through_a_restart_and_after_uninstalling() {
         "{listed}"
     );
 
-    let left = machine.does(&["uninstall", "--yes"]);
-    assert!(
-        left.stdout.contains("These runners go on running: app."),
-        "{left}"
-    );
-    for kept in ["the state directory ", "the storage root "] {
-        assert!(left.stdout.contains(kept), "{left}");
-    }
-    assert!(!machine.socket().exists());
+    let daemon = machine.daemon();
+    let refused = machine.command(&["uninstall", "--yes"]).run();
+    assert_eq!(refused.code, 7, "{refused}");
+    assert_eq!(machine.daemon(), daemon);
     assert_eq!(machine.process("services/app.json"), runner);
     test_kill_process(runner).expect("the runner still runs");
 
-    // The daemon that is installed next finds it.
+    // The next daemon finds it.
     machine.does(&["install"]);
     assert_eq!(machine.process("services/app.json"), runner);
     machine.run(&["stop", "app", "--now"]);
+}
+
+/// Without the daemon and the copy, a runner that runs could not start again.
+#[test]
+fn dmn_14_uninstalling_waits_until_every_runner_is_stopped() {
+    let machine = Machine::installed_with_account();
+    machine.run(&["add", "pretend-person/app", "--name", "app"]);
+    machine.run(&["add", "pretend-person/app", "--name", "web"]);
+    let daemon = machine.daemon();
+    let mut story = String::new();
+    let mut refused = |command: &[&str]| {
+        let shown = machine.command(command).run();
+        assert_eq!(shown.code, 7, "{shown}");
+        assert_eq!(machine.daemon(), daemon);
+        assert!(machine.copy().exists());
+        machine.does(&["status"]);
+        story += &machine.named(&shown);
+        story += "\n";
+    };
+    refused(&["uninstall", "--yes"]);
+    refused(&["uninstall", "--dry-run"]);
+    machine.run(&["stop", "web", "--now"]);
+    // Nobody is asked about what would then be refused.
+    refused(&["uninstall"]);
+    machine.run(&["stop", "app", "--now"]);
+    for command in [
+        &["uninstall", "--dry-run"][..],
+        &["uninstall", "--yes"],
+        &["uninstall"],
+    ] {
+        story += &machine.named(&machine.does(command));
+        story += "\n";
+    }
+    assert_snapshot!(story);
+    assert!(!machine.copy().exists());
+    assert!(!machine.socket().exists());
+
+    // They really are still there, and run again.
+    machine.does(&["install"]);
+    machine.run(&["start", "app", "web"]);
+    assert_eq!(machine.running().len(), 2);
+}
+
+/// The answer can take a while, and somebody else may use Fartlek meanwhile.
+#[test]
+fn dmn_14_a_runner_that_was_started_during_the_question_is_seen() {
+    let machine = Machine::installed_with_account();
+    machine.run(&["add", "pretend-person/app", "--name", "app", "--stopped"]);
+    let uninstall = machine.command(&["uninstall"]).stdin_on_terminal().start();
+    uninstall.wait_for_note("Go ahead?");
+    machine.run(&["start", "app"]);
+    uninstall.type_in("y\n");
+    let refused = uninstall.finish();
+    assert_eq!(refused.code, 7, "{refused}");
+    assert!(refused.stderr.contains("fartlek stop app`"), "{refused}");
+    machine.does(&["status"]);
+}
+
+/// Only the daemon stops a runner, so whoever has to do that needs one first.
+#[test]
+fn dmn_14_without_a_daemon_it_says_how_to_get_one_that_stops_the_runners() {
+    let machine = Machine::installed_with_account();
+    machine.run(&["add", "pretend-person/app", "--name", "app"]);
+    let copy = machine.copy();
+    kill_process(machine.daemon(), Signal::KILL).unwrap();
+    let given_up = Instant::now() + Duration::from_secs(20);
+    let refused = loop {
+        let shown = machine.command(&["uninstall", "--yes"]).run();
+        assert_eq!(shown.code, 7, "{shown}");
+        if shown.stderr.contains("The daemon is not running") {
+            break shown;
+        }
+        assert!(Instant::now() < given_up, "{shown}");
+    };
+    let restart = "start it first with `fartlek daemon restart --simulate";
+    assert!(refused.stderr.contains(restart), "{refused}");
+    assert!(copy.exists());
+    machine.does(&["restart"]);
+    machine.run(&["stop", "app", "--now"]);
+    machine.does(&["uninstall", "--yes"]);
 }
 
 /// The daemon and the shims are the copy, whichever program was installed. Whoever changes that one

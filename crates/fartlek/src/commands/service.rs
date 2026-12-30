@@ -10,7 +10,7 @@ use std::time::Duration;
 use clap::Args;
 use fartlek_api::daemon::v1::GetInfoResponse;
 use fartlek_platform::fake::FakePlatform;
-use fartlek_platform::{DaemonServiceStatus, Error, OperatingSystem, Paths, Platform};
+use fartlek_platform::{DaemonServiceStatus, Error, OperatingSystem, Paths, Platform, ServiceName};
 use serde::Serialize;
 use tokio::time::{Instant, sleep};
 
@@ -18,6 +18,7 @@ use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::daemon::{self, Installed, Machine};
 use crate::failure::{Exit, Failure};
 use crate::output::{Output, Report, ResultArgs};
+use crate::runners;
 use crate::running::for_a_shell;
 use crate::table::{Cell, Column, Table};
 
@@ -125,8 +126,9 @@ struct Removed {
 /// What is there without the daemon.
 #[derive(Serialize)]
 struct Left {
-    /// The runners that go on running.
-    runners: Vec<String>,
+    /// The runners in the store. None of them has a service (DMN-14). `null` if there is no daemon to
+    /// ask, because nothing else opens the store.
+    runners: Option<Vec<String>>,
     /// `null` if there is none.
     state_directory: Option<String>,
     /// `null` if there is none.
@@ -228,6 +230,7 @@ pub async fn uninstall(
         target.require_root(UNINSTALL, typed)?;
     }
     let changed = target.look(UNINSTALL).await?.is_some();
+    target.require_no_runners().await?;
     let left = target.left().await?;
     let copy = target.paths(UNINSTALL)?.daemon_program;
     let changes: Vec<_> = changed.then(|| left.change(&copy)).into_iter().collect();
@@ -235,7 +238,10 @@ pub async fn uninstall(
         return show_changes(output, &args.result, &changes);
     }
     if changed {
-        confirm_changes(output, &args.ask, UNINSTALL, &changes)?;
+        // Somebody may have started one meanwhile.
+        if confirm_changes(output, &args.ask, UNINSTALL, &changes)? {
+            target.require_no_runners().await?;
+        }
     }
     target.uninstall().await?;
     let start = match changed {
@@ -551,9 +557,52 @@ impl Target {
         })
     }
 
-    async fn left(&self) -> Result<Left, Failure> {
+    /// Refuses while any runner has a service (DMN-14). It runs the shim from the installed copy, so
+    /// without that copy it could not start again, and nothing would look after it.
+    async fn require_no_runners(&self) -> Result<(), Failure> {
         let runners = self.platform.supervisor.list().await;
         let runners = runners.map_err(|error| self.failure(UNINSTALL, &error))?;
+        let names: Vec<_> = runners.iter().map(ServiceName::as_str).collect();
+        let (these, them) = match names.len() {
+            0 => return Ok(()),
+            1 => ("this runner still has a service that needs it", "it"),
+            _ => ("these runners still have services that need it", "them"),
+        };
+        let socket = self.socket()?;
+        // Only the daemon can stop a runner.
+        let first = if daemon::is_there(&socket).await {
+            String::new()
+        } else {
+            let start = match self.look(UNINSTALL).await? {
+                Some(_) => "restart",
+                None => "install",
+            };
+            let start = self.machine.command(start);
+            format!("The daemon is not running, so start it first with `{start}`. ")
+        };
+        let on = match self.machine {
+            Machine::This => String::new(),
+            Machine::Pretend(_) => {
+                format!("FARTLEK_SOCKET={} ", for_a_shell(&socket.to_string_lossy()))
+            }
+        };
+        Err(Failure {
+            exit: Exit::Refused,
+            what: UNINSTALL.to_owned(),
+            why: format!("{these}: {}", names.join(", ")),
+            next: format!(
+                "{first}Stop {them} with `{on}fartlek stop {}`, then run the command again.",
+                names.join(" ")
+            ),
+        })
+    }
+
+    async fn left(&self) -> Result<Left, Failure> {
+        let runners = match daemon::ask(&self.socket()?).await {
+            Ok(client) => runners::list(&client).await.ok(),
+            Err(_) => None,
+        };
+        let runners = runners.map(|all| all.into_iter().map(|runner| runner.name).collect());
         let paths = self.paths(UNINSTALL)?;
         let there = |path: PathBuf| {
             // What cannot be looked at is there.
@@ -561,7 +610,7 @@ impl Target {
             there.then(|| path.to_string_lossy().into_owned())
         };
         Ok(Left {
-            runners: runners.iter().map(ToString::to_string).collect(),
+            runners,
             storage_root: there(paths.default_storage_root()),
             state_directory: there(paths.state_dir),
         })
@@ -675,12 +724,15 @@ impl Left {
                 copy.display()
             ),
         ];
-        if !self.runners.is_empty() {
-            let runners = self.runners.join(", ");
-            steps.push(format!(
-                "leave these runners running, which nothing starts again once they end: {runners}"
-            ));
-        }
+        steps.extend(match &self.runners {
+            Some(runners) if runners.is_empty() => None,
+            Some(runners) => Some(format!(
+                "leave these runners in the store, where none of them runs: {}",
+                runners.join(", ")
+            )),
+            None if self.state_directory.is_none() => None,
+            None => Some("leave any runners in the store, where none of them runs".to_owned()),
+        });
         steps.extend(self.files().iter().map(|file| format!("leave {file}")));
         Change {
             what: UNINSTALL.to_owned(),
@@ -694,15 +746,22 @@ impl Left {
         if !files.is_empty() {
             text += &format!(" Left as they were: {}.", files.join(" and "));
         }
-        if !self.runners.is_empty() {
-            text += &format!(
-                " These runners go on running: {}. Nothing starts them again once they end, because \
-                 the program that does is deleted. To remove them, install the daemon again with \
-                 `{}` and use `fartlek rm`.",
-                self.runners.join(", "),
-                machine.command("install")
-            );
-        }
+        let runners = match &self.runners {
+            Some(runners) if runners.is_empty() => return text,
+            Some(runners) => format!(
+                "These runners are still in the store, and none of them runs: {}.",
+                runners.join(", ")
+            ),
+            None if self.state_directory.is_none() => return text,
+            None => {
+                "Any runners that were not removed are still in the store, and none of them runs."
+                    .to_owned()
+            }
+        };
+        text += &format!(
+            " {runners} To use or remove them, install the daemon again with `{}`.",
+            machine.command("install")
+        );
         text
     }
 }

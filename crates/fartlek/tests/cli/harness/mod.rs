@@ -208,7 +208,7 @@ impl Fartlek {
         }
         Running {
             process: KilledOnDrop(process),
-            _keyboard: self.keyboard,
+            keyboard: self.keyboard,
             stdout,
             stderr,
         }
@@ -232,6 +232,12 @@ impl Started {
         self.running.stderr.wait_for(text);
     }
 
+    /// Types this at its terminal, which [`Fartlek::stdin_on_terminal`] gave it.
+    pub fn type_in(&self, text: &str) {
+        let keyboard = self.running.keyboard.as_ref().expect("a terminal");
+        rustix::io::write(keyboard, text.as_bytes()).expect("typing");
+    }
+
     /// Waits for its end.
     pub fn finish(self) -> Shown {
         let (status, stdout, stderr) = self.running.wait();
@@ -248,7 +254,8 @@ impl Started {
 /// A command that runs, and is killed if the test ends before it does.
 struct Running {
     process: KilledOnDrop,
-    _keyboard: Option<OwnedFd>,
+    /// It has to stay open for as long as the command runs.
+    keyboard: Option<OwnedFd>,
     stdout: Capture,
     stderr: Capture,
 }

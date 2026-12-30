@@ -1,0 +1,12 @@
+---
+source: crates/fartlek/tests/cli/version.rs
+expression: shown
+---
+$ fartlek version
+exit code 0
+--- standard output
+PART    VERSION
+Client  [VERSION]
+Daemon  999.0.0
+--- standard error
+warning: This is fartlek [VERSION], but the daemon is 999.0.0. Upgrade this program to 999.0.0, or to a newer version.
