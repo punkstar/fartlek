@@ -13,8 +13,10 @@ on one checks it against the version it installs.
 | Assets are named `actions-runner-osx-arm64-<version>.tar.gz`, `…-osx-x64-…`, `…-linux-x64-…`, `…-linux-arm64-…` | `releaseNote.md` |
 | Each release's notes list a SHA-256 for every asset, between `<!-- BEGIN SHA osx-arm64 -->` and `<!-- END SHA osx-arm64 -->` markers | `releaseNote.md` |
 
-Not yet observed: GitHub's releases API is expected to report a `digest` for each asset.
-The package work item confirms this before relying on it.
+Observed on 2026-12-30 with release v2.339.1, by the hand-started "Real release"
+workflow on `main`: GitHub's releases API reports a `digest` of the form `sha256:<hex>`
+for each asset, it agrees with the checksum in the release's notes, and all four packages
+download and verify.
 
 ## Configuring
 
@@ -35,7 +37,7 @@ The package work item confirms this before relying on it.
 | `run.sh` starts the listener and starts it again when it exits with code 2 (a retryable error, or after a self-update). Any other code ends `run.sh` | `src/Misc/layoutroot/run.sh`, `run-helper.sh.template` |
 | The listener's exit codes: 0 stopped, 1 fatal error, 2 retryable, 3 and 4 updating, 5 session conflict, 7 version no longer accepted | `src/Runner.Common/Constants.cs` |
 | The runner updates itself in place unless configured with `--disableupdate` | `src/Runner.Listener/CommandSettings.cs` |
-| The listener reads a `.env` file in the runner's directory at start and adds its lines to its environment | `src/Runner.Listener/Program.cs` |
+| The listener reads a `.env` file in the runner's directory at start. Each line `NAME=value` sets that variable in its environment, in place of one that is there. A line `NAME=` with no value removes the variable | `src/Runner.Listener/Program.cs`, `LoadAndSetEnv` |
 | Diagnostic logs go to `_diag/` in the runner's directory | `src/Runner.Common/Constants.cs` |
 
 ## What it prints

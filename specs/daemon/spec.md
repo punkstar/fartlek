@@ -71,7 +71,9 @@ covers the process itself, its socket, the rules every API call follows, and the
   copy, so once the copy is gone it could not start again, and nothing would be left to
   look after it. Stopped runners stay in the store, and `uninstall` says so. It looks
   for runners' services once more after the daemon has stopped and before it deletes
-  the copy, because an operation that was in progress could have made one meanwhile.
+  the copy, because an operation that was in progress could have made one meanwhile. If
+  it finds one then, it deletes nothing. The daemon is left stopped and installed, and
+  the message says to start it again, stop the runner and run `uninstall` once more.
 
 ## The socket
 

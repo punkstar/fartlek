@@ -9,7 +9,7 @@ runner at once. The model checker tries every order in which those things can ha
 ## What it models
 
 One runner, since runners share no state. It can be added, started, stopped, repaired and
-removed. Around it:
+removed. A repair can also be asked for a runner that has not failed (RUN-49). Around it:
 
 - the daemon dies at any moment and restarts, losing whatever token it held;
 - a step that was in flight when the daemon died may or may not have taken effect;
@@ -41,7 +41,7 @@ by its name alone might be somebody else's.
 
 With the daemon allowed to die twice, GitHub to go away twice and to forget once, the
 runner to be registered twice, and its name to be taken by something else once, the model
-has 245,571 distinct states and all the properties hold.
+has 257,215 distinct states and all the properties hold.
 
 ## What it found
 
@@ -86,7 +86,9 @@ half changed. That is reasoning, not something the model shows.
 - Jobs. Draining, and what a job does while a runner stops, are not modelled. So the
   model does not show that a busy runner is stopped before its registration is removed
   (RUN-94).
-- More than one runner, accounts and storage. A blocked runner is not modelled.
+- More than one runner, accounts and storage. A blocked runner is not modelled, and
+  neither is a runner removed with `--leave-data` (STO-26), whose directory is left on
+  purpose.
 - Time. Nothing here says how long anything takes.
 - The steps inside GitHub's own runner.
 - Labels. The mark is modelled only as the difference between "this runner's

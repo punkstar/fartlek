@@ -50,22 +50,29 @@ desktop of the person who owns the machine.
   at all, `fartlek setup` offers to create one named `ci`.
 - **ACC-21** The operating-system user is named `_fartlek-<name>`. If a user of that name
   already exists and Fartlek did not create it, creation fails; Fartlek never adopts a
-  user by accident. Fartlek knows a user it created by a mark it gave that user, not by
-  the name.
+  user by accident. When it creates or deletes a user, Fartlek goes by a mark it gave
+  the user, not by the name. What it runs as the account goes by the user's name: if
+  somebody deletes the user and makes another by that name, runners start as that one,
+  and `doctor` reports it (ACC-45).
 - **ACC-22** The user has no administrator rights, is in no group beyond its own primary
   group, and cannot use `sudo`.
 - **ACC-23** Its home directory is under the storage root
   ([storage/spec.md](../storage/spec.md), STO-3), so everything its jobs cache lands on
   the storage volume. Only the account can read its home.
 - **ACC-24** `fartlek account rm <name>` deletes a managed account: the operating-system
-  user and its home. It asks first, and shows how much data will go. Whatever still runs
-  under the account's user id is ended first, by a program running under that id and
-  never by root: a job can leave something running (RUN-31). The home is deleted before
-  the user, so that the id is never free while files in the home still belong to it.
+  user and its home. It asks first, and shows how much data will go. While the account's
+  user is there, whatever still runs under its id is ended first, by a program running
+  under that id and never by root: a job can leave something running (RUN-31). Only a
+  user that carries Fartlek's mark has what it runs ended. The home is deleted before
+  the user, so that Fartlek never frees the id while files in the home still belong to
+  it. If the user was deleted behind Fartlek's back, nothing is ended, and the id may
+  already be somebody else's.
 - **ACC-25** Creating or deleting an account that is half-created or half-deleted finishes
   the job. Running the command again is always safe. Nothing is undone when a step
-  fails: the record says how far it came, `create` finishes it, and `rm` deletes what
-  there is.
+  fails: the record says how far it came. `create` finishes an account that is half
+  created, and `rm` deletes what there is. For an account that is half deleted, `create`
+  deletes the rest and makes a new, empty account, which has nothing of the old one,
+  its `path` included. If somebody else has the user id by now, only `rm` can finish.
 
 ## Existing accounts
 
@@ -73,7 +80,8 @@ desktop of the person who owns the machine.
   account, after checking ACC-10 to ACC-12.
 - **ACC-27** Removing an existing account removes only Fartlek's record of it.
 - **ACC-28** An existing account keeps its own home. Fartlek warns when that home is not
-  on the storage volume, because job caches will then fill another disk.
+  on the storage volume, because job caches will then fill another disk. It warns when
+  the account is adopted, and it is a finding for as long as a runner uses the account.
 
 An existing account is the way to give jobs a desktop session
 ([gui/spec.md](../gui/spec.md)): only a user who can sign in can have one.
@@ -88,8 +96,12 @@ An existing account is the way to give jobs a desktop session
 - **ACC-31** Fartlek does not read the account's shell profile to build a runner's
   environment. What a runner starts with is exactly what the specs say, so it is the same
   on every start. That holds for what Fartlek passes on. GitHub's runner also reads a
-  file named `.env` in its own directory at every start, and a job can write there, so a
-  job can add to the environment of later jobs of its own runner.
+  file named `.env` in its own directory at every start
+  ([upstream.md](../runners/upstream.md)). A line in it sets a variable, in place of
+  what Fartlek passed on, `PATH` included, and a line without a value takes the variable
+  away. A job can write that file for its own runner and for every runner that shares
+  its account, so it can change the environment of their later jobs. Nothing in ACC-30
+  holds against that.
 
 ## What isolation means, and what it does not
 
