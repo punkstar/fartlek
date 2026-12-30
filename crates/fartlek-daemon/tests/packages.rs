@@ -129,8 +129,6 @@ async fn run_10_the_newest_version_is_got_for_this_kind_of_machine() {
 #[tokio::test]
 async fn run_10_the_newest_version_is_looked_up_at_most_once_an_hour() {
     let machine = machine();
-    machine.packages.get(None).await.unwrap();
-    machine.github.publish(version("3.0.0"));
     let later = async |minutes: u64| {
         // Only for a moment, because a stopped clock would run ahead while it waits for GitHub.
         tokio::time::pause();
@@ -138,10 +136,17 @@ async fn run_10_the_newest_version_is_looked_up_at_most_once_an_hour() {
         tokio::time::resume();
         machine.packages.get(None).await.unwrap().version()
     };
+    // The hour begins when GitHub is asked, however long the daemon has run by then.
+    assert_eq!(later(30).await, newest());
+    machine.github.publish(version("3.0.0"));
     assert_eq!(later(59).await, newest());
     assert_eq!(machine.times(Call::NewestRelease), 1);
     assert_eq!(later(2).await, version("3.0.0"));
     assert_eq!(machine.times(Call::NewestRelease), 2);
+    // A daemon that has just started does not know when the last one asked.
+    let next = packages_in(&machine.dir);
+    assert_eq!(next.get(None).await.unwrap().version(), version("3.0.0"));
+    assert_eq!(machine.times(Call::NewestRelease), 3);
 }
 
 #[tokio::test]

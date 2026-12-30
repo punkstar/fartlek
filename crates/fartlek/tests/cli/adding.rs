@@ -420,6 +420,14 @@ mod command {
         let daemon = SimulatedDaemon::start();
         assert_snapshot!("no_account", daemon.run(&["add", APP]));
         daemon.adopt_ci();
+        // Somebody made this one, and there is no other that could be meant.
+        let only = daemon.run(&["add", APP, "--dry-run"]);
+        assert_eq!(only.code, 0, "{only}");
+        let added = daemon.run(&["add", APP, "--stopped"]);
+        assert_eq!(added.code, 0, "{added}");
+        let account = json(&daemon, &["status", "app"])["runners"][0]["account"].take();
+        assert_eq!(account, "ci");
+        assert_eq!(daemon.run(&["rm", "app", "--yes"]).code, 0);
         let desktop = daemon.run(&["account", "adopt", "desktop", "--user", "desktop"]);
         assert_eq!(desktop.code, 0, "{desktop}");
         assert_snapshot!("which_account", daemon.run(&["add", APP]));
@@ -430,7 +438,7 @@ mod command {
     }
 
     #[test]
-    fn gh_11_gh_23_nothing_is_started_for_a_target_that_cannot_be_used() {
+    fn gh_11_gh_23_gh_35_nothing_is_started_for_a_target_that_cannot_be_used() {
         let daemon = SimulatedDaemon::start_with_account();
         for (target, code) in [
             ("pretend-person/absent", 6),

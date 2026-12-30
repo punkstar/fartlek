@@ -124,7 +124,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn acc_26_accounts_survive_the_daemon_and_stand_for_one_user_each() {
+    async fn acc_5_acc_26_accounts_survive_the_daemon_and_stand_for_one_user_each() {
         let dir = TempDir::new().unwrap();
         let store = Store::open(dir.path()).await.unwrap();
         let ci = account("ci", "_ci");

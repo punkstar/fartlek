@@ -548,6 +548,7 @@ mod tests {
         let machine = machine().await;
         machine.adopt("ci", "ci").await.unwrap();
         machine.add_runner("web").await;
+        let started = tokio::time::Instant::now();
         machine.accounts.keep_looking(&machine.operations);
         let mut changes = machine.operations.hub().subscribe().changes;
         let mut next = async || match changes.recv().await {
@@ -558,6 +559,8 @@ mod tests {
 
         machine.fake.remove_user("ci");
         assert_eq!(next().await, "Missing");
+        let after = started.elapsed();
+        assert!(after >= Duration::from_secs(30) && after < Duration::from_secs(31));
         assert_eq!(next().await, "blocked");
         let missing = State::Blocked(Blocked::AccountMissing);
         assert_eq!(machine.state("web"), missing);

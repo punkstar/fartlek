@@ -11,7 +11,7 @@ fn gh_6_without_a_token_it_says_how_to_sign_in() {
 }
 
 #[test]
-fn gh_6_a_real_daemon_is_not_asked_where_github_is() {
+fn dmn_9_gh_6_a_real_daemon_is_not_asked_where_github_is() {
     // It answers nothing but `GetInfo`, and says that it is not simulated.
     let daemon = ScriptedDaemon::with_version(env!("CARGO_PKG_VERSION"));
     let home = tempfile::tempdir().unwrap();
@@ -61,7 +61,7 @@ fn gh_3_a_token_is_not_typed_where_it_can_be_seen() {
 }
 
 #[test]
-fn gh_3_a_simulation_leaves_the_saved_token_alone() {
+fn gh_3_gh_9_a_simulation_leaves_the_saved_token_alone() {
     let daemon = SimulatedDaemon::start();
     let home = tempfile::tempdir().unwrap();
     let command = daemon.command(&["auth", "login", "--with-token"]);
@@ -125,7 +125,7 @@ mod dot_com {
     }
 
     #[test]
-    fn gh_3_gh_4_gh_5_signing_in_and_out() {
+    fn cli_20_cli_22_gh_3_gh_4_gh_5_signing_in_and_out() {
         let dot_com = DotCom::start();
         let given = format!("{PRETEND_TOKEN}\n");
         let dry_run = |args: &[&str]| dot_com.command(&[args, &["--dry-run"]].concat());
@@ -213,7 +213,7 @@ mod dot_com {
     }
 
     #[test]
-    fn gh_4_a_token_that_is_not_accepted_is_named_by_where_it_came_from() {
+    fn gh_4_gh_8_a_token_that_is_not_accepted_is_named_by_where_it_came_from() {
         let dot_com = DotCom::start();
         let path = install_gh(&dot_com, UNKNOWN);
         assert_snapshot!(
@@ -229,6 +229,13 @@ mod dot_com {
         assert_snapshot!("bad_token_in_a_variable", shown);
         let shown = status(&dot_com).env("GH_TOKEN", "two words").run();
         assert_snapshot!("no_token_in_a_variable", shown);
+
+        // The next source has one that GitHub accepts, and is not tried.
+        fs::write(dot_com.home().join(FILE), PRETEND_TOKEN).unwrap();
+        assert_eq!(status(&dot_com).run().code, 0);
+        let shown = status(&dot_com).env("GH_TOKEN", UNKNOWN).run();
+        assert_eq!(shown.code, 4, "{shown}");
+        assert!(shown.stderr.contains("GH_TOKEN"), "{shown}");
     }
 
     #[test]

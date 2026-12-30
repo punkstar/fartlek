@@ -3,8 +3,9 @@
 use std::fs;
 
 use fartlek_api::runners::v1::RunnerState;
-use fartlek_api::simulation::v1::RemovePretendServiceRequest;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
+use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
+use fartlek_api::simulation::v1::{RefuseToStop, RemovePretendServiceRequest};
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::Value;
 
@@ -28,7 +29,7 @@ async fn run_40_a_service_that_was_removed_behind_the_daemon_s_back_is_put_back(
 /// As after a power cut and somebody's tidying: a runner without a service, a service without a
 /// runner, and a directory without one.
 #[tokio::test]
-async fn dmn_7_run_40_run_43_a_daemon_that_starts_makes_the_machine_match_the_store() {
+async fn dmn_7_run_40_run_43_run_46_a_daemon_that_starts_makes_the_machine_match_the_store() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = SimulatedDaemon::start_in(dir.path());
     daemon.adopt_ci();
@@ -56,6 +57,35 @@ async fn dmn_7_run_40_run_43_a_daemon_that_starts_makes_the_machine_match_the_st
     let said = async || daemon.log().contains("A directory belongs to no runner.");
     wait_until("the directory being said", said).await;
     assert!(left.join("work").exists());
+}
+
+/// The first look has to stop a service that no runner has, and whose process does not want to end.
+/// It gets 30 seconds. The daemon answers meanwhile.
+#[tokio::test]
+async fn dmn_7_a_daemon_that_starts_answers_while_it_reconciles() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    daemon.adopt_ci();
+    add_web(&daemon).await;
+    daemon
+        .tell("web", Order::RefuseToStop(RefuseToStop {}))
+        .await;
+    daemon.end(Signal::KILL);
+    let services = dir.path().join("services");
+    let ghost = services.join("ghost.json");
+    fs::rename(services.join("web.json"), &ghost).unwrap();
+    fs::rename(services.join("web.lock"), services.join("ghost.lock")).unwrap();
+
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    let asked_to_stop = "It was told to refuse to stop.";
+    wait_for(&daemon, asked_to_stop, 1).await;
+    let shown = daemon.run(&["ls"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    assert!(ghost.exists(), "it had finished before it was asked");
+    // Then it goes on with the rest.
+    daemon.tell("web", Order::End(0)).await;
+    wait_for(&daemon, LISTENING, 2).await;
+    assert!(!ghost.exists());
 }
 
 #[tokio::test]

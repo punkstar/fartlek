@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn run_94_a_record_goes_with_all_that_is_its_own_and_the_history_stays() {
+    async fn run_83_run_94_a_record_goes_with_all_that_is_its_own_and_the_history_stays() {
         let dir = TempDir::new().unwrap();
         let store = store_with_account(&dir).await;
         let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);

@@ -286,6 +286,26 @@ async fn run_65_run_94_a_busy_runner_needs_now_and_is_stopped_first() {
     assert_eq!(jobs["jobs"][0]["result"], "canceled");
 }
 
+/// GitHub can only be asked once the runner has stopped, so that is waited for.
+#[tokio::test]
+async fn run_65_now_waits_until_the_runner_has_stopped_whatever_it_was_told() {
+    let daemon = with_stopped(&["web"]);
+    daemon.run(&["start", "web"]);
+    wait_for_state(&daemon, RunnerState::Idle).await;
+    let job = Order::StartJob("build".to_owned());
+    daemon.tell("web", job).await;
+    wait_for_state(&daemon, RunnerState::Busy).await;
+    let removing = daemon.run(&["rm", "web", "--now", "--no-wait", "--yes"]);
+    assert_eq!(removing.code, 0, "{removing}");
+    let log = &removing.stderr;
+    assert!(log.contains("✓ Stop its service"), "{removing}");
+    assert!(on_github(&daemon).await.is_empty());
+    // The rest is not waited for. Only its number is printed.
+    let id = removing.stdout.trim().to_owned();
+    assert_eq!(daemon.run(&["follow", &id]).code, 0);
+    assert_eq!(directories(&daemon), 0);
+}
+
 #[tokio::test]
 async fn run_94_several_runners_are_removed_with_one_command() {
     let daemon = with_stopped(&["api", "web"]);

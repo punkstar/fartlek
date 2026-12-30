@@ -163,7 +163,8 @@ async fn run_35_a_runner_that_keeps_dying_is_started_again_and_then_given_up_on(
     daemon.set_pace(50, 30_000).await;
     add_web(&daemon).await;
     for deaths in 1..=5 {
-        daemon.tell("web", Order::End(1)).await;
+        // GitHub's own script ends with 0 whatever happened.
+        daemon.tell("web", Order::End(deaths as u32 % 2)).await;
         if deaths < 5 {
             wait_for(&daemon, LISTENING, deaths + 1).await;
             assert_ne!(status(&daemon).await.state(), RunnerState::Failed);
@@ -187,7 +188,7 @@ async fn run_35_a_runner_that_keeps_dying_is_started_again_and_then_given_up_on(
 /// Stops the daemon in both ways it can end. The runner is the same process before, between and
 /// after, and the next daemon knows what it did meanwhile.
 #[tokio::test]
-async fn dmn_6_run_81_a_runner_goes_on_without_the_daemon_and_the_next_one_finds_it() {
+async fn dmn_6_dmn_8_run_81_a_runner_goes_on_without_the_daemon_and_the_next_one_finds_it() {
     for signal in [Signal::TERM, Signal::KILL] {
         let dir = tempfile::tempdir().unwrap();
         let daemon = SimulatedDaemon::start_in(dir.path());
@@ -419,7 +420,7 @@ mod command {
     }
 
     #[tokio::test]
-    async fn run_51_now_takes_the_place_of_a_stop_that_waits() {
+    async fn dmn_45_run_51_now_takes_the_place_of_a_stop_that_waits() {
         let daemon = with_busy().await;
         let number = daemon.run(&["stop", "web", "--no-wait"]);
         assert_eq!(number.stdout, "3\n", "{number}");
@@ -532,19 +533,40 @@ mod command {
 
     /// The directory that the daemon made is deleted when it stops, and nothing goes on in it.
     #[tokio::test]
-    async fn dmn_4_a_machine_that_is_deleted_takes_its_runners_with_it() {
+    async fn dmn_4_dmn_8_a_machine_that_is_deleted_takes_its_runners_with_it() {
         let parent = tempfile::tempdir().unwrap();
         let daemon = SimulatedDaemon::start_without_dir(parent.path());
         let added = daemon.run(&["add", APP, "--account", "ci", "--name", "own"]);
         assert_eq!(added.code, 0, "{added}");
-        let record = daemon.dir().join("services/own.json");
-        let record: Value = serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap();
-        let process = i32::try_from(record["process"].as_i64().unwrap()).unwrap();
-        let group = rustix::process::Pid::from_raw(process).unwrap();
-        let lives = || rustix::process::test_kill_process_group(group).is_ok();
+        let lives = processes_of(&daemon, "own");
         assert!(lives());
         assert!(daemon.end(Signal::TERM).status.success());
         assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+        wait_until("ending", async || !lives()).await;
+    }
+
+    /// Whether anything of this runner still runs, also once its daemon does not.
+    fn processes_of(daemon: &SimulatedDaemon, name: &str) -> impl Fn() -> bool + use<> {
+        let record = daemon.dir().join("services").join(format!("{name}.json"));
+        let record: Value =
+            serde_json::from_slice(&std::fs::read(record).expect("a record")).expect("JSON");
+        let process =
+            i32::try_from(record["process"].as_i64().expect("a process")).expect("a number");
+        let group = rustix::process::Pid::from_raw(process).expect("a process");
+        move || rustix::process::test_kill_process_group(group).is_ok()
+    }
+
+    /// In a directory that a person named, they go on until that person deletes it.
+    #[tokio::test]
+    async fn dmn_8_runners_go_on_after_the_daemon_until_their_directory_is_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = SimulatedDaemon::start_in(dir.path());
+        daemon.adopt_ci();
+        add_web(&daemon).await;
+        let lives = processes_of(&daemon, "web");
+        assert!(daemon.end(Signal::TERM).status.success());
+        assert!(lives());
+        dir.close().unwrap();
         wait_until("ending", async || !lives()).await;
     }
 }

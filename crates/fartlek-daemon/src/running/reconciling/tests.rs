@@ -3,7 +3,7 @@
 
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use fartlek_core::runner::{Blocked, Failed, JobResult, Run, State};
 use fartlek_platform::fake::When as At;
@@ -131,6 +131,27 @@ async fn run_40_a_runner_whose_service_was_removed_is_started_again_and_its_job_
     assert_eq!(web.hear(line("Listening for Jobs")).await, State::Idle);
 }
 
+/// The time passes by itself when nothing else is left to do, so this does not depend on how fast
+/// anything is.
+#[tokio::test(start_paused = true)]
+async fn run_40_it_looks_at_once_and_every_5_seconds_after_that() {
+    let (machine, daemon) = machine_with_runner(Run::Running).await;
+    machine.lose_service().await;
+    let started = tokio::time::Instant::now();
+    daemon.services.keep_looking(&daemon.operations);
+    for expected in [0, 5, 10] {
+        while !machine.runs().await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let after = started.elapsed();
+        let expected = Duration::from_secs(expected);
+        assert!(after >= expected && after < expected + Duration::from_secs(1));
+        // Not in the middle of the look that has just started it.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        machine.lose_service().await;
+    }
+}
+
 /// Its service is still there, and somebody has stopped it.
 #[tokio::test]
 async fn run_40_a_runner_whose_service_was_stopped_is_started_again() {
@@ -195,7 +216,7 @@ async fn run_43_a_service_that_is_no_runner_s_is_left_alone() {
 }
 
 #[tokio::test]
-async fn run_43_a_directory_of_no_runner_is_said_once_and_left_as_it_is() {
+async fn run_43_run_46_a_directory_of_no_runner_is_said_once_and_left_as_it_is() {
     let (machine, daemon) = machine_with_runner(Run::Stopped).await;
     let runners = machine.dir.path().join("data/runners");
     let ghost = runners.join("ghost");
@@ -229,7 +250,7 @@ async fn run_43_a_directory_of_no_runner_is_said_once_and_left_as_it_is() {
 /// A service that is missing, one that is too many, and a registration that is gone. For none of
 /// them is GitHub asked, or any program run that could.
 #[tokio::test]
-async fn run_41_reconciling_does_nothing_at_github() {
+async fn run_41_run_47_reconciling_does_nothing_at_github() {
     for state in [State::Idle, State::Stopped] {
         let (machine, daemon) = machine_with_runner(Run::Running).await;
         machine.make_stray("ghost").await;

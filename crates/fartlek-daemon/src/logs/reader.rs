@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn run_71_dmn_51_a_reader_that_falls_behind_is_told_and_goes_on_with_the_oldest() {
+    fn run_71_run_77_dmn_51_a_reader_that_falls_behind_is_told_and_goes_on_with_the_oldest() {
         let mut log = log();
         log.write(0..2);
         let mut at = log.reader.oldest().unwrap();

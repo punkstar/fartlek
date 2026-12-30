@@ -194,7 +194,7 @@ async fn run_50_run_51_a_drain_goes_on_with_the_next_daemon_and_not_from_the_sta
 }
 
 #[tokio::test]
-async fn run_51_dmn_41_only_what_cannot_wait_takes_the_place_of_a_drain() {
+async fn dmn_41_dmn_45_run_51_only_what_cannot_wait_takes_the_place_of_a_drain() {
     for waiting in [Change::Stop, Change::Restart] {
         for urgent in [Change::Stop, Change::Restart] {
             let web = busy_runner().await;

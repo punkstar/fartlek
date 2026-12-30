@@ -90,7 +90,7 @@ fn json(shown: &Shown) -> Value {
 }
 
 #[test]
-fn dmn_2_a_daemon_is_installed_looked_at_restarted_and_removed() {
+fn cli_57_dmn_2_a_daemon_is_installed_looked_at_restarted_and_removed() {
     let machine = Machine::new();
     let absent = machine.command(&["status"]).run();
     assert_eq!(absent.code, 3, "{absent}");
@@ -213,7 +213,7 @@ fn dmn_2_a_daemon_that_died_is_seen_and_started_again() {
 }
 
 #[test]
-fn cli_20_cli_21_removing_the_service_needs_a_yes() {
+fn cli_20_cli_21_cli_52_removing_the_service_needs_a_yes() {
     let machine = Machine::new();
     machine.does(&["install"]);
     let daemon = machine.daemon();
@@ -248,7 +248,7 @@ fn dmn_5_a_daemon_that_was_started_by_hand_is_not_disturbed() {
 
 /// Whoever tries things out has named a socket, and forgets to say which machine is meant.
 #[test]
-fn cli_8_this_machine_is_not_changed_while_another_daemon_is_named() {
+fn cli_8_cli_57_this_machine_is_not_changed_while_another_daemon_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("daemon.sock");
     for name in ["install", "uninstall", "restart"] {
@@ -272,6 +272,27 @@ fn cli_8_this_machine_is_not_changed_while_another_daemon_is_named() {
         let refused = without_root(&[&["daemon", name], &absent[..]].concat()).run();
         assert_eq!(refused.code, 1, "{refused}");
         assert!(refused.stderr.contains("not a directory"), "{refused}");
+    }
+    // Looking changes nothing, but half a pretend machine is none there either.
+    for half in [&["--simulate"][..], &["--dir", "/tmp"]] {
+        let refused = without_root(&[&["daemon", "status"], half].concat()).run();
+        assert_eq!(refused.code, 2, "{refused}");
+    }
+    // Whoever says which machine is meant may have named a socket as well.
+    let machine = Machine::new();
+    for command in [&["install"][..], &["restart"], &["uninstall", "--yes"]] {
+        let shown = machine.command(command).socket(&socket).run();
+        assert_eq!(shown.code, 0, "{shown}");
+    }
+}
+
+/// This is the real machine. Whatever keeps a command from going on there, it is not who asks.
+#[test]
+fn cli_52_a_dry_run_needs_no_root() {
+    for name in ["install", "uninstall", "restart"] {
+        let shown = without_root(&["daemon", name, "--dry-run"]).run();
+        assert!(!shown.stderr.contains("only root"), "{shown}");
+        assert!(!shown.stderr.contains("`sudo"), "{shown}");
     }
 }
 

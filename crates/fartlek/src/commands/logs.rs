@@ -312,14 +312,14 @@ mod tests {
     }
 
     #[test]
-    fn run_72_a_program_gets_every_byte_as_it_was_printed() {
+    fn run_72_run_76_a_program_gets_every_byte_as_it_was_printed() {
         let pieces = [piece(&everything(), true), piece(b"end\r", false)];
         let expected = [&everything()[..], b"end\r\n"].concat();
         assert_eq!(page(Shape::Bytes, false, &pieces), expected);
     }
 
     #[test]
-    fn run_72_nothing_that_a_job_prints_does_anything_to_a_terminal() {
+    fn run_72_run_76_nothing_that_a_job_prints_does_anything_to_a_terminal() {
         let pieces = [piece(&everything(), false), piece(b"a\x1b[1mb", true)];
         for shape in [Shape::Terminal, Shape::Json, Shape::JsonLines] {
             let shown = String::from_utf8(page(shape, false, &pieces)).unwrap();
@@ -334,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn run_72_json_keeps_its_shape_whatever_a_job_prints() {
+    fn run_72_run_76_json_keeps_its_shape_whatever_a_job_prints() {
         let pieces = [
             piece(&everything(), true),
             piece(br#""}],"runner":"other"#, false),
