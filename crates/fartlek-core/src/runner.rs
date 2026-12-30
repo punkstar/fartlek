@@ -9,6 +9,7 @@
 //!   registered (RUN-68).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use crate::account::AccountName;
@@ -74,6 +75,18 @@ impl RunnerName {
             field: "name",
             why: format!("this machine already has a runner called `{self}`"),
             next: "Choose another name. `fartlek ls` shows the ones in use.".to_owned(),
+        }
+    }
+
+    /// What to say when there is no runner with this name, and yet there is something where its
+    /// directory would be (RUN-48).
+    pub fn directory_taken(&self, dir: &Path) -> Invalid {
+        Invalid {
+            field: "name",
+            why: format!("{dir:?} is there already, and belongs to no runner"),
+            next: "Move or delete it first, then run the command again. There may be somebody's \
+                   work in it, which would be deleted together with the runner."
+                .to_owned(),
         }
     }
 }

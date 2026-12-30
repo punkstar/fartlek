@@ -241,6 +241,16 @@ async fn run_43_run_46_a_directory_of_no_runner_is_said_once_and_left_as_it_is()
         daemon.look().await;
         assert_eq!(said(), [name("ghost")]);
     }
+    // The next daemon says it again.
+    daemon.die().await;
+    let daemon = machine.daemon().await;
+    let said = || {
+        let said = daemon.services.said();
+        said.orphans.iter().cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(said(), []);
+    daemon.look().await;
+    assert_eq!(said(), [name("ghost")]);
     assert_eq!(files_in(&runners), before);
     fs::remove_dir_all(&ghost).unwrap();
     daemon.look().await;

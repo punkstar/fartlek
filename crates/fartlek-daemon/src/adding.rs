@@ -9,6 +9,7 @@
 //!
 //! What happens inside the runner's directory is in `runner_files.rs`.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -112,13 +113,19 @@ impl Adder {
         // Not to leave a runner behind that failed for a reason that was known before.
         work.files.user(&runner).await?;
         let runners = self.runners.clone();
-        let save = async move |operation: Operation| match runners
-            .start_adding(runner.clone(), &operation)
-            .await?
-        {
-            RunnerAdded::Added => Ok(()),
-            RunnerAdded::NameTaken => Err(runner.name().taken().into()),
-            RunnerAdded::NoSuchAccount => Err(Problem::NoSuchAccount),
+        let dir = self.dir.join(runner.name().as_str());
+        // Asked once nothing else can be changing a runner by this name.
+        let save = async move |operation: Operation| {
+            let name = runner.name();
+            // The directory of a runner that has a record is its own, and then the name is taken.
+            if runners.hub().runner(name.as_str()).is_none() && is_there(&dir)? {
+                return Err(name.directory_taken(&dir).into());
+            }
+            match runners.start_adding(runner.clone(), &operation).await? {
+                RunnerAdded::Added => Ok(()),
+                RunnerAdded::NameTaken => Err(name.taken().into()),
+                RunnerAdded::NoSuchAccount => Err(Problem::NoSuchAccount),
+            }
         };
         operations
             .start_with(Arc::new(work), Some(token), requested_by, save)
@@ -185,6 +192,19 @@ impl Adder {
 fn repairable(runner: &Runner) -> Result<(), Problem> {
     let ready = runner.check_repair();
     ready.map_err(|(why, next)| Problem::NotReady { why, next })
+}
+
+/// Whether there is anything at a runner's place, also a link that leads nowhere. That is all root
+/// asks. It does not look inside (RUN-47).
+fn is_there(dir: &Path) -> fartlek_platform::Result<bool> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(fartlek_platform::Error::Failed {
+            what: format!("find out whether {dir:?} is there"),
+            why: error.to_string(),
+        }),
+    }
 }
 
 /// What becomes of what there is already.
@@ -256,6 +276,10 @@ impl Adding {
             // directory goes too, because the account's user may be another one by now.
             let removed = self.files.remove_directory().await;
             removed.map_err(|why| self.files.failed(why))?;
+        } else if runner.uid.is_none() {
+            // This has made no directory yet. One that came while the package was being fetched is
+            // no more this runner's than one that was there before (RUN-48).
+            self.require_free()?;
         }
         // Stored first, so that a directory never belongs to somebody whom nobody wrote down.
         self.change(|runner| runner.uid = Some(user.uid)).await?;
@@ -278,6 +302,31 @@ impl Adding {
         self.files
             .must(what, TOUCH, &[UNPACKED.into()], MOMENT)
             .await
+    }
+
+    fn require_free(&self) -> Result<(), Failure> {
+        let dir = &self.files.dir;
+        let there = is_there(dir).map_err(|error| {
+            tracing::error!(runner = %self.name, "{error}");
+            self.files.failed(format!("{dir:?} cannot be looked at"))
+        })?;
+        if !there {
+            return Ok(());
+        }
+        let taken = self.name.directory_taken(dir);
+        Err(Failure {
+            next: format!("Move or delete it first. {}", self.files.again),
+            ..self.files.failed(taken.why)
+        })
+    }
+
+    /// Removes the directory that this runner was given. If it never was given one, whatever is there
+    /// is somebody else's and stays (RUN-46).
+    async fn remove_own_directory(&self) -> Result<(), String> {
+        match self.runner().map_err(|failure| failure.why)?.uid {
+            Some(_) => self.files.remove_directory().await,
+            None => Ok(()),
+        }
     }
 
     /// `add.register`: has GitHub's runner register itself. The token goes to its script, through
@@ -505,14 +554,14 @@ impl Work for Adding {
                     ..
                 },
             ) => Ok(()),
-            (UNPACK, State::Failed { .. }) => self.files.remove_directory().await,
+            (UNPACK, State::Failed { .. }) => self.remove_own_directory().await,
             (UNPACK, _) => {
                 let why = match because.reason {
                     Reason::SecretLost => "the daemon stopped while it was being installed",
                     _ => &because.why,
                 };
                 self.fail(Failed::InstallationFailed, why).await;
-                self.files.remove_directory().await
+                self.remove_own_directory().await
             }
             _ => Ok(()),
         }
