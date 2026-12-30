@@ -985,7 +985,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-053, F-019. **Verify:** anywhere.
 - **Done when:** applying twice changes nothing the second time; an interrupted apply
   finishes when run again; `export` then `plan` shows no changes.
-- **PR:** #115, #117
+- **PR:** #115, #117, #133
 
 ### F-055 Doctor
 - **Rules:** CLI-53, CLI-55, RUN-46, RUN-82, ACC-43, STO-30 to STO-35.
