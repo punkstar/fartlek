@@ -533,10 +533,11 @@ impl AccountsService for Service {
         &self,
         request: Request<api::CheckAccountDeletionRequest>,
     ) -> Result<Response<api::CheckAccountDeletionResponse>, Status> {
-        let name = request.into_inner().name;
+        let api::CheckAccountDeletionRequest { name, leave_data } = request.into_inner();
         let checked = async {
-            let name = existing_name(&name)?;
-            self.managed.check_deletion(&self.operations, &name).await
+            let (operations, name) = (&self.operations, existing_name(&name)?);
+            let checked = self.managed.check_deletion(operations, &name, leave_data);
+            checked.await
         };
         let checked = checked.await;
         let what = format!("delete the account {name:?}");
@@ -557,10 +558,11 @@ impl AccountsService for Service {
         request: Request<api::DeleteAccountRequest>,
     ) -> Result<Response<api::DeleteAccountResponse>, Status> {
         let requested_by = requested_by(&request);
-        let name = request.into_inner().name;
+        let api::DeleteAccountRequest { name, leave_data } = request.into_inner();
         let started = async {
             let (requested_by, name) = (requested_by?, existing_name(&name)?);
-            let deleted = self.managed.delete(&self.operations, name, requested_by);
+            let (managed, operations) = (&self.managed, &self.operations);
+            let deleted = managed.delete(operations, name, leave_data, requested_by);
             deleted.await
         };
         let started = started.await;

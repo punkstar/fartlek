@@ -170,6 +170,8 @@ pub enum Reason {
     /// The storage root is not there now, such as when its volume is not mounted, and what was asked for
     /// needs it. It works once the storage root is back.
     StorageUnavailable = 28,
+    /// Files were to be left behind because their volume is lost, and the storage root is there.
+    StorageAvailable = 29,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -207,6 +209,7 @@ impl Reason {
             Self::UnsuitableVolume => "REASON_UNSUITABLE_VOLUME",
             Self::StorageInUse => "REASON_STORAGE_IN_USE",
             Self::StorageUnavailable => "REASON_STORAGE_UNAVAILABLE",
+            Self::StorageAvailable => "REASON_STORAGE_AVAILABLE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -241,6 +244,7 @@ impl Reason {
             "REASON_UNSUITABLE_VOLUME" => Some(Self::UnsuitableVolume),
             "REASON_STORAGE_IN_USE" => Some(Self::StorageInUse),
             "REASON_STORAGE_UNAVAILABLE" => Some(Self::StorageUnavailable),
+            "REASON_STORAGE_AVAILABLE" => Some(Self::StorageAvailable),
             _ => None,
         }
     }

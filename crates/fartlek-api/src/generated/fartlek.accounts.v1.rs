@@ -233,6 +233,9 @@ pub struct CreateAccountResponse {
 pub struct CheckAccountDeletionRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
+    /// As in DeleteAccountRequest.
+    #[prost(bool, tag = "2")]
+    pub leave_data: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -242,7 +245,7 @@ pub struct CheckAccountDeletionResponse {
     /// The absolute path of its home.
     #[prost(string, tag = "2")]
     pub home: ::prost::alloc::string::String,
-    /// How much there is in its home. Not set if that could not be found out.
+    /// How much there is in its home. Not set if that could not be found out, and with `leave_data`.
     #[prost(uint64, optional, tag = "3")]
     pub home_bytes: ::core::option::Option<u64>,
 }
@@ -251,6 +254,10 @@ pub struct CheckAccountDeletionResponse {
 pub struct DeleteAccountRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
+    /// Whether to leave the account's home where it is, untouched, because the volume that it is on is
+    /// lost. The person was told so. Fails with REASON_STORAGE_AVAILABLE while the storage root is there.
+    #[prost(bool, tag = "2")]
+    pub leave_data: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -546,7 +553,8 @@ pub mod accounts_service_client {
         /// back. If it fails, starting it again goes on where it stopped.
         ///
         /// Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
-        /// uses it, and with REASON_OTHER_ACCOUNT_KIND if it is not a managed one.
+        /// uses it, and with REASON_OTHER_ACCOUNT_KIND if it is not a managed one. Without the storage root it
+        /// fails with REASON_STORAGE_UNAVAILABLE. For a volume that is lost for good there is `leave_data`.
         pub async fn delete_account(
             &mut self,
             request: impl tonic::IntoRequest<super::DeleteAccountRequest>,
@@ -661,7 +669,8 @@ pub mod accounts_service_server {
         /// back. If it fails, starting it again goes on where it stopped.
         ///
         /// Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
-        /// uses it, and with REASON_OTHER_ACCOUNT_KIND if it is not a managed one.
+        /// uses it, and with REASON_OTHER_ACCOUNT_KIND if it is not a managed one. Without the storage root it
+        /// fails with REASON_STORAGE_UNAVAILABLE. For a volume that is lost for good there is `leave_data`.
         async fn delete_account(
             &self,
             request: tonic::Request<super::DeleteAccountRequest>,

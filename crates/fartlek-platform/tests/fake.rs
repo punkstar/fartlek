@@ -90,6 +90,11 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
             let new = managed(dir, "_fartlek-new");
             platform.managed_users.ensure(&new).await.map(drop)
         }
+        Call::FindMadeUser => {
+            let absent = managed(dir, "_fartlek-absent");
+            let users = platform.managed_users;
+            users.find(&absent.name, &absent.mark).await.map(drop)
+        }
         Call::DeleteUser => {
             let absent = managed(dir, "_fartlek-absent");
             let users = platform.managed_users;
@@ -150,7 +155,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 31] = [
+const EVERY_CALL: [Call; 32] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
@@ -159,6 +164,7 @@ const EVERY_CALL: [Call; 31] = [
     Call::Administrators,
     Call::ControlGroup,
     Call::EnsureUser,
+    Call::FindMadeUser,
     Call::DeleteUser,
     Call::GiveDirectory,
     Call::GiveFile,
@@ -906,6 +912,7 @@ async fn acc_21_a_user_without_the_mark_is_neither_taken_nor_deleted() {
     for _ in 0..2 {
         let before = fake.users();
         assert_eq!(users.ensure(&wanted).await, exists);
+        assert_eq!(users.find(&wanted.name, &wanted.mark).await, Ok(None));
         assert_eq!(users.delete(&wanted.name, &wanted.mark).await, Ok(false));
         assert_eq!(fake.users(), before);
         fake.remove_user("_fartlek-ci");
@@ -926,6 +933,8 @@ async fn acc_25_a_user_that_was_half_made_is_finished_and_nothing_is_done_twice(
     assert!(!fake.made_user("_fartlek-ci").unwrap().hidden);
     for _ in 0..2 {
         assert_eq!(users.ensure(&wanted).await, Ok(half.clone()));
+        let found = users.find(&wanted.name, &wanted.mark).await;
+        assert_eq!(found, Ok(Some(half.clone())));
         let details = fake.made_user("_fartlek-ci").unwrap();
         assert!(details.hidden && !details.has_password && !details.can_sign_in);
         assert_eq!(details.other_groups, [] as [u32; 0]);
@@ -967,4 +976,19 @@ async fn dmn_8_users_that_were_made_are_there_when_the_machine_is_started_again(
     assert_eq!(users.delete(&wanted.name, &wanted.mark).await, Ok(true));
     let empty = FakePlatform::new(dir.path()).unwrap();
     assert_eq!(empty.made_user("_fartlek-ci"), None);
+}
+
+/// It works on no files. `commands_that_must_not_run_are_refused` has another program there.
+#[tokio::test]
+async fn sto_26_only_kill_runs_outside_the_machine_s_directory_and_only_in_the_root() {
+    let (dir, fake) = machine();
+    fake.add_user("ci");
+    fake.add_program("/bin/kill", |_, _| async { printed("") });
+    let exec = fake.platform().exec;
+    let kill = |working_dir: &str| Command {
+        working_dir: working_dir.into(),
+        ..command(&dir, "ci", "/bin/kill")
+    };
+    assert!(exec.run(kill("/")).await.unwrap().success());
+    exec.run(kill("/usr")).await.unwrap_err();
 }

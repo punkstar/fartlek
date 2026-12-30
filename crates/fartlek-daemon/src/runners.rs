@@ -339,9 +339,18 @@ impl Service {
         &self,
         request: &api::CheckRemovalRequest,
     ) -> Result<api::CheckRemovalResponse, Problem> {
-        let api::CheckRemovalRequest { name, now } = request;
-        let runner = self.remover.check(&self.operations, name, *now).await?;
+        let api::CheckRemovalRequest {
+            name,
+            now,
+            leave_data,
+        } = request;
+        let checked = self
+            .remover
+            .check(&self.operations, name, *now, *leave_data);
+        let runner = checked.await?;
+        let data = self.remover.data(runner.name());
         Ok(api::CheckRemovalResponse {
+            data: data.map(|dir| dir.to_string_lossy().into_owned()).to_vec(),
             runner: Some(to_api(&runner)),
             on_github: runner.on_github,
         })
@@ -366,6 +375,7 @@ impl Service {
             registrations: request.registrations,
             now: request.now,
             mode,
+            leave_data: request.leave_data,
         };
         self.remover
             .start(&self.operations, &request.name, removal, requested_by)

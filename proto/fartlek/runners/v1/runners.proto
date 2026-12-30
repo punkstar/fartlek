@@ -107,6 +107,9 @@ service RunnersService {
   // Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
   // read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. The account's
   // user need not exist any more.
+  //
+  // Without the storage root this fails with REASON_STORAGE_UNAVAILABLE, because the runner's files
+  // could not be deleted. For a volume that is lost for good there is `leave_data`.
   rpc RemoveRunner(RemoveRunnerRequest) returns (RemoveRunnerResponse);
 
   // What a runner has printed, oldest first. That is in files that are limited in size, so the
@@ -255,6 +258,9 @@ message CheckRemovalRequest {
 
   // Whether it is to be removed although it runs a job.
   bool now = 2;
+
+  // As in RemoveRunnerRequest.
+  bool leave_data = 3;
 }
 
 message CheckRemovalResponse {
@@ -268,6 +274,10 @@ message CheckRemovalResponse {
   // Whether GitHub may have a registration that this runner made. If not, because it never began to
   // register or an earlier removal has seen to that, GitHub need not be asked.
   bool on_github = 3;
+
+  // The absolute paths of the directories on the storage root that hold the runner's files and its
+  // log. With `leave_data` they stay.
+  repeated string data = 4;
 }
 
 message RemoveRunnerRequest {
@@ -291,6 +301,11 @@ message RemoveRunnerRequest {
     // It stays on GitHub, if it is there, and the person was told so.
     LeaveOnGithub leave_on_github = 6;
   }
+
+  // Whether to leave the runner's files and its log where they are, untouched, because the volume
+  // that they are on is lost. The person was told so. Fails with REASON_STORAGE_AVAILABLE while the
+  // storage root is there.
+  bool leave_data = 7;
 }
 
 message NotOnGithub {}

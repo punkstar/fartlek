@@ -31,6 +31,16 @@ impl Machine {
         self.fake.made_user(USER).map(|user| user.uid)
     }
 
+    /// Puts a user in the place of the account's that is the same in everything but the mark.
+    fn take_mark_off(&self) -> User {
+        let mut users = self.fake.users().into_iter();
+        let user = users.find(|user| user.name == USER).unwrap();
+        self.fake.remove_user(USER);
+        self.fake.put_user(user.clone());
+        assert_eq!(self.fake.made_user(USER), None);
+        user
+    }
+
     /// Leaves what a job could leave: a file, a directory that not even its owner may change, and a
     /// link to something of somebody else's.
     fn use_home(&self) -> PathBuf {
@@ -90,7 +100,12 @@ impl Daemon {
         let (managed, operations) = (&self.managed, &self.operations);
         match how {
             How::Create => managed.create(operations, builds(), nick()).await,
-            How::Delete => managed.delete(operations, builds(), nick()).await,
+            How::Delete | How::Leave => {
+                let leave_data = how == How::Leave;
+                managed
+                    .delete(operations, builds(), leave_data, nick())
+                    .await
+            }
         }
     }
 
@@ -216,7 +231,7 @@ async fn acc_25_run_44_whichever_call_fails_either_command_goes_on_from_there() 
                         }
                         // It never began, or was finished.
                         How::Delete if daemon.account().is_none() => {}
-                        How::Delete => {
+                        How::Delete | How::Leave => {
                             daemon.succeeds(then).await;
                         }
                     }
@@ -261,7 +276,7 @@ async fn acc_25_dmn_42_wherever_the_daemon_dies_the_next_one_finishes_the_job() 
                 let what = format!("{calls} calls, {when:?}");
                 match how {
                     How::Create => machine.assert_account_whole(&next, &what),
-                    How::Delete => machine.assert_account_gone(&next, &what),
+                    How::Delete | How::Leave => machine.assert_account_gone(&next, &what),
                 }
                 if !died {
                     break;
@@ -368,7 +383,9 @@ async fn acc_14_an_account_that_a_runner_uses_is_not_deleted() {
     let (machine, daemon) = machine_with_account().await;
     assert_eq!(daemon.use_account().await, RunnerAdded::Added);
     let name = builds();
-    let checked = daemon.managed.check_deletion(&daemon.operations, &name);
+    let checked = daemon
+        .managed
+        .check_deletion(&daemon.operations, &name, false);
     assert!(matches!(
         checked.await.err(),
         Some(Problem::AccountInUse(_))
@@ -477,19 +494,220 @@ async fn acc_24_nothing_is_ended_once_the_user_is_gone() {
     assert_eq!(machine.times(KILL), 0);
 }
 
-/// Nor does it take the mark to be taken for the account's user here. The user stays, and all that it
-/// runs is ended.
+/// Somebody deleted the account's user and made one with the same name and the same id. That is not
+/// Fartlek's, so it stays, and so does all that it runs.
 #[tokio::test]
-async fn acc_21_acc_24_what_a_user_without_the_mark_runs_is_ended() {
+async fn acc_21_acc_24_what_a_user_without_the_mark_runs_goes_on() {
+    for how in [How::Delete, How::Leave] {
+        let (machine, daemon) = machine_with_account().await;
+        let user = machine.take_mark_off();
+        if how == How::Leave {
+            machine.unplug();
+        }
+        daemon.succeeds(how).await;
+        assert_eq!(machine.times(KILL), 0, "{how:?}");
+        assert!(machine.fake.users().contains(&user), "{how:?}");
+        assert_eq!(daemon.account(), None, "{how:?}");
+    }
+}
+
+/// If nobody can tell whose user it is, nothing is ended and nothing is deleted.
+#[tokio::test]
+async fn acc_24_a_doubt_about_whose_user_it_is_ends_nothing() {
     let (machine, daemon) = machine_with_account().await;
-    let mut users = machine.fake.users().into_iter();
-    let user = users.find(|user| user.name == USER).unwrap();
-    machine.fake.remove_user(USER);
-    machine.fake.put_user(user.clone());
-    assert_eq!(machine.fake.made_user(USER), None);
+    machine.fake.fail_next(Call::FindMadeUser);
+    let ended = daemon.does(How::Delete).await;
+    assert_eq!(ended.failed_step.as_deref(), Some(DELETE_HOME));
+    assert_eq!(machine.times(KILL), 0);
+    assert!(machine.home().exists());
     daemon.succeeds(How::Delete).await;
-    assert_eq!(machine.times(KILL), 1);
-    assert!(machine.fake.users().contains(&user));
+    machine.assert_account_gone(&daemon, "the system answers again");
+}
+
+#[tokio::test]
+async fn sto_26_sto_21_without_its_volume_an_account_goes_and_its_home_stays() {
+    for something_there in [false, true] {
+        let (machine, daemon) = machine_with_account().await;
+        machine.use_home();
+        let uid = machine.account_uid().unwrap();
+        machine.unplug();
+        if something_there {
+            fs::create_dir_all(machine.home()).unwrap();
+            fs::write(machine.home().join("theirs"), "").unwrap();
+        }
+        let files = machine.everything();
+        let (managed, name) = (&daemon.managed, builds());
+        let checked = managed.check_deletion(&daemon.operations, &name, true);
+        let checked = checked.await.unwrap();
+        assert_eq!((checked.home, checked.home_bytes), (machine.home(), None));
+
+        let ended = daemon.succeeds(How::Leave).await;
+
+        let steps: Vec<_> = ended.steps.iter().map(|step| &*step.name).collect();
+        assert_eq!(steps, [DELETE_USER, DELETE_RECORD]);
+        assert_eq!(daemon.account(), None);
+        assert_eq!(machine.fake.made_user(USER), None);
+        assert_eq!(machine.everything(), files);
+        // What jobs left running is ended, in a directory that is always there. Nothing else runs.
+        let ran = machine.fake.ran();
+        assert_eq!(ran.len(), 1, "{ran:?}");
+        assert_eq!(
+            (&ran[0].user, &ran[0].args[..]),
+            (&RunAs::Id(uid), &KILL_ALL.map(Into::into)[..])
+        );
+        assert_eq!(ran[0].working_dir, Path::new("/"));
+    }
+}
+
+#[tokio::test]
+async fn sto_26_a_home_is_left_only_while_the_storage_root_is_not_there() {
+    let (machine, daemon) = machine_with_account().await;
+    let check = async |leave_data| {
+        let (managed, name) = (&daemon.managed, builds());
+        let checked = managed.check_deletion(&daemon.operations, &name, leave_data);
+        checked.await.map(drop)
+    };
+    for refused in [check(true).await, daemon.start(How::Leave).await.map(drop)] {
+        let Err(Problem::StorageAvailable(command)) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(command, "fartlek account rm builds");
+    }
+    machine.assert_account_whole(&daemon, "refused");
+    machine.unplug();
+    for refused in [
+        check(false).await,
+        daemon.start(How::Delete).await.map(drop),
+    ] {
+        let Err(Problem::StorageUnavailable(unavailable)) = refused else {
+            panic!("{refused:?}");
+        };
+        let next = unavailable.next;
+        let command = "`fartlek account rm builds --leave-data`";
+        assert!(next.contains(command), "{next}");
+    }
+}
+
+/// Fails each call that it makes, and kills the daemon at each. The same command finishes it, also
+/// when it was an ordinary one that had begun.
+#[tokio::test]
+async fn sto_26_acc_25_wherever_it_stops_the_same_command_finishes_it() {
+    for dies in [false, true] {
+        for when in [When::Before, When::After] {
+            for calls in 0.. {
+                let how = format!("dies: {dies}, {when:?} call {calls}");
+                let (machine, daemon) = machine_with_account().await;
+                machine.use_home();
+                machine.fake.fail_next(Call::RemoveDirectory);
+                assert_eq!(daemon.does(How::Delete).await.state, OperationState::Failed);
+                machine.unplug();
+                let files = machine.everything();
+                daemon.managed.storage.check().await.unwrap_err();
+                let mut reached = None;
+                let untouched;
+                match dies {
+                    true => reached = Some(machine.fake.hang_after_calls(calls, when)),
+                    false => machine.fake.fail_after_calls(calls, when),
+                }
+                let id = daemon.start(How::Leave).await.unwrap();
+                let daemon = match reached {
+                    None => {
+                        daemon.end(id).await;
+                        untouched = machine.fake.forget_countdown();
+                        daemon
+                    }
+                    Some(reached) => {
+                        tokio::select! {
+                            _ = reached => {}
+                            _ = daemon.end(id) => {}
+                        }
+                        daemon.die().await;
+                        untouched = machine.fake.forget_countdown();
+                        let next = machine.daemon().await;
+                        let ended = next.end(id).await;
+                        assert_eq!(ended.state, OperationState::Succeeded, "{how}");
+                        next
+                    }
+                };
+                if daemon.account().is_some() {
+                    daemon.succeeds(How::Leave).await;
+                }
+                assert_eq!(daemon.account(), None, "{how}");
+                assert_eq!(machine.fake.made_user(USER), None, "{how}");
+                assert_eq!(machine.everything(), files, "{how}");
+                if untouched {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// P-12 says that `doctor` reports a user that took the place of the account's (ACC-45). It does so by
+/// the id alone, so it does not notice one that has the same id. Such a runner works, as somebody whom
+/// Fartlek did not make.
+#[tokio::test]
+async fn acc_21_acc_45_a_user_that_took_the_name_is_reported_only_if_its_id_is_another() {
+    for same_id in [false, true] {
+        let (machine, daemon) = machine_with_account().await;
+        assert_eq!(daemon.use_account().await, RunnerAdded::Added);
+        let mut runner = daemon.runner();
+        runner.uid = machine.account_uid();
+        daemon.put(runner).await;
+        let mut stranger = machine.take_mark_off();
+        if !same_id {
+            stranger.uid += 100;
+            machine.fake.put_user(stranger.clone());
+        }
+        let users = machine.fake.platform().accounts;
+        let hub = daemon.operations.hub();
+        let used = crate::accounts::usable_user(&*users, hub, &builds()).await;
+        assert_eq!(used.unwrap(), stranger, "runners start as that one");
+        let reported: &[&str] = if same_id { &[] } else { &["ACC-45"] };
+        let found = machine.look(&daemon).await.findings;
+        let rules: Vec<_> = found.iter().map(|finding| finding.rule).collect();
+        assert_eq!(rules, reported);
+    }
+}
+
+/// P-12 says that only `rm` can finish if somebody else has the id by now. That is so for an account
+/// that was half created. For one that was half deleted, `create` can too, because the new account gets
+/// an id of its own.
+#[tokio::test]
+async fn acc_25_whether_create_can_finish_once_the_id_is_somebody_else_s() {
+    for first in [How::Create, How::Delete] {
+        let machine = machine().await;
+        let daemon = machine.daemon().await;
+        match first {
+            How::Create => machine.fake.fail_next(Call::GiveDirectory),
+            _ => {
+                daemon.succeeds(How::Create).await;
+                machine.fake.fail_next(Call::RemoveDirectory);
+            }
+        }
+        assert_eq!(daemon.does(first).await.state, OperationState::Failed);
+        let before = daemon.account().unwrap().1;
+        let mut user = machine.take_mark_off();
+        machine.fake.remove_user(USER);
+        user.name = "somebody".to_owned();
+        machine.fake.put_user(user.clone());
+
+        let ended_before = machine.times(KILL);
+        let created = daemon.does(How::Create).await.state;
+        if first == How::Create {
+            assert_eq!(created, OperationState::Failed);
+            daemon.succeeds(How::Delete).await;
+            machine.assert_account_gone(&daemon, "half created");
+        } else {
+            assert_eq!(created, OperationState::Succeeded);
+            machine.assert_account_whole(&daemon, "half deleted");
+            assert_ne!(machine.account_uid(), Some(user.uid));
+            // It does have one thing of the old one, which nobody sees: its user's mark.
+            assert_eq!(daemon.account().unwrap().1.mark, before.mark);
+        }
+        assert!(machine.fake.users().contains(&user), "it is left alone");
+        assert_eq!(machine.times(KILL), ended_before);
+    }
 }
 
 /// Its runners' directories and its home belong to the id that it had.
@@ -552,7 +770,9 @@ async fn acc_24_it_is_known_how_much_would_go() {
     let (machine, daemon) = machine_with_account().await;
     let name = builds();
     let count = async || {
-        let checked = daemon.managed.check_deletion(&daemon.operations, &name);
+        let checked = daemon
+            .managed
+            .check_deletion(&daemon.operations, &name, false);
         checked.await.unwrap().home_bytes
     };
     assert_eq!(count().await, Some(0));
@@ -577,7 +797,7 @@ async fn acc_2_acc_27_an_account_that_was_adopted_is_none_of_this() {
     let (managed, operations) = (&daemon.managed, &daemon.operations);
     let created = managed.create(operations, ci.clone(), nick()).await;
     assert!(matches!(created, Err(Problem::Invalid(_))), "{created:?}");
-    let deleted = managed.delete(operations, ci, nick()).await;
+    let deleted = managed.delete(operations, ci, false, nick()).await;
     assert!(matches!(deleted, Err(Problem::OtherAccountKind { .. })));
     assert_eq!(machine.fake.users(), before);
 }
@@ -592,6 +812,8 @@ async fn dmn_41_one_operation_at_a_time_changes_an_account() {
         assert!(matches!(refused, Err(Problem::Busy(Some(holder))) if holder == id));
     }
     let name = builds();
-    let checked = daemon.managed.check_deletion(&daemon.operations, &name);
+    let checked = daemon
+        .managed
+        .check_deletion(&daemon.operations, &name, false);
     assert!(matches!(checked.await.err(), Some(Problem::Busy(_))));
 }

@@ -50,7 +50,8 @@ service AccountsService {
   // back. If it fails, starting it again goes on where it stopped.
   //
   // Fails with REASON_NO_SUCH_ACCOUNT if there is none, with REASON_ACCOUNT_IN_USE while a runner
-  // uses it, and with REASON_OTHER_ACCOUNT_KIND if it is not a managed one.
+  // uses it, and with REASON_OTHER_ACCOUNT_KIND if it is not a managed one. Without the storage root it
+  // fails with REASON_STORAGE_UNAVAILABLE. For a volume that is lost for good there is `leave_data`.
   rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse);
 }
 
@@ -130,6 +131,9 @@ message CreateAccountResponse {
 
 message CheckAccountDeletionRequest {
   string name = 1;
+
+  // As in DeleteAccountRequest.
+  bool leave_data = 2;
 }
 
 message CheckAccountDeletionResponse {
@@ -138,12 +142,16 @@ message CheckAccountDeletionResponse {
   // The absolute path of its home.
   string home = 2;
 
-  // How much there is in its home. Not set if that could not be found out.
+  // How much there is in its home. Not set if that could not be found out, and with `leave_data`.
   optional uint64 home_bytes = 3;
 }
 
 message DeleteAccountRequest {
   string name = 1;
+
+  // Whether to leave the account's home where it is, untouched, because the volume that it is on is
+  // lost. The person was told so. Fails with REASON_STORAGE_AVAILABLE while the storage root is there.
+  bool leave_data = 2;
 }
 
 message DeleteAccountResponse {

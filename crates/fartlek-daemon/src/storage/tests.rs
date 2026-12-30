@@ -164,7 +164,9 @@ async fn sto_21_sto_22_what_needs_the_storage_root_is_refused_and_nothing_is_mad
         let name = |name: &str| AccountName::parse(name).unwrap();
         let (managed, operations) = (&daemon.managed, &daemon.operations);
         let checked = managed.check_creation(&name("more")).await.map(drop);
-        let checked_deletion = managed.check_deletion(operations, &name("builds")).await;
+        let checked_deletion = managed
+            .check_deletion(operations, &name("builds"), false)
+            .await;
         for (what, refused) in [
             ("add", daemon.add_another(&machine).await.map(drop)),
             ("check rm", daemon.look_at_removal(true).await.map(drop)),
@@ -189,7 +191,7 @@ async fn sto_21_sto_22_what_needs_the_storage_root_is_refused_and_nothing_is_mad
             (
                 "account rm",
                 managed
-                    .delete(operations, name("builds"), nick())
+                    .delete(operations, name("builds"), false, nick())
                     .await
                     .map(drop),
             ),
@@ -320,7 +322,7 @@ async fn sto_21_sto_22_run_5_whenever_the_volume_goes_there_is_a_way_on_once_it_
                     DeletingAccount => {
                         daemon
                             .managed
-                            .delete(&daemon.operations, builds(), nick())
+                            .delete(&daemon.operations, builds(), false, nick())
                             .await
                     }
                 };
@@ -357,7 +359,10 @@ async fn sto_21_sto_22_run_5_whenever_the_volume_goes_there_is_a_way_on_once_it_
                         assert!(machine.data().join("homes/builds").is_dir(), "{how}");
                     }
                     DeletingAccount => {
-                        let deleted = daemon.managed.delete(&daemon.operations, builds(), nick());
+                        let deleted =
+                            daemon
+                                .managed
+                                .delete(&daemon.operations, builds(), false, nick());
                         if let Ok(id) = deleted.await {
                             assert_eq!(daemon.end(id).await.failure, None, "{how}");
                         }
@@ -408,7 +413,9 @@ async fn sto_22_dmn_42_a_removal_that_goes_on_without_its_volume_deletes_nothing
         let ask = async |daemon: &Daemon| match account {
             false => daemon.ask_to_remove(false).await.unwrap(),
             true => {
-                let deleting = daemon.managed.delete(&daemon.operations, builds(), nick());
+                let deleting = daemon
+                    .managed
+                    .delete(&daemon.operations, builds(), false, nick());
                 deleting.await.unwrap()
             }
         };
@@ -514,4 +521,32 @@ async fn sto_4_runner_data_goes_nowhere_else() {
         assert_eq!(names(&data.join(dir)), [inside.to_owned()].into());
     }
     assert_eq!(names(&data.join("cache/runner")).len(), 1);
+}
+
+/// P-12 says that running the command again finishes an operation that the storage was taken from. For
+/// `add` it is another command: the runner is recorded already, so its name is taken, and the message
+/// names `fartlek repair`.
+#[tokio::test]
+async fn sto_22_an_add_that_lost_its_volume_is_finished_by_repair_and_not_by_add() {
+    let machine = machine().await;
+    let daemon = machine.daemon().await;
+    let data = machine.data();
+    machine
+        .fake
+        .act_after_calls(3, When::After, move |machine| {
+            machine.take_volume_away(&data).unwrap();
+        });
+    let id = daemon.add_web(&machine).await.unwrap();
+    let failure = daemon.end(id).await.failure.expect("its volume is gone");
+    assert!(failure.why.contains("not there now"), "{failure:?}");
+    assert!(failure.next.contains("`fartlek repair web`"), "{failure:?}");
+    machine.plug_in();
+    daemon.look().await;
+    let again = daemon.add_web(&machine).await;
+    assert!(
+        matches!(&again, Err(Problem::Invalid(invalid)) if invalid.field == "name"),
+        "{again:?}"
+    );
+    let repaired = daemon.repair_with_a_new_token(&machine).await.unwrap();
+    assert_eq!(daemon.end(repaired).await.failure, None);
 }

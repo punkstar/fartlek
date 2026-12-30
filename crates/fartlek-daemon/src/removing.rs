@@ -12,6 +12,9 @@
 //! From the moment the removal is accepted, the runner's record says that it is being removed, and
 //! nothing leads back (RUN-97). None of the steps needs anything that a daemon can lose, so the next
 //! daemon goes on with them. If one fails, the next removal goes on from there (RUN-66).
+//!
+//! If the volume with the runner's files is lost for good, the runner is removed without them (STO-26).
+//! Then there is no `rm.dir`, and nothing here looks at where the files were.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,6 +23,7 @@ use std::time::SystemTime;
 use fartlek_core::Secret;
 use fartlek_core::operation::{Failure, Operation, Plan, RequestedBy, StepPlan};
 use fartlek_core::runner::{Mode, Runner, RunnerName};
+use fartlek_core::storage::if_lost;
 use fartlek_platform::Platform;
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +58,8 @@ pub struct Removal {
     /// Whether it is removed although it runs a job (RUN-65).
     pub now: bool,
     pub mode: Mode,
+    /// Whether its files and its log stay where they are, because their volume is lost (STO-26).
+    pub leave_data: bool,
 }
 
 impl Remover {
@@ -82,9 +88,10 @@ impl Remover {
         operations: &Operations,
         name: &str,
         now: bool,
+        leave_data: bool,
     ) -> Result<Arc<Runner>, Problem> {
         let runner = self.find(name)?;
-        self.services.storage().check().await?;
+        self.check_storage(runner.name(), leave_data).await?;
         let free = operations.claims().check_free(&subject(runner.name()));
         // A drain makes room for what cannot wait.
         let makes_room = now && self.services.listener().drains().has(runner.name());
@@ -92,8 +99,18 @@ impl Remover {
             return Err(Problem::Busy(holder));
         }
         let runner = self.idle_enough(runner.name(), now).await?;
-        self.can_delete(&runner)?;
+        if !leave_data {
+            self.can_delete(&runner)?;
+        }
         Ok(runner)
+    }
+
+    /// Where a runner's files and its log are.
+    pub fn data(&self, name: &RunnerName) -> [PathBuf; 2] {
+        [
+            self.services.directory(name),
+            self.services.log_directory(name),
+        ]
     }
 
     /// Starts to remove a runner: the model's `ReqRemove`. Its record says so together with the
@@ -109,9 +126,10 @@ impl Remover {
             registrations,
             now,
             mode,
+            leave_data,
         } = removal;
         let runner = self.find(name)?;
-        self.services.storage().check().await?;
+        self.check_storage(runner.name(), leave_data).await?;
         if now {
             self.services.make_room(operations, runner.name()).await;
         }
@@ -119,13 +137,16 @@ impl Remover {
         let request = Request {
             name: name.to_string(),
             mode: mode.into(),
+            leave_data,
         };
         let work = Arc::new(self.removing(name.clone(), request));
         let this = self.clone();
         // Asked once nothing else can be changing it.
         let save = async move |operation: Operation| {
             let runner = this.idle_enough(&name, now).await?;
-            this.can_delete(&runner)?;
+            if !leave_data {
+                this.can_delete(&runner)?;
+            }
             let begin = |runner: &mut Runner| {
                 runner.check_registration(registrations)?;
                 // It may have begun a job since.
@@ -140,6 +161,12 @@ impl Remover {
 
     fn find(&self, name: &str) -> Result<Arc<Runner>, Problem> {
         self.runners.hub().runner(name).ok_or(Problem::NoSuchRunner)
+    }
+
+    async fn check_storage(&self, name: &RunnerName, leave_data: bool) -> Result<(), Problem> {
+        let (storage, command) = (self.services.storage(), command(name));
+        let checked = storage.check_removal(leave_data, &command, ITS_FILES);
+        checked.await
     }
 
     /// The runner, if no job of it stands in the way (RUN-65), after the last that it printed.
@@ -166,14 +193,18 @@ impl Remover {
         })
     }
 
-    fn files(&self, name: &RunnerName) -> RunnerFiles {
+    fn files(&self, name: &RunnerName, leave_data: bool) -> RunnerFiles {
+        let mut command = command(name);
+        if leave_data {
+            command += " --leave-data";
+        }
         RunnerFiles {
             runners: self.runners.clone(),
             platform: self.platform.clone(),
             name: name.clone(),
             dir: self.services.directory(name),
             again: format!(
-                "Put that right, then run `fartlek rm {name}` again. It goes on where this stopped."
+                "Put that right, then run `{command}` again. It goes on where this stopped."
             ),
         }
     }
@@ -181,7 +212,7 @@ impl Remover {
     fn removing(&self, name: RunnerName, request: Request) -> Removing {
         Removing {
             remover: self.clone(),
-            files: self.files(&name),
+            files: self.files(&name, request.leave_data),
             log: self.services.log_directory(&name),
             name,
             request,
@@ -194,6 +225,17 @@ impl Remover {
 struct Request {
     name: String,
     mode: StoredMode,
+    /// An older daemon did not write it down, and always deleted them.
+    #[serde(default)]
+    leave_data: bool,
+}
+
+/// What of a runner is on the storage root, as a person reads it.
+const ITS_FILES: &str = "everything in its directory";
+
+/// The command that removes a runner.
+fn command(name: &RunnerName) -> String {
+    format!("fartlek rm {name}")
 }
 
 /// The steps are the same for each. It says what the removal was accepted for.
@@ -225,7 +267,9 @@ struct Removing {
 impl Removing {
     async fn require_storage(&self) -> Result<(), Failure> {
         let there = self.remover.services.storage().check().await;
-        there.map_err(|unavailable| unavailable.failure(&self.files.again))
+        let again = &self.files.again;
+        let if_lost = if_lost(&command(&self.name), ITS_FILES);
+        there.map_err(|unavailable| unavailable.failure(&format!("{again} {if_lost}")))
     }
 
     /// `rm.dir`: deletes the runner's directory, and its log, which is root's (RUN-64, RUN-70).
@@ -255,17 +299,18 @@ impl Work for Removing {
             can_undo: false,
             settles: false,
         };
+        let mut steps = vec![step(STOP, "Stop it and delete its service")];
+        if !self.request.leave_data {
+            steps.push(step(DIR, "Delete its files and its log"));
+        }
+        steps.push(step(RECORD, "Forget it"));
         Plan {
             kind: KIND,
             // It holds only text, which always becomes JSON.
             request: serde_json::to_string(&self.request).unwrap_or_default(),
             what: format!("remove the runner {}", self.name),
             subject: subject(&self.name),
-            steps: vec![
-                step(STOP, "Stop it and delete its service"),
-                step(DIR, "Delete its files and its log"),
-                step(RECORD, "Forget it"),
-            ],
+            steps,
         }
     }
 

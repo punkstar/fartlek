@@ -1,4 +1,4 @@
-//! A volume with runners' files that is not there (STO-20 to STO-25), on a simulated daemon in a
+//! A volume with runners' files that is not there (STO-20 to STO-26), on a simulated daemon in a
 //! process of its own. The runners are real processes.
 
 use std::fs;
@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::{WatchRequest, watch_response::Event};
 use fartlek_api::runners::v1::RunnerState;
+use fartlek_api::simulation::v1::GithubFault;
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
 use fartlek_api::storage::v1::MarkerState;
 use insta::assert_snapshot;
@@ -194,4 +195,112 @@ async fn dmn_50_whoever_watches_sees_the_storage_root_go_and_the_runners_with_it
         };
         assert_eq!(runner.status.unwrap().state(), state);
     }
+}
+
+/// What touches no runner data goes on.
+#[tokio::test]
+async fn sto_22_an_existing_account_comes_and_goes_and_a_restart_waits_without_the_volume() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add(&daemon, "web");
+    wait_for(&daemon, "web", "idle");
+    daemon.plug("away");
+    for args in [
+        &["account", "adopt", "gui", "--user", "desktop"][..],
+        &["account", "rm", "gui", "--yes"],
+        &["restart", "web"],
+    ] {
+        let shown = daemon.run(args);
+        assert_eq!(shown.code, 0, "{shown}");
+        assert_eq!(in_state(daemon.dir()), [] as [PathBuf; 0], "{shown}");
+    }
+    assert_eq!(status(&daemon, "web")["state"], "blocked");
+}
+
+/// The volume never comes back. Everything on it is given up, and the machine goes on with another
+/// storage root. The commands that lead there are the ones that the messages name.
+#[tokio::test]
+async fn sto_26_sto_14_a_machine_whose_volume_is_lost_for_good_goes_on_with_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    let created = daemon.run(&["account", "create", "builds"]);
+    assert_eq!(created.code, 0, "{created}");
+    for name in ["api", "web"] {
+        add(&daemon, name);
+        wait_for(&daemon, name, "idle");
+    }
+    let mut story = String::new();
+    let mut tell = |shown: Shown, code: i32| {
+        assert_eq!(shown.code, code, "{shown}");
+        story += &named(&daemon, &shown.without_starts());
+        story += "\n";
+    };
+    // Nothing has to be left behind yet.
+    tell(daemon.run(&["rm", "web", "--leave-data", "--yes"]), 1);
+    let account = ["account", "rm", "builds", "--leave-data"];
+    let refused = daemon.run(&["account", "rm", "builds", "--leave-data", "--yes"]);
+    // A runner uses it, and it says so only once the volume is gone.
+    tell(refused, 1);
+
+    daemon.plug("away");
+    // For good.
+    fs::remove_dir_all(dir.path().join("unplugged")).unwrap();
+    let other = dir.path().join("Other");
+    fs::create_dir(&other).unwrap();
+    let init = ["storage", "init", other.to_str().unwrap(), "--yes"];
+    let refused = daemon.run(&init);
+    assert!(refused.stderr.contains("`fartlek rm api web`"), "{refused}");
+    let refused = daemon.run(&["rm", "api", "web", "--yes"]);
+    assert!(refused.stderr.contains("--leave-data`"), "{refused}");
+    // The one that is still somebody's cannot go.
+    assert_eq!(daemon.run(&account).code, 1);
+
+    let leave = ["rm", "web", "--leave-data"];
+    tell(daemon.run(&[&leave[..], &["--dry-run"]].concat()), 0);
+    let no = daemon.command(&leave).typed("n\n").run();
+    assert_eq!(no.code, 7, "{no}");
+    assert_eq!(status(&daemon, "web")["state"], "blocked");
+    tell(daemon.command(&leave).typed("y\n").run(), 0);
+    let local = ["rm", "api", "--leave-data", "--local", "--yes"];
+    tell(daemon.run(&local), 0);
+    let listed = daemon.github().runners(&crate::adding::app()).await;
+    let listed: Vec<_> = listed.unwrap().into_iter().map(|one| one.name).collect();
+    assert_eq!(listed, ["api"], "only what was to stay there");
+
+    tell(daemon.run(&account), 7);
+    tell(daemon.command(&account).typed("y\n").run(), 0);
+    assert_eq!(in_state(dir.path()), [] as [PathBuf; 0]);
+    let chosen = daemon.run(&init);
+    assert_eq!(chosen.code, 0, "{chosen}");
+    insta::assert_snapshot!(story);
+
+    let created = daemon.run(&["account", "create", "builds"]);
+    assert_eq!(created.code, 0, "{created}");
+    add(&daemon, "web");
+    wait_for(&daemon, "web", "idle");
+    assert!(other.join("runners/web").is_dir());
+    daemon.end(Signal::TERM);
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    wait_for(&daemon, "web", "idle");
+    assert_eq!(in_state(dir.path()), [] as [PathBuf; 0]);
+}
+
+#[tokio::test]
+async fn sto_26_what_goes_wrong_with_leave_data_says_so_with_the_same_option() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add(&daemon, "web");
+    wait_for(&daemon, "web", "idle");
+    daemon.plug("away");
+    let list = "GET /repos/{owner}/{repo}/actions/runners";
+    daemon.break_github(list, GithubFault::Fail).await;
+    let refused = daemon.run(&["rm", "web", "--leave-data", "--yes"]);
+    assert_ne!(refused.code, 0, "{refused}");
+    let command = "`fartlek rm web --local --leave-data`";
+    assert!(refused.stderr.contains(command), "{refused}");
+    // Fartlek did not make its user, so there is no home of Fartlek's to leave.
+    let refused = daemon.run(&["account", "rm", "ci", "--leave-data", "--yes"]);
+    assert_eq!(refused.code, 1, "{refused}");
+    assert!(
+        refused.stderr.contains("`fartlek account rm ci`"),
+        "{refused}"
+    );
 }

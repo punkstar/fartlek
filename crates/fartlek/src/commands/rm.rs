@@ -49,6 +49,11 @@ pub struct RmArgs {
     #[arg(long)]
     local: bool,
 
+    /// Leave their files and their logs where they are. This is for a volume that is lost for good, and
+    /// works only while the storage root is not there.
+    #[arg(long)]
+    leave_data: bool,
+
     #[command(flatten)]
     dry_run: DryRunArgs,
 
@@ -76,7 +81,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RmArgs) -> Resul
     for name in &names {
         looks.push(remover.look(name).await?);
     }
-    let changes: Vec<_> = looks.iter().map(|look| look.change(args.local)).collect();
+    let changes: Vec<_> = looks.iter().map(|look| look.change(args)).collect();
     if args.dry_run.dry_run {
         return show_changes(output, &args.result, &changes);
     }
@@ -87,6 +92,10 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RmArgs) -> Resul
     let asked = confirm_changes(output, &args.ask, &what, &changes)?;
 
     let left: Vec<_> = looks.iter().filter_map(Look::left_on_github).collect();
+    let mut data = vec![];
+    if args.leave_data {
+        data.extend(looks.iter().flat_map(|look| look.data.clone()));
+    }
     let removals = looks.into_iter().map(|look| remover.remove(look, asked));
     let batch = Batch::start("remove", removals).await?;
     if args.local && batch.has_started() {
@@ -99,9 +108,30 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RmArgs) -> Resul
             ));
         }
     }
+    if args.leave_data && batch.has_started() {
+        output.warn(&left_data(&data));
+    }
     let left = args.local.then_some(left);
     let (wait, result) = (&args.wait, &args.result);
     batch.see_through(output, &client, wait, result, left).await
+}
+
+/// The step that leaves these directories as they are (STO-26).
+pub fn leave(paths: &[String]) -> String {
+    format!(
+        "leave whatever is in {} there, for the user ids that it belongs to, which may be somebody \
+         else's if that volume ever comes back",
+        paths.join(" and in ")
+    )
+}
+
+/// Says what stays on a volume that is lost, and whose it is if that ever comes back (STO-26).
+pub fn left_data(paths: &[String]) -> String {
+    format!(
+        "Whatever is in {} was left there. It still belongs to the user ids that it belonged to. If \
+         that volume ever comes back, those ids may be somebody else's by then.",
+        paths.join(", ")
+    )
 }
 
 fn removing(name: &str) -> String {
@@ -115,6 +145,8 @@ struct Look {
     on_github: bool,
     /// What GitHub lists by its name. `None` if that is nothing, and if there was no reason to ask.
     listed: Option<Listed>,
+    /// Where its files and its log are.
+    data: Vec<String>,
 }
 
 struct Remover<'a> {
@@ -131,6 +163,7 @@ impl Remover<'_> {
         let request = CheckRemovalRequest {
             name: name.to_owned(),
             now: self.args.now,
+            leave_data: self.args.leave_data,
         };
         let mut daemon = RunnersServiceClient::new(self.client.channel.clone());
         let checked = tokio::time::timeout(PATIENCE, daemon.check_removal(request)).await;
@@ -141,13 +174,16 @@ impl Remover<'_> {
             runner: Entry::new(checked.runner.unwrap_or_default(), SystemTime::now()),
             on_github: checked.on_github,
             listed: None,
+            data: checked.data,
         };
         if !self.args.local && look.on_github {
             let listed = async {
                 let registration = look.registration()?;
                 registration.find(self.github(&what).await?, &what).await
             };
-            look.listed = listed.await.map_err(|failure| or_local(failure, name))?;
+            look.listed = listed
+                .await
+                .map_err(|failure| self.or_local(failure, name))?;
         }
         Ok(look)
     }
@@ -167,7 +203,7 @@ impl Remover<'_> {
         // Whether there is no way back any more (RUN-97).
         let mut passed = false;
         let or_again = |failure, passed| match passed {
-            true => or_finish(failure, &name),
+            true => self.or_finish(failure, &name),
             false => failure,
         };
         for _ in 0..LOOKS {
@@ -189,6 +225,7 @@ impl Remover<'_> {
                     true => Registration::LeaveOnGithub(LeaveOnGithub {}),
                     false => Registration::NotOnGithub(NotOnGithub {}),
                 }),
+                leave_data: self.args.leave_data,
             };
             let mut daemon = RunnersServiceClient::new(self.client.channel.clone());
             let started = tokio::time::timeout(PATIENCE, daemon.remove_runner(request)).await;
@@ -235,8 +272,41 @@ impl Remover<'_> {
                      `fartlek start {name}`."
                 );
             }
-            or_local(failure, name)
+            self.or_local(failure, name)
         })
+    }
+
+    /// Says how to finish a removal that got as far as GitHub (RUN-97).
+    fn or_finish(&self, mut failure: Failure, name: &str) -> Failure {
+        // Somebody else has finished it.
+        if failure.exit == Exit::NoSuchThing {
+            return failure;
+        }
+        failure.next += &format!(
+            " Its registration is removed from GitHub already, so it gets no more jobs. To remove \
+             the rest, run `fartlek rm {name}{}` again.",
+            self.leaving()
+        );
+        failure
+    }
+
+    /// Adds the way out that needs nothing of GitHub.
+    fn or_local(&self, mut failure: Failure, name: &str) -> Failure {
+        failure.next += &format!(
+            " Nothing was removed. To remove it from this machine alone, run `fartlek rm {name} \
+             --local{}`.",
+            self.leaving()
+        );
+        failure
+    }
+
+    /// The option that a command needs again.
+    fn leaving(&self) -> &'static str {
+        if self.args.leave_data {
+            " --leave-data"
+        } else {
+            ""
+        }
     }
 }
 
@@ -246,7 +316,7 @@ impl Look {
     }
 
     /// What there is to agree to.
-    fn change(&self, local: bool) -> Change {
+    fn change(&self, args: &RmArgs) -> Change {
         let Entry { name, target, .. } = &self.runner;
         let mut steps = vec![];
         if let Some(job) = &self.runner.job {
@@ -256,7 +326,9 @@ impl Look {
             _ if !self.on_github => {
                 "leave GitHub alone, which has no registration of it".to_owned()
             }
-            _ if local => format!("leave it registered with {target} on GitHub, if it still is"),
+            _ if args.local => {
+                format!("leave it registered with {target} on GitHub, if it still is")
+            }
             None => format!("leave GitHub alone, which does not list it for {target} any more"),
             Some(Listed::Own(_)) => format!("remove its registration with {target} from GitHub"),
             Some(Listed::Another) => format!(
@@ -264,10 +336,15 @@ impl Look {
                  something else registered"
             ),
         });
-        steps.push(
-            "delete its service, its log, and its directory with all that its jobs left there"
-                .to_owned(),
-        );
+        if args.leave_data {
+            steps.push("delete its service".to_owned());
+            steps.push(leave(&self.data));
+        } else {
+            steps.push(
+                "delete its service, its log, and its directory with all that its jobs left there"
+                    .to_owned(),
+            );
+        }
         Change {
             what: removing(name),
             steps,
@@ -298,26 +375,4 @@ impl Look {
             mark: self.runner.mark.clone(),
         })
     }
-}
-
-/// Says how to finish a removal that got as far as GitHub (RUN-97).
-fn or_finish(mut failure: Failure, name: &str) -> Failure {
-    // Somebody else has finished it.
-    if failure.exit == Exit::NoSuchThing {
-        return failure;
-    }
-    failure.next += &format!(
-        " Its registration is removed from GitHub already, so it gets no more jobs. To remove the \
-         rest, run `fartlek rm {name}` again."
-    );
-    failure
-}
-
-/// Adds the way out that needs nothing of GitHub.
-fn or_local(mut failure: Failure, name: &str) -> Failure {
-    failure.next += &format!(
-        " Nothing was removed. To remove it from this machine alone, run `fartlek rm {name} \
-         --local`."
-    );
-    failure
 }

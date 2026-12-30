@@ -1,0 +1,76 @@
+---
+source: crates/fartlek/tests/cli/unplugged.rs
+expression: story
+---
+$ fartlek rm web --leave-data --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not remove the runner "web", because Fartlek's storage root is there, so nothing has to be left behind.
+  Run `fartlek rm web`, which deletes the files too.
+
+$ fartlek account rm builds --leave-data --yes
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not delete the account "builds", because Fartlek's storage root is there, so nothing has to be left behind.
+  Run `fartlek account rm builds`, which deletes the files too.
+
+$ fartlek rm web --leave-data --dry-run
+exit code 0
+--- standard output
+This would remove the runner `web`:
+  - remove its registration with pretend-person/app from GitHub
+  - delete its service
+  - leave whatever is in [DIR]/state/data/runners/web and in [DIR]/state/data/logs/web there, for the user ids that it belongs to, which may be somebody else's if that volume ever comes back
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek rm web --leave-data
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+4          succeeded  remove the runner web
+--- standard error
+This will remove the runner `web`:
+  - remove its registration with pretend-person/app from GitHub
+  - delete its service
+  - leave whatever is in [DIR]/state/data/runners/web and in [DIR]/state/data/logs/web there, for the user ids that it belongs to, which may be somebody else's if that volume ever comes back
+Go ahead? [y/N] warning: Whatever is in [DIR]/state/data/runners/web, [DIR]/state/data/logs/web was left there. It still belongs to the user ids that it belonged to. If that volume ever comes back, those ids may be somebody else's by then.
+Operation 4: remove the runner web
+  ✓ Stop it and delete its service
+  ✓ Forget it
+
+$ fartlek rm api --leave-data --local --yes
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+5          succeeded  remove the runner api
+--- standard error
+warning: `api` may stay registered with pretend-person/app on GitHub. To remove it there too, open https://github.com/pretend-person/app/settings/actions/runners and look for the runner with the label `[MARK]`.
+warning: Whatever is in [DIR]/state/data/runners/api, [DIR]/state/data/logs/api was left there. It still belongs to the user ids that it belonged to. If that volume ever comes back, those ids may be somebody else's by then.
+Operation 5: remove the runner api
+  ✓ Stop it and delete its service
+  ✓ Forget it
+
+$ fartlek account rm builds --leave-data
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not delete the account `builds`, because that needs a yes, and there is nobody at a terminal to ask.
+  Pass `--yes` to go ahead, or `--dry-run` to see what it would do.
+
+$ fartlek account rm builds --leave-data
+exit code 0
+--- standard output
+OPERATION  STATE      WHAT
+6          succeeded  delete the account builds
+--- standard error
+This will delete the account `builds`:
+  - end whatever still runs as `_fartlek-builds`
+  - leave whatever is in [DIR]/state/data/homes/builds there, for the user ids that it belongs to, which may be somebody else's if that volume ever comes back
+  - delete the user `_fartlek-builds`
+Go ahead? [y/N] warning: Whatever is in [DIR]/state/data/homes/builds was left there. It still belongs to the user ids that it belonged to. If that volume ever comes back, those ids may be somebody else's by then.
+Operation 6: delete the account builds
+  ✓ Delete the user _fartlek-builds
+  ✓ Forget it

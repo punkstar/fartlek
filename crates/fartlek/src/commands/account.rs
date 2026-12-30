@@ -12,6 +12,7 @@ use fartlek_core::finding::accounts::warn_of_home;
 use fartlek_core::short_size;
 use serde::Serialize;
 
+use super::rm::{leave, left_data};
 use crate::accounts::{self, Entry, answer, answer_within};
 use crate::ask::{AskArgs, Change, DryRunArgs, confirm, confirm_changes, show_changes};
 use crate::daemon::{self, Client};
@@ -87,6 +88,11 @@ pub struct AdoptArgs {
 pub struct RmArgs {
     /// The account to remove.
     name: String,
+
+    /// Leave its home where it is. This is for a volume that is lost for good, and works only while the
+    /// storage root is not there, and for an account whose user Fartlek created.
+    #[arg(long)]
+    leave_data: bool,
 
     /// Only show what it would do.
     #[arg(long)]
@@ -244,7 +250,8 @@ async fn rm(output: &Output, client: &Client, args: &RmArgs) -> Result<(), Failu
         return Err(Failure::no_such("account", &args.name, known, list));
     };
     let account = accounts.swap_remove(index);
-    if account.kind == "managed" {
+    // The daemon says why there is nothing to leave of any other.
+    if account.kind == "managed" || args.leave_data {
         return delete(output, client, args, &account).await;
     }
     let mut service = accounts::service(client);
@@ -282,12 +289,19 @@ async fn delete(
     let Entry { name, user, .. } = account;
     let what = format!("delete the account `{name}`");
     let mut service = accounts::service(client);
-    output.detail("Looking how much is in its home.");
-    let request = CheckAccountDeletionRequest { name: name.clone() };
+    let leave_data = args.leave_data;
+    if !leave_data {
+        output.detail("Looking how much is in its home.");
+    }
+    let request = CheckAccountDeletionRequest {
+        name: name.clone(),
+        leave_data,
+    };
     // Nobody is asked about something that cannot be done.
     let checked = service.check_account_deletion(request);
     let checked = answer_within(COUNTING, &what, checked).await?;
     let home = checked.home;
+    let left = [home.clone()];
     let size = match checked.home_bytes {
         Some(0) => "with nothing in it".to_owned(),
         Some(bytes) => format!("with {} in it", short_size(bytes)),
@@ -297,7 +311,10 @@ async fn delete(
         what: what.clone(),
         steps: vec![
             format!("end whatever still runs as `{user}`"),
-            format!("delete its home {home}, {size}"),
+            match leave_data {
+                true => leave(&left),
+                false => format!("delete its home {home}, {size}"),
+            },
             format!("delete the user `{user}`"),
         ],
     };
@@ -306,8 +323,15 @@ async fn delete(
     }
     confirm_changes(output, &args.ask, &what, &[change])?;
     let start = async {
-        let request = DeleteAccountRequest { name: name.clone() };
+        let request = DeleteAccountRequest {
+            name: name.clone(),
+            leave_data,
+        };
         let started = service.delete_account(request).await?;
+        if leave_data {
+            // Said before anything can keep this from being said.
+            output.warn(&left_data(&left));
+        }
         Ok(started.into_inner().operation_id)
     };
     operation::run(output, client, &args.wait, &args.result, &what, start).await

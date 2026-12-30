@@ -583,6 +583,9 @@ pub struct CheckRemovalRequest {
     /// Whether it is to be removed although it runs a job.
     #[prost(bool, tag = "2")]
     pub now: bool,
+    /// As in RemoveRunnerRequest.
+    #[prost(bool, tag = "3")]
+    pub leave_data: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -594,6 +597,10 @@ pub struct CheckRemovalResponse {
     /// register or an earlier removal has seen to that, GitHub need not be asked.
     #[prost(bool, tag = "3")]
     pub on_github: bool,
+    /// The absolute paths of the directories on the storage root that hold the runner's files and its
+    /// log. With `leave_data` they stay.
+    #[prost(string, repeated, tag = "4")]
+    pub data: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -606,6 +613,11 @@ pub struct RemoveRunnerRequest {
     /// Whether to remove it although it runs a job, which is cancelled.
     #[prost(bool, tag = "3")]
     pub now: bool,
+    /// Whether to leave the runner's files and its log where they are, untouched, because the volume
+    /// that they are on is lost. The person was told so. Fails with REASON_STORAGE_AVAILABLE while the
+    /// storage root is there.
+    #[prost(bool, tag = "7")]
+    pub leave_data: bool,
     /// What became of its registration with GitHub. One of them has to be set.
     #[prost(oneof = "remove_runner_request::Registration", tags = "5, 6")]
     pub registration: ::core::option::Option<remove_runner_request::Registration>,
@@ -1097,6 +1109,9 @@ pub mod runners_service_client {
         /// Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
         /// read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. The account's
         /// user need not exist any more.
+        ///
+        /// Without the storage root this fails with REASON_STORAGE_UNAVAILABLE, because the runner's files
+        /// could not be deleted. For a volume that is lost for good there is `leave_data`.
         pub async fn remove_runner(
             &mut self,
             request: impl tonic::IntoRequest<super::RemoveRunnerRequest>,
@@ -1347,6 +1362,9 @@ pub mod runners_service_server {
         /// Fails with REASON_RUNNER_CHANGED if the runner was registered again since `registrations` was
         /// read: look again. Fails with REASON_RUNNER_BUSY if it runs a job, without `now`. The account's
         /// user need not exist any more.
+        ///
+        /// Without the storage root this fails with REASON_STORAGE_UNAVAILABLE, because the runner's files
+        /// could not be deleted. For a volume that is lost for good there is `leave_data`.
         async fn remove_runner(
             &self,
             request: tonic::Request<super::RemoveRunnerRequest>,

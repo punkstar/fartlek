@@ -84,6 +84,10 @@ impl ManagedUsers for MacOs {
         not_implemented("create users")
     }
 
+    async fn find(&self, _name: &str, _mark: &Mark) -> Result<Option<User>> {
+        not_implemented("look up users")
+    }
+
     async fn delete(&self, _name: &str, _mark: &Mark) -> Result<bool> {
         not_implemented("delete users")
     }
