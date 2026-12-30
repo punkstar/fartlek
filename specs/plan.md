@@ -581,7 +581,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** after `sudo fartlek daemon install` the daemon is running and comes back
   after a restart of the machine; `uninstall` leaves no service behind; runners keep
   running across `daemon restart`; a build can be installed on a Mac with one command.
-- **PR:** #47, #48
+- **PR:** #47, #48, part `b` #156
 
 ### P-8 Clarifications from M1
 - **Goal:** What building M1 showed the specs left open, written down.
