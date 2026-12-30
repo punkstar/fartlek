@@ -152,7 +152,7 @@ async fn run_70_run_74_a_log_is_the_account_s_to_write_in_a_directory_that_is_no
         assert_eq!(own(dir), ProcessIds::current().uid);
     }
     let files = || fs::read_dir(&log).unwrap().map(|file| file.unwrap().path());
-    assert_eq!(files().count(), 5);
+    assert_eq!(files().count(), 6);
     for file in files() {
         assert_eq!(mode(&file) & 0o7777, 0o600);
         fs::write(file, "a line").unwrap();
@@ -161,9 +161,13 @@ async fn run_70_run_74_a_log_is_the_account_s_to_write_in_a_directory_that_is_no
     daemon.change_and_wait(STOP_NOW).await;
     daemon.change_and_wait(Change::Start).await;
     // The log goes on, and what the service manager wrote begins again.
-    assert_eq!(files().count(), 5);
+    assert_eq!(files().count(), 6);
     for file in files() {
-        assert_eq!(fs::read(file).unwrap(), b"a line");
+        let expected: &[u8] = match file.ends_with("service.log") {
+            true => b"",
+            false => b"a line",
+        };
+        assert_eq!(fs::read(file).unwrap(), expected);
     }
 }
 

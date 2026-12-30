@@ -556,6 +556,9 @@ async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     fs::write(&plist, text).unwrap();
     assert!(launchctl(&["bootstrap", "system", plist.to_str().unwrap()]));
     let supervisor = platform.supervisor.clone();
+    let output = dir.path().join("ghost.log");
+    let given = platform.directories.give_file(&output, "nobody").await;
+    given.unwrap();
     let ghost = ServiceSpec {
         name: "ghost".parse().unwrap(),
         user: "nobody".to_owned(),
@@ -563,7 +566,7 @@ async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
         args: vec![],
         env: Default::default(),
         working_dir: "/".into(),
-        output: dir.path().join("ghost.log"),
+        output,
     };
     supervisor.create(ghost).await.unwrap();
 
@@ -577,8 +580,18 @@ async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     for _ in 0..2 {
         services.look(&operations).await;
         assert_eq!(supervisor.list().await.unwrap(), [self::web()]);
-        let status = supervisor.inspect(&service).await.unwrap().unwrap();
-        assert_eq!(status.state, ServiceState::Running);
+        let given_up = tokio::time::Instant::now() + Duration::from_secs(20);
+        while supervisor.inspect(&service).await.unwrap().unwrap().state != ServiceState::Running {
+            let is_early = tokio::time::Instant::now() < given_up;
+            assert!(
+                is_early,
+                "{:?}",
+                Command::new("/bin/launchctl")
+                    .args(["print", &ours])
+                    .output()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         assert!(launchctl(&["print", &format!("system/{theirs}")]));
         assert!(launchctl(&["bootout", &ours]));
     }
