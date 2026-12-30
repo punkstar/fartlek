@@ -454,7 +454,12 @@ async fn acc_2_acc_27_dmn_61_each_kind_of_account_has_its_own_way_to_go() {
     };
     let removed = client.remove_account(request).await.unwrap_err();
     let name = "ci".to_owned();
-    let deleted = client.delete_account(DeleteAccountRequest { name }).await;
+    let deleted = client
+        .delete_account(DeleteAccountRequest {
+            name,
+            leave_data: false,
+        })
+        .await;
     for refused in [removed, deleted.unwrap_err()] {
         let reason = Error::from_status(&refused).expect("a reason").reason();
         assert_eq!(reason, Reason::OtherAccountKind);

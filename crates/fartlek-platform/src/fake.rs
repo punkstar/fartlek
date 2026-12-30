@@ -289,6 +289,8 @@ pub enum Call {
     Administrators,
     ControlGroup,
     EnsureUser,
+    FindMadeUser,
+    ListUsers,
     DeleteUser,
     GiveDirectory,
     GiveFile,
@@ -967,6 +969,22 @@ impl ManagedUsers for FakePlatform {
         .await
     }
 
+    async fn find(&self, name: &str, mark: &Mark) -> Result<Option<User>> {
+        self.make_on(Call::FindMadeUser, |machine| {
+            let made = machine.made.get(name);
+            let is_ours = made.is_some_and(|made| made.carries(mark));
+            Ok(machine.users.get(name).filter(|_| is_ours).cloned())
+        })
+        .await
+    }
+
+    async fn list(&self) -> Result<Vec<String>> {
+        self.make_on(Call::ListUsers, |machine| {
+            Ok(machine.made.keys().cloned().collect())
+        })
+        .await
+    }
+
     async fn delete(&self, name: &str, mark: &Mark) -> Result<bool> {
         self.make_on(Call::DeleteUser, |machine| {
             if !machine.users.contains_key(name) {
@@ -1094,6 +1112,9 @@ fn give_file(path: &Path, user: &User) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The one program that may run in `/`.
+const KILL: &str = "/bin/kill";
+
 impl FakePlatform {
     /// Finds the program that a command runs, if the command may run at all.
     fn program_for(&self, machine: &mut Machine, command: &Command) -> Result<Program> {
@@ -1106,7 +1127,11 @@ impl FakePlatform {
         } = command;
         command.check()?;
         let uid = machine.require_uid(user)?;
-        self.require_inside(working_dir)?;
+        // This one works on no files, so it may run where every machine has a directory. Anything else
+        // there would be a mistake that could reach somebody's disk.
+        if (&**working_dir, &**program) != (Path::new("/"), Path::new(KILL)) {
+            self.require_inside(working_dir)?;
+        }
         if !working_dir.is_dir() {
             return Err(Error::Failed {
                 what: format!("run {program:?}"),

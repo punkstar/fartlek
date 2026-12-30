@@ -340,6 +340,7 @@ async fn check(daemon: &SimulatedDaemon) -> Result<(u32, bool), Status> {
     let request = CheckRemovalRequest {
         name: "web".to_owned(),
         now: false,
+        leave_data: false,
     };
     let answer = client.check_removal(request).await?.into_inner();
     let on_github = answer.on_github;
@@ -357,6 +358,7 @@ async fn remove(
         registrations,
         now: false,
         registration,
+        leave_data: false,
     };
     let answer = client.remove_runner(request).await?;
     Ok(answer.into_inner().operation_id)

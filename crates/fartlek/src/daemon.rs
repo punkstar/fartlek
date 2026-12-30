@@ -96,28 +96,33 @@ impl Machine {
 /// Says so if the daemon is not the same version as this program (DMN-61). Without a machine, it is
 /// a pretend one that nobody knows the directory of.
 pub fn other_version(info: &GetInfoResponse, machine: Option<&Machine>) -> Option<String> {
-    let next = how_to_update(info, machine)?;
-    let version = &info.version;
-    Some(format!(
-        "This is fartlek {CLIENT_VERSION}, but the daemon is {version}. {next}"
-    ))
+    let differs = version_differs(&info.version, machine)?;
+    Some(format!("{} {}", differs.what, differs.next))
 }
 
-/// What to do about that, in one sentence.
-pub fn how_to_update(info: &GetInfoResponse, machine: Option<&Machine>) -> Option<String> {
-    let version = &info.version;
+/// How a daemon is not the same version as this program. Both are whole sentences.
+pub struct VersionDiffers {
+    pub what: String,
+    pub next: String,
+    /// The command that helps, if there is one.
+    pub command: Option<String>,
+}
+
+/// The same as [`other_version`], for a daemon of this version, in its parts.
+pub fn version_differs(version: &str, machine: Option<&Machine>) -> Option<VersionDiffers> {
     if version == CLIENT_VERSION {
         return None;
     }
-    Some(match (newer(CLIENT_VERSION, version), machine) {
+    let mut command = None;
+    let next = match (newer(CLIENT_VERSION, version), machine) {
         (Some(Ordering::Less), _) => {
             format!("Upgrade this program to {version}, or to a newer version.")
         }
         // Starting the daemon again is not enough, because it runs a copy (D-014).
-        (Some(Ordering::Greater), Some(machine)) => format!(
-            "Run `{}` to bring the daemon up to date.",
-            machine.command("install")
-        ),
+        (Some(Ordering::Greater), Some(machine)) => {
+            let install = command.insert(machine.command("install"));
+            format!("Run `{install}` to bring the daemon up to date.")
+        }
         (Some(Ordering::Greater), None) => {
             "Stop the pretend daemon and start it again to bring it up to date.".to_owned()
         }
@@ -125,6 +130,11 @@ pub fn how_to_update(info: &GetInfoResponse, machine: Option<&Machine>) -> Optio
         (Some(Ordering::Equal) | None, _) => {
             "Upgrade the older one, so that they are the same.".to_owned()
         }
+    };
+    Some(VersionDiffers {
+        what: format!("This is fartlek {CLIENT_VERSION}, but the daemon is {version}."),
+        next,
+        command,
     })
 }
 
@@ -229,7 +239,8 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::OtherAccountKind
         | Reason::UnsuitableVolume
         | Reason::StorageInUse
-        | Reason::StorageUnavailable => Exit::CommandFailed,
+        | Reason::StorageUnavailable
+        | Reason::StorageAvailable => Exit::CommandFailed,
     };
     Failure {
         exit,
@@ -280,6 +291,11 @@ impl Socket {
     }
 }
 
+/// The socket that [`connect`] would use, if it is known.
+pub fn socket(chosen: Option<&Path>) -> Option<PathBuf> {
+    Socket::resolve(chosen).ok().map(|socket| socket.path)
+}
+
 /// An error's text without its full stop, to go inside a sentence.
 fn sentence_part(error: &impl ToString) -> String {
     error.to_string().trim_end_matches('.').to_owned()
@@ -291,6 +307,17 @@ pub enum Problem {
     Asking(tonic::Status),
     /// It did not answer in time.
     Silent,
+}
+
+impl Problem {
+    /// Whether there is a daemon, and this user may not use it (DMN-22).
+    pub fn is_refusal(&self) -> bool {
+        match self {
+            Self::Connecting(error) => error.kind() == ErrorKind::PermissionDenied,
+            Self::Asking(status) => status.code() == Code::PermissionDenied,
+            Self::Silent => false,
+        }
+    }
 }
 
 async fn greet(socket: &Path) -> Result<Client, Problem> {

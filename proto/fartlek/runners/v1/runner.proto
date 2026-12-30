@@ -36,7 +36,9 @@ message RunnerIdentity {
   // The runner group, for an organisation. Empty for the organisation's default one.
   string group = 4;
 
-  // The name it was made from together with others. Empty if it was made alone.
+  // The name it was made from together with others. Empty if it was made alone. Whoever creates one
+  // of a pool calls it by the pool's name, "-" and a number from 1 on. No runner has the name of a
+  // pool that there is.
   string pool = 5;
 }
 
