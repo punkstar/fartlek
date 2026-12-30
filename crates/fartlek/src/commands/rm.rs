@@ -242,9 +242,7 @@ impl Remover<'_> {
 
 impl Look {
     fn registration(&self) -> Result<registration::Registration, Failure> {
-        let what = removing(&self.runner.name);
-        let next = "Remove it on GitHub's website first.";
-        registration::Registration::of(&self.runner, &what, next)
+        registration::Registration::of(&self.runner, &removing(&self.runner.name))
     }
 
     /// What there is to agree to.

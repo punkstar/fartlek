@@ -7,7 +7,7 @@ exit code 0
 --- standard output
 Name        shared
 State       stopped for 1d
-Target      example-org
+Target      example-org (org)
 Group       the default one
 Account     ci (existing)
 Should be   stopped

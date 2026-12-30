@@ -16,6 +16,7 @@ mod homes;
 mod jobs;
 mod logs;
 mod operations;
+mod organisations;
 mod output;
 mod reconciling;
 mod removing;

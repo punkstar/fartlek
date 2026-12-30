@@ -45,6 +45,10 @@ impl Connection {
                 },
                 ..failure
             },
+            (Some(Source::Gh), error) => Failure {
+                next: error.next_step_with_gh(),
+                ..failure
+            },
             _ => failure,
         }
     }
@@ -153,5 +157,34 @@ pub fn failure(what: &str, error: &Error) -> Failure {
         what: what.to_owned(),
         why: error.to_string(),
         next: error.next_step(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn gh_31_whoever_uses_the_gh_tool_is_told_how_it_gets_the_scope() {
+        // Nothing is asked of it.
+        let connection = |source| Connection {
+            github: GitHub::fake(Path::new("/nonexistent/github.sock")).unwrap(),
+            source,
+        };
+        let command = "`gh auth refresh --hostname github.com --scopes admin:org`";
+        let next = |source, target: &str| {
+            let target = fartlek_core::Target::parse(target).unwrap();
+            let failure = connection(source).failure("add", &Error::LacksScope { target });
+            assert_eq!(failure.exit, Exit::SignIn);
+            failure.next
+        };
+        assert!(next(Some(Source::Gh), "acme").contains(command));
+        for (source, target) in [
+            (Some(Source::Gh), "acme/web"),
+            (Some(Source::Variable("GH_TOKEN")), "acme"),
+            (None, "acme"),
+        ] {
+            assert!(!next(source, target).contains("gh auth refresh"));
+        }
     }
 }

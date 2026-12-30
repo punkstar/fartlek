@@ -15,7 +15,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use fartlek_core::{Host, Target};
-use fartlek_github::fake::{FakeGitHub, NotRegistered};
+use fartlek_github::fake::{FakeGitHub, NotRegistered, Registering};
 use fartlek_platform::fake::FakePlatform;
 use fartlek_platform::{Command, Environment, Output, RunAs};
 
@@ -217,11 +217,23 @@ async fn configure(machine: &FakePlatform, github: &FakeGitHub, command: &Comman
         token,
         name,
         labels,
+        group,
         replace,
     } = registration;
-    let registered = github.register(&target, token, name, &labels, replace);
+    let runner = Registering {
+        name,
+        labels: &labels,
+        group,
+        replace,
+    };
+    let registered = github.register(&target, token, runner);
     let id = match registered.await {
         Ok(id) => id,
+        Err(NotRegistered::NoSuchGroup) => {
+            let group = group.unwrap_or_default();
+            let why = format!("Could not find any self-hosted runner group named \"{group}\".\n");
+            return output(1, "", &why);
+        }
         Err(NotRegistered::NameTaken) => {
             let why = format!("A runner exists with the same name {name}.\n");
             return output(1, "A runner exists with the same name\n", &why);
@@ -235,7 +247,12 @@ async fn configure(machine: &FakePlatform, github: &FakeGitHub, command: &Comman
             return output(1, "", &why);
         }
     };
-    let content = json!({ "agentId": id, "agentName": name, "gitHubUrl": target.page() });
+    let content = json!({
+        "agentId": id,
+        "agentName": name,
+        "poolName": github.group_of(&target, name),
+        "gitHubUrl": target.page(),
+    });
     let content = format!("{content}\n");
     done(
         fs::write(credentials, "{ \"scheme\": \"OAuth\" }\n")
@@ -248,6 +265,7 @@ struct Registration<'a> {
     token: &'a str,
     name: &'a str,
     labels: Vec<&'a str>,
+    group: Option<&'a str>,
     replace: bool,
 }
 
@@ -272,6 +290,7 @@ impl<'a> Registration<'a> {
                 token: input("TOKEN").ok_or("token")?,
                 name: input("NAME").ok_or("name")?,
                 labels: labels.filter(|label| !label.is_empty()).collect(),
+                group: input("RUNNERGROUP"),
                 replace: is_set("REPLACE"),
             },
         ))

@@ -5,23 +5,35 @@ expression: "said.join(\"\\n\")"
 # A classic token without the scope
 error: Could not add a runner to pretend-org, because the token lacks the `admin:org` scope, which managing the runners of pretend-org needs.
   Open https://github.com/settings/tokens, edit the token and tick `admin:org`. Managing an organisation's runners needs an owner of the organisation.
+# with gh
+  Run `gh auth refresh --hostname github.com --scopes admin:org`, which adds it, then try again. Managing an organisation's runners needs an owner of the organisation.
 
 # A fine-grained token without the permission
 error: Could not add a runner to pretend-org, because the token lacks the permission “Self-hosted runners” (read and write) for pretend-org.
+  Open https://github.com/settings/personal-access-tokens, edit the token and give it “Self-hosted runners” (read and write) under “Organization permissions”. If it has no such list, make a new one with pretend-org as its resource owner. Managing an organisation's runners needs an owner of the organisation.
+# with gh
   Open https://github.com/settings/personal-access-tokens, edit the token and give it “Self-hosted runners” (read and write) under “Organization permissions”. If it has no such list, make a new one with pretend-org as its resource owner. Managing an organisation's runners needs an owner of the organisation.
 
 # Its runners are not shown
 error: Could not add a runner to pretend-org, because the token may not manage the runners of pretend-org.
   Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope. Ask an owner of pretend-org to make you one, or use the token of someone who is.
+# with gh
+  Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope. Ask an owner of pretend-org to make you one, or use the token of someone who is. The token is from the gh tool, and `gh auth refresh --hostname github.com --scopes admin:org` adds the scope to it.
 
 # Not an owner
 error: Could not add a runner to other-org, because the token may not manage the runners of other-org.
   Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope. Ask an owner of other-org to make you one, or use the token of someone who is.
+# with gh
+  Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope. Ask an owner of other-org to make you one, or use the token of someone who is. The token is from the gh tool, and `gh auth refresh --hostname github.com --scopes admin:org` adds the scope to it.
 
 # Not there, or a person
 error: Could not add a runner to absent-org, because GitHub shows this token no organisation absent-org.
   Either it does not exist or the token cannot see it. Check the spelling. A person's account has no runners of its own, so if it is one, name one of its repositories, as `owner/name`. Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope.
+# with gh
+  Either it does not exist or the token cannot see it. Check the spelling. A person's account has no runners of its own, so if it is one, name one of its repositories, as `owner/name`. Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope. The token is from the gh tool, and `gh auth refresh --hostname github.com --scopes admin:org` adds the scope to it.
 
 # Not there, or a person
 error: Could not add a runner to pretend-person, because GitHub shows this token no organisation pretend-person.
   Either it does not exist or the token cannot see it. Check the spelling. A person's account has no runners of its own, so if it is one, name one of its repositories, as `owner/name`. Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope.
+# with gh
+  Either it does not exist or the token cannot see it. Check the spelling. A person's account has no runners of its own, so if it is one, name one of its repositories, as `owner/name`. Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope. The token is from the gh tool, and `gh auth refresh --hostname github.com --scopes admin:org` adds the scope to it.

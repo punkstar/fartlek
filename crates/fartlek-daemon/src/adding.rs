@@ -52,6 +52,9 @@ const LONGEST_REGISTERING: Duration = Duration::from_secs(5 * 60);
 /// chooses the words of the advice.
 const NAME_TAKEN: &str = "A runner exists with the same name";
 
+/// The same for a runner group that the organisation does not have.
+const NO_GROUP: &str = "Could not find any self-hosted runner group named";
+
 /// Adds runners. Clones are the same one.
 #[derive(Clone)]
 pub struct Adder {
@@ -452,6 +455,19 @@ impl Adding {
                 next: format!(
                     "To take its name over, run `fartlek repair {name} --replace`. To leave it \
                      alone, run `fartlek rm {name}` and add this runner with another name."
+                ),
+                ..self.files.failed(String::new())
+            });
+        }
+        if let Some(group) = runner.identity().group()
+            && said.starts_with(NO_GROUP)
+        {
+            return Err(Failure {
+                why: format!("{target} has no runner group called `{group}`"),
+                // A runner's group never changes (RUN-2).
+                next: format!(
+                    "Make that group on GitHub and run `fartlek repair {name}`. Or run `fartlek rm \
+                     {name}` and add this runner again with a group that {target} has."
                 ),
                 ..self.files.failed(String::new())
             });

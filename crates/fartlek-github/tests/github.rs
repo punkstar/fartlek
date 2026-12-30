@@ -7,7 +7,7 @@ use fartlek_core::runner::{Mark, RunnerName};
 use fartlek_core::{Repository, Target};
 use fartlek_github::fake::{
     Call, FakeGitHub, Fault, NotRegistered, PRETEND_LOGIN, PRETEND_REPOSITORIES, PRETEND_TOKEN,
-    PRETEND_VERSION,
+    PRETEND_VERSION, Registering,
 };
 use fartlek_github::{Error, GitHub, Limits, Listed, Releases, Result};
 use insta::assert_snapshot;
@@ -148,8 +148,14 @@ mod fake {
         let [app, website, org] =
             ["pretend-person/app", "pretend-org/website", "pretend-org"].map(target);
         let token = fake.make_registration_token(&app);
-        let register =
-            async |to, token: &str, replace| fake.register(to, token, "app", &[], replace).await;
+        let register = async |to, token: &str, replace| {
+            let app = Registering {
+                name: "app",
+                replace,
+                ..Default::default()
+            };
+            fake.register(to, token, app).await
+        };
 
         // An organisation's repository is something else than the organisation.
         let its_owner_s = fake.make_registration_token(&org);
@@ -173,6 +179,27 @@ mod fake {
         assert!(fake.runner_names(&website).is_empty());
         assert!(register(&org, &its_owner_s, false).await.is_ok());
         assert_eq!(fake.runner_names(&org), ["app"]);
+        // Only an organisation has groups to choose from.
+        for (to, token, group, given) in [
+            (&org, &its_owner_s, "mac MINIS", Ok("Mac minis")),
+            (
+                &org,
+                &its_owner_s,
+                "absent",
+                Err(NotRegistered::NoSuchGroup),
+            ),
+            (&app, &token, "Mac minis", Err(NotRegistered::NoSuchGroup)),
+        ] {
+            let runner = Registering {
+                name: "app",
+                group: Some(group),
+                replace: true,
+                ..Default::default()
+            };
+            let registered = fake.register(to, token, runner).await;
+            let in_group = registered.map(|_| fake.group_of(to, "app").unwrap());
+            assert_eq!(in_group, given.map(str::to_owned));
+        }
     }
 
     #[tokio::test]
@@ -573,9 +600,16 @@ mod refusals {
         let Served { fake, github, .. } = &served();
         let mut said = vec![];
         let mut tell = |how: &str, name: &str, checked: Result<Target>| {
+            let with_gh = checked.clone().unwrap_err().next_step_with_gh();
             let message = message(&format!("add a runner to {name}"), checked);
             assert!(message.contains("needs an owner of the organisation"));
-            said.push(format!("# {how}\n{message}\n"));
+            let command = "`gh auth refresh --hostname github.com --scopes admin:org`";
+            // A fine-grained token has no scopes.
+            assert_eq!(
+                with_gh.contains(command),
+                !message.contains("fine-grained") && !message.contains("personal-access")
+            );
+            said.push(format!("# {how}\n{message}\n# with gh\n  {with_gh}\n"));
         };
         for (how, fault) in [
             ("A classic token without the scope", Fault::LackScope),

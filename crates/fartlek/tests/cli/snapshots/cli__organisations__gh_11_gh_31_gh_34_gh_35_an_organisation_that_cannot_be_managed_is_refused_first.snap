@@ -1,0 +1,38 @@
+---
+source: crates/fartlek/tests/cli/organisations.rs
+expression: "story.join(\"\\n\")"
+---
+$ fartlek add other-org
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for other-org, because the token may not manage the runners of other-org.
+  Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope. Ask an owner of other-org to make you one, or use the token of someone who is.
+
+$ fartlek add absent-org
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for absent-org, because GitHub shows this token no organisation absent-org.
+  Either it does not exist or the token cannot see it. Check the spelling. A person's account has no runners of its own, so if it is one, name one of its repositories, as `owner/name`. Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope.
+
+$ fartlek add pretend-org
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-org, because the token lacks the `admin:org` scope, which managing the runners of pretend-org needs.
+  Open https://github.com/settings/tokens, edit the token and tick `admin:org`. Managing an organisation's runners needs an owner of the organisation.
+
+$ fartlek add pretend-org
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-org, because the token lacks the permission “Self-hosted runners” (read and write) for pretend-org.
+  Open https://github.com/settings/personal-access-tokens, edit the token and give it “Self-hosted runners” (read and write) under “Organization permissions”. If it has no such list, make a new one with pretend-org as its resource owner. Managing an organisation's runners needs an owner of the organisation.
+
+$ fartlek add pretend-org
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-org, because the token may not manage the runners of pretend-org.
+  Managing an organisation's runners needs an owner of the organisation, and a classic token needs the `admin:org` scope. Ask an owner of pretend-org to make you one, or use the token of someone who is.

@@ -45,6 +45,10 @@ pub const PRETEND_REPOSITORIES: [(&str, bool); 3] = [
 /// The organisations there are from the start, and whether [`PRETEND_LOGIN`] owns them.
 pub const PRETEND_ORGANISATIONS: [(&str, bool); 2] = [("pretend-org", true), ("other-org", false)];
 
+/// The runner groups that each organisation has. The first is the default one, which is also where the
+/// runners of a repository are.
+pub const PRETEND_GROUPS: [&str; 2] = ["Default", "Mac minis"];
+
 /// The link that single sign-on is authorised with.
 pub const PRETEND_SSO_LINK: &str =
     "https://github.com/orgs/pretend-org/sso?authorization_request=pretend";
@@ -211,8 +215,20 @@ pub struct Asked {
 pub enum NotRegistered {
     /// GitHub answered with this status, such as 404 for a token it does not know.
     Refused(u16),
+    /// The target has no runner group with that name.
+    NoSuchGroup,
     /// It has a runner with that name, and was not asked to replace it.
     NameTaken,
+}
+
+/// What GitHub's runner says about itself when it registers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Registering<'a> {
+    pub name: &'a str,
+    pub labels: &'a [&'a str],
+    /// Without one it goes to the default group.
+    pub group: Option<&'a str>,
+    pub replace: bool,
 }
 
 /// The pretend GitHub. Clones are the same one, so a test keeps one to change things while
@@ -319,6 +335,7 @@ struct KnownRunner {
     name: String,
     /// The ones that a person chose.
     labels: Vec<String>,
+    group: String,
 }
 
 impl Default for FakeGitHub {
@@ -404,6 +421,7 @@ impl FakeGitHub {
             id,
             name: name.to_owned(),
             labels: labels.iter().map(|&label| label.to_owned()).collect(),
+            group: PRETEND_GROUPS[0].to_owned(),
         });
         Some(id)
     }
@@ -414,10 +432,14 @@ impl FakeGitHub {
         &self,
         to: &Target,
         token: &str,
-        name: &str,
-        labels: &[&str],
-        replace: bool,
+        runner: Registering<'_>,
     ) -> Result<u64, NotRegistered> {
+        let Registering {
+            name,
+            labels,
+            group,
+            replace,
+        } = runner;
         match self.take_fault(Call::RegisterRunner) {
             None => {}
             Some(Fault::Slow(time)) => tokio::time::sleep(time).await,
@@ -436,6 +458,15 @@ impl FakeGitHub {
         if world.registration_tokens.get(token) != Some(to) {
             return Err(refused);
         }
+        // Like GitHub, it does not tell capital letters apart.
+        let group = group.unwrap_or(PRETEND_GROUPS[0]);
+        let groups = match to {
+            Target::Repository(_) => &PRETEND_GROUPS[..1],
+            Target::Organisation(_) => &PRETEND_GROUPS[..],
+        };
+        let mut groups = groups.iter();
+        let group = groups.find(|known| known.eq_ignore_ascii_case(group));
+        let group = (*group.ok_or(NotRegistered::NoSuchGroup)?).to_owned();
         let id = world.next_number();
         let runners = &mut world.known(to).ok_or(refused)?.runners;
         let labels = labels.iter().map(|&label| label.to_owned()).collect();
@@ -443,11 +474,16 @@ impl FakeGitHub {
             if !replace {
                 return Err(NotRegistered::NameTaken);
             }
-            taken.labels = labels;
+            (taken.labels, taken.group) = (labels, group);
             return Ok(taken.id);
         }
         let name = name.to_owned();
-        runners.push(KnownRunner { id, name, labels });
+        runners.push(KnownRunner {
+            id,
+            name,
+            labels,
+            group,
+        });
         Ok(id)
     }
 
@@ -469,6 +505,14 @@ impl FakeGitHub {
         let runners = world.known(of).map(|known| &known.runners);
         let names = runners.into_iter().flatten();
         names.map(|runner| runner.name.clone()).collect()
+    }
+
+    /// The runner group that a runner of this target is in.
+    pub fn group_of(&self, target: &Target, name: &str) -> Option<String> {
+        let mut world = self.world();
+        let mut runners = world.known(target)?.runners.iter();
+        let runner = runners.find(|runner| runner.name == name)?;
+        Some(runner.group.clone())
     }
 
     /// Makes a registration token, as if somebody had asked for one.

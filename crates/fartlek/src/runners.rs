@@ -260,7 +260,7 @@ impl Entry {
 
     /// The target, linked to its page on GitHub (CLI-6).
     pub fn target_cell(&self) -> Cell {
-        let cell = Cell::new(&self.target);
+        let cell = Cell::new(target_and_kind(&self.target, self.target_kind));
         match &self.url {
             Some(url) => cell.link(url),
             None => cell,
@@ -283,6 +283,15 @@ impl Entry {
             RunnerState::Failed => format!("{} has failed", self.name),
             _ => format!("{} is {}", self.name, self.state),
         }
+    }
+}
+
+/// A target as listings show it. An organisation is marked as one, shortly because a table has little
+/// room, and a repository is known by the `/` in its name.
+pub fn target_and_kind(target: &str, kind: &str) -> String {
+    match kind {
+        "organisation" => format!("{target} (org)"),
+        _ => target.to_owned(),
     }
 }
 

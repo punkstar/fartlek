@@ -9,8 +9,8 @@ use fartlek_api::runners::v1::{
     CreateRunnerRequest, Run, RunnerIdentity, RunnerSettings, Secret, Target as ApiTarget,
 };
 use fartlek_core::finding::accounts::warn_of_sharing;
-use fartlek_core::runner::{self, RunnerName, Settings, default_name};
-use fartlek_core::{Target, looks_like_token};
+use fartlek_core::runner::{self, GroupName, RunnerName, Settings, default_name};
+use fartlek_core::{Organisation, Repository, Target, looks_like_token};
 
 use crate::accounts;
 use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
@@ -24,11 +24,25 @@ use crate::storage;
 
 #[derive(Args)]
 pub struct AddArgs {
-    /// The repository whose jobs it runs, written `owner/name`.
+    /// Whose jobs it runs: a repository, written `owner/name`, or an organisation, written as its
+    /// name.
     target: String,
 
-    /// What to call it, here and on GitHub. Without this it is called after the repository, with
-    /// a number if that name is taken.
+    /// Take the target for an organisation, and refuse it if its name cannot be one's.
+    #[arg(long, conflicts_with = "repo")]
+    org: bool,
+
+    /// Take the target for a repository, and refuse it if its name cannot be one's.
+    #[arg(long)]
+    repo: bool,
+
+    /// The organisation's runner group that it is in. Without this it is in the default one. It
+    /// cannot be changed later.
+    #[arg(long)]
+    group: Option<String>,
+
+    /// What to call it, here and on GitHub. Without this it is called after the repository or the
+    /// organisation, with a number if that name is taken.
     #[arg(long)]
     name: Option<String>,
 
@@ -71,8 +85,8 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
         return Err(Failure {
             exit: Exit::WrongCommandLine,
             what: "add a runner".to_owned(),
-            why: "what was given looks like a token, and not like a repository".to_owned(),
-            next: "Name the repository, as `owner/name`. A token goes to `fartlek auth login \
+            why: "what was given looks like a token, and not like a target".to_owned(),
+            next: "Name a repository, as `owner/name`, or an organisation. A token goes to `fartlek auth login \
                    --with-token`, and never on a command line."
                 .to_owned(),
         });
@@ -80,19 +94,20 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let what = format!("add a runner for {}", args.target);
     // Everything that can be wrong with the command line comes first. GitHub is asked for a token
     // only when it will be used (GH-23).
-    let target = Target::parse(&args.target).map_err(|invalid| Failure::invalid(&what, invalid))?;
-    if let Target::Organisation(_) = target {
-        return Err(Failure {
-            exit: Exit::CommandFailed,
-            what,
-            why: format!(
-                "`{}` is an organisation, and this version of Fartlek adds runners only to \
-                 repositories",
-                args.target
-            ),
-            next: "Name one of its repositories, as `owner/name`.".to_owned(),
-        });
-    }
+    let target = match (args.org, args.repo) {
+        (true, _) => Organisation::parse(&args.target).map(Target::from),
+        (_, true) => Repository::parse(&args.target).map(Target::from),
+        _ => Target::parse(&args.target),
+    };
+    let target = target.map_err(|invalid| Failure::invalid(&what, invalid))?;
+    let group = args.group.as_deref().map(GroupName::parse).transpose();
+    let group = group.and_then(|group| {
+        group
+            .as_ref()
+            .map_or(Ok(()), |group| group.check(&target))?;
+        Ok(group)
+    });
+    let group = group.map_err(|invalid| Failure::invalid(&what, invalid))?;
     let settings = settings(&what, args)?;
     let name = args.name.as_deref().map(RunnerName::parse).transpose();
     let name = name.map_err(|invalid| Failure::invalid(&what, invalid))?;
@@ -144,7 +159,13 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
                 next: "Choose another name, or take this one over with `--replace`.".to_owned(),
             });
         }
-        let changes = [change(name.as_str(), &target, taken, !args.stopped)];
+        let changes = [change(
+            name.as_str(),
+            &target,
+            group.as_ref(),
+            taken,
+            !args.stopped,
+        )];
         if args.dry_run.dry_run {
             return show_changes(output, &args.result, &changes);
         }
@@ -159,9 +180,15 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             name: name.to_string(),
             target: Some(ApiTarget {
                 host: target.host().name().to_owned(),
-                kind: Some(Kind::Repository(target.to_string())),
+                kind: Some(match &target {
+                    Target::Repository(repository) => Kind::Repository(repository.to_string()),
+                    Target::Organisation(organisation) => {
+                        Kind::Organisation(organisation.to_string())
+                    }
+                }),
             }),
             account,
+            group: group.map(|group| group.to_string()).unwrap_or_default(),
             ..Default::default()
         }),
         settings: Some(settings),
@@ -180,14 +207,25 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
 }
 
 /// What there is to agree to.
-fn change(name: &str, target: &Target, taken: bool, start: bool) -> Change {
+fn change(
+    name: &str,
+    target: &Target,
+    group: Option<&GroupName>,
+    taken: bool,
+    start: bool,
+) -> Change {
+    let with = match (target, group) {
+        (_, Some(group)) => format!("{target}, in its runner group `{group}`"),
+        (Target::Organisation(_), None) => format!("{target}, in its default runner group"),
+        (Target::Repository(_), None) => target.to_string(),
+    };
     let mut steps = vec!["install GitHub's runner on this machine".to_owned()];
     steps.push(match taken {
         true => format!(
-            "register it with {target}, in place of the runner that GitHub has by this name, \
+            "register it with {with}, in place of the runner that GitHub has by this name, \
              which stops working"
         ),
-        false => format!("register it with {target}"),
+        false => format!("register it with {with}"),
     });
     if start {
         steps.push("start it".to_owned());
