@@ -691,7 +691,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-014, S-1 and its P-2. **Verify:** macOS.
 - **Done when:** `fartlek account create` and `rm` make and delete a hidden user as S-1
   found; running either twice, or after a failure halfway, finishes the job.
-- **PR:** #56, #57, #58
+- **PR:** #56, #57, #58, #168
 
 ### F-031 A runner's environment
 - **Rules:** RUN-33, RUN-34, RUN-3 for `env`, ACC-30, ACC-31.
