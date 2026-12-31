@@ -124,7 +124,16 @@ fn sto_32_a_volume_that_waits_for_somebody_to_sign_in_is_found() {
         ..healthy(&root)
     };
     let finding = only_finding(&facts, "STO-32");
-    assert!(finding.next.starts_with("Sign in"), "{finding:?}");
+    let command = "`sudo defaults write /Library/Preferences/SystemConfiguration/autodiskmount \
+                   AutomountDisksWithoutUserLogin -bool true`";
+    assert!(finding.next.contains(command), "{finding:?}");
+    assert!(finding.next.contains("every external disk"), "{finding:?}");
+    let on_linux = Facts {
+        machine: MachineKind::LinuxX64,
+        ..facts
+    };
+    let finding = only_finding(&on_linux, "STO-32");
+    assert!(!finding.next.contains("defaults"), "{finding:?}");
 }
 
 #[test]
@@ -147,6 +156,9 @@ fn sto_33_whoever_cannot_read_and_write_is_named() {
         let finding = only_finding(&facts, "STO-33");
         assert!(finding.what.starts_with("The daemon"), "{finding:?}");
         assert!(finding.why.contains(says), "{finding:?}");
+        let names_it = finding.next.contains("Full Disk Access")
+            && finding.next.contains(privacy::PROGRAM_ON_A_MAC);
+        assert_eq!(names_it, access == Access::RefusedByPrivacy, "{finding:?}");
 
         let facts = Facts {
             accounts: vec![
@@ -209,6 +221,21 @@ fn sto_35_a_volume_that_a_person_has_to_unlock_is_found() {
     };
     let finding = only_finding(&facts, "STO-35");
     assert!(finding.what.contains("encrypted"), "{finding:?}");
+    assert!(finding.next.contains("not encrypted"), "{finding:?}");
+    assert!(!finding.next.contains("fdesetup"), "{finding:?}");
+    // The Mac's own disk is mounted in one of these places.
+    for own in ["/", "/System/Volumes/Data"] {
+        let facts = Facts {
+            volume: Ok(Volume {
+                mounted_at: own.into(),
+                ..volume()
+            }),
+            ..facts.clone()
+        };
+        let finding = only_finding(&facts, "STO-35");
+        let command = "`sudo fdesetup authrestart`";
+        assert!(finding.next.contains(command), "{finding:?}");
+    }
 }
 
 /// A real system may not say.

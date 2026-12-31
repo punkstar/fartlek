@@ -113,6 +113,58 @@ sudo fartlek daemon uninstall
 brew uninstall fartlek
 ```
 
+## Keep runners' files on an external disk
+
+What runners download, build and cache can go on an external disk with the filesystem
+APFS. Do this before you add runners. Where the files go can be changed only while there are
+no runners and no accounts that Fartlek created.
+
+1. **Give the runners a volume of their own on that disk.** It formats nothing, and shares
+   the free space with the volume that is there. The first command shows the name of the
+   APFS container, such as `disk7`, which the second one needs:
+
+   ```sh
+   diskutil info /Volumes/<name> | grep "APFS Container"
+   sudo diskutil apfs addVolume <container> APFS Runners
+   sudo diskutil enableOwnership /Volumes/Runners
+   sudo mkdir /Volumes/Runners/fartlek
+   ```
+
+   Without ownership, macOS lets every user read everybody's files on that volume.
+   Do not encrypt the volume, or a person may have to unlock it after each restart.
+
+2. **Allow Fartlek to use it.** macOS keeps background programs away from external disks,
+   even those that run as root. Open System Settings, and there Privacy & Security, then Full
+   Disk Access. Press +, then Command-Shift-G, paste this path and add it:
+
+   ```
+   /Library/Application Support/Fartlek/fartlek
+   ```
+
+   Make sure that its switch is on, and run `sudo fartlek daemon restart`. This covers every
+   runner and its jobs, so a shell needs no such permission. It also lets jobs read what
+   else macOS protects, as far as their user may read it.
+
+3. **Have macOS mount external disks before anybody signs in.** Otherwise the runners wait
+   for that after each restart. This holds for every external disk of the Mac:
+
+   ```sh
+   sudo defaults write /Library/Preferences/SystemConfiguration/autodiskmount AutomountDisksWithoutUserLogin -bool true
+   ```
+
+4. **Choose the directory, and look whether all is well:**
+
+   ```sh
+   fartlek storage init /Volumes/Runners/fartlek
+   fartlek storage status
+   ```
+
+When the disk is unplugged, its runners stop and show `blocked`, and the jobs they were
+running are lost. They start by themselves once it is back.
+
+With FileVault on, a Mac that restarts waits for somebody to unlock it before macOS starts.
+`sudo fdesetup authrestart` restarts it without that, once.
+
 ## Run UI tests of Mac apps
 
 UI tests in the iOS simulator run in any runner. A test that clicks through a Mac app

@@ -432,3 +432,22 @@ async fn sto_14_sto_20_another_storage_root_can_be_chosen_while_the_old_one_is_g
     setting.storage.check().await.unwrap();
     assert!(!old.root.path().exists());
 }
+
+/// The simulation reads real directories, so no pretend machine refuses to show one.
+#[test]
+fn sto_33_sto_10_choosing_a_directory_that_the_privacy_protection_hides_says_what_to_allow() {
+    let root = StorageRoot::parse("/Volumes/Data/fartlek").unwrap();
+    let refused = |errno: rustix::io::Errno| not_listed(&root)(errno.into());
+    let Problem::Invalid(Invalid { why, next, .. }) = refused(rustix::io::Errno::PERM) else {
+        panic!("another problem");
+    };
+    assert!(why.contains("/Volumes/Data/fartlek"), "{why}");
+    assert!(next.contains("Full Disk Access"), "{next}");
+    assert!(next.contains(privacy::PROGRAM_ON_A_MAC), "{next}");
+    assert!(next.ends_with("run the command again."), "{next}");
+    let without_rights = refused(rustix::io::Errno::ACCESS);
+    assert!(
+        matches!(without_rights, Problem::Files(_)),
+        "{without_rights:?}"
+    );
+}

@@ -14,13 +14,15 @@ use std::sync::Arc;
 use fartlek_core::Invalid;
 use fartlek_core::package::MachineKind;
 use fartlek_core::storage::{
-    Marker, Rights, StorageId, StorageRecord, StorageRoot, Trusted, Unsuitable, Volume,
+    Marker, Rights, StorageId, StorageRecord, StorageRoot, Trusted, Unsuitable, Volume, privacy,
 };
 use fartlek_platform::{Platform, ProcessIds};
 use fartlek_store::{StorageChanged, Store};
 use rustix::fs::OFlags;
 
-use super::{DIR_MODE, Storage, make_inside, new_id, read_marker, write_marker};
+use super::{
+    DIR_MODE, Storage, is_refused_by_privacy, make_inside, new_id, read_marker, write_marker,
+};
 use crate::Error;
 use crate::problem::Problem;
 
@@ -155,6 +157,21 @@ fn unusable(why: String, next: &str) -> Problem {
     })
 }
 
+/// Choosing it names the permission too, because without that nobody gets as far as the checks (STO-33).
+fn refused_by_privacy(root: &StorageRoot) -> Problem {
+    let why = format!("{:?} cannot be used yet: {}", root.path(), privacy::REFUSED);
+    let next = format!("{} Then run the command again.", privacy::allow());
+    unusable(why, &next)
+}
+
+/// Without a marker, listing the directory is the first that the privacy protection refuses.
+fn not_listed(root: &StorageRoot) -> impl FnOnce(io::Error) -> Problem {
+    move |error| match is_refused_by_privacy(&error) {
+        true => refused_by_privacy(root),
+        false => failed("look into", root)(error),
+    }
+}
+
 fn failed(what: &str, root: &StorageRoot) -> impl FnOnce(io::Error) -> Problem {
     let what = format!("{what} {:?}", root.path());
     move |error| {
@@ -185,13 +202,14 @@ fn look_at(root: &StorageRoot, keepers: &Keepers) -> Result<Option<StorageId>, P
         Marker::Wrong(why) => {
             return Err(unusable(why, "Choose another directory."));
         }
+        Marker::RefusedByPrivacy => return Err(refused_by_privacy(root)),
         Marker::Absent => {}
     }
-    let entries = fs::read_dir(path).map_err(failed("look into", root))?;
+    let entries = fs::read_dir(path).map_err(not_listed(root))?;
     let names = entries.map(|entry| Ok(entry?.file_name()));
     let names = names.collect::<io::Result<Vec<_>>>();
     // Systems list a directory in an order of their own, and the same one is named every time.
-    let Some(first) = names.map_err(failed("look into", root))?.into_iter().min() else {
+    let Some(first) = names.map_err(not_listed(root))?.into_iter().min() else {
         return Ok(None);
     };
     Err(unusable(

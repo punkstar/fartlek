@@ -9,9 +9,7 @@ use crate::name::some_of;
 use crate::package::MachineKind;
 use crate::runner::RunnerName;
 use crate::size::short_size;
-use crate::storage::{Access, Ownership, StorageRoot, Unavailable, Volume};
-
-mod after_s_2;
+use crate::storage::{Access, Ownership, StorageRoot, Unavailable, Volume, privacy};
 
 /// Less than this is worth a finding (STO-34).
 pub const LEAST_FREE: u64 = 20_000_000_000;
@@ -276,8 +274,9 @@ impl Facts<'_> {
                 ),
                 why: NOBODY_THERE.to_owned(),
                 next: format!(
-                    "Sign in after each restart, and the runners start by themselves. {}",
-                    after_s_2::MOUNT_WITHOUT_SIGNING_IN
+                    "{} Until then, sign in after each restart, and the runners start by \
+                     themselves.",
+                    mount_without_signing_in(self.machine)
                 ),
             });
             (yes_or_no(*mounts), wrong)
@@ -363,11 +362,42 @@ impl Facts<'_> {
                 why: NOBODY_THERE.to_owned(),
                 next: format!(
                     "Unlock it after each restart, and the runners start by themselves. {}",
-                    after_s_2::UNLOCK_WITHOUT_A_PERSON
+                    self.unlock_without_a_person()
                 ),
             });
             (yes_or_no(!needs), wrong)
         })
+    }
+
+    /// Nobody knows a way for a disk that is not the Mac's own (spike S-2, question 8).
+    fn unlock_without_a_person(&self) -> &'static str {
+        let is_own = |volume: &Volume| {
+            let at = &volume.mounted_at;
+            is_mac(self.machine) && (at.parent().is_none() || at.starts_with("/System/Volumes"))
+        };
+        if self.volume.as_ref().is_ok_and(is_own) {
+            "To restart this Mac without that, run `sudo fdesetup authrestart`. It asks for a \
+             password, and the disk is unlocked by itself this once."
+        } else {
+            "A volume that is not encrypted needs nobody, and there can be one beside this on the \
+             same disk. Once there are no runners and no accounts that Fartlek made, choose a \
+             directory there with `fartlek storage init <path>`."
+        }
+    }
+}
+
+fn is_mac(machine: MachineKind) -> bool {
+    matches!(machine, MachineKind::MacArm64 | MachineKind::MacX64)
+}
+
+/// What has a volume mounted before anybody signs in. On a Mac, spike S-2 did it like this.
+fn mount_without_signing_in(machine: MachineKind) -> &'static str {
+    if is_mac(machine) {
+        "Run `sudo defaults write /Library/Preferences/SystemConfiguration/autodiskmount \
+         AutomountDisksWithoutUserLogin -bool true`. From the next restart on, this Mac then mounts \
+         every external disk before anybody signs in."
+    } else {
+        "Have the system mount it when it starts, with a line in `/etc/fstab`."
     }
 }
 
@@ -392,7 +422,7 @@ fn refused(who: &str, so: &str, access: &Access) -> Option<Wrong> {
             "The operating system's privacy protection refuses it, whatever the files themselves \
              allow."
                 .to_owned(),
-            after_s_2::GRANT_PERMISSION.to_owned(),
+            privacy::allow(),
         ),
         Access::Refused(said) => (
             format!("The operating system said: {}.", said.trim_end_matches('.')),

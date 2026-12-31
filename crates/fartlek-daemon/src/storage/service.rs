@@ -4,7 +4,7 @@ use fartlek_api::storage::v1 as api;
 use fartlek_api::storage::v1::storage_service_server::StorageService;
 use fartlek_core::finding::Finding;
 use fartlek_core::finding::storage::{Check, Outcome};
-use fartlek_core::storage::{Marker, StorageId, Unavailable, Volume};
+use fartlek_core::storage::{Marker, StorageId, Unavailable, Volume, privacy};
 use fartlek_platform::Platform;
 use fartlek_store::Store;
 use tonic::{Request, Response, Status};
@@ -155,6 +155,7 @@ pub fn to_api(found: &Found) -> api::Storage {
         Marker::Id(id) if *id == record.id => (api::MarkerState::Matches, String::new()),
         Marker::Id(_) => (api::MarkerState::Another, String::new()),
         Marker::Absent => (api::MarkerState::Missing, String::new()),
+        Marker::RefusedByPrivacy => (api::MarkerState::Unreadable, privacy::REFUSED.to_owned()),
         Marker::Wrong(why) => (api::MarkerState::Unreadable, why.clone()),
     };
     let (unavailable_why, unavailable_next) = match found.availability() {

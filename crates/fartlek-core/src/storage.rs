@@ -2,6 +2,7 @@
 //! volumes it can be on.
 
 mod availability;
+pub mod privacy;
 mod replacing;
 mod root;
 mod volume;
