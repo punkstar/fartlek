@@ -1141,6 +1141,7 @@ on top of the other, and are not part of the MVP's stack.
 ### P-16 No option for a shared desktop
 - **Goal:** GUI-5 without `--allow-shared-desktop`. Whoever can run `add` is refused as an
   account already (ACC-12), so the option could never have had an effect.
+- **PR:** #163
 
 ### F-080 A runner that asks for a desktop
 - **Rules:** GUI-1 to GUI-3, GUI-5, GUI-6, GUI-9, RUN-2 for `gui`.
@@ -1148,6 +1149,7 @@ on top of the other, and are not part of the MVP's stack.
 - **Done when:** `add --gui` and `gui = true` make such a runner in simulation, each
   refusal and warning has a test that shows its message, and a store from before this
   item opens with every runner headless.
+- **PR:** #164
 
 ### F-081 Signing in and out
 - **Rules:** GUI-4, GUI-11, GUI-14, GUI-16.
