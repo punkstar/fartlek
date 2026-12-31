@@ -1138,12 +1138,18 @@ this soon, so it comes before what is left of the macOS halves of M2 and M3: it 
 an existing account and the default storage root, and both work. The items are built one
 on top of the other, and are not part of the MVP's stack.
 
+### P-16 No option for a shared desktop
+- **Goal:** GUI-5 without `--allow-shared-desktop`. Whoever can run `add` is refused as an
+  account already (ACC-12), so the option could never have had an effect.
+- **PR:** #163
+
 ### F-080 A runner that asks for a desktop
 - **Rules:** GUI-1 to GUI-3, GUI-5, GUI-6, GUI-9, RUN-2 for `gui`.
 - **Depends on:** [gui/spec.md](gui/spec.md) agreed. **Verify:** anywhere.
 - **Done when:** `add --gui` and `gui = true` make such a runner in simulation, each
   refusal and warning has a test that shows its message, and a store from before this
   item opens with every runner headless.
+- **PR:** #164
 
 ### F-081 Signing in and out
 - **Rules:** GUI-4, GUI-11, GUI-14, GUI-16.
@@ -1151,6 +1157,7 @@ on top of the other, and are not part of the MVP's stack.
 - **Done when:** the platform seam has `Sessions`, and in simulation a runner blocks when
   its user signs out and comes back when they sign in, also across a restart of the
   daemon and while it drains.
+- **PR:** #165
 
 ### F-082 The service in the session
 - **Rules:** GUI-2, GUI-10, GUI-12, GUI-13, and GUI-4 on a real Mac.
@@ -1158,6 +1165,7 @@ on top of the other, and are not part of the MVP's stack.
 - **Done when:** on GitHub's Mac a test has the daemon start a service in the session of
   the user who is signed in there, which opens a window and prints its environment. After
   that user's job has removed the service, it comes back.
+- **PR:** #166
 
 ### F-083 What the Mac needs, said
 - **Rules:** GUI-7, GUI-8, GUI-15.
@@ -1165,6 +1173,7 @@ on top of the other, and are not part of the MVP's stack.
 - **Done when:** `doctor` and `add --gui` name the command while the Mac still asks for a
   password, say nothing when it does not or when there is no runner with a desktop, and
   the README has its section.
+- **PR:** #167
 
 ### C-5 The first UI test of a Mac app
 - **Who:** Nick with Opus. **Verify:** Mac mini.

@@ -43,10 +43,10 @@ expression: "both(|screen|\n{\n    screen.connect(machine()); screen.press(\"/\"
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│    STATE        NAME ↓     TARGET        ACCOUNT    JOB                                                         FOR    │
-│  ▲ blocked      mac-app    acme/mac-app  desktop    needs a desktop session                                     6m     │
-│  ◆ busy         ios-app-1  acme/ios-app  ci         build-and-test / ios                                        3m 12s │
-│  ● idle         ios-app-2  acme/ios-app  ci         —                                                           41m    │
+│    STATE        NAME ↓     TARGET        ACCOUNT        JOB                                                     FOR    │
+│  ▲ blocked      mac-app    acme/mac-app  desktop (gui)  needs a desktop session                                 6m     │
+│  ◆ busy         ios-app-1  acme/ios-app  ci             build-and-test / ios                                    3m 12s │
+│  ● idle         ios-app-2  acme/ios-app  ci             —                                                       41m    │
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
@@ -85,7 +85,7 @@ expression: "both(|screen|\n{\n    screen.connect(machine()); screen.press(\"/\"
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
- 4  reversed ‹  ›  yellow+reversed ‹▲›  reversed ‹ ›  yellow+reversed ‹blocked›  reversed ‹      ›  bold+reversed ‹mac-app›  reversed ‹    acme/mac-app  desktop    needs a desktop session                                     6m     ›
+ 4  reversed ‹  ›  yellow+reversed ‹▲›  reversed ‹ ›  yellow+reversed ‹blocked›  reversed ‹      ›  bold+reversed ‹mac-app›  reversed ‹    acme/mac-app  desktop (gui)  needs a desktop session                                 6m     ›
  5  blue ‹◆›  blue ‹busy›  bold ‹ios-app-1›
  6  green ‹●›  green ‹idle›  bold ‹ios-app-2›  dim ‹—›
 39  dim ‹─…›

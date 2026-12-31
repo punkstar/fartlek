@@ -128,7 +128,7 @@ terminal, it prints help.
 | Command | What it does |
 |---|---|
 | `fartlek setup` | First-run guide: installs the daemon, chooses storage, makes an account, checks sign-in, offers to add a runner. `--yes`, `--runner <target>`, `--no-runner` |
-| `fartlek add <target>` | Adds runners for a repository or organisation. `--name`, `--account`, `--labels`, `--count`, `--group`, `--env`, `--replace`, `--stopped`, `--gui`, `--allow-shared-desktop` |
+| `fartlek add <target>` | Adds runners for a repository or organisation. `--name`, `--account`, `--labels`, `--count`, `--group`, `--env`, `--replace`, `--stopped`, `--gui` |
 | `fartlek ls` | Lists runners: state, name, target, account, current job, time in state |
 | `fartlek status [name…]` | One runner in detail, or a summary of the machine |
 | `fartlek start <name…>` | Starts runners |
@@ -143,7 +143,7 @@ terminal, it prints help.
 | `fartlek jobs [name…]` | Job history. `--since`, `--result` |
 | `fartlek open <name>` | Opens the runner's page on GitHub in the browser |
 | `fartlek plan` | Shows what `apply` would change. `--file`, `--prune` |
-| `fartlek apply` | Makes the machine match `fartlek.toml`. `--file`, `--prune`, `--yes`, `--allow-shared-desktop` |
+| `fartlek apply` | Makes the machine match `fartlek.toml`. `--file`, `--prune`, `--yes` |
 | `fartlek export` | Prints the machine's runners as `fartlek.toml` |
 | `fartlek account ls`, `create`, `adopt`, `rm`, `path` | Manages accounts. `create` and `adopt` take `--path`. `account path <name>` shows the `PATH` an account's runners start with, `account path <name> <path>` sets it, and `--default` goes back to the default. `rm` takes `--leave-data` when the storage root is lost (STO-26) |
 | `fartlek storage status`, `init` | Shows or chooses the storage root |

@@ -11,7 +11,7 @@
 //! written down beside them, because giving a real file away takes root. A pretend machine that root runs
 //! really gives them away as well.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::future::Future;
@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use fartlek_core::finding::desktops::SignIn;
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::Volume;
@@ -36,8 +37,8 @@ use crate::{
     Accounts, Command, DAEMON_SERVICE, DaemonService, DaemonServiceStatus, Directories,
     Environment, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT, ManagedUser,
     ManagedUsers, OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result,
-    RunAs, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User,
-    token_file::TokenFile,
+    RunAs, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Sessions, Supervisor,
+    User, token_file::TokenFile,
 };
 
 mod daemon_service;
@@ -83,6 +84,11 @@ struct Machine {
     kind: MachineKind,
     cores: u32,
     users: BTreeMap<String, User>,
+    /// The ids of those who are signed in at a desktop.
+    signed_in: BTreeSet<u32>,
+    /// What the machine says that it asks of people.
+    asks_before_ui_tests: Option<bool>,
+    after_a_restart: SignIn,
     /// What else there is to know about the ones that Fartlek made.
     made: MadeUsers,
     /// Whether such a user is made an administrator, and a member of the control group.
@@ -142,6 +148,9 @@ impl Default for Machine {
             kind: MachineKind::MacArm64,
             cores: 8,
             users: BTreeMap::new(),
+            signed_in: BTreeSet::new(),
+            asks_before_ui_tests: Some(false),
+            after_a_restart: SignIn::ByHand,
             made: MadeUsers::new(),
             rights_of_made: (false, false),
             control_gid: None,
@@ -284,6 +293,9 @@ pub enum Call {
     Paths,
     MachineKind,
     Cores,
+    SignedIn,
+    AsksBeforeUiTests,
+    AfterARestart,
     User,
     UserById,
     Administrators,
@@ -389,6 +401,34 @@ impl FakePlatform {
     /// Adds a user exactly as given, in place of any user with that name.
     pub fn put_user(&self, user: User) {
         self.machine().users.insert(user.name.clone(), user);
+    }
+
+    /// Changes whether the machine asks for a password before UI tests. `None` is one without the setting.
+    pub fn set_asks_before_ui_tests(&self, asks: Option<bool>) {
+        self.machine().asks_before_ui_tests = asks;
+    }
+
+    pub fn set_after_a_restart(&self, sign_in: SignIn) {
+        self.machine().after_a_restart = sign_in;
+    }
+
+    /// Signs a user in at a desktop, or out, which ends what runs in their session.
+    pub fn set_signed_in(&self, uid: u32, is_signed_in: bool) {
+        if is_signed_in {
+            self.machine().signed_in.insert(uid);
+            return;
+        }
+        let mut machine = self.machine();
+        machine.signed_in.remove(&uid);
+        for service in machine.services.values_mut() {
+            if service.spec.session == Some(uid) {
+                service.process = Process::Stopped;
+            }
+        }
+        drop(machine);
+        if let Some(real) = self.real_services() {
+            real.end_session(uid);
+        }
     }
 
     /// Adds the person running this process, with their real ids, as a member of the control
@@ -923,6 +963,30 @@ impl Hardware for FakePlatform {
 }
 
 #[async_trait]
+impl Sessions for FakePlatform {
+    async fn is_signed_in(&self, uid: u32) -> Result<bool> {
+        self.make_on(Call::SignedIn, |machine| {
+            Ok(machine.signed_in.contains(&uid))
+        })
+        .await
+    }
+
+    async fn asks_before_ui_tests(&self) -> Result<Option<bool>> {
+        self.make_on(Call::AsksBeforeUiTests, |machine| {
+            Ok(machine.asks_before_ui_tests)
+        })
+        .await
+    }
+
+    async fn after_a_restart(&self) -> Result<SignIn> {
+        self.make_on(Call::AfterARestart, |machine| {
+            Ok(machine.after_a_restart.clone())
+        })
+        .await
+    }
+}
+
+#[async_trait]
 impl Accounts for FakePlatform {
     async fn user(&self, name: &str) -> Result<Option<User>> {
         self.make_on(Call::User, |machine| Ok(machine.users.get(name).cloned()))
@@ -1250,7 +1314,11 @@ impl Supervisor for FakePlatform {
 
     async fn start(&self, name: &ServiceName) -> Result<()> {
         self.make(Call::StartService, async {
-            let user = self.require_service(name)?.user;
+            let ServiceSpec { user, session, .. } = self.require_service(name)?;
+            if session.is_some_and(|uid| !self.machine().signed_in.contains(&uid)) {
+                let why = std::io::Error::other(format!("{user} is not signed in"));
+                return Err(failed("start", name)(why));
+            }
             self.machine().require_account(&user)?;
             let real = self.real_services();
             let user = self.machine().users.get(&user).cloned();
@@ -1331,6 +1399,7 @@ impl Machine {
         let spec = ServiceSpec {
             name: "daemon".parse()?,
             user: "root".to_owned(),
+            session: None,
             program: program.to_owned(),
             args: daemon_service::arguments(dir),
             env: Environment::new(),

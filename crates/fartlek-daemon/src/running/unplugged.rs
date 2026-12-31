@@ -26,36 +26,39 @@ impl Services {
     pub(super) async fn block_all(&self, operations: &Operations) {
         for runner in self.0.runners.hub().runners() {
             let name = runner.name();
-            if !matches!(self.need(name).await, Ok(Need::Block)) {
+            if !matches!(
+                self.need(name).await,
+                Ok(Need::Block(Blocked::StorageUnavailable))
+            ) {
                 continue;
             }
             // As in `look_at` (RUN-45).
             let Ok(_claim) = operations.claims().take(&subject(name), None) else {
                 continue;
             };
-            if matches!(self.need(name).await, Ok(Need::Block))
-                && let Err(failure) = self.say_blocked(name).await
+            if matches!(
+                self.need(name).await,
+                Ok(Need::Block(Blocked::StorageUnavailable))
+            ) && let Err(failure) = self.say_blocked(name, Blocked::StorageUnavailable).await
             {
                 self.complain(name, "A runner needs help.", &failure);
             }
         }
     }
 
-    /// Makes sure that a runner waits for its storage, and has no service.
-    pub(super) async fn block(&self, name: &RunnerName) -> Result<(), Failure> {
-        self.say_blocked(name).await?;
+    /// Makes sure that a runner waits for this, and has no service.
+    pub(super) async fn block(&self, name: &RunnerName, by: Blocked) -> Result<(), Failure> {
+        self.say_blocked(name, by).await?;
         self.remove(name).await
     }
 
-    /// Records that a runner waits for its storage. The job that it ran is over (RUN-80).
-    async fn say_blocked(&self, name: &RunnerName) -> Result<(), Failure> {
-        self.say_lost_job(name)?;
+    /// Records that a runner waits for this. The job that it ran is over (RUN-80).
+    async fn say_blocked(&self, name: &RunnerName, by: Blocked) -> Result<(), Failure> {
+        self.say_lost_job(name, by)?;
         self.0.listener.has_no_process(name).await;
-        self.save(name, |runner, now| {
-            runner.blocked(Blocked::StorageUnavailable, now);
-        })
-        .await?;
-        tracing::info!(runner = %name, "A runner waits for the storage root.");
+        self.save(name, |runner, now| runner.blocked(by, now))
+            .await?;
+        tracing::info!(runner = %name, "A runner is blocked, because {}.", by.why());
         Ok(())
     }
 
@@ -71,22 +74,18 @@ impl Services {
             "The storage root had gone while a runner was running. It is back, and the runner is \
              stopped and started again, because the files that it had open are lost."
         );
-        self.say_lost_job(name)
+        self.say_lost_job(name, Blocked::StorageUnavailable)
     }
 
-    /// Says in the log which job is lost with the storage (STO-24).
-    pub(super) fn say_lost_job(&self, name: &RunnerName) -> Result<(), Failure> {
+    /// Says in the log which job is lost with what the runner waits for now (STO-24, GUI-11).
+    pub(super) fn say_lost_job(&self, name: &RunnerName, by: Blocked) -> Result<(), Failure> {
         let runner = self.runner(name)?;
+        let why = by.why();
         match runner.state().job() {
-            Some(job) => tracing::warn!(
-                runner = %name,
-                job,
-                "A job is lost, because the storage root is not available any more."
-            ),
-            None if runner.state().is_unsure() => tracing::warn!(
-                runner = %name,
-                "A job may be lost, because the storage root is not available any more."
-            ),
+            Some(job) => tracing::warn!(runner = %name, job, "A job is lost, because {why}."),
+            None if runner.state().is_unsure() => {
+                tracing::warn!(runner = %name, "A job may be lost, because {why}.");
+            }
             None => {}
         }
         Ok(())

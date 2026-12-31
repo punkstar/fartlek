@@ -11,6 +11,7 @@ mod completions;
 mod config;
 mod daemon;
 mod delights;
+mod desktops;
 mod doctor;
 mod environment;
 mod errors;

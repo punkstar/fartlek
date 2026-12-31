@@ -26,6 +26,7 @@ mod keychain;
 mod launchd;
 mod layout;
 mod process;
+mod sessions;
 mod supervisor;
 mod token_file;
 mod volumes;
@@ -45,6 +46,7 @@ pub use hardware::Hardware;
 pub use keychain::{Keychain, Place};
 pub use layout::{Layout, Paths};
 pub use process::{OperatingSystem, ProcessIds};
+pub use sessions::Sessions;
 pub use supervisor::{
     RESTART_DELAY, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor,
 };
@@ -63,6 +65,7 @@ pub struct Platform {
     pub exec: Arc<dyn Exec>,
     pub supervisor: Arc<dyn Supervisor>,
     pub volumes: Arc<dyn Volumes>,
+    pub sessions: Arc<dyn Sessions>,
     pub daemon_service: Arc<dyn DaemonService>,
 }
 
@@ -78,6 +81,7 @@ impl Platform {
             + Exec
             + Supervisor
             + Volumes
+            + Sessions
             + DaemonService
             + 'static,
     {
@@ -91,6 +95,7 @@ impl Platform {
             exec: platform.clone(),
             supervisor: platform.clone(),
             volumes: platform.clone(),
+            sessions: platform.clone(),
             daemon_service: platform,
         }
     }

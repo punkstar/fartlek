@@ -155,6 +155,13 @@ fn values(
         ),
         ("Group", group.unwrap_or_default()),
         ("Account", format!("{}{kind}", row.account)),
+        (
+            "Desktop",
+            match identity.gui {
+                true => "that of its account's user".to_owned(),
+                false => String::new(),
+            },
+        ),
         ("Pool", row.pool.clone()),
         ("Labels", settings.labels.join(", ")),
         ("Environment", env.join(", ")),

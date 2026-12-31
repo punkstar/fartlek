@@ -17,13 +17,27 @@ pub struct Row {
     pub pool: String,
     pub target: String,
     pub account: String,
+    /// Whether it has the account's desktop.
+    pub gui: bool,
     pub state: RunnerState,
     /// The job it runs, or why it does not run. Empty if there is nothing to say.
     pub job: String,
     pub since: Option<SystemTime>,
 }
 
+/// How lists show an account, and that a runner has its desktop (GUI-9).
+pub fn account_and_desktop(account: &str, gui: bool) -> String {
+    match gui {
+        true => format!("{account} (gui)"),
+        false => account.to_owned(),
+    }
+}
+
 impl Row {
+    pub fn account_shown(&self) -> String {
+        account_and_desktop(&self.account, self.gui)
+    }
+
     pub fn new(runner: &Runner) -> Self {
         let identity = runner.identity.clone().unwrap_or_default();
         let status = runner.status.clone().unwrap_or_default();
@@ -44,6 +58,7 @@ impl Row {
                 None => "unknown".to_owned(),
             },
             account: identity.account,
+            gui: identity.gui,
             state,
             job,
             since: since.and_then(|since| SystemTime::try_from(since).ok()),

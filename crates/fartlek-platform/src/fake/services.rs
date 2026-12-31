@@ -57,6 +57,8 @@ pub struct Files {
 #[derive(Clone, Serialize, Deserialize)]
 struct Record {
     user: String,
+    #[serde(default)]
+    session: Option<u32>,
     program: PathBuf,
     args: Vec<OsString>,
     env: BTreeMap<String, String>,
@@ -144,6 +146,16 @@ impl Services {
         }
     }
 
+    /// Has everything stop that runs in this user's session, without waiting for it.
+    pub fn end_session(&self, uid: u32) {
+        for service in self.all().values() {
+            if service.record().session == Some(uid) {
+                // If that cannot be written down, the next daemon finds it running and stops it.
+                let _ = service.ask_to_stop();
+            }
+        }
+    }
+
     pub async fn remove(&self, name: &ServiceName) -> io::Result<()> {
         self.stop(name).await?;
         let files = Files::new(&self.dir, name);
@@ -226,6 +238,7 @@ impl Record {
         Self {
             env: env.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
             user: spec.user,
+            session: spec.session,
             program: spec.program,
             args: spec.args,
             working_dir: spec.working_dir,
@@ -245,6 +258,7 @@ impl Record {
         ServiceSpec {
             name,
             user: self.user,
+            session: self.session,
             program: self.program,
             args: self.args,
             env,
@@ -300,9 +314,14 @@ impl Service {
         Ok(())
     }
 
-    async fn stop(&self) -> io::Result<()> {
+    fn ask_to_stop(&self) -> io::Result<()> {
         self.change(|record| record.started = false)?;
         self.started.send_replace(false);
+        Ok(())
+    }
+
+    async fn stop(&self) -> io::Result<()> {
+        self.ask_to_stop()?;
         let mut state = self.state.subscribe();
         let _ = state.wait_for(|now| *now == ServiceState::Stopped).await;
         Ok(())

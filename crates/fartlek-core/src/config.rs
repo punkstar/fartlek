@@ -63,4 +63,6 @@ pub struct Runner {
     /// Where the file says which account it has. The account may be one that only the machine has, so
     /// that it is there is not known yet.
     account_at: Range<usize>,
+    /// Where the file says that it has a desktop, if it does.
+    gui_at: Option<Range<usize>>,
 }

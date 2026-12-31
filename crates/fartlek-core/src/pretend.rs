@@ -237,6 +237,7 @@ pub fn runners(now: SystemTime) -> Result<Vec<Runner>, Invalid> {
             None,
             pool.map(PoolName::parse).transpose()?,
         )?;
+        let identity = identity.with_gui(name == "mac-app");
         let run = match state {
             State::Stopped => Run::Stopped,
             _ => Run::Running,

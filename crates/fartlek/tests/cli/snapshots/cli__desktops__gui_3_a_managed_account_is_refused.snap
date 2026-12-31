@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/desktops.rs
+expression: refused
+---
+$ fartlek add pretend-person/app --gui --name=mac --account=own
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not add a runner for pretend-person/app, because the user of the managed account `own` can never sign in, so it has no desktop.
+  Take an account whose user can sign in. `fartlek account adopt <name> --user <user>` makes one of a user that is there already.

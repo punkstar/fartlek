@@ -27,6 +27,20 @@ pub struct Finding {
     #[prost(string, tag = "6")]
     pub command: ::prost::alloc::string::String,
 }
+/// Something that is good to know about the machine. It is not wrong, and nobody has to do anything.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Note {
+    /// As in Finding.
+    #[prost(string, tag = "1")]
+    pub rule: ::prost::alloc::string::String,
+    /// As in Finding.
+    #[prost(message, repeated, tag = "2")]
+    pub about: ::prost::alloc::vec::Vec<About>,
+    /// Whole sentences.
+    #[prost(string, tag = "3")]
+    pub text: ::prost::alloc::string::String,
+}
 /// One thing that a finding is about. A client that does not know the kind shows the texts, which say
 /// it too.
 #[allow(clippy::all)]
@@ -528,6 +542,9 @@ pub struct ListFindingsResponse {
     /// What could not be looked at. Without any, and without findings, all is well.
     #[prost(message, repeated, tag = "2")]
     pub unchecked: ::prost::alloc::vec::Vec<Unchecked>,
+    /// What is good to know, and nothing to do about.
+    #[prost(message, repeated, tag = "3")]
+    pub notes: ::prost::alloc::vec::Vec<Note>,
 }
 /// An operating system Fartlek runs on.
 #[allow(clippy::all)]

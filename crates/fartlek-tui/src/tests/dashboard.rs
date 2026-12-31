@@ -65,7 +65,7 @@ fn machine() -> Vec<Runner> {
         in_state("web", RunnerState::Idle, minutes(120)),
         being(
             blocked("mac-app", BlockedReason::SessionRequired),
-            |identity| identity.account = "desktop".to_owned(),
+            |identity| (identity.account, identity.gui) = ("desktop".to_owned(), true),
         ),
         being(
             in_state("shared", RunnerState::Stopped, minutes(1500)),

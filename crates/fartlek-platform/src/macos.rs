@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use fartlek_core::Secret;
+use fartlek_core::finding::desktops::SignIn;
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::{Access, Volume};
@@ -14,8 +15,8 @@ use crate::error::require_absolute;
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
     Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
-    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, Volumes,
-    hardware,
+    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Sessions, Supervisor, User,
+    Volumes, hardware,
 };
 
 mod accounts;
@@ -24,6 +25,7 @@ mod directories;
 mod exec;
 mod launchctl;
 mod services;
+mod sessions;
 mod volumes;
 
 pub struct MacOs;
@@ -87,6 +89,33 @@ impl Keychain for MacOs {
 
     fn delete(&self) -> Result<bool> {
         not_implemented("use the keychain")
+    }
+}
+
+#[async_trait]
+impl Sessions for MacOs {
+    async fn is_signed_in(&self, uid: u32) -> Result<bool> {
+        let there = launchctl::Domain::Session(uid).is_there().await;
+        there.map_err(|error| Error::Failed {
+            what: "find out who is signed in".to_owned(),
+            why: error.to_string(),
+        })
+    }
+
+    async fn asks_before_ui_tests(&self) -> Result<Option<bool>> {
+        let asks = sessions::asks_before_ui_tests().await;
+        asks.map_err(|error| Error::Failed {
+            what: "find out whether UI tests need a password".to_owned(),
+            why: error.to_string(),
+        })
+    }
+
+    async fn after_a_restart(&self) -> Result<SignIn> {
+        let sign_in = sessions::after_a_restart().await;
+        sign_in.map_err(|error| Error::Failed {
+            what: "find out who signs in after a restart".to_owned(),
+            why: error.to_string(),
+        })
     }
 }
 
@@ -179,6 +208,13 @@ impl Supervisor for MacOs {
         match self.user(&service.user).await? {
             None => return Err(Error::NoSuchUser(service.user)),
             Some(user) if user.is_root() => return Err(Error::RunsAsRoot(service.user)),
+            // In a session everything runs as whoever is signed in there.
+            Some(user) if service.session.is_some_and(|uid| uid != user.uid) => {
+                return Err(Error::Failed {
+                    what: format!("create the service of {}", service.name),
+                    why: format!("the session is not that of {}", service.user),
+                });
+            }
             Some(_) => {}
         }
         services::create(service).await

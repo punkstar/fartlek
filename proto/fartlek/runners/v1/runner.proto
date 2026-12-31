@@ -40,6 +40,10 @@ message RunnerIdentity {
   // of a pool calls it by the pool's name, "-" and a number from 1 on. No runner has the name of a
   // pool that there is.
   string pool = 5;
+
+  // Whether it works inside the desktop session of its account's user. That user has to be one who
+  // can sign in, so a managed account cannot have such a runner.
+  bool gui = 6;
 }
 
 // What a runner is registered with.

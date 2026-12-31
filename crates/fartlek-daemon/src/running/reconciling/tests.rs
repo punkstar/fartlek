@@ -30,6 +30,7 @@ impl Machine {
         ServiceSpec {
             name: name.parse().unwrap(),
             user: "ci".to_owned(),
+            session: None,
             program: "/pretend/fartlek".into(),
             args: vec!["shim".into(), name.into()],
             env: Default::default(),
@@ -97,8 +98,9 @@ async fn run_40_the_cases_are_the_model_s() {
             }
             put_in(&daemon, state.clone()).await;
             daemon.look().await;
-            // Its storage is there, so that does not block it any more (STO-23).
-            let clears = state == State::Blocked(Blocked::StorageUnavailable);
+            // Its storage is there (STO-23), and it needs no desktop (GUI-2), so neither blocks it.
+            let clears = [Blocked::StorageUnavailable, Blocked::SessionRequired];
+            let clears = clears.map(State::Blocked).contains(&state);
             let blocked = matches!(state, State::Blocked(_)) && !clears;
             let starts = clears || state.rec() == Rec::Running && !blocked && !has_service;
             let expected = match state.rec() {
@@ -562,6 +564,7 @@ async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     let ghost = ServiceSpec {
         name: "ghost".parse().unwrap(),
         user: "nobody".to_owned(),
+        session: None,
         program: program.clone(),
         args: vec![],
         env: Default::default(),

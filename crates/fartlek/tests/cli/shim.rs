@@ -328,11 +328,12 @@ fn run_70_a_runner_does_not_run_without_a_log() {
 
 /// The same with launchd: whatever launchd adds stops at the shim. It
 /// makes a service in the system's domain, so it has to be root, and the machine has to be one that is
-/// thrown away. `nobody` is who the runner is, and it has a `PATH` of its account's.
+/// thrown away. `nobody` is who the runner is, and it has a `PATH` of its account's. One with a desktop
+/// runs as whoever ran `sudo`, who is signed in.
 #[cfg(target_os = "macos")]
 #[tokio::test]
 #[ignore = "changes the machine"]
-async fn destructive_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_environment() {
+async fn destructive_run_33_run_34_acc_30_gui_13_launchd_adds_nothing_to_a_job_s_environment() {
     use fartlek_core::account::SearchPath;
     use fartlek_core::runner::{Run, Settings, environment, service_environment};
     use fartlek_platform::{Environment, ServiceName, ServiceSpec, native};
@@ -340,7 +341,6 @@ async fn destructive_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_enviro
     let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
     assert!(allowed, "this changes the machine it runs on");
     let platform = native();
-    let user = platform.accounts.user("nobody").await.unwrap().unwrap();
     // `nobody` has to be able to run it, and a build is in somebody's home.
     let place = tempfile::tempdir_in("/private/tmp").unwrap();
     fs::set_permissions(place.path(), fs::Permissions::from_mode(0o711)).unwrap();
@@ -348,7 +348,13 @@ async fn destructive_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_enviro
     fs::copy(env!("CARGO_BIN_EXE_fartlek"), &program).unwrap();
 
     let path = SearchPath::parse("/opt/tools:/usr/bin:/bin").unwrap();
-    for path in [None, Some(&path)] {
+    let signed_in = std::env::var("SUDO_USER").expect("whoever ran sudo");
+    for (user, has_desktop, path) in [
+        ("nobody", false, None),
+        ("nobody", false, Some(&path)),
+        (&*signed_in, true, None),
+    ] {
+        let user = platform.accounts.user(user).await.unwrap().unwrap();
         let service = service("#!/bin/sh\nexec /usr/bin/env\n");
         let output = service.logs.path().join("service.log");
         fs::write(&output, "").unwrap();
@@ -373,6 +379,7 @@ async fn destructive_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_enviro
         let spec = ServiceSpec {
             name: name.clone(),
             user: user.name.clone(),
+            session: has_desktop.then_some(user.uid),
             program: program.clone(),
             args: vec!["shim".into(), "environment-test".into()],
             env,
@@ -383,11 +390,15 @@ async fn destructive_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_enviro
         platform.supervisor.start(&name).await.unwrap();
         let given_up = Instant::now() + Duration::from_secs(20);
         while without_the_shell_s(&service.log()).len() < expected.len() {
-            let print = [
-                "print",
-                "system/tech.nickjones.fartlek.runner.environment-test",
-            ];
-            let print = || Command::new("/bin/launchctl").args(print).output();
+            let domain = match has_desktop {
+                true => format!("gui/{}", user.uid),
+                false => "system".to_owned(),
+            };
+            let target = format!("{domain}/tech.nickjones.fartlek.runner.environment-test");
+            let print = || {
+                let mut launchctl = Command::new("/bin/launchctl");
+                launchctl.args(["print", &target]).output()
+            };
             assert!(
                 Instant::now() < given_up,
                 "{} {:?}",

@@ -116,4 +116,7 @@ message ListFindingsResponse {
 
   // What could not be looked at. Without any, and without findings, all is well.
   repeated Unchecked unchecked = 2;
+
+  // What is good to know, and nothing to do about.
+  repeated Note notes = 3;
 }
