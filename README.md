@@ -7,8 +7,9 @@ Fartlek is built to set runners up for you, run several side by side, run their 
 under a user account that is not yours, and keep their data on an external volume if you
 want it there. macOS comes first and Linux second.
 
-> **Fartlek is young.** On a Mac it runs real jobs, as a user that you already have. It
-> cannot create users or keep a token in the keychain yet, and it does not work on Linux. In **simulation mode** you can try all of it anywhere: a pretend
+> **Fartlek is young.** On a Mac it runs real jobs, as a user that it creates for them or
+> one that you already have. It cannot keep a token in the keychain yet, and it does not
+> work on Linux. In **simulation mode** you can try all of it anywhere: a pretend
 > machine and a pretend GitHub, with the real daemon, commands and terminal interface on
 > top.
 
@@ -68,19 +69,23 @@ on running until that directory is gone.
 
 ## Run a real job on a Mac
 
-You need an administrator's password, and a user on the Mac for the jobs to run as. That
-user must not be an administrator. Below it is called `runner`.
+You need an administrator's password. Jobs run as a user of their own, which Fartlek
+creates: a hidden one that cannot sign in and has no rights beyond its own files.
 
 ```sh
 cargo build
 sudo ./target/debug/fartlek daemon install
-./target/debug/fartlek account adopt ci --user runner
+./target/debug/fartlek account create ci
 ./target/debug/fartlek add <owner>/<repository> --account ci --name first
 ```
 
 `add` takes your GitHub token from `gh`, if you are signed in there, or from
 `FARTLEK_GITHUB_TOKEN`. A job that says `runs-on: [self-hosted, macOS]` now runs on this
 Mac, and `./target/debug/fartlek logs first --follow` shows what the runner prints.
+
+To use a user that you already have, say `account adopt ci --user <user>` in place of
+`account create ci`. It must not be an administrator. Removing the account leaves such a
+user as it is, and deletes one that Fartlek created, with its home.
 
 Only use it for repositories whose contributors you trust. A job can do whatever its user
 can.
@@ -97,10 +102,12 @@ sudo ./target/debug/fartlek daemon uninstall
 
 UI tests in the iOS simulator run in any runner. A test that clicks through a Mac app
 needs a desktop, and only a user who is signed in has one. Add a runner for those with
-`--gui`:
+`--gui`. Its account has to be a user that you already have, because one that Fartlek
+creates cannot sign in:
 
 ```sh
-./target/debug/fartlek add <owner>/<repository> --account ci --name ui --gui
+./target/debug/fartlek account adopt desktop --user <user>
+./target/debug/fartlek add <owner>/<repository> --account desktop --name ui --gui
 ```
 
 What it needs from you:

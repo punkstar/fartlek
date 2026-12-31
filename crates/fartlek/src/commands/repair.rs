@@ -116,6 +116,31 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> R
     ended.and(warned)
 }
 
+/// What it means to repair one runner, step by step, for the terminal interface. One that needs no repair,
+/// or cannot be repaired now, is `None` among others, and a failure if it is `alone`.
+pub async fn look(
+    output: &Output,
+    client: &Client,
+    name: &str,
+    alone: bool,
+) -> Result<Option<Vec<String>>, Failure> {
+    match may_repair(client, name, false).await? {
+        Ok(()) => {}
+        Err(failure) if alone => return Err(failure),
+        Err(_) => return Ok(None),
+    }
+    let what = repairing(name);
+    let all = runners::list(client).await?;
+    let runner = runners::named(&all, name)?;
+    let registration = Registration::of(runner, &what)?;
+    let repairer = Repairer::new(output, client, &what).await?;
+    let connection = &repairer.connection;
+    let checked = connection.github.check(&registration.target).await;
+    checked.map_err(|error| connection.failure(&what, &error))?;
+    let listed = repairer.look(runner, &registration).await?;
+    Ok(Some(change(runner, listed).steps))
+}
+
 /// Begins to repair one runner as `fartlek repair <name>` does, for a command that has asked already.
 /// Returns the operation's number.
 pub async fn begin(output: &Output, client: &Client, name: &str) -> Result<u64, Failure> {
@@ -123,13 +148,7 @@ pub async fn begin(output: &Output, client: &Client, name: &str) -> Result<u64, 
     let all = runners::list(client).await?;
     let runner = runners::named(&all, name)?;
     let registration = Registration::of(runner, &what)?;
-    let repairer = Repairer {
-        output,
-        client,
-        connection: github::connect(output, Some(client), &what).await?,
-        replace: false,
-        now: false,
-    };
+    let repairer = Repairer::new(output, client, &what).await?;
     repairer.start(runner, &registration).await
 }
 
@@ -181,7 +200,17 @@ struct Repairer<'a> {
     now: bool,
 }
 
-impl Repairer<'_> {
+impl<'a> Repairer<'a> {
+    /// One that takes no name over and cancels no job.
+    async fn new(output: &'a Output, client: &'a Client, what: &str) -> Result<Self, Failure> {
+        Ok(Self {
+            output,
+            client,
+            connection: github::connect(output, Some(client), what).await?,
+            replace: false,
+            now: false,
+        })
+    }
     /// Looks at what GitHub lists under the runner's name. Something else's stands in the way, unless
     /// its name may be taken (RUN-28).
     async fn look(

@@ -275,3 +275,53 @@ fn refused_until(args: &[&str], command: &str) {
     assert!(text.join(" ").contains(&format!("`{command}`")), "{shown}");
     system("/bin/sh", &["-c", command]);
 }
+
+/// Takes away the user that `setup` makes, however the test ended.
+struct DeleteUser;
+
+impl Drop for DeleteUser {
+    fn drop(&mut self) {
+        for place in ["/Users", "/Groups"] {
+            let _ = Command::new("/usr/bin/dscl")
+                .args([".", "-delete", &format!("{place}/_fartlek-ci")])
+                .output();
+        }
+    }
+}
+
+/// `setup` for real: it installs the daemon as root, and creates a user. It stops before GitHub.
+#[test]
+#[ignore = "changes the machine"]
+fn destructive_cli_54_acc_20_acc_24_a_mac_is_set_up_as_far_as_github() {
+    let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
+    assert!(allowed, "this changes the machine it runs on");
+    assert!(geteuid().is_root(), "run it as root");
+    let _delete_user = DeleteUser;
+    let _uninstall = Uninstall;
+    let knows_user = || {
+        let id = Command::new("/usr/bin/id").arg("_fartlek-ci").output();
+        id.expect("id").status.success()
+    };
+    // Without a token, it ends where somebody has to sign in.
+    let home = tempfile::tempdir().unwrap();
+    let setup = || {
+        let command = fartlek(&["setup", "--yes", "--no-runner"]);
+        command.home(home.path()).run()
+    };
+    let first = setup();
+    assert_eq!(first.code, 4, "{first}");
+    let accounts = json(&works(&["account", "ls", "--json"]));
+    assert_eq!(accounts["accounts"][0]["user"], "_fartlek-ci");
+    assert!(knows_user());
+    let again = setup();
+    assert_eq!(again.code, 4, "{again}");
+    assert!(!again.stdout.contains("This runs"), "{again}");
+    works(&["account", "rm", "ci", "--yes"]);
+    assert!(!knows_user());
+    // One that is deleted can be made again at once.
+    works(&["account", "create", "ci"]);
+    assert!(knows_user());
+    works(&["account", "rm", "ci", "--yes"]);
+    works(&["daemon", "uninstall", "--yes"]);
+    assert!(!knows_user());
+}
