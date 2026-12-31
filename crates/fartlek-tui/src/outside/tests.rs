@@ -97,6 +97,14 @@ impl Outside for Surroundings {
         Err(Trouble::default())
     }
 
+    async fn look_at_repair(
+        &self,
+        _daemon: &Reached,
+        _runners: &[String],
+    ) -> Result<Vec<Vec<String>>, Trouble> {
+        Err(Trouble::default())
+    }
+
     async fn targets(&self, _daemon: &Reached) -> Result<Targets, Trouble> {
         Err(Trouble::default())
     }

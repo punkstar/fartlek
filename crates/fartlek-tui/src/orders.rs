@@ -37,6 +37,8 @@ pub enum Deed {
     Remove {
         now: bool,
     },
+    /// Installs and registers it anew.
+    Repair,
     /// Adds it, and starts it.
     Add(NewRunner),
     /// Gives it these labels in place of the ones that were chosen before.
@@ -79,6 +81,7 @@ pub enum Act {
     Stop,
     Restart,
     Remove,
+    Repair,
     Label,
     Add,
 }
@@ -91,6 +94,7 @@ impl Act {
             Self::Stop => "stop",
             Self::Restart => "restart",
             Self::Remove => "remove",
+            Self::Repair => "repair",
             Self::Label => "label",
             Self::Add => "add",
         }
@@ -102,6 +106,7 @@ impl Act {
             Self::Stop => "Stopping",
             Self::Restart => "Restarting",
             Self::Remove => "Removing",
+            Self::Repair => "Repairing",
             Self::Label => "Labelling",
             Self::Add => "Adding",
         }
@@ -113,6 +118,7 @@ impl Act {
             Self::Stop => "Stopped",
             Self::Restart => "Restarted",
             Self::Remove => "Removed",
+            Self::Repair => "Repaired",
             Self::Label => "Labelled",
             Self::Add => "Added",
         }

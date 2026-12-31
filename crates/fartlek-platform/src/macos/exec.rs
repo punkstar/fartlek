@@ -193,8 +193,7 @@ async fn read(mut from: impl AsyncRead + Unpin, kept: &mut Vec<u8>) {
 async fn rights(user: &RunAs) -> Result<Rights> {
     match user {
         RunAs::User(name) => {
-            let asked = name.clone();
-            let user = accounts::ask(move || accounts::user(&asked)).await?;
+            let user = accounts::user(name).await?;
             let user = user.ok_or_else(|| Error::NoSuchUser(name.clone()))?;
             if user.is_root() {
                 return Err(Error::RunsAsRoot(user.name));
