@@ -395,7 +395,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 - [The spike](spikes/S-2-storage-and-privacy.md). **Verify:** Mac mini.
 - **Blocks:** F-041, F-042, F-043.
 - **Result so far:** [findings](spikes/S-2/findings.md) from GitHub's own Mac. The mini is still to come.
-- **PR:** #TBD
+- **PR:** #169
 
 ### S-3 Desktop session
 - [The spike](spikes/S-3-desktop-session.md). **Verify:** Mac mini.
