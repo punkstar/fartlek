@@ -28,6 +28,10 @@ jobs:
     name: Linux
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The program is in app/, and so is what these commands read and write.
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,6 +45,7 @@ jobs:
           rustup override set "$version"
       - uses: Swatinem/rust-cache@v2
         with:
+          workspaces: app
           # A pull request can read a cache that main saved, and cannot read one that
           # another pull request saved. So only main saves one.
           save-if: ${{ github.ref == 'refs/heads/main' }}

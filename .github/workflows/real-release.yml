@@ -17,6 +17,10 @@ jobs:
     name: Real release
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The program is in app/, and so is what these commands read and write.
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,6 +31,8 @@ jobs:
           rustup toolchain install "$version" --no-self-update --profile minimal
           rustup override set "$version"
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
       - run: cargo test --locked -p fartlek-daemon --test real_release -- --ignored --nocapture
         env:
           FARTLEK_TEST_REAL_GITHUB: "1"

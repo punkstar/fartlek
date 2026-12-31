@@ -285,7 +285,7 @@ You need a Mac or a Linux machine and Rust 1.100.1. On Linux only simulation wor
 
 ```sh
 git clone https://github.com/punkstar/fartlek.git
-cd fartlek
+cd fartlek/app
 cargo build
 ```
 
@@ -297,7 +297,8 @@ again after each build.
 
 What Fartlek must do is written in [`specs/`](specs/README.md) before it is built, and
 [the plan](specs/plan.md) says what comes next. [CLAUDE.md](CLAUDE.md) has the rules for
-making a change. `cargo xtask check` runs the checks that a change has to pass.
+making a change. The program is in `app/`, and `cargo xtask check` there runs the checks that
+a change has to pass.
 
 ## License
 

@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
     # The second one, so that a release that a mistake in here stopped goes on once that is mended.
-    paths: ["Cargo.toml", ".github/workflows/release.yml", ".github/release/**"]
+    paths: ["app/Cargo.toml", ".github/workflows/release.yml", ".github/release/**"]
   # For a run that failed.
   workflow_dispatch:
   release:
@@ -34,6 +34,10 @@ jobs:
       contents: write
     outputs:
       release: ${{ steps.look.outputs.release }}
+    # The program is in app/, and so is what these commands read and write.
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +51,7 @@ jobs:
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
           releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
           if grep -qxF "refs/tags/$tag" <<< "$tags"; then
-            echo "::notice::$version was released already. Change the version in Cargo.toml to release another."
+            echo "::notice::$version was released already. Change the version in app/Cargo.toml to release another."
             echo "release=false" >> "$GITHUB_OUTPUT"
           elif grep -qxF "$tag" <<< "$releases"; then
             echo "::notice::There is a draft of $version already. To make it anew, delete the draft and run this workflow again."
@@ -65,6 +69,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    # The program is in app/, and so is what these commands read and write.
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned
-          path: target/release/fartlek
+          path: app/target/release/fartlek
           if-no-files-found: error
           retention-days: 1
 
@@ -145,6 +153,10 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    # The program is in app/, and so is what these commands read and write.
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -158,10 +170,10 @@ jobs:
           version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
           rustup toolchain install "$version" --no-self-update --profile minimal
           rustup override set "$version"
-          chmod 755 signed/fartlek
-          mkdir dist
-          archive="$(cargo xtask release archive signed/fartlek dist)"
-          cd dist
+          chmod 755 ../signed/fartlek
+          mkdir ../dist
+          archive="$(cargo xtask release archive ../signed/fartlek ../dist)"
+          cd ../dist
           sha256sum "$(basename "$archive")" | tee "$(basename "$archive").sha256"
       - name: Draft the release
         env:
@@ -170,7 +182,7 @@ jobs:
           version="$(cargo xtask release version)"
           options=()
           case "$version" in *-*) options+=(--prerelease) ;; esac
-          gh release create "v$version" dist/* --draft --title "Fartlek $version" \
+          gh release create "v$version" ../dist/* --draft --title "Fartlek $version" \
             --target "$GITHUB_SHA" --generate-notes "${options[@]}"
           echo "Fartlek $version is ready. [Look at the draft and publish it](https://github.com/$GITHUB_REPOSITORY/releases)." >> "$GITHUB_STEP_SUMMARY"
 
@@ -183,6 +195,10 @@ jobs:
       contents: read
     outputs:
       offered: ${{ steps.write.outputs.offered }}
+    # The program is in app/, and so is what these commands read and write.
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -210,7 +226,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: formula
-          path: fartlek.rb
+          path: app/fartlek.rb
           if-no-files-found: error
           retention-days: 1
 

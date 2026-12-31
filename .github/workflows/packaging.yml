@@ -6,8 +6,8 @@ name: Packaging
 on:
   pull_request:
     paths:
-      - "Cargo.toml"
-      - "crates/xtask/src/release.rs"
+      - "app/Cargo.toml"
+      - "app/crates/xtask/src/release.rs"
       - ".github/workflows/packaging.yml"
       - ".github/workflows/release.yml"
       - ".github/release/**"
@@ -28,6 +28,10 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ANALYTICS: "1"
+    # The program is in app/, and so is what these commands read and write.
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v7
         with:

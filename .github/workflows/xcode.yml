@@ -5,17 +5,17 @@ name: Xcode
 on:
   pull_request:
     paths:
-      - "crates/fartlek-platform/**"
-      - "crates/fartlek-daemon/src/shim.rs"
-      - "crates/fartlek/tests/cli/mac_xcode.rs"
+      - "app/crates/fartlek-platform/**"
+      - "app/crates/fartlek-daemon/src/shim.rs"
+      - "app/crates/fartlek/tests/cli/mac_xcode.rs"
       - "specs/spikes/S-3/project/**"
       - ".github/workflows/xcode.yml"
   push:
     branches: [main]
     paths:
-      - "crates/fartlek-platform/**"
-      - "crates/fartlek-daemon/src/shim.rs"
-      - "crates/fartlek/tests/cli/mac_xcode.rs"
+      - "app/crates/fartlek-platform/**"
+      - "app/crates/fartlek-daemon/src/shim.rs"
+      - "app/crates/fartlek/tests/cli/mac_xcode.rs"
       - "specs/spikes/S-3/project/**"
       - ".github/workflows/xcode.yml"
   workflow_dispatch:
@@ -35,6 +35,10 @@ jobs:
     name: Xcode
     runs-on: macos-latest
     timeout-minutes: 45
+    # The program is in app/, and so is what these commands read and write.
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,6 +50,7 @@ jobs:
           rustup override set "$version"
       - uses: Swatinem/rust-cache@v2
         with:
+          workspaces: app
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # A test that passes here proves less if this Mac allows more than a person's does.
       - name: What this Mac allows
