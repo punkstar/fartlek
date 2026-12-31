@@ -4,8 +4,8 @@ permissions: {contents: read}
 jobs:
   probe:
     runs-on: macos-latest
-    timeout-minutes: 6
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false}
-      - run: sw_vers; sudo python3 probe.py
+      - run: bash probe.sh
