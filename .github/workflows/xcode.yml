@@ -1,0 +1,60 @@
+name: Xcode
+
+# UI tests in runners' services on a real Mac, which take minutes. Everything else that needs a Mac is in
+# macos.yml.
+on:
+  pull_request:
+    paths:
+      - "crates/fartlek-platform/**"
+      - "crates/fartlek-daemon/src/shim.rs"
+      - "crates/fartlek/tests/cli/mac_xcode.rs"
+      - "specs/spikes/S-3/project/**"
+      - ".github/workflows/xcode.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/fartlek-platform/**"
+      - "crates/fartlek-daemon/src/shim.rs"
+      - "crates/fartlek/tests/cli/mac_xcode.rs"
+      - "specs/spikes/S-3/project/**"
+      - ".github/workflows/xcode.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  xcode:
+    name: Xcode
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --no-self-update --profile minimal
+          rustup override set "$version"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # A test that passes here proves less if this Mac allows more than a person's does.
+      - name: What this Mac allows
+        run: |
+          sw_vers
+          csrutil status
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+            "select service, client, auth_value from access order by 1, 2" || true
+      - name: UI tests in runners' services
+        env:
+          CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: "sudo -E FARTLEK_TEST_DESTRUCTIVE=1"
+        run: cargo test -p fartlek --test cli -- --ignored xcode --test-threads=1 --nocapture
