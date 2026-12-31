@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use crate::away;
 use crate::keys::{Binding, Key, action};
 use crate::prose::wrapped;
+use crate::runner::Row;
 use crate::scroll::{self, Scroll};
 use crate::theme;
 use crate::view::{Context, page_in};
@@ -48,6 +49,27 @@ pub fn offer(
         lines.push(line);
     }
     lines
+}
+
+/// What answering that the job is to be waited for does, as the beginning of a sentence. These are the
+/// runners that run a job, or may run one. Of a job that nobody knows of nothing is said as if somebody did
+/// (RUN-99).
+pub fn waits(rows: &[&Row]) -> &'static str {
+    match rows.iter().any(|row| row.is_unsure()) {
+        true => "It waits until the runner says that it runs no job, for 6 hours at most",
+        false => "It waits for the job to end, for 6 hours at most",
+    }
+}
+
+/// What doing it at once does to them.
+pub fn ends(rows: &[&Row]) -> &'static str {
+    let unsure = rows.iter().filter(|row| row.is_unsure()).count();
+    match unsure {
+        0 => "The job is cancelled.",
+        1 if rows.len() == 1 => "Whatever it is doing is ended, which may be a job.",
+        _ if unsure == rows.len() => "Whatever they are doing is ended, which may be jobs.",
+        _ => "Each job is cancelled, and whatever else they are doing is ended.",
+    }
 }
 
 /// How wide a page is.

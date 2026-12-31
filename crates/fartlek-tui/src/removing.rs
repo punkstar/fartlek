@@ -6,7 +6,7 @@ use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
 use ratatui::text::{Line, Span};
 
-use crate::asking::{NOW, Page, When, offer, width};
+use crate::asking::{NOW, Page, When, ends, offer, waits, width};
 use crate::keys::{Binding, Key, Shown, action, shown};
 use crate::machine::Trouble;
 use crate::orders::{Act, Deed, Order};
@@ -164,10 +164,11 @@ impl Removing {
             return page;
         }
         if self.jobs == Jobs::Some {
-            let mut text =
-                "It waits for the job to end, for 6 hours at most, and then removes the runner. \
-                            Keep Fartlek open until then, because GitHub is asked from here."
-                    .to_owned();
+            let mut text = format!(
+                "{}, and then removes the runner. Keep Fartlek open until then, because GitHub is asked \
+                 from here.",
+                waits(&with_a_job)
+            );
             if with_a_job.len() < rows.len() {
                 text += " A runner without a job is removed at once.";
             }
@@ -176,7 +177,7 @@ impl Removing {
             page.push(Line::default());
         }
         let command = format!("fartlek rm {names} --now");
-        page.extend(offer("N", "Now", "The job is cancelled.", &command, width));
+        page.extend(offer("N", "Now", ends(&with_a_job), &command, width));
         page
     }
 

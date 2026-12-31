@@ -4,7 +4,7 @@ use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
 use ratatui::text::Line;
 
-use crate::asking::{NOW, Page, When, offer, width};
+use crate::asking::{NOW, Page, When, ends, offer, waits, width};
 use crate::keys::{Binding, Key, Shown, action, shown};
 use crate::orders::{Act, Deed, Order};
 use crate::prose::{count, wrapped};
@@ -83,16 +83,17 @@ impl Stopping {
         for row in &rows {
             page.extend(wrapped(&row.what_it_runs(), width));
         }
+        let with_a_job: Vec<_> = rows.iter().filter(|row| row.has_a_job()).collect();
         let names: Vec<_> = rows.iter().map(|row| &*row.name).collect();
         let command = format!("fartlek {verb} {}", names.join(" "));
         if !self.is_draining {
-            let text = "It waits for the job to end, for 6 hours at most.";
+            let text = format!("{}.", waits(&with_a_job));
             page.push(Line::default());
-            page.extend(offer("a", "After this job", text, &command, width));
+            page.extend(offer("a", "After this job", &text, &command, width));
         }
         let command = format!("{command} --now");
         page.push(Line::default());
-        page.extend(offer("N", "Now", "The job is cancelled.", &command, width));
+        page.extend(offer("N", "Now", ends(&with_a_job), &command, width));
         page
     }
 

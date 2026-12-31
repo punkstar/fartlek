@@ -48,6 +48,14 @@ pub struct Screen {
     now: SystemTime,
 }
 
+/// A runner of whose output a part was missed half as long ago as it has been in this state, so that nobody
+/// knows whether it runs a job (RUN-99).
+pub fn unsure(name: &str, state: RunnerState, time: Duration) -> Runner {
+    doing(in_state(name, state, time), |status| {
+        status.unsure_since = Some((start() - time / 2).into());
+    })
+}
+
 /// The frame after the same things happened at 80×24 and at 120×40.
 pub fn both(happen: impl Fn(&mut Screen)) -> String {
     let frames = [(80, 24), (120, 40)].map(|(width, height)| {

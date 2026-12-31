@@ -1,0 +1,93 @@
+---
+source: crates/fartlek-tui/src/tests/acts.rs
+expression: "both(|screen|\n{\n    screen.connect(vec![busy(\"api\"), unsure(\"web\", RunnerState::Busy, HOUR)]);\n    screen.press(\"space space r\");\n})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Restart 2 runners?                                                            │
+│                                                                                │
+│  api runs the job build / test.                                                │
+│  web may be running a job, because part of what it printed was missed.         │
+│                                                                                │
+│  a  After this job                                                             │
+│     It waits until the runner says that it runs no job, for 6 hours at most.   │
+│     `fartlek restart api web`                                                  │
+│                                                                                │
+│  N  Now                                                                        │
+│     Each job is cancelled, and whatever else they are doing is ended.          │
+│     `fartlek restart api web --now`                                            │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ a after this job · N now · Esc leave it · j down · k up · ? help · q quit      │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Restart 2 runners?›
+ 9  bold ‹a  ›
+11  bold ‹`fartlek restart api web`›
+13  bold ‹N  ›
+15  bold ‹`fartlek restart api web --now`›
+22  dim ‹─…›
+24  bold ‹a›  dim ‹ · ›  bold ‹N›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  Restart 2 runners?                                                                                                    │
+│                                                                                                                        │
+│  api runs the job build / test.                                                                                        │
+│  web may be running a job, because part of what it printed was missed.                                                 │
+│                                                                                                                        │
+│  a  After this job                                                                                                     │
+│     It waits until the runner says that it runs no job, for 6 hours at most.                                           │
+│     `fartlek restart api web`                                                                                          │
+│                                                                                                                        │
+│  N  Now                                                                                                                │
+│     Each job is cancelled, and whatever else they are doing is ended.                                                  │
+│     `fartlek restart api web --now`                                                                                    │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                              a after this job · N now · Esc leave it · j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Restart 2 runners?›
+ 9  bold ‹a  ›
+11  bold ‹`fartlek restart api web`›
+13  bold ‹N  ›
+15  bold ‹`fartlek restart api web --now`›
+39  dim ‹─…›
+40  bold ‹a›  dim ‹ · ›  bold ‹N›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

@@ -9,7 +9,7 @@ use fartlek_api::daemon::v1::OperationState;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_api::runners::v1::{ListRunnersRequest, Run, Runner, RunnerState, StopRunnerRequest};
-use fartlek_core::runner::crowded;
+use fartlek_core::runner::{crowded, missed_in_words};
 use fartlek_core::{Organisation, Repository, Target, duration_in_words, short_duration};
 use serde::Serialize;
 
@@ -361,8 +361,7 @@ impl Entry {
     /// What was missed of what it printed, and when, if that matters still.
     pub fn missed_in_words(&self) -> Option<String> {
         let ago = SystemTime::now().duration_since(self.missed?);
-        let ago = duration_in_words(ago.unwrap_or_default());
-        Some(format!("part of it was missed, {ago} ago"))
+        Some(missed_in_words(ago.unwrap_or_default()))
     }
 
     /// Whether it waits for a person to do something.

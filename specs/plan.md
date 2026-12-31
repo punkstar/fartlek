@@ -1040,6 +1040,7 @@ On the Mac mini, with an existing account and the default storage root:
   state, on the dashboard and in its view, with a snapshot of each; the overview has
   `status`'s line about the missed output; the questions for stopping, restarting and
   removing such a runner name no job, with a test for each.
+- **PR:** #184
 
 ### F-075 The jobs of a runner that is gone
 - **Goal:** History that was kept can be asked for.

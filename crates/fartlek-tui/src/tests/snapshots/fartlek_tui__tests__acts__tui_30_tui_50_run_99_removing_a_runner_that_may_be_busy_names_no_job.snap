@@ -1,0 +1,93 @@
+---
+source: crates/fartlek-tui/src/tests/acts.rs
+expression: both(ask)
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Remove web?                                                                   │
+│                                                                                │
+│  This will remove the runner web:                                              │
+│  - remove its registration with acme/web from GitHub                           │
+│  - delete its service, its log, and its directory with all that its jobs left  │
+│    there                                                                       │
+│                                                                                │
+│  web may be running a job, because part of what it printed was missed.         │
+│                                                                                │
+│  a  After this job                                                             │
+│     It waits until the runner says that it runs no job, for 6 hours at most,   │
+│     and then removes the runner. Keep Fartlek open until then, because GitHub  │
+│     is asked from here.                                                        │
+│     `fartlek stop web && fartlek rm web`                                       │
+│                                                                                │
+│  N  Now                                                                        │
+│     Whatever it is doing is ended, which may be a job.                         │
+│     `fartlek rm web --now`                                                     │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ a after this job · N now · Esc keep it · j down · k up · ? help · q quit       │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Remove web?›
+13  bold ‹a  ›
+17  bold ‹`fartlek stop web && fartlek rm web`›
+19  bold ‹N  ›
+21  bold ‹`fartlek rm web --now`›
+22  dim ‹─…›
+24  bold ‹a›  dim ‹ · ›  bold ‹N›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  Remove web?                                                                                                           │
+│                                                                                                                        │
+│  This will remove the runner web:                                                                                      │
+│  - remove its registration with acme/web from GitHub                                                                   │
+│  - delete its service, its log, and its directory with all that its jobs left there                                    │
+│                                                                                                                        │
+│  web may be running a job, because part of what it printed was missed.                                                 │
+│                                                                                                                        │
+│  a  After this job                                                                                                     │
+│     It waits until the runner says that it runs no job, for 6 hours at most, and then removes the runner. Keep         │
+│     Fartlek open until then, because GitHub is asked from here.                                                        │
+│     `fartlek stop web && fartlek rm web`                                                                               │
+│                                                                                                                        │
+│  N  Now                                                                                                                │
+│     Whatever it is doing is ended, which may be a job.                                                                 │
+│     `fartlek rm web --now`                                                                                             │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                               a after this job · N now · Esc keep it · j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Remove web?›
+12  bold ‹a  ›
+15  bold ‹`fartlek stop web && fartlek rm web`›
+17  bold ‹N  ›
+19  bold ‹`fartlek rm web --now`›
+39  dim ‹─…›
+40  bold ‹a›  dim ‹ · ›  bold ‹N›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
