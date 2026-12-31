@@ -55,7 +55,7 @@ and its CLI noun, so one search finds all of it.
 | `crates/fartlek-platform/` | The platform seam: traits, and the `macos`, `linux` and `fake` implementations |
 | `crates/fartlek-github/` | The GitHub client and the fake GitHub server used in tests |
 | `crates/fartlek-tui/` | The terminal interface |
-| `crates/xtask/` | Repository commands: `check`, `gen`, `demo` |
+| `crates/xtask/` | Repository commands: `check`, `gen`, `demo`, `release` |
 | `CLAUDE.md` | How agents work in this repository |
 
 Rules that go with the layout:
@@ -139,7 +139,7 @@ move quickly.
 | Errors people see | miette, so a configuration error points at its line |
 | Tests | insta for snapshots; a mock HTTP server for GitHub |
 | Demos | VHS tapes, recorded against simulation mode |
-| Releases | dist |
+| Releases | A workflow of our own (D-017) |
 | Concurrency models | TLA+, checked with TLC |
 
 Adding a dependency that is not in this table is fine when a work item needs it. The pull

@@ -21,6 +21,8 @@ decision by merging the pull request that adds it.
 | D-013 | Only the client removes a registration | Proposed 2026-12-30 |
 | D-014 | The daemon runs an installed copy of the program | Proposed 2026-12-30 |
 | D-015 | Tracks are built side by side and joined into one order | Proposed 2026-12-30 |
+| D-016 | Fartlek is public, and alphas come out early and often | Accepted 2026-12-31 |
+| D-017 | Releases are made by a workflow of our own | Proposed 2026-12-31 |
 
 "Accepted" decisions were made by Nick in conversation. "Proposed" decisions are the
 planner's and become accepted when the pull request that adds them merges. D-006 to D-011
@@ -282,3 +284,38 @@ Consequences:
   has to finish it.
 - "Depends on" no longer names everything that must be below an item: F-054 needs F-052's
   commands and does not list them. The planner checks this before an item starts.
+
+## D-016 Fartlek is public, and alphas come out early and often
+
+The repository is public. The first release is `1.0.0-alpha.1`, and as many alphas follow
+as it takes until Fartlek is good and tested. They are signed, notarised and installed with
+Homebrew like any later release. Nick decided both on 2026-12-31.
+
+- Homebrew downloads without signing in to anything. While the repository was private, that
+  needed either a second, public place for the downloads or a token on every Mac.
+- GitHub's machines are free for a public repository, the Macs among them.
+- `1.0.0-alpha.N` says which release is being worked towards, and sorts below `1.0.0` for
+  Cargo and for Homebrew.
+
+Consequences:
+
+- Everything in the repository, its history, its pull requests and its CI logs can be read by
+  anybody, for good. What a spike or a checkpoint finds is written with that in mind.
+- Strangers can open pull requests. No workflow that runs for a pull request has a secret or
+  may write anything, and the repository never uses a self-hosted runner: whoever opens a
+  pull request would run code on that machine.
+- D-007 and D-014 now also protect people the project does not know.
+
+## D-017 Releases are made by a workflow of our own
+
+[architecture.md](architecture.md) named dist for releases. Fartlek makes them with a
+workflow of its own and a small command in `xtask`.
+
+- dist signs macOS programs but does not notarise them. That was so in version 0.34.0, the
+  newest one when this was written.
+- A release is one program for one system for now. What dist adds on top, such as installers
+  for many systems, is not needed.
+- The workflow that holds the certificate should be short enough to read in one sitting.
+
+Consequence: when Linux comes (M8), its archives are added by hand to this workflow. If that
+grows, dist can be looked at again.
