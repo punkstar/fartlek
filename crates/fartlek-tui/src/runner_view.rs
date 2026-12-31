@@ -297,6 +297,10 @@ impl View for RunnerView {
         }
     }
 
+    fn acts_on(&self, _cx: Context) -> Vec<String> {
+        vec![self.name.clone()]
+    }
+
     fn about(&self) -> About<'_> {
         About::Runner(&self.name)
     }

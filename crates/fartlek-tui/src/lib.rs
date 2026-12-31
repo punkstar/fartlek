@@ -28,6 +28,7 @@ mod list;
 mod machine;
 mod orders;
 mod outside;
+mod palette;
 mod prose;
 mod removing;
 mod run;
