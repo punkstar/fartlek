@@ -181,3 +181,26 @@ async fn destructive_acc_25_a_user_that_was_half_made_is_finished_and_nothing_is
     );
     assert_eq!(users.delete(&again.name, &again.mark).await, Ok(true));
 }
+
+/// Whoever has asked about a user before is told that it was deleted, or made again.
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_acc_13_a_user_that_somebody_else_deletes_is_missed() {
+    let platform = destructive();
+    let ours = wanted("_fartlek-test-gone", 5);
+    let _clean_up = CleanUp("_fartlek-test-gone");
+    let made = platform.managed_users.ensure(&ours).await.unwrap();
+    let accounts = &platform.accounts;
+    assert_eq!(accounts.user(&ours.name).await, Ok(Some(made.clone())));
+    assert_eq!(accounts.user_by_id(made.uid).await, Ok(Some(made.clone())));
+    dscl(&["-delete", "/Users/_fartlek-test-gone"]);
+    assert_eq!(accounts.user(&ours.name).await, Ok(None));
+    assert_eq!(accounts.user_by_id(made.uid).await, Ok(None));
+    let other = ManagedUser {
+        uid: Some(made.uid - 40),
+        ..ours
+    };
+    let again = platform.managed_users.ensure(&other).await.unwrap();
+    assert_ne!(again.uid, made.uid);
+    assert_eq!(accounts.user(&other.name).await, Ok(Some(again)));
+}

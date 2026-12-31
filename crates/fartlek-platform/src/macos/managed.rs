@@ -17,7 +17,7 @@ use fartlek_core::runner::Mark;
 use tokio::sync::Mutex;
 use tokio::time::{Instant, sleep};
 
-use super::accounts::{self, ask};
+use super::accounts;
 use super::launchctl::run;
 use crate::error::require_absolute;
 use crate::{Error, ManagedUser, Result, User};
@@ -125,8 +125,7 @@ pub async fn find(name: &str, mark: &Mark) -> Result<Option<User>> {
     if !is_ours {
         return Ok(None);
     }
-    let name = name.to_owned();
-    ask(move || accounts::user(&name)).await
+    accounts::user(name).await
 }
 
 pub async fn list() -> Result<Vec<String>> {
@@ -152,9 +151,8 @@ pub async fn delete(name: &str, mark: &Mark) -> Result<bool> {
         dscl(&["-delete", &record(Kind::User, name)])
             .await
             .map_err(failed)?;
-        if !is_gone(name).await? {
-            return Err(failed(not_changed()));
-        }
+        let gone = until(name, |user| user.is_none().then_some(()));
+        gone.await?.ok_or_else(|| failed(not_changed()))?;
     } else if is_somebody_else(name).await? {
         return Ok(false);
     }
@@ -256,7 +254,7 @@ async fn is_taken(kind: Kind, id: u32) -> io::Result<bool> {
         Kind::Group => Ok(false),
         // A server may have one.
         Kind::User => {
-            let user = ask(move || accounts::user_by_id(id)).await;
+            let user = accounts::user_by_id(id).await;
             Ok(user.map_err(io::Error::other)?.is_some())
         }
     }
@@ -317,23 +315,7 @@ async fn is_somebody_else(name: &str) -> Result<bool> {
         what: format!("look for the user {name:?}"),
         why: error.to_string(),
     })?;
-    let asked = name.to_owned();
-    if here.is_some() {
-        return Ok(true);
-    }
-    Ok(ask(move || accounts::user(&asked)).await?.is_some() && !is_gone(name).await?)
-}
-
-/// Whether nobody has this name, once the system has forgotten what it knew. It goes on answering with a
-/// user that was deleted.
-async fn is_gone(name: &str) -> Result<bool> {
-    let flushed = run("/usr/bin/dscacheutil", &["-flushcache"]).await;
-    flushed.map_err(|error| Error::Failed {
-        what: "have this Mac forget the users that it knew".to_owned(),
-        why: error.to_string(),
-    })?;
-    let gone = until(name, |user| user.is_none().then_some(())).await?;
-    Ok(gone.is_some())
+    Ok(here.is_some() || accounts::user(name).await?.is_some())
 }
 
 fn not_changed() -> io::Error {
@@ -345,8 +327,7 @@ fn not_changed() -> io::Error {
 async fn until<T>(name: &str, is_so: impl Fn(Option<User>) -> Option<T>) -> Result<Option<T>> {
     let given_up = Instant::now() + PATIENCE;
     loop {
-        let asked = name.to_owned();
-        if let Some(answer) = is_so(ask(move || accounts::user(&asked)).await?) {
+        if let Some(answer) = is_so(accounts::user(name).await?) {
             return Ok(Some(answer));
         }
         if Instant::now() > given_up {

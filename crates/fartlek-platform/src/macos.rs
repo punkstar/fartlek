@@ -123,12 +123,11 @@ impl Sessions for MacOs {
 #[async_trait]
 impl Accounts for MacOs {
     async fn user(&self, name: &str) -> Result<Option<User>> {
-        let name = name.to_owned();
-        accounts::ask(move || accounts::user(&name)).await
+        accounts::user(name).await
     }
 
     async fn user_by_id(&self, uid: u32) -> Result<Option<User>> {
-        accounts::ask(move || accounts::user_by_id(uid)).await
+        accounts::user_by_id(uid).await
     }
 
     async fn administrators(&self) -> Result<Vec<User>> {
