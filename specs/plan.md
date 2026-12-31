@@ -829,6 +829,7 @@ On the Mac mini, with an existing account and the default storage root:
   the program that S-2 found; choosing a storage root and STO-30 name the permission when
   the privacy system hides the marker; what macOS 27 says of a setting that is not there is
   understood; and the README says how to use an external disk.
+- **PR:** #187
 
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.
