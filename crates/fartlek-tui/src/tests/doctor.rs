@@ -178,6 +178,31 @@ fn tui_1_tui_60_the_checks_are_run_when_something_has_changed_and_not_on_a_timer
     }
 }
 
+/// Files are written all the time. Only that there is too little room now, or enough again, is a reason.
+#[test]
+fn tui_1_sto_34_how_much_is_free_is_no_reason_to_look_until_it_is_too_little() {
+    let mut screen = Screen::new(80, 24);
+    screen.connect(vec![named("web")]);
+    screen.find(Ok(Findings::default()));
+    let mut looks_with = |free| {
+        screen.wait(REST);
+        screen.hear(Said::Storage(fartlek_api::storage::v1::Storage {
+            free_bytes: Some(free),
+            ..storage()
+        }));
+        let looks = screen.app.wants_checkup().is_some();
+        if looks {
+            screen.find(Ok(Findings::default()));
+        }
+        looks
+    };
+    assert!(!looks_with(400_000_000_000));
+    assert!(!looks_with(20_000_000_000));
+    assert!(looks_with(19_999_999_999));
+    assert!(!looks_with(1));
+    assert!(looks_with(30_000_000_000));
+}
+
 /// GitHub is asked every time.
 #[test]
 fn tui_1_many_changes_at_once_are_one_checkup_or_two() {
