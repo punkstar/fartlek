@@ -1,5 +1,4 @@
-//! The macOS platform. What is not implemented yet says so. It is built in the order that
-//! `specs/plan.md` gives for the macOS track.
+//! The macOS platform.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -26,18 +25,12 @@ mod exec;
 mod launchctl;
 mod managed;
 mod mounts;
+mod saved_token;
 mod services;
 mod sessions;
 mod volumes;
 
 pub struct MacOs;
-
-fn not_implemented<T>(what: &'static str) -> Result<T> {
-    Err(Error::NotImplemented {
-        platform: "macOS",
-        what,
-    })
-}
 
 /// A volume can keep whoever asks waiting for as long as it likes, when it is failing.
 async fn ask_of_volume<T: Send + 'static>(
@@ -87,19 +80,19 @@ impl Hardware for MacOs {
 
 impl Keychain for MacOs {
     fn place(&self) -> Result<Place> {
-        not_implemented("use the keychain")
+        Ok(Place::Keychain)
     }
 
     fn load(&self) -> Result<Option<Secret>> {
-        not_implemented("use the keychain")
+        saved_token::load()
     }
 
-    fn save(&self, _token: &Secret) -> Result<()> {
-        not_implemented("use the keychain")
+    fn save(&self, token: &Secret) -> Result<()> {
+        saved_token::save(token)
     }
 
     fn delete(&self) -> Result<bool> {
-        not_implemented("use the keychain")
+        saved_token::delete()
     }
 }
 

@@ -431,7 +431,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-004, F-010. **Verify:** anywhere; the keychain part on macOS.
 - **Done when:** each token source in GH-1 is found in order, with a test per source;
   a token never appears in any output, checked by a test that greps for it.
-- **PR:** #18
+- **PR:** #18, part `b` #177
 
 ### F-012 Runner packages
 - **Goal:** Find, download, verify and cache GitHub's runner.
