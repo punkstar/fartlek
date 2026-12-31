@@ -855,6 +855,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Result:** [`brand/`](../brand/README.md) is new: the guide, the logo, the fonts, and the
   colours, type and spacing as CSS. No spec changes. The TUI keeps the terminal's own colours
   (TUI-7), and the brand keeps clear of the colours that mean something (TUI-10, TUI-11).
+- **PR:** #197
 
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.
