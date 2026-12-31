@@ -1352,6 +1352,7 @@ built one on top of the other.
   has it in the old place; every workflow runs as before, and starts for the same changes;
   the archive of a release still holds the licence and the README; `CLAUDE.md` and the
   README say where commands are run.
+- **PR:** #198
 
 ### F-101 The website
 - **Goal:** A person who has never heard of Fartlek learns what it is and installs it.
@@ -1360,6 +1361,7 @@ built one on top of the other.
 - **Done when:** each rule has a test; `npm run check` in `site/` passes, and GitHub Actions
   runs it when `site/` or `brand/` changes; `site/README.md` says how to work on the site
   and how it is connected to Cloudflare (H-11).
+- **PR:** #199
 
 ---
 
