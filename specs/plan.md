@@ -172,7 +172,7 @@ can hold a check for half an hour. F-074 needs F-058 and the TUI below it. D-015
 order in which all of this is merged.
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
-F-016b, F-021b, F-041b, F-040b, F-042b, F-042c, F-030b, F-032b, F-011b, F-043b. The checkpoints C-1 to
+F-016b, F-021b, F-041b, F-040b, F-042b, F-042c, F-042d, F-030b, F-032b, F-011b, F-043b. The checkpoints C-1 to
 C-4 come after the parts of the macOS track they use.
 
 Building the stack showed three things the macOS track has to do that no item owned:
@@ -830,6 +830,21 @@ On the Mac mini, with an existing account and the default storage root:
   the privacy system hides the marker; what macOS 27 says of a setting that is not there is
   understood; and the README says how to use an external disk.
 - **PR:** #187
+
+### P-21 Nothing for launchd on the storage root
+- **Goal:** Runners start from an external volume on a real Mac. In C-3 none did: launchd
+  may not open a service's log there, whatever Fartlek's program is allowed.
+- **Depends on:** P-20.
+- **Result:** STO-36 is new. RUN-31, RUN-70, RUN-74 and DMN-12 say where the service starts
+  and where what it prints goes. S-2's findings say what the spike had missed.
+
+### F-042d Runners start from an external volume
+- **Rules:** STO-36, RUN-31, RUN-70, RUN-74, DMN-12, DMN-15.
+- **Depends on:** F-042c, P-21. **Verify:** anywhere and on GitHub's Mac, then in C-3.
+- **Done when:** nothing that a runner's service gives the service manager is on the storage
+  root; the shim starts GitHub's runner in its directory, also for a service that an older
+  Fartlek made; removing a runner deletes what was captured, and `daemon uninstall` leaves
+  nothing of it; and on GitHub's Mac a service that launchd runs does the same.
 
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.

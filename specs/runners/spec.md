@@ -153,7 +153,8 @@ why.
   code. The shim never runs as root and refuses to start if it is. Asked to stop, it
   interrupts its whole process group, not only GitHub's runner. A program that a job
   started in a session of its own is not reached, and goes on running after the runner
-  has stopped.
+  has stopped. The shim starts GitHub's runner in the runner's directory. It is not the
+  service manager that goes there (STO-36).
 - **RUN-32** A runner that should be running starts at boot, without anyone signing in.
   With FileVault on, a Mac that lost power does not start macOS until somebody unlocks
   it, and no runner starts before that. The documentation says so.
@@ -301,7 +302,9 @@ why.
 
 - **RUN-70** The shim's output is captured to a log file per runner under the storage
   root. Files rotate at 10 MB and the 5 newest are kept. What the service manager
-  captures from the shim itself goes to `service.log` beside them.
+  captures from the shim itself, which is only why it could not write that log, goes to
+  `services/<runner>.log` in the state directory (STO-36). It begins again with every
+  start, and is deleted when the runner is removed.
 - **RUN-71** `fartlek logs <name>` prints a runner's log; `--follow` keeps printing as it
   grows; `--since` and `--lines` choose where to start. The API streams the same thing.
   Several runners can be named (CLI-30). Each line then begins with its runner's name.
@@ -312,8 +315,8 @@ why.
 - **RUN-73** The runner's own diagnostic logs stay where the runner writes them. Fartlek
   does not parse them.
 - **RUN-74** A log's directory belongs to root. The runner's log files in it belong to
-  the runner's account, which writes them. So does `service.log`, because launchd opens it
-  with no more rights than the account has. A job can therefore put anything into the logs
+  the runner's account, which writes them. The same holds for what RUN-70 keeps in the
+  state directory, because launchd opens that with no more rights than the account has. A job can therefore put anything into the logs
   of its own account's runners, and nothing into another account's.
 - **RUN-75** `--since` goes by the time Fartlek received a line, not by a time printed in
   it.

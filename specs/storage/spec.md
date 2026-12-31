@@ -139,6 +139,10 @@ to do about it.
   restart. For the Mac's own disk, the check names `sudo fdesetup authrestart`, which
   restarts the Mac and unlocks the disk by itself that once. For another disk, it says
   that a volume without encryption needs nobody.
+- **STO-36** The service manager is never asked to use the storage root: not as a service's
+  working directory, not for what a service prints, and not for the program. On macOS,
+  launchd does all of that before the program runs, so the permission of STO-33 does not
+  cover it. A service that asks for it never starts, and nothing is in the runner's log.
 
 In the MVP these checks report. They do not change system settings. A later version may
 offer to fix what it safely can.
