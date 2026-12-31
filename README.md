@@ -8,9 +8,9 @@ under a user account that is not yours, and keep their data on an external volum
 want it there. macOS comes first and Linux second.
 
 > **Fartlek is young.** On a Mac it runs real jobs, as a user that it creates for them or
-> one that you already have. It does not work on Linux yet. In **simulation mode** you can try all of it anywhere: a pretend
-> machine and a pretend GitHub, with the real daemon, commands and terminal interface on
-> top.
+> one that you already have. It does not work on Linux yet. In **simulation mode** you can
+> try all of it without changing anything: a pretend machine and a pretend GitHub, with the
+> real daemon, commands and terminal interface on top.
 
 ```
  fartlek · a pretend machine           daemon ● running · storage ● ready · github ● pretend-person
@@ -28,32 +28,47 @@ want it there. macOS comes first and Linux second.
  8 runners · 1 busy · 2 need you       Enter open · l logs · a add · s start/stop · ? help · q quit
 ```
 
-## Try it in simulation
+## Install
 
-There are no releases to download yet, so you build it from source. You need a Mac or a
-Linux machine and Rust 1.100.1. Simulation needs no root and no GitHub account, and
-leaves the rest of your machine alone.
+You need a Mac with Apple silicon and [Homebrew](https://brew.sh).
 
 ```sh
-git clone https://github.com/punkstar/fartlek.git
-cd fartlek
-cargo build
+brew install punkstar/tap/fartlek
 ```
 
-Start a pretend machine, and leave it running:
+This installs the program and nothing else. The program is signed, and Apple has checked
+it. The daemon comes later, because it needs an administrator's password.
+
+> **This is an alpha.** The next one may change commands, their output and `fartlek.toml`,
+> and its [notes](https://github.com/punkstar/fartlek/releases) say so. What an alpha has
+> set up goes on working after an upgrade.
+
+To upgrade, replace the program and then the daemon. Runners go on working meanwhile:
+
+```sh
+brew upgrade punkstar/tap/fartlek
+sudo fartlek daemon install
+```
+
+Going back to an older version is not supported.
+
+## Try it in simulation
+
+Simulation needs no root and no GitHub account, and leaves the rest of your machine alone.
+On Linux, [build Fartlek from source](#build-it-from-source) first. Start a pretend
+machine, and leave it running:
 
 ```sh
 mkdir -p ~/fartlek-demo
-./target/debug/fartlek daemon run --simulate --dir ~/fartlek-demo
+fartlek daemon run --simulate --dir ~/fartlek-demo
 ```
 
-In a second terminal, in the same directory, add two runners and open the terminal
-interface:
+In a second terminal, add two runners and open the terminal interface:
 
 ```sh
 export FARTLEK_SOCKET=~/fartlek-demo/daemon.sock
-./target/debug/fartlek add pretend-person/app --account ci --name demo --count 2
-./target/debug/fartlek
+fartlek add pretend-person/app --account ci --name demo --count 2
+fartlek
 ```
 
 `add` warns that the account `ci` is shared with other runners. That is expected here.
@@ -63,8 +78,8 @@ purpose. Starting, repairing or removing them can fail, because they have no fil
 the pretend GitHub does not know their repositories. Use the ones you added to try
 things out.
 
-To finish, stop the daemon with Ctrl-C and delete `~/fartlek-demo`. Runners you added go
-on running until that directory is gone.
+To finish, stop the daemon with Ctrl-C, delete `~/fartlek-demo` and close the second
+terminal. Runners you added go on running until that directory is gone.
 
 ## Run a real job on a Mac
 
@@ -72,16 +87,15 @@ You need an administrator's password. Jobs run as a user of their own, which Far
 creates: a hidden one that cannot sign in and has no rights beyond its own files.
 
 ```sh
-cargo build
-sudo ./target/debug/fartlek daemon install
-./target/debug/fartlek account create ci
-./target/debug/fartlek add <owner>/<repository> --account ci --name first
+sudo fartlek daemon install
+fartlek account create ci
+fartlek add <owner>/<repository> --account ci --name first
 ```
 
 `add` takes your GitHub token from `gh`, if you are signed in there, or from
 `FARTLEK_GITHUB_TOKEN`. Without `gh`, `fartlek auth login --with-token < file` keeps one
-in your keychain. macOS then asks for your permission after each new build of Fartlek. A job that says `runs-on: [self-hosted, macOS]` now runs on this
-Mac, and `./target/debug/fartlek logs first --follow` shows what the runner prints.
+in your keychain. A job that says `runs-on: [self-hosted, macOS]` now runs on this Mac,
+and `fartlek logs first --follow` shows what the runner prints.
 
 To use a user that you already have, say `account adopt ci --user <user>` in place of
 `account create ci`. It must not be an administrator. Removing the account leaves such a
@@ -90,12 +104,13 @@ user as it is, and deletes one that Fartlek created, with its home.
 Only use it for repositories whose contributors you trust. A job can do whatever its user
 can.
 
-To take everything away again:
+To take everything away again, in this order:
 
 ```sh
-./target/debug/fartlek rm first
-./target/debug/fartlek account rm ci
-sudo ./target/debug/fartlek daemon uninstall
+fartlek rm first
+fartlek account rm ci
+sudo fartlek daemon uninstall
+brew uninstall fartlek
 ```
 
 ## Run UI tests of Mac apps
@@ -106,8 +121,8 @@ needs a desktop, and only a user who is signed in has one. Add a runner for thos
 creates cannot sign in:
 
 ```sh
-./target/debug/fartlek account adopt desktop --user <user>
-./target/debug/fartlek add <owner>/<repository> --account desktop --name ui --gui
+fartlek account adopt desktop --user <user>
+fartlek add <owner>/<repository> --account desktop --name ui --gui
 ```
 
 What it needs from you:
@@ -211,6 +226,20 @@ To try this one, start a pretend machine in a new directory with `--empty` added
 
 [The architecture](specs/architecture.md) has the details, and
 [the decisions](specs/decisions.md) have the reasons.
+
+## Build it from source
+
+You need a Mac or a Linux machine and Rust 1.100.1. On Linux only simulation works.
+
+```sh
+git clone https://github.com/punkstar/fartlek.git
+cd fartlek
+cargo build
+```
+
+The program is then `./target/debug/fartlek`. Use that in place of `fartlek` in the
+commands above. If you keep a GitHub token in your keychain, macOS asks for your permission
+again after each build.
 
 ## Working on Fartlek
 
