@@ -22,12 +22,12 @@ steps or about the mini.
 
 ## Steps
 
-**Three steps are enough: 2, 3 and 5, with 3 first. Then 10.** They take about 10 minutes. The others would not
-change how Fartlek is built:
+**The spike is done, with steps 3, 5 and 10.** What they showed is in [findings.md](findings.md). The others
+would not have changed how Fartlek is built:
 
-- 4, `locked`: Apple does not support UI tests of Mac apps on a locked screen, so Fartlek will ask for an
-  unlocked one whatever this shows.
-- 6, `shared`: only if 5 fails, or if nobody will ever sign in at the mini's own screen.
+- 2, `unlocked`: passed on GitHub's Mac, and 5 is the harder case.
+- 4, `locked`: Apple does not support UI tests of Mac apps on a locked screen.
+- 6, `shared`: only matters if 5 fails.
 - 7, `two`: passed on GitHub's Mac. Fartlek warns about it anyway (GUI-6).
 - 8, `watch`: is found out when the part that watches for a sign-in is built.
 
