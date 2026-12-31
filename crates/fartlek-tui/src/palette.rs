@@ -35,6 +35,8 @@ pub enum Choice {
     Press(Key),
     /// Goes back to the dashboard, and presses it there.
     PressAtHome(Key),
+    /// Asks whether to repair these runners.
+    Repair(Vec<String>),
     /// Shows this runner.
     Runner(String),
 }
@@ -124,9 +126,16 @@ impl Palette {
         let here = here.iter().filter_map(|key| Action::of(key, Choice::Press));
         let at_home = at_home.iter();
         let at_home = at_home.filter_map(|key| Action::of(key, Choice::PressAtHome));
+        // The one action without a key.
+        let repair = (!runners.is_empty()).then(|| Action {
+            name: "repair",
+            key: "",
+            help: "install the runner anew, and register it again. It asks first",
+            choice: Choice::Repair(runners.clone()),
+        });
         Self {
             typed: Field::default(),
-            actions: here.chain(at_home).collect(),
+            actions: here.chain(at_home).chain(repair).collect(),
             runners,
             at: 0,
             above: 0,

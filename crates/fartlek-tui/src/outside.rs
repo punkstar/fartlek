@@ -45,6 +45,14 @@ pub trait Outside {
         runners: &[String],
     ) -> Result<Vec<Vec<String>>, Trouble>;
 
+    /// Looks at these runners in the same way, and says for each what repairing it means. Among several, one
+    /// that needs no repair has no steps. Alone, it is a trouble.
+    async fn look_at_repair(
+        &self,
+        daemon: &Reached,
+        runners: &[String],
+    ) -> Result<Vec<Vec<String>>, Trouble>;
+
     /// Asks GitHub what the person can add runners for: the repository that was pushed to last first.
     async fn targets(&self, daemon: &Reached) -> Result<Targets, Trouble>;
 
