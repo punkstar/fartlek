@@ -394,6 +394,8 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 ### S-2 Storage and privacy
 - [The spike](spikes/S-2-storage-and-privacy.md). **Verify:** Mac mini.
 - **Blocks:** F-041, F-042, F-043.
+- **Result so far:** [findings](spikes/S-2/findings.md) from GitHub's own Mac. The mini is still to come.
+- **PR:** #169
 
 ### S-3 Desktop session
 - [The spike](spikes/S-3-desktop-session.md). **Verify:** Mac mini.
@@ -429,7 +431,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-004, F-010. **Verify:** anywhere; the keychain part on macOS.
 - **Done when:** each token source in GH-1 is found in order, with a test per source;
   a token never appears in any output, checked by a test that greps for it.
-- **PR:** #18
+- **PR:** #18, part `b` #177
 
 ### F-012 Runner packages
 - **Goal:** Find, download, verify and cache GitHub's runner.

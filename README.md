@@ -8,8 +8,7 @@ under a user account that is not yours, and keep their data on an external volum
 want it there. macOS comes first and Linux second.
 
 > **Fartlek is young.** On a Mac it runs real jobs, as a user that it creates for them or
-> one that you already have. It cannot keep a token in the keychain yet, and it does not
-> work on Linux. In **simulation mode** you can try all of it anywhere: a pretend
+> one that you already have. It does not work on Linux yet. In **simulation mode** you can try all of it anywhere: a pretend
 > machine and a pretend GitHub, with the real daemon, commands and terminal interface on
 > top.
 
@@ -80,7 +79,8 @@ sudo ./target/debug/fartlek daemon install
 ```
 
 `add` takes your GitHub token from `gh`, if you are signed in there, or from
-`FARTLEK_GITHUB_TOKEN`. A job that says `runs-on: [self-hosted, macOS]` now runs on this
+`FARTLEK_GITHUB_TOKEN`. Without `gh`, `fartlek auth login --with-token < file` keeps one
+in your keychain. macOS then asks for your permission after each new build of Fartlek. A job that says `runs-on: [self-hosted, macOS]` now runs on this
 Mac, and `./target/debug/fartlek logs first --follow` shows what the runner prints.
 
 To use a user that you already have, say `account adopt ci --user <user>` in place of

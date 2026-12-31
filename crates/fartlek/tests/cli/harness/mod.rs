@@ -60,6 +60,11 @@ const LONGEST: Duration = Duration::from_secs(45);
 pub fn fartlek(args: &[&str]) -> Fartlek {
     let mut command = Command::new(PROGRAM);
     command.args(args).env_clear().stdin(Stdio::null());
+    // A Mac takes the keychain that is in the home directory. Without this it would be the one of whoever
+    // runs the tests, with their own token in it.
+    if cfg!(target_os = "macos") {
+        command.env("HOME", "/var/empty");
+    }
     Fartlek {
         line: format!("$ fartlek {}", args.join(" "))
             .trim_end()
