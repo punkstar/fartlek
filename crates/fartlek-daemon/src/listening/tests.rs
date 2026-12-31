@@ -26,6 +26,11 @@ pub async fn heard() -> Heard {
     };
     let daemon = machine.daemon().await;
     daemon.add_and_wait(&machine, false).await;
+    hearing(machine, daemon)
+}
+
+/// Its runner has printed nothing yet.
+pub fn hearing(machine: Machine, daemon: Daemon) -> Heard {
     let writer = Writer::open(&log(&machine)).unwrap();
     Heard {
         machine,

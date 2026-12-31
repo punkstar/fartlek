@@ -1,0 +1,18 @@
+---
+source: crates/fartlek/tests/cli/desktops.rs
+expression: "[warnings(&added), signed_in.to_string(), signed_out.to_string()].join(\"\\n\\n\")"
+---
+warning: mac is blocked, because it needs its account to be signed in to the desktop. It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop mac`.
+
+$ fartlek pretend-session in ci
+exit code 0
+--- standard output
+The user ci is signed in. To sign them out, run `fartlek pretend-session out ci`.
+--- standard error: nothing
+
+
+$ fartlek pretend-session out ci
+exit code 0
+--- standard output
+The user ci is signed out.
+--- standard error: nothing

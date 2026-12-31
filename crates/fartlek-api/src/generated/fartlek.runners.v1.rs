@@ -42,6 +42,10 @@ pub struct RunnerIdentity {
     /// pool that there is.
     #[prost(string, tag = "5")]
     pub pool: ::prost::alloc::string::String,
+    /// Whether it works inside the desktop session of its account's user. That user has to be one who
+    /// can sign in, so a managed account cannot have such a runner.
+    #[prost(bool, tag = "6")]
+    pub gui: bool,
 }
 /// What a runner is registered with.
 #[allow(clippy::all)]

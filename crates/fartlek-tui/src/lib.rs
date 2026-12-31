@@ -54,3 +54,4 @@ pub use machine::{SignIn, Trouble};
 pub use orders::{Begun, Deed, Errand, NewRunner};
 pub use outside::{Outside, Reached};
 pub use run::{Options, run};
+pub use runner::account_and_desktop;

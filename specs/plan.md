@@ -11,8 +11,8 @@ way.
 | **Direction** | Build Fartlek's MVP: a daemon, a CLI and a TUI that set up and run GitHub Actions runners on a Mac |
 | **Purpose** | Replace hand-configured runners on the Mac mini with something that sets them up by itself, keeps them under a separate account and on the external volume, and is a pleasure to use |
 | **Owner** | Nick |
-| **In scope** | macOS. Runners for personal repositories and for organisations. Several runners. Automatic set-up. Runners under a separate account. Runner data on an external volume. The CLI. The first version of the TUI |
-| **Not in scope** | Linux, GUI access, signed releases and Homebrew, scale sets, schedules, clean-up, notifications. Each has a place under "After the MVP" |
+| **In scope** | macOS. Runners for personal repositories and for organisations. Several runners. Automatic set-up. Runners under a separate account. Runner data on an external volume. The CLI. The first version of the TUI. Runners with a desktop, for UI tests of Mac apps |
+| **Not in scope** | Linux, signed releases and Homebrew, scale sets, schedules, clean-up, notifications. Each has a place under "After the MVP" |
 | **Finish** | The Mac mini's own CI runs on runners that Fartlek set up from one `fartlek.toml`, under an account that is not Nick's, with their data on the external volume. They come back after a restart with nobody signed in. They have run real jobs for 7 days without anyone touching them. `fartlek rm --all` then leaves nothing on the machine or on GitHub |
 | **Stop and ask** | A spike shows an MVP requirement cannot be met as specified. A work item fails review twice. Building something shows a decision in [decisions.md](decisions.md) is wrong |
 | **Human-only steps** | Listed under "What only Nick can do" |
@@ -182,7 +182,9 @@ Building the stack showed three things the macOS track has to do that no item ow
   directory or a file that belongs to one: the `Exec` and `Directories` traits. A
   process under a bare id drops every group, takes the system's group for nobody, and
   is refused for the id 0 (RUN-98). `give` goes by the id and group it is handed.
-- **F-016b** also has to: keep `Supervisor::list` cheap, because it is called every 5
+- **F-016b** also has to: end what is left of a runner's process group once launchd has
+  ended its process, because launchd does not (RUN-53); wait until the process is gone,
+  because `launchctl bootout` returns before that; keep `Supervisor::list` cheap, because it is called every 5
   seconds, and have it return only labels of runners; take `ignore` off
   `macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store`; find out
   whether the shim can tell that no job is running when no end line was printed
@@ -201,6 +203,7 @@ Building the stack showed three things the macOS track has to do that no item ow
 | M3 | Storage | Runner data lives on the external volume, and its absence is handled |
 | M4 | Many runners, organisations, the file | One `fartlek.toml` describes the whole machine |
 | M5 | TUI | The live terminal interface |
+| M6 | Runners with a desktop | UI tests of Mac apps run on the mini while its screen is free for somebody else |
 | C-4 | The MVP in use | The charter's finish |
 
 The milestones are built in the stack's order. The spikes can run at any time while the
@@ -384,6 +387,9 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 ### S-1 Services and accounts
 - [The spike](spikes/S-1-services-and-accounts.md). **Verify:** Mac mini.
 - **Blocks:** F-016, F-030.
+- **Result:** [findings](spikes/S-1/findings.md). What a restart does is still open, and is
+  found out in C-1.
+- **PR:** #138
 
 ### S-2 Storage and privacy
 - [The spike](spikes/S-2-storage-and-privacy.md). **Verify:** Mac mini.
@@ -391,8 +397,9 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 
 ### S-3 Desktop session
 - [The spike](spikes/S-3-desktop-session.md). **Verify:** Mac mini.
-- **Blocks:** nothing in the MVP. Run it before M2 finishes, because it may change the
-  account model.
+- **Blocks:** nothing in the MVP, but its place is right after C-1: Nick needs UI tests of
+  Mac apps soon, and those need a desktop. Its findings turn the `gui` outline into a spec
+  (P-2), and that decides when M6 is built.
 
 ### P-2 Specs amended from the spikes
 - **Goal:** Each spike's findings turned into spec changes.
@@ -451,7 +458,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-007. **Verify:** anywhere; the group checks on macOS.
 - **Done when:** `fartlek account adopt`, `ls` and `rm` work; root, an administrator and
   a member of the control group are each refused as the spec says.
-- **PR:** #21
+- **PR:** #21, part `b` #152
 
 ### F-015 Installing and registering
 - **Goal:** `fartlek add` works end to end in simulation.
@@ -461,7 +468,7 @@ On the Mac mini, with an existing account and the default storage root:
   GitHub, the daemon unpacks and configures as the account, and the runner is listed as
   `stopped`; the token appears in no file, log or process list, checked by a test; a
   refused registration leaves nothing behind.
-- **PR:** #22, #23, #24
+- **PR:** #22, #23, #24, part `b` #154, part `c` #159
 
 ### F-016 Services on macOS
 - **Goal:** A registered runner runs as a launchd service, through the shim.
@@ -470,7 +477,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** on a throwaway Mac, a runner's service starts, restarts after its
   process is killed, gives up after repeated deaths, and stops within 30 seconds;
   `fartlek start` and `fartlek stop --now` drive it; the shim refuses to run as root.
-- **PR:** #25, #26, #27, #28
+- **PR:** #25, #26, #27, #28, part `b` #155
 
 ### F-017 Logs
 - **Goal:** Capture, rotate and show a runner's output.
@@ -576,7 +583,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** after `sudo fartlek daemon install` the daemon is running and comes back
   after a restart of the machine; `uninstall` leaves no service behind; runners keep
   running across `daemon restart`; a build can be installed on a Mac with one command.
-- **PR:** #47, #48
+- **PR:** #47, #48, part `b` #156
 
 ### P-8 Clarifications from M1
 - **Goal:** What building M1 showed the specs left open, written down.
@@ -670,7 +677,10 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** on the Mac mini, a runner added to a scratch repository with
   `fartlek add` runs a real workflow, is still there after a restart, and is gone from
   the machine and from GitHub after `fartlek rm`. What happened, including everything
-  that went wrong, is written to `specs/evidence/C-1.md`.
+  that went wrong, is written to `specs/evidence/C-1.md`. One of the jobs runs a UI test in
+  the iOS simulator, which S-1 left open.
+- **Result so far:** [evidence/C-1.md](evidence/C-1.md). Real jobs run, that UI test
+  included, and the runner came back after a restart. The removal is still to come.
 
 ---
 
@@ -1122,6 +1132,61 @@ snapshot and each key it adds has a test.
 
 ---
 
+## M6 Runners with a desktop
+
+A UI test of a Mac app runs on the Mac mini in a runner that Fartlek set up. Nick needs
+this soon, so it comes before what is left of the macOS halves of M2 and M3: it needs only
+an existing account and the default storage root, and both work. The items are built one
+on top of the other, and are not part of the MVP's stack.
+
+### P-16 No option for a shared desktop
+- **Goal:** GUI-5 without `--allow-shared-desktop`. Whoever can run `add` is refused as an
+  account already (ACC-12), so the option could never have had an effect.
+- **PR:** #163
+
+### F-080 A runner that asks for a desktop
+- **Rules:** GUI-1 to GUI-3, GUI-5, GUI-6, GUI-9, RUN-2 for `gui`.
+- **Depends on:** [gui/spec.md](gui/spec.md) agreed. **Verify:** anywhere.
+- **Done when:** `add --gui` and `gui = true` make such a runner in simulation, each
+  refusal and warning has a test that shows its message, and a store from before this
+  item opens with every runner headless.
+- **PR:** #164
+
+### F-081 Signing in and out
+- **Rules:** GUI-4, GUI-11, GUI-14, GUI-16.
+- **Depends on:** F-080. **Verify:** anywhere.
+- **Done when:** the platform seam has `Sessions`, and in simulation a runner blocks when
+  its user signs out and comes back when they sign in, also across a restart of the
+  daemon and while it drains.
+- **PR:** #165
+
+### F-082 The service in the session
+- **Rules:** GUI-2, GUI-10, GUI-12, GUI-13, and GUI-4 on a real Mac.
+- **Depends on:** F-081, S-3. **Verify:** macOS.
+- **Done when:** on GitHub's Mac a test has the daemon start a service in the session of
+  the user who is signed in there, which opens a window and prints its environment. After
+  that user's job has removed the service, it comes back.
+- **PR:** #166
+
+### F-083 What the Mac needs, said
+- **Rules:** GUI-7, GUI-8, GUI-15.
+- **Depends on:** F-082. **Verify:** anywhere; once on macOS.
+- **Done when:** `doctor` and `add --gui` name the command while the Mac still asks for a
+  password, say nothing when it does not or when there is no runner with a desktop, and
+  the README has its section.
+- **PR:** #167
+
+### C-5 The first UI test of a Mac app
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Depends on:** F-083.
+- **Done when:** a workflow in the scratch repository passes a UI test of a Mac app: with
+  the login window on screen, with Nick at work on the screen, after a night in the
+  background, and after the runner's user has signed out and in. What happened is in
+  `specs/evidence/C-5.md`, and answers what [gui/spec.md](gui/spec.md) has under "To be
+  checked".
+
+---
+
 ## C-4 The MVP in use
 
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -1137,7 +1202,6 @@ Each becomes a milestone with its own specs and items when its turn comes.
 
 | | What | Waits on |
 |---|---|---|
-| M6 | GUI access: runners with a desktop session | S-3, and a full `gui` spec |
 | M7 | Release: signed and notarised builds, Homebrew, upgrades, complete removal | The `release` spec |
 | M8 | Linux: systemd, accounts, storage | Specs for the Linux half of the platform seam |
 | Later | Scale sets and one-job runners; signing in through the browser; clean-up of workspaces and caches; pausing on a schedule; notifications; job statistics; a machine view in the TUI; an MCP server; reporting into Takumi | Decisions of their own |
@@ -1149,18 +1213,12 @@ run for real, and nothing in CI stands in for them.
 
 | What | First proven by |
 |---|---|
-| The GitHub client against the real GitHub: every call in [github/spec.md](github/spec.md) | C-1 |
-| GitHub's real configuration script, run as an account | F-015b, then C-1 |
+| The GitHub client against the real GitHub: every call in [github/spec.md](github/spec.md). Adding and repairing a repository's runner worked in [C-1](evidence/C-1.md) | C-1 |
 | Removing a real registration through the API, and what GitHub answers for a busy runner | C-1 |
 | An organisation's runner, and what GitHub says to someone who may not manage its runners (GH-31) | C-1, with a real organisation (H-4) |
-| A program run under a user id that has no user | F-015b |
-| Services under launchd, and reconciling against it | F-016b |
-| The daemon installed as a system service | F-021b |
 | Anything on an external volume | F-041b, C-3 |
-| Who owns a runner's log files, and the groups of a process run under a bare user id | F-015b |
-| That an administrator is refused as a runner's account on a real Mac (ACC-11, ACC-12) | F-014b |
 | That a program a job left running in a session of its own can be ended | S-1 |
-| `doctor` and `setup` on a real Mac, where today both stop because macOS has no layout yet (CLI-53, CLI-54) | The macOS track; `setup`'s test for a real Mac is written, ignored, and has never run |
+| `doctor` and `setup` on a real Mac, beyond what `doctor` says on one without Fartlek (CLI-53, CLI-54) | C-1 for `doctor`. `setup`'s test for a real Mac makes a managed account, so F-030b |
 | The zsh and fish completion scripts, which no test has run | Nobody yet: the build machine has neither shell |
 | That a completion script made by one version of the completion library works with the next: the library calls that part of itself unstable | By hand at each upgrade of the library; its version is fixed in `Cargo.lock` |
 | That GitHub lists repositories with the one last pushed to first when asked with `sort=pushed`, and which permission it names when it will not list organisations: both are from memory | C-1 |

@@ -21,7 +21,7 @@ tested against.
 | [config](config/spec.md) | Draft for review |
 | [cli](cli/spec.md) | Draft for review |
 | [tui](tui/spec.md) | Draft for review |
-| [gui](gui/spec.md) | Outline; waits on S-3 |
+| [gui](gui/spec.md) | Draft for review |
 | [release](release/spec.md) | Outline |
 
 5. [spikes/](spikes/README.md) — the experiments that settle what a desk cannot.

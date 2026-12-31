@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/desktops.rs
+expression: doctor
+---
+$ fartlek doctor
+exit code 5
+--- standard output
+GUI-8: macOS asks for an administrator's password before a UI test may drive a Mac app. Nobody is there to type it, so such tests fail on `mac`. To have it not ask any more, run `sudo automationmodetool enable-automationmode-without-authentication`. That holds for the whole Mac, and lets any program there start UI automation without an administrator agreeing.
+
+GUI-7: After a restart, somebody has to sign in as `ci` before `mac` can take jobs. macOS does not do that by itself, because FileVault is on, which rules automatic login out.
+--- standard error
+error: Could not say that all is well, because 1 thing needs attention.
+  `fartlek doctor` lists each of them, with what to do.

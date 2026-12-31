@@ -264,6 +264,7 @@ async fn run_43_the_daemon_s_own_service_is_not_a_runner_s() {
     let runner = ServiceSpec {
         name: name.clone(),
         user: "ci".to_owned(),
+        session: None,
         program: daemon,
         args: vec![],
         env: Environment::new(),

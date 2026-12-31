@@ -11,6 +11,7 @@ use tonic::{Code, Response};
 use crate::accounts::answer_within;
 use crate::daemon::Client;
 use crate::failure::Failure;
+use crate::output::Output;
 
 /// How long the daemon gets to look at the machine. It waits for the system longer than for itself.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -22,6 +23,8 @@ pub struct Findings {
     pub findings: Vec<Finding>,
     /// While there is one, that nothing was found means nothing.
     pub unchecked: Vec<Unchecked>,
+    /// What is good to know. With nothing but these, all is well.
+    pub notes: Vec<Note>,
 }
 
 #[derive(Serialize)]
@@ -35,6 +38,13 @@ pub struct Finding {
     pub next: String,
     /// `null` if it takes several commands, or if something has to be chosen first.
     pub command: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Note {
+    pub rule: String,
+    pub about: Vec<Thing>,
+    pub text: String,
 }
 
 #[derive(Serialize)]
@@ -82,6 +92,10 @@ impl Finding {
         }
     }
 
+    fn sentences(&self) -> String {
+        format!("{} {} {}", self.what, self.why, self.next)
+    }
+
     /// Whether it says that a runner waits for somebody, which `status` says for each runner itself.
     pub fn is_state_of_runner(&self) -> bool {
         self.rule == "RUN-5"
@@ -92,6 +106,7 @@ impl Findings {
     pub fn add(&mut self, more: Self) {
         self.findings.extend(more.findings);
         self.unchecked.extend(more.unchecked);
+        self.notes.extend(more.notes);
     }
 
     /// Whether all is well. What could not be checked is not known to be.
@@ -114,22 +129,25 @@ impl Findings {
     /// A paragraph for each, which says what is wrong, why and what to do (CLI-10), and which rule it
     /// comes from (CLI-53).
     pub fn paragraphs(&self) -> impl Iterator<Item = String> {
-        let findings = self.findings.iter().map(|finding| {
-            let Finding {
-                rule,
-                what,
-                why,
-                next,
-                ..
-            } = finding;
-            format!("{rule}: {what} {why} {next}")
-        });
+        let findings = self.findings.iter();
+        let findings = findings.map(|finding| format!("{}: {}", finding.rule, finding.sentences()));
         let unchecked = self.unchecked.iter().map(|unchecked| {
             let rules = unchecked.rules.join(", ");
             format!("{rules}: This could not be checked. {}", unchecked.why)
         });
         findings.chain(unchecked)
     }
+}
+
+/// Warns of what stands in the way of UI tests on this machine (GUI-8). `add --gui` does that once it is
+/// done, when the daemon knows that there is a runner that needs it.
+pub async fn warn_of_ui_tests(output: &Output, client: &Client) -> Result<(), Failure> {
+    let found = list(client).await?;
+    let found = found.into_iter().flat_map(|found| found.findings);
+    for finding in found.filter(|finding| finding.rule == "GUI-8") {
+        output.warn(&finding.sentences());
+    }
+    Ok(())
 }
 
 fn in_short(findings: usize, unchecked: usize) -> Option<String> {
@@ -174,7 +192,13 @@ pub async fn list(client: &Client) -> Result<Option<Findings>, Failure> {
         about: things(unchecked.about),
         why: unchecked.why,
     });
+    let notes = found.notes.into_iter().map(|note| Note {
+        rule: note.rule,
+        about: things(note.about),
+        text: note.text,
+    });
     Ok(Some(Findings {
+        notes: notes.collect(),
         findings: findings.collect(),
         unchecked: unchecked.collect(),
     }))

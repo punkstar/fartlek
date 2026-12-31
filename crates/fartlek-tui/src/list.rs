@@ -118,7 +118,13 @@ pub fn rows(known: &Known, order: Order, words: &str) -> Vec<Row> {
 /// The time does not count, because a row would come and go by itself.
 fn has_all(row: &Row, words: &[String]) -> bool {
     let state = row.word();
-    let texts = [&state, &row.name, &row.target, &row.account, &row.job];
+    let texts = [
+        &state,
+        &row.name,
+        &row.target,
+        &row.account_shown(),
+        &row.job,
+    ];
     let texts = texts.map(|text| text.to_lowercase());
     let has = |word: &String| texts.iter().any(|text| text.contains(word));
     words.iter().all(has)

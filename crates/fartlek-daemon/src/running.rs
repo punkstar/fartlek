@@ -34,6 +34,7 @@ use crate::runners::Runners;
 use crate::storage::{Storage, not_prepared};
 
 mod reconciling;
+mod signed_out;
 mod unplugged;
 
 const DRAIN: &str = "drain";
@@ -82,8 +83,9 @@ enum Need {
     Start,
     /// It is blocked, and has a service.
     Stop,
-    /// Its storage is not there, and its record does not say so.
-    Block,
+    /// Its storage is not there, or the user whose desktop it needs is not signed in, and its record
+    /// does not say so.
+    Block(Blocked),
     /// Its storage is there, and had gone since its process was started (STO-24).
     StartAnew,
     /// It died too often (RUN-35).
@@ -202,27 +204,35 @@ impl Services {
     }
 
     /// Makes sure that a runner's service is there and started, and that its record says so. If
-    /// its storage is not there, or the account's user is gone, it is blocked instead (RUN-36).
+    /// its storage is not there, the account's user is gone, or is not signed in when it needs a
+    /// desktop, it is blocked instead (RUN-36, GUI-4).
     pub async fn start(&self, name: &RunnerName) -> Result<(), Failure> {
         // First, because without its storage nothing else about it can be believed (STO-22).
         if self.0.storage.check().await.is_err() {
-            return self.block(name).await;
+            return self.block(name, Blocked::StorageUnavailable).await;
         }
         let started = self.start_on_storage(name).await;
         // It may have gone meanwhile, and then that is why.
         if started.is_err() && self.0.storage.check().await.is_err() {
-            return self.block(name).await;
+            return self.block(name, Blocked::StorageUnavailable).await;
+        }
+        // So may the session.
+        if started.is_err()
+            && self
+                .lacks_session(&*self.runner(name)?)
+                .await
+                .unwrap_or(false)
+        {
+            return self.block(name, Blocked::SessionRequired).await;
         }
         started
     }
 
     async fn start_on_storage(&self, name: &RunnerName) -> Result<(), Failure> {
         let runner = self.runner(name)?;
-        match runner.state() {
-            State::Blocked(Blocked::SessionRequired) => return Ok(()),
+        if *runner.state() == State::Blocked(Blocked::StorageUnavailable) {
             // If it still has a process, that is from before, and what it has open is gone.
-            State::Blocked(Blocked::StorageUnavailable) => self.remove(name).await?,
-            _ => {}
+            self.remove(name).await?;
         }
         let accounts = &*self.0.platform.accounts;
         let account = runner.identity().account();
@@ -238,6 +248,9 @@ impl Services {
             }
             Err(unusable) => return Err(unusable.failure(name, &try_again(name))),
         };
+        if self.lacks_session(&runner).await? {
+            return self.block(name, Blocked::SessionRequired).await;
+        }
         let service = service_name(name)?;
         let supervisor = &self.0.platform.supervisor;
         let failed = |error| failed("starting its service", &error);
@@ -255,7 +268,7 @@ impl Services {
             let dir = fs::symlink_metadata(self.directory(name));
             if !dir.is_ok_and(|found| found.is_dir()) {
                 if self.0.storage.check().await.is_err() {
-                    return self.block(name).await;
+                    return self.block(name, Blocked::StorageUnavailable).await;
                 }
                 // Its registration was among them, so starting it can never work (RUN-42).
                 let why = "its files are not on this machine".to_owned();
@@ -337,7 +350,7 @@ impl Services {
         loop {
             if !self.0.storage.is_available() || self.has_outlived(&*self.runner(name)?) {
                 // Its job is lost, so there is nothing to wait for any more (STO-24).
-                self.say_lost_job(name)?;
+                self.say_lost_job(name, Blocked::StorageUnavailable)?;
                 return Ok(());
             }
             let heard_all = listener.listen(name).await;
@@ -350,8 +363,15 @@ impl Services {
                 self.save(name, |runner, now| runner.drains(true, now))
                     .await?;
             }
-            if drain.looks_at_service() && !self.may_run_a_job(name).await? {
-                return Ok(());
+            if drain.looks_at_service() {
+                // If nobody can tell, it is asked again.
+                if self.lacks_session(&runner).await.unwrap_or(false) {
+                    // As with its storage (GUI-11).
+                    return self.say_lost_job(name, Blocked::SessionRequired);
+                }
+                if !self.may_run_a_job(name).await? {
+                    return Ok(());
+                }
             }
             let rest = wait.until.duration_since(SystemTime::now());
             let rest = rest.unwrap_or_default();
@@ -423,6 +443,7 @@ impl Services {
         Ok(ServiceSpec {
             name: service,
             user: user.name.clone(),
+            session: runner.identity().gui().then_some(user.uid),
             program: self.0.program.clone(),
             args: vec!["shim".into(), name.as_str().into()],
             env,
@@ -499,17 +520,21 @@ impl Services {
             need = self.need(name).await?;
         }
         // What looks lost may only be on a volume that has gone (STO-22).
-        if matches!(need, Need::GiveUp | Need::Repair(_)) && self.0.storage.check().await.is_err() {
-            need = Need::Block;
+        if matches!(need, Need::GiveUp | Need::Repair(_)) {
+            if self.0.storage.check().await.is_err() {
+                need = Need::Block(Blocked::StorageUnavailable);
+            } else if self.lacks_session(&*self.runner(name)?).await? {
+                need = Need::Block(Blocked::SessionRequired);
+            }
         }
         match need {
             Need::Nothing | Need::Stop => Ok(()),
-            Need::Block => self.block(name).await,
+            Need::Block(by) => self.block(name, by).await,
             Need::StartAnew => {
                 self.say_outlived(name)?;
                 // It is blocked as if somebody had looked while its storage was not there, so that it
                 // is stopped and started again whoever goes on with it.
-                self.block(name).await?;
+                self.block(name, Blocked::StorageUnavailable).await?;
                 self.start(name).await
             }
             Need::Start => {
@@ -554,7 +579,7 @@ impl Services {
         let Some(runs) = dead().await? else {
             return Ok(());
         };
-        if self.0.storage.check().await.is_err() {
+        if self.0.storage.check().await.is_err() || self.lacks_session(&runner).await? {
             // That is why it died, and the look goes on from there.
             return Ok(());
         }
@@ -574,8 +599,14 @@ impl Services {
         let has_files = runner.uid.is_some();
         let has_storage = self.0.storage.is_available();
         if has_files && !has_storage && !waits {
-            return Ok(Need::Block);
+            return Ok(Need::Block(Blocked::StorageUnavailable));
         }
+        // It has ended with the session, so nothing that its service says counts against it (GUI-11).
+        let is_signed_out = has_files && self.lacks_session(&runner).await?;
+        if is_signed_out && !matches!(state, State::Blocked(_)) {
+            return Ok(Need::Block(Blocked::SessionRequired));
+        }
+        let waits_for_session = *state == State::Blocked(Blocked::SessionRequired);
         let service = service_name(name)?;
         let status = self.0.platform.supervisor.inspect(&service).await;
         let status = status.map_err(|error| failed("looking at its service", &error))?;
@@ -595,6 +626,9 @@ impl Services {
         Ok(match (status, state) {
             (Some(_), State::Blocked(_)) => Need::Stop,
             (None, State::Blocked(_)) if waits && has_files && has_storage => Need::Start,
+            (None, State::Blocked(_)) if waits_for_session && has_files && !is_signed_out => {
+                Need::Start
+            }
             (None, State::Blocked(_)) => Need::Nothing,
             (Some(status), _) if self.keeps_dying(name, status) => Need::GiveUp,
             _ if !runs && has_files => Need::Start,

@@ -40,6 +40,7 @@ fn service(dir: &TempDir, runner: &str, user: &str) -> ServiceSpec {
     ServiceSpec {
         name: name(runner),
         user: user.to_owned(),
+        session: None,
         program: "/usr/local/bin/fartlek".into(),
         args: vec!["shim".into(), runner.into()],
         env: Environment::new(),
@@ -82,6 +83,9 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::Paths => platform.layout.paths().map(drop),
         Call::MachineKind => platform.hardware.kind().map(drop),
         Call::Cores => platform.hardware.cores().map(drop),
+        Call::SignedIn => platform.sessions.is_signed_in(0).await.map(drop),
+        Call::AsksBeforeUiTests => platform.sessions.asks_before_ui_tests().await.map(drop),
+        Call::AfterARestart => platform.sessions.after_a_restart().await.map(drop),
         Call::User => platform.accounts.user("ci").await.map(drop),
         Call::UserById => platform.accounts.user_by_id(0).await.map(drop),
         Call::Administrators => platform.accounts.administrators().await.map(drop),
@@ -156,10 +160,11 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 32] = [
+const EVERY_CALL: [Call; 33] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
+    Call::SignedIn,
     Call::User,
     Call::UserById,
     Call::Administrators,
@@ -1009,4 +1014,46 @@ async fn sto_26_only_kill_runs_outside_the_machine_s_directory_and_only_in_the_r
     };
     assert!(exec.run(kill("/")).await.unwrap().success());
     exec.run(kill("/usr")).await.unwrap_err();
+}
+
+#[tokio::test]
+async fn gui_16_users_sign_in_and_out() {
+    let dir = TempDir::new().unwrap();
+    let fake = FakePlatform::new(dir.path()).unwrap();
+    let (ci, web) = (fake.add_user("ci"), fake.add_user("web"));
+    let sessions = fake.platform().sessions;
+    assert_eq!(sessions.is_signed_in(ci.uid).await, Ok(false));
+    fake.set_signed_in(ci.uid, true);
+    assert_eq!(sessions.is_signed_in(ci.uid).await, Ok(true));
+    assert_eq!(sessions.is_signed_in(web.uid).await, Ok(false));
+    fake.set_signed_in(ci.uid, false);
+    assert_eq!(sessions.is_signed_in(ci.uid).await, Ok(false));
+}
+
+#[tokio::test]
+async fn gui_10_gui_11_a_service_in_a_session_comes_and_goes_with_it() {
+    let dir = TempDir::new().unwrap();
+    let fake = FakePlatform::new(dir.path()).unwrap();
+    let ci = fake.add_user("ci");
+    let supervisor = fake.platform().supervisor;
+    let (mac, web) = (name("mac"), name("web"));
+    let in_session = ServiceSpec {
+        session: Some(ci.uid),
+        ..service(&dir, "mac", "ci")
+    };
+    supervisor.create(in_session).await.unwrap();
+    supervisor.create(service(&dir, "web", "ci")).await.unwrap();
+    supervisor.start(&web).await.unwrap();
+    supervisor.start(&mac).await.unwrap_err();
+    fake.set_signed_in(ci.uid, true);
+    supervisor.start(&mac).await.unwrap();
+    let running = status(ServiceState::Running, 1);
+    assert_eq!(supervisor.inspect(&mac).await, Ok(running));
+    fake.set_signed_in(ci.uid, false);
+    let state = |status: Option<ServiceStatus>| status.unwrap().state;
+    assert_eq!(
+        state(supervisor.inspect(&mac).await.unwrap()),
+        ServiceState::Stopped
+    );
+    assert_eq!(supervisor.inspect(&web).await, Ok(running));
 }

@@ -62,6 +62,7 @@ impl Machine {
         ServiceSpec {
             name: web(),
             user: "ci".to_owned(),
+            session: None,
             program: "/bin/sh".into(),
             args: ["-c", script, "sh", "an argument"].map(Into::into).to_vec(),
             env,

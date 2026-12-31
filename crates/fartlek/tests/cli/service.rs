@@ -647,7 +647,8 @@ fn cli_52_a_dry_run_needs_no_root() {
     for name in ["install", "uninstall", "restart"] {
         let shown = without_root(&["daemon", name, "--dry-run"]).run();
         assert!(!shown.stderr.contains("only root"), "{shown}");
-        assert!(!shown.stderr.contains("`sudo"), "{shown}");
+        // It may say to install the daemon first, but never to run the same again as root.
+        assert!(!shown.stderr.contains("Run `sudo"), "{shown}");
     }
 }
 

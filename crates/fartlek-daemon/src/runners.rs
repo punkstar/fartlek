@@ -759,7 +759,8 @@ impl RunnersService for Service {
 /// Checks what a request says a new runner is (RUN-1, RUN-2).
 pub fn identity(identity: &api::RunnerIdentity) -> Result<Identity, Invalid> {
     let given = |text: &'_ str| (!text.is_empty()).then(|| text.to_owned());
-    Identity::new(
+    let gui = identity.gui;
+    let identity = Identity::new(
         RunnerName::parse(&identity.name)?,
         target(identity.target.as_ref())?,
         AccountName::parse(&identity.account)?,
@@ -769,7 +770,8 @@ pub fn identity(identity: &api::RunnerIdentity) -> Result<Identity, Invalid> {
         given(&identity.pool)
             .map(|pool| PoolName::parse(&pool))
             .transpose()?,
-    )
+    )?;
+    Ok(identity.with_gui(gui))
 }
 
 fn target(target: Option<&api::Target>) -> Result<Target, Invalid> {
@@ -826,6 +828,7 @@ pub fn to_api(runner: &Runner) -> api::Runner {
             account: identity.account().to_string(),
             group: text(identity.group().map(GroupName::as_str)),
             pool: text(identity.pool().map(PoolName::as_str)),
+            gui: identity.gui(),
         }),
         settings: Some(api::RunnerSettings {
             labels: labels.map(ToString::to_string).collect(),
