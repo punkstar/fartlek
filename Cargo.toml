@@ -28,6 +28,8 @@ clap = { version = "4.6.10", features = ["derive", "env", "string"] }
 clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
 # The types that macOS's own libraries take. The TLS library uses it already on a Mac.
 core-foundation = "0.10.1"
+# The Mac's keychain. The TLS library uses it already on a Mac.
+security-framework = { version = "3.7.0", default-features = false }
 crossterm = { version = "0.29.0", default-features = false }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 # Asks the operating system, and opens nothing. tempfile uses it already.

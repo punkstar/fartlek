@@ -25,6 +25,7 @@ mod directories;
 mod exec;
 mod launchctl;
 mod managed;
+mod saved_token;
 mod services;
 mod sessions;
 mod volumes;
@@ -77,19 +78,19 @@ impl Hardware for MacOs {
 
 impl Keychain for MacOs {
     fn place(&self) -> Result<Place> {
-        not_implemented("use the keychain")
+        Ok(Place::Keychain)
     }
 
     fn load(&self) -> Result<Option<Secret>> {
-        not_implemented("use the keychain")
+        saved_token::load()
     }
 
-    fn save(&self, _token: &Secret) -> Result<()> {
-        not_implemented("use the keychain")
+    fn save(&self, token: &Secret) -> Result<()> {
+        saved_token::save(token)
     }
 
     fn delete(&self) -> Result<bool> {
-        not_implemented("use the keychain")
+        saved_token::delete()
     }
 }
 

@@ -166,20 +166,6 @@ fn dmn_11_dmn_13_fartlek_s_files_go_where_only_root_can_make_them() {
     }
 }
 
-/// GH-3: a token is never saved in a plain file on macOS, so until F-011b nothing saves one.
-#[cfg(target_os = "macos")]
-#[test]
-fn gh_3_macos_does_not_save_a_token_yet() {
-    use fartlek_platform::Keychain;
-
-    let keychain = fartlek_platform::keychain();
-    assert_not_implemented(keychain.place());
-    assert_not_implemented(keychain.load());
-    let token = fartlek_core::Secret::new("not-a-real-token".to_owned()).unwrap();
-    assert_not_implemented(keychain.save(&token));
-    assert_not_implemented(keychain.delete());
-}
-
 /// A managed account's home on a volume of its own (ACC-23, STO-3), and telling that volume from the
 /// Mac's own disk (ACC-28). The volume is a disk image. This makes a user, so it has to be root, and the
 /// machine has to be one that is thrown away.
