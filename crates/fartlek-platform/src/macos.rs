@@ -14,8 +14,8 @@ use crate::error::require_absolute;
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
     Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
-    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, Volumes,
-    hardware,
+    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Sessions, Supervisor, User,
+    Volumes, hardware,
 };
 
 mod accounts;
@@ -87,6 +87,12 @@ impl Keychain for MacOs {
 
     fn delete(&self) -> Result<bool> {
         not_implemented("use the keychain")
+    }
+}
+
+impl Sessions for MacOs {
+    fn is_signed_in(&self, _uid: u32) -> Result<bool> {
+        not_implemented("give a runner a desktop")
     }
 }
 

@@ -80,7 +80,7 @@ fn row(runner: &Entry, indent: &str) -> [Cell; 6] {
         Cell::new(&runner.state).style(runner.state_style()),
         Cell::new(format!("{indent}{}", runner.name)),
         runner.target_cell(),
-        Cell::new(&runner.account),
+        runner.account_cell(),
         Cell::new(job.map_or(NOTHING, String::as_str)),
         Cell::new(runner.in_state_for()),
     ]

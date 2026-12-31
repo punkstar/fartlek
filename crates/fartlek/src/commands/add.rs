@@ -8,9 +8,11 @@ use fartlek_api::runners::v1::target::Kind;
 use fartlek_api::runners::v1::{
     CreateRunnerRequest, Run, RunnerIdentity, RunnerSettings, Secret, Target as ApiTarget,
 };
+use fartlek_core::account::AccountName;
 use fartlek_core::finding::accounts::warn_of_sharing;
 use fartlek_core::runner::{
-    self, GroupName, RunnerName, Settings, check_free, default_name, default_pool_name, expand,
+    self, GroupName, RunnerName, Settings, check_desktop, check_free, default_name,
+    default_pool_name, expand, warn_of_one_desktop,
 };
 use fartlek_core::{Organisation, Repository, Target, looks_like_token};
 use fartlek_tui::NewRunner;
@@ -67,6 +69,11 @@ pub struct AddArgs {
     /// An environment variable for its jobs. Can be given more than once.
     #[arg(long, value_name = "NAME=VALUE")]
     env: Vec<String>,
+
+    /// Give it the desktop of its account's user, for UI tests of Mac apps. It then runs only while that
+    /// user is signed in. It cannot be changed later.
+    #[arg(long)]
+    gui: bool,
 
     /// Take the name over if GitHub already has a runner that is called this. It asks first.
     #[arg(long)]
@@ -130,7 +137,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let named = name.as_ref().map(expanded).transpose()?;
 
     let client = daemon::connect(output, socket).await?;
-    let account = account(output, &client, &what, args.account.as_deref()).await?;
+    let account = account(output, &client, &what, args).await?;
     let runners = runners::list(&client).await?;
     let mut taken: Vec<_> = runners.iter().map(|runner| runner.name.clone()).collect();
     // The daemon looks at this again. It comes first, so that GitHub is not asked for nothing.
@@ -170,6 +177,16 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     if let Some(warning) = warn_of_sharing(&account, &target.to_string(), &sharing) {
         output.warn(&warning);
     }
+    if args.gui {
+        let with_desktop = runners.iter().filter(|r| r.gui && r.account == account);
+        let with_desktop = with_desktop.map(|runner| &*runner.name);
+        let all: Vec<_> = with_desktop
+            .chain(names.iter().map(RunnerName::as_str))
+            .collect();
+        if let Some(warning) = warn_of_one_desktop(&account, &all) {
+            output.warn(&warning);
+        }
+    }
     let adding = Adding {
         client: &client,
         connection: &connection,
@@ -180,6 +197,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             account,
             group: group.as_ref().map(ToString::to_string).unwrap_or_default(),
             pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
+            gui: args.gui,
         },
         settings,
         replace: args.replace,
@@ -211,7 +229,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
         }
         let changes = names.iter().map(|name| {
             let (group, taken) = (group.as_ref(), is_taken(name));
-            change(name.as_str(), &target, group, taken, !args.stopped)
+            change(name.as_str(), &target, group, taken, args)
         });
         let changes: Vec<_> = changes.collect();
         if args.dry_run.dry_run {
@@ -266,6 +284,7 @@ pub async fn begin(
             account: identity.account().to_string(),
             group: text(identity.group().map(ToString::to_string)),
             pool: text(identity.pool().map(ToString::to_string)),
+            gui: identity.gui(),
         },
         settings: api_settings(settings),
         replace: false,
@@ -351,7 +370,7 @@ fn change(
     target: &Target,
     group: Option<&GroupName>,
     taken: bool,
-    start: bool,
+    args: &AddArgs,
 ) -> Change {
     let with = match (target, group) {
         (_, Some(group)) => format!("{target}, in its runner group `{group}`"),
@@ -366,7 +385,10 @@ fn change(
         ),
         false => format!("register it with {with}"),
     });
-    if start {
+    if args.gui {
+        steps.push("give it the desktop of its account's user".to_owned());
+    }
+    if !args.stopped {
         steps.push("start it".to_owned());
     }
     Change {
@@ -435,9 +457,25 @@ async fn account(
     output: &Output,
     client: &Client,
     what: &str,
-    named: Option<&str>,
+    args: &AddArgs,
 ) -> Result<String, Failure> {
     let accounts = accounts::list(client).await?;
+    let name = choose(output, what, &accounts, args.account.as_deref())?;
+    let chosen = accounts.iter().find(|account| account.name == name);
+    if let (true, Some(chosen)) = (args.gui, chosen) {
+        let parsed = AccountName::parse(&name);
+        let checked = parsed.and_then(|name| check_desktop(&name, chosen.kind == "managed"));
+        checked.map_err(|invalid| Failure::invalid(what, invalid))?;
+    }
+    Ok(name)
+}
+
+fn choose(
+    output: &Output,
+    what: &str,
+    accounts: &[accounts::Entry],
+    named: Option<&str>,
+) -> Result<String, Failure> {
     let mut names = accounts.iter().map(|account| account.name.as_str());
     if let Some(named) = named {
         return match names.clone().any(|name| name == named) {

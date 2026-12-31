@@ -16,8 +16,10 @@ use std::time::{Duration, SystemTime};
 
 use fartlek_core::Secret;
 use fartlek_core::operation::{Failure, Operation, Plan, Reason, RequestedBy, StepPlan};
-use fartlek_core::runner::{Failed, Run, Runner, RunnerName, State, registration_inputs};
-use fartlek_platform::{Environment, Platform};
+use fartlek_core::runner::{
+    Failed, Run, Runner, RunnerName, State, check_desktop, registration_inputs,
+};
+use fartlek_platform::{Environment, Platform, User};
 use fartlek_store::RunnerAdded;
 use serde::{Deserialize, Serialize};
 
@@ -110,13 +112,28 @@ impl Adder {
         self.storage.check().await?;
         let name = runner.name();
         let work = self.adding(name.clone(), How::Add, false, false);
-        work.files.user(runner).await?;
+        let user = work.files.user(runner).await?;
+        self.check_desktop(runner, &user)?;
         let free = operations.claims().check_free(&subject(name));
         free.map_err(|Taken(holder)| Problem::Busy(holder))?;
         if self.runners.hub().runner(name.as_str()).is_some() {
             return Err(name.taken().into());
         }
         no_directory(name, &work.files.dir)
+    }
+
+    /// Makes sure that a new runner can have a desktop if it is to have one (GUI-3).
+    fn check_desktop(&self, runner: &Runner, user: &User) -> Result<(), Problem> {
+        let identity = runner.identity();
+        if !identity.gui() {
+            return Ok(());
+        }
+        let known = self.runners.hub().account(identity.account());
+        let is_managed = known.is_some_and(|known| known.account.managed().is_some());
+        check_desktop(identity.account(), is_managed)?;
+        // They need not be signed in now. But where nobody can say, it would never start.
+        self.platform.sessions.is_signed_in(user.uid)?;
+        Ok(())
     }
 
     /// Records a new runner and starts to add it. Both happen or neither.
@@ -134,7 +151,8 @@ impl Adder {
         self.storage.check().await?;
         let work = self.adding(runner.name().clone(), How::Add, replace, start);
         // Not to leave a runner behind that failed for a reason that was known before.
-        work.files.user(&runner).await?;
+        let user = work.files.user(&runner).await?;
+        self.check_desktop(&runner, &user)?;
         let runners = self.runners.clone();
         let dir = work.files.dir.clone();
         // Asked once nothing else can be changing a runner by this name.

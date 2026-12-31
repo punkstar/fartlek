@@ -103,6 +103,10 @@ fn table(runner: &Entry) -> Table<2> {
         ("Target", Some(runner.target_cell())),
         ("Group", group.map(Cell::new)),
         ("Account", Some(Cell::new(account))),
+        (
+            "Desktop",
+            runner.gui.then(|| Cell::new("that of its account's user")),
+        ),
         ("Pool", runner.pool.as_ref().map(Cell::new)),
         ("Labels", labels.map(Cell::new)),
         ("Environment", env.map(Cell::new)),

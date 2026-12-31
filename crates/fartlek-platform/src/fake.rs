@@ -11,7 +11,7 @@
 //! written down beside them, because giving a real file away takes root. A pretend machine that root runs
 //! really gives them away as well.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::future::Future;
@@ -36,8 +36,8 @@ use crate::{
     Accounts, Command, DAEMON_SERVICE, DaemonService, DaemonServiceStatus, Directories,
     Environment, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT, ManagedUser,
     ManagedUsers, OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result,
-    RunAs, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Supervisor, User,
-    token_file::TokenFile,
+    RunAs, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Sessions, Supervisor,
+    User, token_file::TokenFile,
 };
 
 mod daemon_service;
@@ -83,6 +83,8 @@ struct Machine {
     kind: MachineKind,
     cores: u32,
     users: BTreeMap<String, User>,
+    /// The ids of those who are signed in at a desktop.
+    signed_in: BTreeSet<u32>,
     /// What else there is to know about the ones that Fartlek made.
     made: MadeUsers,
     /// Whether such a user is made an administrator, and a member of the control group.
@@ -142,6 +144,7 @@ impl Default for Machine {
             kind: MachineKind::MacArm64,
             cores: 8,
             users: BTreeMap::new(),
+            signed_in: BTreeSet::new(),
             made: MadeUsers::new(),
             rights_of_made: (false, false),
             control_gid: None,
@@ -284,6 +287,7 @@ pub enum Call {
     Paths,
     MachineKind,
     Cores,
+    SignedIn,
     User,
     UserById,
     Administrators,
@@ -389,6 +393,15 @@ impl FakePlatform {
     /// Adds a user exactly as given, in place of any user with that name.
     pub fn put_user(&self, user: User) {
         self.machine().users.insert(user.name.clone(), user);
+    }
+
+    /// Signs a user in at a desktop, or out.
+    pub fn set_signed_in(&self, uid: u32, is_signed_in: bool) {
+        let signed_in = &mut self.machine().signed_in;
+        match is_signed_in {
+            true => signed_in.insert(uid),
+            false => signed_in.remove(&uid),
+        };
     }
 
     /// Adds the person running this process, with their real ids, as a member of the control
@@ -919,6 +932,12 @@ impl Hardware for FakePlatform {
 
     fn cores(&self) -> Result<u32> {
         self.now(Call::Cores, |machine| machine.cores)
+    }
+}
+
+impl Sessions for FakePlatform {
+    fn is_signed_in(&self, uid: u32) -> Result<bool> {
+        self.now(Call::SignedIn, |machine| machine.signed_in.contains(&uid))
     }
 }
 

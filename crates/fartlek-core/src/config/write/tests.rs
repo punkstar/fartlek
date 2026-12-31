@@ -188,3 +188,17 @@ fn cfg_7_a_variable_that_looks_like_a_secret_is_warned_of_and_stays() {
         assert!(env(name, "hunter2").not_for_a_file().is_empty(), "{name}");
     }
 }
+
+#[test]
+fn gui_9_a_desktop_is_exported_and_parts_a_runner_from_the_others() {
+    let desktop = "version = 1\n[accounts.desktop]\nkind = \"existing\"\nuser = \"me\"\n";
+    let runner = "[[runners]]\nname = \"mac\"\nrepo = \"acme/mac\"\ngui = true\ncount = 2\n";
+    let mut there = machine(&format!("{desktop}{runner}"));
+    let text = exported(&there);
+    assert_eq!(text.matches("gui = true").count(), 1, "{text}");
+    let second = &mut there.runners[1].identity;
+    *second = second.clone().with_gui(false);
+    let text = exported(&there);
+    assert_eq!(text.matches("[[runners]]").count(), 2, "{text}");
+    assert_eq!(text.matches("gui").count(), 1, "{text}");
+}

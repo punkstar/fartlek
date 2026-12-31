@@ -12,8 +12,8 @@ use fartlek_core::storage::{Access, Volume};
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
     Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
-    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, Volumes,
-    hardware, token_file::TokenFile,
+    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Sessions, Supervisor, User,
+    Volumes, hardware, token_file::TokenFile,
 };
 
 pub struct Linux;
@@ -72,6 +72,12 @@ fn token_file() -> Result<TokenFile> {
             what: "find the saved token".to_owned(),
             why: "this user has no home directory".to_owned(),
         }),
+    }
+}
+
+impl Sessions for Linux {
+    fn is_signed_in(&self, _uid: u32) -> Result<bool> {
+        not_implemented("give a runner a desktop")
     }
 }
 

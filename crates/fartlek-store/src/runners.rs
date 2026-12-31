@@ -157,8 +157,8 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let state = runner.state();
     let added = t.execute(
         "INSERT INTO runners (name, host, target_kind, target, account, runner_group, pool, run,
-                              state, reason, why, job, since, registrations, mark)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                              state, reason, why, job, since, registrations, mark, gui)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT (name) DO NOTHING",
         params![
             identity.name().as_str(),
@@ -176,6 +176,7 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             milliseconds(runner.since()),
             runner.registrations,
             runner.mark().as_str(),
+            identity.gui(),
         ],
     )?;
     Ok(added > 0)
@@ -232,7 +233,7 @@ fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Runner>> {
         "SELECT name, host, target_kind, target, account, runner_group, pool, run, state,
                 reason, why, job, since, registrations,
                 (SELECT seen FROM runner_output WHERE runner = runners.name), on_github, mark, uid,
-                unsure_since, storage_losses
+                unsure_since, storage_losses, gui
          FROM runners ORDER BY name",
     )?
     .query_map([], |row| {
@@ -279,7 +280,9 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
     });
     let mark = text(16)?;
     let mut runner = Runner::new(
-        identity.map_err(|error| wrong(5, &error))?,
+        identity
+            .map_err(|error| wrong(5, &error))?
+            .with_gui(row.get(20)?),
         Mark::parse(&mark).ok_or_else(|| unknown(16, &mark))?,
         Settings::new(labels, env, run).map_err(|error| wrong(0, &error))?,
         state?,
@@ -689,6 +692,38 @@ mod tests {
         drop(store);
         // They keep it.
         assert_eq!(self::store(&dir).await.runners().await.unwrap(), runners);
+    }
+
+    #[tokio::test]
+    async fn gui_1_dmn_71_a_runner_from_before_there_were_desktops_has_none() {
+        let dir = TempDir::new().unwrap();
+        let before = &crate::schema::MIGRATIONS[..6];
+        let store = Store::open_with(dir.path(), before).await.unwrap();
+        let old = runner("a", "acme/web", State::Idle);
+        let insert = store.write("insert it", move |t| {
+            t.execute("INSERT INTO accounts VALUES ('ci', 'existing', 'ci')", [])?;
+            insert_old(t, &old)
+        });
+        insert.await.unwrap();
+        drop(store);
+        let store = self::store(&dir).await;
+        let plain = runner("b", "acme/web", State::Idle);
+        let new = Runner::new(
+            plain.identity().clone().with_gui(true),
+            plain.mark().clone(),
+            plain.settings.clone(),
+            State::Idle,
+            plain.since(),
+            0,
+        );
+        assert_eq!(store.add_runner(&new).await, Ok(RunnerAdded::Added));
+        drop(store);
+        let runners = self::store(&dir).await.runners().await.unwrap();
+        let gui: Vec<_> = runners
+            .iter()
+            .map(|runner| runner.identity().gui())
+            .collect();
+        assert_eq!(gui, [false, true]);
     }
 
     #[tokio::test]

@@ -82,6 +82,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::Paths => platform.layout.paths().map(drop),
         Call::MachineKind => platform.hardware.kind().map(drop),
         Call::Cores => platform.hardware.cores().map(drop),
+        Call::SignedIn => platform.sessions.is_signed_in(0).map(drop),
         Call::User => platform.accounts.user("ci").await.map(drop),
         Call::UserById => platform.accounts.user_by_id(0).await.map(drop),
         Call::Administrators => platform.accounts.administrators().await.map(drop),
@@ -156,10 +157,11 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 32] = [
+const EVERY_CALL: [Call; 33] = [
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
+    Call::SignedIn,
     Call::User,
     Call::UserById,
     Call::Administrators,
@@ -1009,4 +1011,18 @@ async fn sto_26_only_kill_runs_outside_the_machine_s_directory_and_only_in_the_r
     };
     assert!(exec.run(kill("/")).await.unwrap().success());
     exec.run(kill("/usr")).await.unwrap_err();
+}
+
+#[test]
+fn gui_16_users_sign_in_and_out() {
+    let dir = TempDir::new().unwrap();
+    let fake = FakePlatform::new(dir.path()).unwrap();
+    let (ci, web) = (fake.add_user("ci"), fake.add_user("web"));
+    let sessions = fake.platform().sessions;
+    assert_eq!(sessions.is_signed_in(ci.uid), Ok(false));
+    fake.set_signed_in(ci.uid, true);
+    assert_eq!(sessions.is_signed_in(ci.uid), Ok(true));
+    assert_eq!(sessions.is_signed_in(web.uid), Ok(false));
+    fake.set_signed_in(ci.uid, false);
+    assert_eq!(sessions.is_signed_in(ci.uid), Ok(false));
 }
