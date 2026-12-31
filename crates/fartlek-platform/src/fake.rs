@@ -31,6 +31,7 @@ use rustix::fs::OFlags;
 use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 
+use crate::daemon_log::DaemonLog;
 use crate::error::require_absolute;
 use crate::installed_copy::InstalledCopy;
 use crate::{
@@ -1521,6 +1522,10 @@ impl DaemonService for FakePlatform {
                     let grace = self.machine().pace().stop_grace;
                     let removed = real.remove(grace).await;
                     removed.map_err(daemon_failed("remove"))?;
+                    // The newest one stays with the pretend machine, to be looked at.
+                    let log = DaemonLog::at(self.dir.join("daemon.log"));
+                    let deleted = log.delete_older();
+                    deleted.map_err(daemon_failed("delete the log of"))?;
                 }
                 None => {
                     self.machine().services.remove(DAEMON_SERVICE);

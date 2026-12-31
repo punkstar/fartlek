@@ -36,6 +36,7 @@ mod hub;
 pub mod leaving;
 mod listening;
 mod log;
+mod log_files;
 mod logs;
 mod managed;
 mod operations;
@@ -67,6 +68,7 @@ use api::Api;
 use files::Lock;
 use findings::Findings;
 use hub::Hub;
+use log_files::LogFiles;
 use managed::ManagedAccounts;
 use operations::Operations;
 use packages::Packages;
@@ -193,6 +195,10 @@ impl Daemon {
         }
         let started_at = SystemTime::now();
         let paths = platform.layout.paths()?;
+        // Before anything that can fail, because a daemon that never gets further is started again and
+        // again.
+        let log = LogFiles::of(&paths);
+        log.look();
         files::prepare_directories(&paths)?;
         let lock = Lock::take(&paths.state_dir)?;
         let store = Store::open(&paths.state_dir).await?;
@@ -261,6 +267,7 @@ impl Daemon {
         services.keep_looking_at_storage(&operations);
         services.listener().keep_listening(&operations);
         history::keep_deleting(runners.store(), &operations).await;
+        log.keep_looking(&operations);
         Ok(Self {
             listener,
             socket,

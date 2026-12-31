@@ -2,6 +2,8 @@
 //! change the machine, and are only for one that is thrown away. None asks GitHub for anything.
 #![cfg(target_os = "macos")]
 
+use std::fs::{self, OpenOptions};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread::sleep;
@@ -112,9 +114,29 @@ fn real_runner_can_start_as(user: &str) {
     run("/bin/rm", &["-rf", place]);
 }
 
+/// launchd opened the log for the daemon, which begins a new one (DMN-82). That the old ones go too is seen
+/// when their directory is gone after `uninstall`.
+fn log_goes_on_in_a_new_file() {
+    let log = paths().daemon_log.expect("a log");
+    let mode = |path: &Path| fs::metadata(path).expect("a log").mode();
+    let before = mode(&log);
+    let file = OpenOptions::new().append(true).open(&log).expect("a log");
+    file.set_len(10_000_000).expect("a large log");
+    works(&["daemon", "restart"]);
+    let read = |path: &Path| fs::read_to_string(path).expect("a log");
+    let now = read(&log);
+    assert!(now.contains("goes on in a new file."), "{now}");
+    assert!(now.contains("The daemon is listening."), "{now}");
+    assert_eq!(mode(&log), before);
+    assert!(log.with_file_name("daemon.log.1").exists());
+    // The next daemon goes on in the new one.
+    works(&["daemon", "restart"]);
+    assert!(read(&log).starts_with(&now));
+}
+
 #[test]
 #[ignore = "changes the machine"]
-fn destructive_dmn_2_dmn_13_dmn_15_acc_26_a_mac_gets_a_daemon_and_is_rid_of_it() {
+fn destructive_dmn_2_dmn_13_dmn_15_dmn_82_acc_26_a_mac_gets_a_daemon_and_is_rid_of_it() {
     let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
     assert!(allowed, "this changes the machine it runs on");
     assert!(geteuid().is_root(), "run it as root");
@@ -139,6 +161,8 @@ fn destructive_dmn_2_dmn_13_dmn_15_acc_26_a_mac_gets_a_daemon_and_is_rid_of_it()
     assert_ne!(first, second);
     works(&["daemon", "restart"]);
     assert_ne!(process_of_daemon(), second);
+
+    log_goes_on_in_a_new_file();
 
     // An existing user becomes an account. An administrator does not.
     works(&["account", "adopt", "ci", "--user", "nobody"]);

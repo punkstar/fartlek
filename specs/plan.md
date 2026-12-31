@@ -1290,6 +1290,7 @@ MVP's stack.
   them, whole; a daemon whose output goes elsewhere leaves that file alone; a failure is
   said once and does not stop the daemon; and on GitHub's Mac the daemon that launchd
   started does the same, and `daemon uninstall` leaves none of the files.
+- **PR:** #183
 
 ---
 

@@ -1,8 +1,8 @@
 //! `fartlek daemon install`, `uninstall`, `status` and `restart`, on a pretend machine.
 
-use std::fs::{self, Permissions};
+use std::fs::{self, OpenOptions, Permissions};
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use insta::assert_snapshot;
@@ -169,6 +169,52 @@ fn cli_57_dmn_2_dmn_13_a_daemon_is_installed_looked_at_restarted_and_removed() {
     let absent = machine.command(&["restart"]).run();
     assert_eq!(absent.code, 1, "{absent}");
     assert!(absent.stderr.contains("it is not installed"), "{absent}");
+}
+
+/// A log that is over the limit, without anything written to the disk.
+fn fill(log: &Path) {
+    let log = OpenOptions::new().append(true).open(log).expect("a log");
+    log.set_len(10_000_000).expect("a large log");
+}
+
+#[test]
+fn dmn_82_the_log_of_an_installed_daemon_goes_on_in_a_new_file() {
+    let machine = Machine::new();
+    machine.does(&["install"]);
+    let log = machine.dir.path().join("daemon.log");
+    let older = |age: u32| machine.dir.path().join(format!("daemon.log.{age}"));
+    let read = |path: &Path| fs::read_to_string(path).unwrap_or_default();
+    assert!(!older(1).exists());
+
+    let mut before = read(&log);
+    for _ in 0..5 {
+        machine.does(&["restart"]);
+        // Its last words were in the old file, which is not large enough yet.
+        assert!(read(&log).starts_with(&before));
+        fill(&log);
+        machine.does(&["restart"]);
+        before = read(&log);
+        let first = before.lines().next().expect("a line");
+        assert!(first.ends_with("goes on in a new file."), "{before}");
+        assert!(before.contains("The daemon is listening."), "{before}");
+        // The last words of the daemon before are in the file that was full.
+        assert!(read(&older(1)).ends_with("The daemon has stopped.\n"));
+    }
+    assert!(older(4).exists() && !older(5).exists());
+
+    // It is said once, and the daemon works.
+    fs::create_dir(machine.dir.path().join("daemon.log.new")).unwrap();
+    fill(&log);
+    machine.does(&["restart"]);
+    let shown = read(&log);
+    assert_eq!(shown.matches("Could not begin a new file").count(), 1);
+    machine.run(&["ls"]);
+    fs::remove_dir(machine.dir.path().join("daemon.log.new")).unwrap();
+
+    machine.does(&["uninstall", "--yes"]);
+    for age in 1..=5 {
+        assert!(!older(age).exists());
+    }
 }
 
 #[test]
