@@ -1,0 +1,89 @@
+---
+source: crates/fartlek-tui/src/tests/repairing.rs
+expression: "both(|screen|\n{\n    screen.connect(vec![failed(\"web\")]); ask(screen);\n    screen.answer(Answer::Repair(vec![steps(\"web\")]));\n})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Repair web?                                                                   │
+│                                                                                │
+│  This will repair the runner web:                                              │
+│  - delete its directory with all that its jobs left there, and install         │
+│    GitHub's runner anew                                                        │
+│  - register it with acme/web again                                             │
+│  - start it                                                                    │
+│                                                                                │
+│  y  Repair                                                                     │
+│     `fartlek repair web`                                                       │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ y repair · Esc leave it · j down · k up · ? help · q quit                      │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Repair web?›
+12  bold ‹y  ›
+13  bold ‹`fartlek repair web`›
+22  dim ‹─…›
+24  bold ‹y›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  Repair web?                                                                                                           │
+│                                                                                                                        │
+│  This will repair the runner web:                                                                                      │
+│  - delete its directory with all that its jobs left there, and install GitHub's runner anew                            │
+│  - register it with acme/web again                                                                                     │
+│  - start it                                                                                                            │
+│                                                                                                                        │
+│  y  Repair                                                                                                             │
+│     `fartlek repair web`                                                                                               │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                              y repair · Esc leave it · j down · k up · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Repair web?›
+11  bold ‹y  ›
+12  bold ‹`fartlek repair web`›
+39  dim ‹─…›
+40  bold ‹y›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

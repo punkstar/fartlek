@@ -293,8 +293,15 @@ impl View for RunnerView {
         match wish {
             Wish::Jobs { .. } => self.jobs.hear(answer),
             Wish::Log { .. } => self.log.hear(answer),
-            Wish::Removal { .. } | Wish::Targets { .. } | Wish::Target { .. } => {}
+            Wish::Removal { .. }
+            | Wish::Repair { .. }
+            | Wish::Targets { .. }
+            | Wish::Target { .. } => {}
         }
+    }
+
+    fn acts_on(&self, _cx: Context) -> Vec<String> {
+        vec![self.name.clone()]
     }
 
     fn about(&self) -> About<'_> {

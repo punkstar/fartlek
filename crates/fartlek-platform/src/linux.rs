@@ -1,5 +1,5 @@
-//! The Linux platform. Only saving a token, naming the machine and telling who asks are implemented
-//! yet: macOS comes first (D-002).
+//! The Linux platform. Only saving a token, naming the machine, telling who asks and measuring free
+//! space are implemented yet: macOS comes first (D-002).
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,7 @@ use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::{Access, Volume};
 
+use crate::error::require_absolute;
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
     Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
@@ -178,14 +179,32 @@ impl Supervisor for Linux {
     }
 }
 
+/// How many bytes somebody who is not root can still write where this path is.
+fn free_bytes(path: &Path) -> rustix::io::Result<u64> {
+    let volume = rustix::fs::statvfs(path)?;
+    Ok(volume.f_bavail.saturating_mul(volume.f_frsize))
+}
+
 #[async_trait]
 impl Volumes for Linux {
     async fn holding(&self, _path: &Path) -> Result<Option<Volume>> {
         not_implemented("say which volume a directory is on")
     }
 
-    async fn free_space(&self, _path: &Path) -> Result<u64> {
-        not_implemented("say how much space is free")
+    async fn free_space(&self, path: &Path) -> Result<u64> {
+        require_absolute(path)?;
+        let at = path.to_owned();
+        // A volume that is going away may never answer, and this must not keep anybody else from working.
+        let asked = tokio::task::spawn_blocking(move || free_bytes(&at)).await;
+        let why = match asked {
+            Ok(Ok(free)) => return Ok(free),
+            Ok(Err(error)) => error.to_string(),
+            Err(error) => error.to_string(),
+        };
+        Err(Error::Failed {
+            what: format!("find out how much space is free at {path:?}"),
+            why,
+        })
     }
 
     async fn mounts_by_itself(&self, _path: &Path) -> Result<bool> {

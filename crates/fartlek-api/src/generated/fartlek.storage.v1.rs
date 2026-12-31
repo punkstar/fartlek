@@ -109,6 +109,11 @@ pub struct Storage {
     /// What to do about that, and what happens then. Whole sentences.
     #[prost(string, tag = "8")]
     pub unavailable_next: ::prost::alloc::string::String,
+    /// How many bytes can still be written there. Watch says it again within a minute after it has changed.
+    /// Not set while the storage root is not available, if the operating system did not say, or if this only
+    /// says what the storage root would be. An older daemon never sets it.
+    #[prost(uint64, optional, tag = "9")]
+    pub free_bytes: ::core::option::Option<u64>,
 }
 /// A volume, as the operating system describes it.
 #[allow(clippy::all)]

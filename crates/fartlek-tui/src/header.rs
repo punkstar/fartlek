@@ -3,12 +3,14 @@
 use std::time::SystemTime;
 
 use fartlek_api::storage::v1::{MarkerState, Storage};
+use fartlek_core::short_size;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
+use crate::checkup::is_nearly_full;
 use crate::machine::{Link, Machine, SignIn};
 use crate::prose::prose;
 use crate::table::shorten;
@@ -20,6 +22,8 @@ struct Part {
     health: Health,
     /// The same as its symbol says, in a word or two (TUI-10).
     word: String,
+    /// Whether the word says how much room there is.
+    is_room: bool,
 }
 
 enum Health {
@@ -58,19 +62,38 @@ fn daemon(machine: &Machine) -> Part {
         name: "daemon",
         health,
         word: word.to_owned(),
+        is_room: false,
     }
 }
 
 fn storage(machine: &Machine) -> Part {
+    let mut is_room = false;
     let (health, word) = match &machine.known.storage {
-        None => (Health::Unknown, "unknown"),
-        Some(storage) if storage.unavailable_why.is_empty() => (Health::Good, "ready"),
-        Some(storage) => (Health::NeedsSomeone(find_storage(storage)), "not there"),
+        None => (Health::Unknown, "unknown".to_owned()),
+        Some(storage) if !storage.unavailable_why.is_empty() => {
+            let find = Health::NeedsSomeone(find_storage(storage));
+            (find, "not there".to_owned())
+        }
+        Some(storage) => {
+            // An older daemon does not say how much room there is.
+            let free = storage.free_bytes.map(short_size);
+            is_room = free.is_some();
+            let word = free.map_or("ready".to_owned(), |free| format!("{free} free"));
+            let health = if is_nearly_full(storage) {
+                // The word may have no room, so the size is here too.
+                let make_room = "Delete what is not needed on that volume.";
+                Health::NeedsSomeone(format!("Only {word}. {make_room}"))
+            } else {
+                Health::Good
+            };
+            (health, word)
+        }
     };
     Part {
         name: "storage",
         health,
-        word: word.to_owned(),
+        word,
+        is_room,
     }
 }
 
@@ -100,6 +123,7 @@ fn github(machine: &Machine) -> Part {
         name: "github",
         health,
         word: word.to_owned(),
+        is_room: false,
     }
 }
 
@@ -133,7 +157,7 @@ pub fn draw(host: &str, machine: &Machine, now: SystemTime, area: Rect, frame: &
     // Fewer words, until they fit. That depends on the window alone and not on the machine's name, which
     // gets what is left.
     let mut right = Line::default();
-    for words in [Words::All, Words::Unwell, Words::Daemon] {
+    for words in [Words::All, Words::Room, Words::Unwell, Words::Daemon] {
         right = health(&parts, now, words);
         if begin.width() + words.room_for_name() + right.width() <= width {
             break;
@@ -169,6 +193,8 @@ const LEAST_FOR_NAME: usize = BESIDE_NAME + 4;
 #[derive(Clone, Copy)]
 enum Words {
     All,
+    /// The next ones, and how much room there is, which changes and which no symbol says.
+    Room,
     /// The ones that need a person, or that are being worked on.
     Unwell,
     /// The daemon alone, if it is not well. Without it nothing else is known.
@@ -179,7 +205,7 @@ impl Words {
     /// That all is well is worth less than which machine this is, and anything else is worth more.
     fn room_for_name(self) -> usize {
         match self {
-            Self::All => BESIDE_NAME + 10,
+            Self::All | Self::Room => BESIDE_NAME + 10,
             Self::Unwell | Self::Daemon => 1,
         }
     }
@@ -187,6 +213,7 @@ impl Words {
     fn has(self, part: &Part) -> bool {
         match self {
             Self::All => true,
+            Self::Room => part.is_room || Self::Unwell.has(part),
             Self::Unwell => matches!(part.health, Health::NeedsSomeone(_) | Health::Working),
             Self::Daemon => part.name == "daemon" && Self::Unwell.has(part),
         }
