@@ -55,7 +55,8 @@ Going back to an older version is not supported.
 ## Try it in simulation
 
 Simulation needs no root and no GitHub account, and leaves the rest of your machine alone.
-On Linux, [build Fartlek from source](#build-it-from-source) first. Start a pretend machine, and leave it running:
+On Linux, [build Fartlek from source](#build-it-from-source) first. Start a pretend
+machine, and leave it running:
 
 ```sh
 mkdir -p ~/fartlek-demo
