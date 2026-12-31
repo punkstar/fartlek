@@ -17,7 +17,9 @@ Commands:
 
   release version                        Print the version, if it can be released
   release archive <program> <directory>  Make the archive of a release
-  release formula <sha256> [<url>]       Print the Homebrew formula for an archive";
+  release formula <sha256> [<url>]       Print the Homebrew formula for an archive
+  release offered <tag>...               Print whether Homebrew offers this version, when these
+                                         are published";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -32,6 +34,7 @@ fn main() -> ExitCode {
         }
         ["release", "formula", sha256] => release::formula(sha256, None),
         ["release", "formula", sha256, url] => release::formula(sha256, Some(url)),
+        ["release", "offered", published @ ..] => release::offered(published),
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
             Ok(())

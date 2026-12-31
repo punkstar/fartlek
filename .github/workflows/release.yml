@@ -1,0 +1,256 @@
+name: Release
+
+# Merging a changed version makes a draft on GitHub Releases, signed and notarised. Nick
+# publishes it, which makes the tag, and then the Homebrew tap gets the new formula
+# (specs/release/spec.md).
+#
+# The credentials are in the environment "release", which only main and release tags can use.
+# The jobs that have them build nothing and run nothing that was downloaded. No pull request
+# starts this workflow, and its actions are named by commit.
+on:
+  push:
+    branches: [main]
+    # The second one, so that a release that a mistake in here stopped goes on once that is mended.
+    paths: ["Cargo.toml", ".github/workflows/release.yml", ".github/release/**"]
+  # For a run that failed.
+  workflow_dispatch:
+  release:
+    types: [published]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  version:
+    name: Is there a version to release?
+    if: github.event_name != 'release' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Only who may write sees drafts.
+      contents: write
+    outputs:
+      release: ${{ steps.look.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          tag="v$version"
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -qxF "refs/tags/$tag" <<< "$tags"; then
+            echo "::notice::$version was released already. Change the version in Cargo.toml to release another."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif grep -qxF "$tag" <<< "$releases"; then
+            echo "::notice::There is a draft of $version already. To make it anew, delete the draft and run this workflow again."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Making a draft of $version."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache: what is released is built from its source alone.
+      - name: Build
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --no-self-update --profile minimal
+          rustup override set "$version"
+          cargo xtask release version
+          cargo build --release --locked --package fartlek
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: target/release/fartlek
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Sign and notarise
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: signed
+      - name: Sign and notarise
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          chmod +x signed/fartlek
+          .github/release/sign.sh signed/fartlek
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: signed/fartlek
+          if-no-files-found: error
+          retention-days: 1
+
+  try:
+    name: Try the signed program
+    needs: sign
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+      # The hardened runtime takes rights away, so it has to start and do its work with it. This
+      # machine is thrown away.
+      - run: |
+          chmod +x fartlek
+          ./fartlek --version
+          sudo ./fartlek daemon install --yes
+          ./fartlek status
+          copy="$(./fartlek daemon status --json | jq -er '.service.program')"
+          sudo codesign --verify --strict --verbose=2 "$copy"
+          sudo ./fartlek daemon uninstall --yes
+
+  draft:
+    name: Draft the release
+    needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: signed
+      - name: Make the archive
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --no-self-update --profile minimal
+          rustup override set "$version"
+          chmod 755 signed/fartlek
+          mkdir dist
+          archive="$(cargo xtask release archive signed/fartlek dist)"
+          cd dist
+          sha256sum "$(basename "$archive")" | tee "$(basename "$archive").sha256"
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(cargo xtask release version)"
+          options=()
+          case "$version" in *-*) options+=(--prerelease) ;; esac
+          gh release create "v$version" dist/* --draft --title "Fartlek $version" \
+            --target "$GITHUB_SHA" --generate-notes "${options[@]}"
+          echo "Fartlek $version is ready. [Look at the draft and publish it](https://github.com/$GITHUB_REPOSITORY/releases)." >> "$GITHUB_STEP_SUMMARY"
+
+  formula:
+    name: Write the formula
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      offered: ${{ steps.write.outputs.offered }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: write
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --no-self-update --profile minimal
+          rustup override set "$version"
+          version="$(cargo xtask release version)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The release is called $TAG, but the version in it is $version. Homebrew was left as it is."
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist
+          (cd dist && sha256sum --check --strict -- *.sha256)
+          mapfile -t published < <(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          offered="$(cargo xtask release offered "${published[@]}")"
+          echo "offered=$offered" >> "$GITHUB_OUTPUT"
+          cargo xtask release formula "$(cut -d ' ' -f 1 dist/*.sha256)" > fartlek.rb
+          cat fartlek.rb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formula
+          path: fartlek.rb
+          if-no-files-found: error
+          retention-days: 1
+
+  tap:
+    name: Put it into Homebrew
+    needs: formula
+    if: needs.formula.outputs.offered == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    permissions: {}
+    steps:
+      - name: See whether there is a key for the tap
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          if [ -z "$TAP_DEPLOY_KEY" ]; then
+            echo "::error::Could not update Homebrew, because the environment \"release\" has no secret called TAP_DEPLOY_KEY. Add it, then run the failed jobs again."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: punkstar/homebrew-tap
+          ssh-key: ${{ secrets.TAP_DEPLOY_KEY }}
+          path: tap
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: new
+      - env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir -p tap/Formula
+          cp new/fartlek.rb tap/Formula/fartlek.rb
+          cd tap
+          git add Formula/fartlek.rb
+          if git diff --cached --quiet; then
+            echo "The tap has this formula already."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --message "fartlek ${TAG#v}"
+          git push

@@ -39,6 +39,24 @@ pub fn formula(sha256: &str, url: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+/// Prints whether Homebrew offers this version, when the releases with these tags are published.
+pub fn offered(published: &[&str]) -> Result<(), String> {
+    println!("{}", newest(published).as_deref() == Some(VERSION));
+    Ok(())
+}
+
+/// The newest version that is not a pre-release, or if there is none, the newest one (REL-24).
+fn newest(published: &[&str]) -> Option<String> {
+    let versions = || {
+        let numbers = published.iter().filter_map(|tag| tag.strip_prefix('v'));
+        numbers.filter_map(|number| Version::parse(number).ok())
+    };
+    let released = versions().filter(|version| version.pre.is_empty()).max();
+    released
+        .or_else(|| versions().max())
+        .map(|version| version.to_string())
+}
+
 /// `1.2.3`, or that with `-alpha.N`, `-beta.N` or `-rc.N`, counted from 1 (REL-17).
 fn check_version(version: &str) -> Result<(), String> {
     let released = Version::parse(version).is_ok_and(|version| {
@@ -276,5 +294,186 @@ mod tests {
         for bad in ["https://example.com/\"", "https://example.com/#{x}", "a b"] {
             assert!(write_formula(SHA256, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn rel_24_homebrew_has_alphas_until_there_is_a_release() {
+        let newest = |published: &[&str]| newest(published).unwrap_or_default();
+        assert_eq!(newest(&[]), "");
+        assert_eq!(
+            newest(&["v1.0.0-alpha.9", "v1.0.0-alpha.10", "v1.0.0-alpha.2"]),
+            "1.0.0-alpha.10"
+        );
+        assert_eq!(
+            newest(&["v1.0.0-alpha.10", "v1.0.0-beta.1"]),
+            "1.0.0-beta.1"
+        );
+        assert_eq!(
+            newest(&["v1.0.0", "v1.0.0-rc.1", "v1.1.0-alpha.1"]),
+            "1.0.0"
+        );
+        assert_eq!(newest(&["v1.0.1", "v1.1.0", "another tag"]), "1.1.0");
+    }
+
+    fn workflows() -> Vec<(String, String)> {
+        let directory = workspace_root().join(".github/workflows");
+        let files = fs::read_dir(directory).unwrap().map(|entry| {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            (name, fs::read_to_string(entry.path()).unwrap())
+        });
+        files.collect()
+    }
+
+    /// Anybody can open a pull request (D-016).
+    #[test]
+    fn rel_22_only_the_release_has_credentials_and_no_pull_request_starts_it() {
+        let mut with_credentials = Vec::new();
+        for (name, text) in workflows() {
+            for never in ["pull_request_target", "workflow_run", "self-hosted"] {
+                assert!(!text.contains(never), "{name} has {never}");
+            }
+            if text.contains("secrets.") || text.contains("environment:") {
+                assert!(!text.contains("pull_request:"), "{name}");
+                with_credentials.push(name);
+            }
+        }
+        assert_eq!(with_credentials, ["release.yml"]);
+    }
+
+    /// A tag can be moved to other code. A commit cannot.
+    #[test]
+    fn rel_22_the_release_names_every_action_by_commit() {
+        let (_, text) = workflows()
+            .into_iter()
+            .find(|(name, _)| name == "release.yml")
+            .unwrap();
+        let mut found = 0;
+        for line in text.lines().filter_map(|line| line.split_once("uses: ")) {
+            let commit = line.1.split_once('@').unwrap().1.split(' ').next().unwrap();
+            assert!(
+                commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
+                "{line:?}"
+            );
+            found += 1;
+        }
+        assert!(found > 5);
+    }
+
+    const CREDENTIALS: [&str; 5] = [
+        "APPLE_CERTIFICATE_P12",
+        "APPLE_CERTIFICATE_PASSWORD",
+        "APPLE_API_KEY_P8",
+        "APPLE_API_KEY_ID",
+        "APPLE_API_ISSUER_ID",
+    ];
+
+    /// Runs the script that signs, with pretend versions of Apple's programs that write down how
+    /// they were called. Returns whether it succeeded, what it printed, and the calls.
+    #[cfg(unix)]
+    fn sign(credentials: &[&str], identity: &str, status: &str) -> (bool, String, String) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = |name: &str| directory.path().join(name);
+        fs::write(path("program"), "a program").unwrap();
+        fs::write(path("calls"), "").unwrap();
+        fs::create_dir(path("bin")).unwrap();
+        fs::create_dir(path("tmp")).unwrap();
+        let answer = format!(r#"{{"id":"1","status":"{status}"}}"#);
+        for (name, answers) in [
+            (
+                "security",
+                format!("[ \"$1\" != find-identity ] || echo '  1) ABC \"{identity}: N\"'"),
+            ),
+            ("codesign", String::new()),
+            ("ditto", String::new()),
+            ("uuidgen", "echo pretend".to_owned()),
+            ("xcrun", format!("[ \"$2\" != submit ] || echo '{answer}'")),
+        ] {
+            let program = path("bin").join(name);
+            let text = format!("#!/bin/bash\necho \"{name} $*\" >> \"$CALLS\"\n{answers}\n");
+            fs::write(&program, text).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        let mut command = Command::new("/bin/bash");
+        command
+            .arg(workspace_root().join(".github/release/sign.sh"))
+            .arg(path("program"))
+            .env(
+                "PATH",
+                format!("{}:{}", path("bin").display(), env::var("PATH").unwrap()),
+            )
+            .env("TMPDIR", path("tmp"))
+            .env("CALLS", path("calls"));
+        for name in CREDENTIALS {
+            command.env_remove(name);
+        }
+        for name in credentials {
+            command.env(name, "c2VjcmV0");
+        }
+        let output = command.output().unwrap();
+        let left = fs::read_dir(path("tmp")).unwrap().count();
+        assert_eq!(left, 0, "the certificate or the key is still there");
+        let printed = [output.stdout, output.stderr].concat();
+        (
+            output.status.success(),
+            String::from_utf8(printed).unwrap(),
+            fs::read_to_string(path("calls")).unwrap(),
+        )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rel_11_rel_21_it_is_signed_under_its_own_name_and_notarised() {
+        let (succeeded, printed, calls) =
+            sign(&CREDENTIALS, "Developer ID Application", "Accepted");
+        assert!(succeeded, "{printed}");
+        let signed = calls
+            .lines()
+            .find(|call| call.starts_with("codesign --force"))
+            .unwrap();
+        assert!(signed.contains("--sign ABC "), "{signed}");
+        assert!(
+            signed.contains("--identifier tech.nickjones.fartlek --options runtime --timestamp")
+        );
+        assert!(calls.contains("xcrun notarytool submit"), "{calls}");
+        assert!(
+            calls.trim_end().contains("security delete-keychain"),
+            "{calls}"
+        );
+        assert!(!printed.contains("c2VjcmV0"), "{printed}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rel_19_nothing_is_signed_without_every_credential() {
+        for missing in CREDENTIALS {
+            let there: Vec<_> = CREDENTIALS
+                .into_iter()
+                .filter(|name| *name != missing)
+                .collect();
+            let (succeeded, printed, calls) = sign(&there, "Developer ID Application", "Accepted");
+            assert!(!succeeded);
+            assert!(
+                printed.contains(&format!("called: {missing}. Add it")),
+                "{printed}"
+            );
+            assert_eq!(calls, "");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rel_19_it_fails_when_apple_refuses_or_the_certificate_is_another_kind() {
+        let (succeeded, printed, _) = sign(&CREDENTIALS, "Developer ID Application", "Invalid");
+        assert!(!succeeded);
+        assert!(printed.contains("Apple refused to notarise"), "{printed}");
+
+        let (succeeded, printed, calls) = sign(&CREDENTIALS, "Apple Development", "Accepted");
+        assert!(!succeeded);
+        assert!(printed.contains("Developer ID Application"), "{printed}");
+        assert!(!calls.contains("codesign --force"), "{calls}");
     }
 }

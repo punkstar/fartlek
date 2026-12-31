@@ -1255,6 +1255,7 @@ MVP's stack.
 - **Done when:** merging a changed version ends in a draft with a signed and notarised
   archive, publishing it updates the tap, and without credentials the run fails and says
   which one is missing.
+- **PR:** #176
 
 ### F-092 The README for people who install it
 - **Rules:** REL-2.
