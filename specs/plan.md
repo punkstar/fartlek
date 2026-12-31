@@ -1165,6 +1165,7 @@ on top of the other, and are not part of the MVP's stack.
 - **Done when:** on GitHub's Mac a test has the daemon start a service in the session of
   the user who is signed in there, which opens a window and prints its environment. After
   that user's job has removed the service, it comes back.
+- **PR:** #166
 
 ### F-083 What the Mac needs, said
 - **Rules:** GUI-7, GUI-8, GUI-15.
@@ -1172,6 +1173,7 @@ on top of the other, and are not part of the MVP's stack.
 - **Done when:** `doctor` and `add --gui` name the command while the Mac still asks for a
   password, say nothing when it does not or when there is no runner with a desktop, and
   the README has its section.
+- **PR:** #167
 
 ### C-5 The first UI test of a Mac app
 - **Who:** Nick with Opus. **Verify:** Mac mini.
