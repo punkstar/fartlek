@@ -109,7 +109,11 @@ which iOS 27.2 does not support.
 **9 and 10, later the same day.** *Observed in checkpoint [C-1](../../evidence/C-1.md).* A real job, in a
 runner that Fartlek had started as a service in the system domain, built an app with `xcodebuild`,
 booted a simulator and passed a UI test in it. It ran as an ordinary user that the Mac already had, and
-whether that user was signed in at the time was not written down. A hidden user is still not tried.
+whether that user was signed in at the time was not written down.
+
+**9 and 10, for a hidden user.** *Observed on GitHub's Mac on 31 December 2026* (macOS 26.7.3, #178). A user
+that Fartlek had created ran `xcodebuild` in a runner's service in the system domain. It built the app,
+booted a simulator and passed the UI test in it. Not seen on the mini.
 
 **11. A keychain and signing.** *Observed.* Creating a keychain, unlocking it, importing an identity,
 letting `codesign` use it, signing with it and deleting it all ended with 0. The certificate was
@@ -136,6 +140,5 @@ directory with `--version`, and that did not end within the 10 minutes `jobs` al
 | Open | Where |
 |---|---|
 | The login window and hidden users (3) | F-030b, or a second run |
-| `xcodebuild` and the simulator (9, 10) for a hidden user | F-030b. For an existing user C-1 answered it |
 | A Homebrew tool (12) | C-1, from the output of its first job |
 | `sysadminctl -roleAccount` (1) | Not needed: `dscl` works |
