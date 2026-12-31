@@ -21,7 +21,7 @@ exit code 1
 --- standard output: nothing
 --- standard error
 error: Could not make "[DIR]/Volumes/Data/fartlek" the storage root, because [DIR]/Volumes/Data is mounted so that ownership is ignored, and every account could read the files of every other.
-  Have the volume mounted with ownership turned on. How to do that so that it lasts, Fartlek cannot say yet. Once that is so, run the command again. Or choose a directory on another volume.
+  Turn ownership on with `sudo diskutil enableOwnership [DIR]/Volumes/Data`. Once that is so, run the command again. Or choose a directory on another volume.
 
 $ fartlek storage init fartlek --yes
 exit code 2

@@ -7,9 +7,11 @@
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use fartlek_core::package::MachineKind;
+use fartlek_core::storage::Access;
 use fartlek_platform::{
     Command, Environment, Error, MOST_OUTPUT, Output, Platform, RESTART_DELAY, Result, RunAs,
     STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User, native,
@@ -103,6 +105,278 @@ async fn sto_12_acc_28_the_volume_that_a_directory_is_on_is_known() {
     assert!(volumes.free_space(Path::new("/Users")).await.unwrap() > 0);
     let relative = volumes.holding(Path::new("Users")).await;
     assert!(matches!(relative, Err(Error::NotAbsolute(_))));
+}
+
+/// A disk image, which is a disk to macOS. It is taken away however the test ends.
+struct Image {
+    dir: TempDir,
+    name: String,
+}
+
+impl Image {
+    /// It is attached, and holds one empty volume with this name.
+    fn new(name: &str) -> Self {
+        let image = Self {
+            dir: place(),
+            name: name.to_owned(),
+        };
+        let file = image.file();
+        // macOS lets a small one have only one volume. This takes room only for what is in it.
+        let kind = ["-type", "SPARSE", "-size", "2g"];
+        let of = [&kind[..], &["-fs", "APFS", "-volname", name]].concat();
+        works(
+            "/usr/bin/hdiutil",
+            &[&["create"], &of[..], &[&file]].concat(),
+        );
+        image.attach();
+        image
+    }
+
+    fn file(&self) -> String {
+        let file = self.dir.path().join("disk.sparseimage");
+        file.to_str().expect("text").to_owned()
+    }
+
+    fn at(&self) -> PathBuf {
+        Path::new("/Volumes").join(&self.name)
+    }
+
+    fn attach(&self) {
+        works("/usr/bin/hdiutil", &["attach", "-nobrowse", &self.file()]);
+        assert!(self.at().exists());
+    }
+
+    /// As if somebody had pulled it out.
+    fn detach(&self) {
+        let at = self.at();
+        let at = at.to_str().expect("text");
+        works("/usr/bin/hdiutil", &["detach", "-force", at]);
+        assert!(!self.at().exists());
+    }
+}
+
+impl Drop for Image {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-force"])
+            .arg(self.at())
+            .output();
+    }
+}
+
+/// Runs one of the system's programs as root, and returns what it said.
+fn works(program: &str, args: &[&str]) -> String {
+    let ran = std::process::Command::new(program).args(args).output();
+    let ran = ran.expect(program);
+    let said = String::from_utf8_lossy(&[ran.stdout, ran.stderr].concat()).into_owned();
+    assert!(ran.status.success(), "{program} {args:?}: {said}");
+    said
+}
+
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_23_a_mac_tells_when_a_volume_comes_and_goes() {
+    let platform = destructive();
+    let mut changes = platform.volumes.changes().unwrap();
+    let mut told = async || {
+        let told = tokio::time::timeout(Duration::from_secs(20), changes.next());
+        told.await.expect("nobody told of it");
+    };
+    let image = Image::new("fartlek-test-mounts");
+    told().await;
+    let id = async || {
+        let volume = platform.volumes.holding(&image.at()).await.unwrap();
+        volume.map(|volume| volume.id)
+    };
+    let before = id().await;
+    assert!(before.is_some());
+    // What is still to be told of the first time.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    image.detach();
+    told().await;
+    assert_eq!(id().await, None);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    image.attach();
+    told().await;
+    assert_eq!(id().await, before);
+}
+
+/// The commands that refusing a volume names (STO-12), tried.
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_12_ownership_can_be_turned_on_and_stays_and_what_was_there_has_no_owner() {
+    let platform = destructive();
+    let person = at_the_desktop(&platform).await;
+    let image = Image::new("fartlek-test owners");
+    let at = image.at();
+    let look = async || platform.volumes.holding(&at).await.unwrap().unwrap();
+    assert!(look().await.ignores_ownership);
+    let before = at.join("before");
+    let before_text = before.to_str().unwrap();
+    let mut make = command(
+        RunAs::User(person.name.clone()),
+        "/bin/mkdir",
+        &[before_text],
+        Path::new("/"),
+    );
+    text(platform.exec.run(make.clone()).await);
+
+    let turn_on = look().await.turn_ownership_on(MachineKind::MacArm64);
+    let turn_on = turn_on.split('`').nth(1).expect("a command");
+    works("/bin/sh", &["-c", turn_on]);
+    assert!(!look().await.ignores_ownership);
+    let owner = |path: &Path| fs::metadata(path).unwrap().uid();
+    // Only root sees that. Whoever else asks is told that it is theirs, and it is.
+    assert_eq!(owner(&before), 99);
+    let within = before.join("nobody's");
+    let nobody_s = as_nobody("/bin/mkdir", &[within.to_str().unwrap()]);
+    text(platform.exec.run(nobody_s).await);
+    works("/usr/sbin/chown", &["root", before_text]);
+    works("/bin/chmod", &["go-w", before_text]);
+    let within = before.join("again");
+    let refused = as_nobody("/bin/mkdir", &[within.to_str().unwrap()]);
+    assert!(!platform.exec.run(refused).await.unwrap().success());
+
+    // What is made from now on has an owner.
+    works("/bin/chmod", &["777", at.to_str().unwrap()]);
+    let after = at.join("after");
+    make.args = vec![after.clone().into()];
+    text(platform.exec.run(make).await);
+    assert_eq!(owner(&after), person.uid);
+    image.detach();
+    image.attach();
+    assert!(!look().await.ignores_ownership);
+    assert_eq!(owner(&after), person.uid);
+}
+
+/// The Mac's own disk, and one that is not, as it is and with the setting that is for the whole Mac.
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_32_sto_35_a_mac_says_what_a_volume_needs_of_people() {
+    let volumes = destructive().volumes;
+    let own = Path::new("/Users");
+    assert_eq!(volumes.mounts_by_itself(own).await, Ok(true));
+    // GitHub's Mac has no FileVault.
+    assert_eq!(volumes.needs_unlocking(own).await, Ok(false));
+
+    let image = Image::new("fartlek-test-needs");
+    let at = image.at();
+    assert_eq!(volumes.needs_unlocking(&at).await, Ok(false));
+    assert_eq!(volumes.mounts_by_itself(&at).await, Ok(false));
+    let setting = [
+        "/Library/Preferences/SystemConfiguration/autodiskmount",
+        "AutomountDisksWithoutUserLogin",
+    ];
+    for (value, answer) in [("true", true), ("false", false)] {
+        works(
+            "/usr/bin/defaults",
+            &[&["write"], &setting[..], &["-bool", value]].concat(),
+        );
+        let said = volumes.mounts_by_itself(&at).await;
+        works("/usr/bin/defaults", &[&["delete"], &setting[..]].concat());
+        assert_eq!(said, Ok(answer));
+    }
+
+    let encrypt = "printf secret | /usr/sbin/diskutil apfs addVolume \
+                   \"$(/usr/sbin/diskutil info -plist \"$1\" | \
+                   /usr/bin/plutil -extract APFSContainerReference raw -o - -)\" \
+                   APFS fartlek-test-locked -stdinpassphrase";
+    works("/bin/sh", &["-c", encrypt, "sh", at.to_str().unwrap()]);
+    let locked = Path::new("/Volumes/fartlek-test-locked");
+    assert_eq!(volumes.needs_unlocking(locked).await, Ok(true));
+    let absent = volumes.needs_unlocking(&at.join("absent")).await;
+    assert!(matches!(absent, Err(Error::Failed { .. })), "{absent:?}");
+}
+
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_33_whoever_is_asked_tries_to_read_and_write_and_leaves_nothing() {
+    let platform = destructive();
+    let volumes = &platform.volumes;
+    let image = Image::new("fartlek-test-access");
+    let at = image.at();
+    works(
+        "/usr/sbin/diskutil",
+        &["enableOwnership", at.to_str().unwrap()],
+    );
+    let theirs = at.join("it's theirs");
+    let user = nobody(&platform).await;
+    platform.directories.give(&theirs, &user).await.unwrap();
+    assert_eq!(volumes.access(&at, None).await, Ok(Access::Works));
+    let tried = volumes.access(&theirs, Some("nobody")).await;
+    assert_eq!(tried, Ok(Access::Works));
+    assert_eq!(fs::read_dir(&theirs).unwrap().count(), 0);
+
+    let roots = at.join("roots");
+    fs::create_dir(&roots).unwrap();
+    let tried = volumes.access(&roots, Some("nobody")).await;
+    let refused = |why: &str| Ok(Access::Refused(why.to_owned()));
+    assert_eq!(tried, refused("Permission denied"));
+    // The same answer that the privacy protection gives, which no test can turn on.
+    works("/usr/bin/chflags", &["uchg", theirs.to_str().unwrap()]);
+    let tried = volumes.access(&theirs, Some("nobody")).await;
+    works("/usr/bin/chflags", &["nouchg", theirs.to_str().unwrap()]);
+    assert_eq!(tried, Ok(Access::RefusedByPrivacy));
+
+    image.detach();
+    works(
+        "/usr/bin/hdiutil",
+        &["attach", "-nobrowse", "-readonly", &image.file()],
+    );
+    for (dir, user) in [(&at, None), (&theirs, Some("nobody"))] {
+        let tried = volumes.access(dir, user).await;
+        let Ok(Access::Refused(why)) = &tried else {
+            panic!("{tried:?}");
+        };
+        assert!(why.starts_with("Read-only file system"), "{why}");
+    }
+}
+
+/// A runner's service when the disk is pulled out under it (STO-24), and at boot when the disk is late.
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_21_sto_24_a_service_whose_volume_went_makes_nothing_in_its_place() {
+    let platform = destructive();
+    let services = &platform.supervisor;
+    let image = Image::new("fartlek-test-pulled");
+    let at = image.at();
+    works(
+        "/usr/sbin/diskutil",
+        &["enableOwnership", at.to_str().unwrap()],
+    );
+    let service = Service::new("fartlek-test-pulled");
+    let mut spec = service
+        .runs(&platform, "echo started >> log; sleep 300")
+        .await;
+    let user = nobody(&platform).await;
+    let theirs = at.join("theirs");
+    platform.directories.give(&theirs, &user).await.unwrap();
+    let output = theirs.join("service.log");
+    platform
+        .directories
+        .give_file(&output, &user.name)
+        .await
+        .unwrap();
+    spec.working_dir = theirs.clone();
+    spec.output = output;
+    let started = || fs::read_to_string(theirs.join("log")).unwrap_or_default();
+    services.create(spec).await.unwrap();
+    services.start(&service.name).await.unwrap();
+    wait_until("started", || started() == "started\n").await;
+
+    image.detach();
+    services.stop(&service.name).await.unwrap();
+    // As launchd does at boot, when nobody has stopped it.
+    services.start(&service.name).await.unwrap();
+    tokio::time::sleep(RESTART_DELAY + Duration::from_secs(2)).await;
+    assert!(!at.exists(), "something was made in the volume's place");
+    services.stop(&service.name).await.unwrap();
+    assert!(!at.exists());
+
+    image.attach();
+    services.start(&service.name).await.unwrap();
+    wait_until("started again", || started() == "started\nstarted\n").await;
+    services.remove(&service.name).await.unwrap();
 }
 
 #[tokio::test]

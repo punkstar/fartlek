@@ -72,6 +72,18 @@ fn escaped(text: &str) -> Result<String, String> {
     Ok(safe)
 }
 
+/// What a property list that the system printed says about a key that is true or false. A text cannot be
+/// taken for one, because `<` is not written as it is in a text.
+pub fn is_true(list: &str, key: &str) -> Option<bool> {
+    let (_, rest) = list.split_once(&format!("<key>{key}</key>"))?;
+    let rest = rest.trim_start();
+    match (rest.starts_with("<true/>"), rest.starts_with("<false/>")) {
+        (true, _) => Some(true),
+        (_, true) => Some(false),
+        _ => None,
+    }
+}
+
 /// What `launchctl print` says about a service that launchd has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Loaded {
@@ -156,6 +168,23 @@ mod tests {
         };
         assert_eq!(read(DYING), dying);
         assert_eq!(read("Could not find service"), Loaded::default());
+    }
+
+    /// Shortened from what `diskutil info -plist` said on GitHub's Mac, with another name for the volume.
+    #[test]
+    fn sto_35_what_a_property_list_says_is_read() {
+        let list = "<dict>
+\t<key>VolumeName</key>
+\t<string>&lt;key&gt;Internal&lt;/key&gt;&lt;true/&gt;</string>
+\t<key>FileVault</key>
+\t<true/>
+\t<key>Internal</key>
+\t<false/>
+</dict>";
+        assert_eq!(is_true(list, "FileVault"), Some(true));
+        assert_eq!(is_true(list, "Internal"), Some(false));
+        assert_eq!(is_true(list, "VolumeName"), None);
+        assert_eq!(is_true(list, "Locked"), None);
     }
 
     #[test]

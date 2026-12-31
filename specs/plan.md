@@ -796,6 +796,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** P-17. **Verify:** macOS.
 - **Done when:** on GitHub's Mac the daemon is told when a disk image is attached and
   detached, without waiting for its next look.
+- **PR:** #171
 
 ### F-040b Nobody can put another directory in the storage root's place
 - **Rules:** STO-12.
@@ -803,6 +804,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** each way in which somebody who is no administrator could replace the
   directory is refused, with the command that puts it right; on GitHub's Mac those
   commands, and the one that turns ownership on, do what the refusal says.
+- **PR:** #173
 
 ### F-042b The checks on macOS
 - **Rules:** STO-31 to STO-35.
@@ -810,6 +812,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** on GitHub's Mac each check is right about the Mac's own disk and about a
   disk image, encrypted ones included, and the installed daemon chooses a storage root on
   an image, notices when it goes and comes back, and makes nothing in its place.
+- **PR:** #174
 
 ### F-042c What S-2 found, said
 - **Rules:** STO-32, STO-33, STO-35.

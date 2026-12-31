@@ -99,7 +99,7 @@ async fn sto_30_without_the_storage_root_one_check_fails_and_the_rest_cannot_be_
     assert_eq!(machine.rules(&daemon).await, [""; 0]);
 }
 
-/// As on every real system until F-042b.
+/// A real system may not say, and Fartlek may not know how to ask it.
 #[tokio::test]
 async fn sto_31_to_sto_35_a_system_that_does_not_answer_is_no_clean_bill() {
     let (machine, daemon) = machine_with_runner(Run::Running).await;
@@ -125,13 +125,13 @@ async fn sto_31_to_sto_35_a_system_that_does_not_answer_is_no_clean_bill() {
         assert_eq!(not_checked, rules[..1], "{call:?}");
         machine.fake.recover(call);
     }
-    let platform = fartlek_platform::native();
-    let said = answer(platform.volumes.mounts_by_itself(std::path::Path::new("/"))).await;
+    let cannot = fartlek_platform::Error::NotImplemented {
+        platform: "Linux",
+        what: "find out whether a volume mounts by itself",
+    };
+    let said = answer(async { Err::<bool, _>(cannot) }).await;
     let said = said.unwrap_err();
-    assert!(
-        said.starts_with("Fartlek cannot find that out on"),
-        "{said}"
-    );
+    assert_eq!(said, "Fartlek cannot find that out on Linux yet.");
 }
 
 /// Only accounts that have something there are asked about, and each only once.

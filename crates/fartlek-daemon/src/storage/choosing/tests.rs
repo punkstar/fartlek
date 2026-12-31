@@ -203,6 +203,35 @@ async fn sto_2_a_directory_that_everybody_can_replace_is_refused() {
     setting.choose_path(&path, false).await.unwrap();
 }
 
+/// It is the owner that counts, of each directory and of each link on the way.
+#[tokio::test]
+async fn sto_12_a_directory_that_a_runner_s_user_can_replace_is_refused() {
+    if !ProcessIds::current().is_root() {
+        return;
+    }
+    const SOMEBODY: u32 = 65534;
+    let setting = setting().await;
+    let above = setting.dir.path().join("above");
+    let path = above.join("between/root");
+    fs::create_dir_all(&path).unwrap();
+    let give = |uid| std::os::unix::fs::chown(&above, Some(uid), None).unwrap();
+    give(SOMEBODY);
+    let invalid = setting.refuses_path(&path).await;
+    assert!(invalid.why.contains("the id 65534"), "{invalid:?}");
+    assert!(invalid.next.contains("sudo chown root"), "{invalid:?}");
+    give(0);
+
+    let link = setting.dir.path().join("link");
+    symlink(&above, &link).unwrap();
+    std::os::unix::fs::lchown(&link, Some(SOMEBODY), None).unwrap();
+    let through = link.join("between/root");
+    let invalid = setting.refuses_path(&through).await;
+    assert!(invalid.why.contains("/link\""), "{invalid:?}");
+    std::os::unix::fs::lchown(&link, Some(0), None).unwrap();
+    setting.choose_path(&through, false).await.unwrap();
+    setting.choose_path(&path, false).await.unwrap();
+}
+
 /// What makes each unsuitable is in `fartlek-core`.
 #[tokio::test]
 async fn sto_12_a_volume_that_will_not_do_is_refused() {
