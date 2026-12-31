@@ -19,6 +19,10 @@ use super::services::{Files, LOOK_EVERY};
 use crate::DaemonServiceStatus;
 use crate::installed_copy::InstalledCopy;
 
+/// How long a daemon that was killed has until it is gone. It ends for certain, and only a busy machine
+/// makes that slow, so it has nothing to do with how long a daemon may take to end by itself.
+const GONE_AFTER_KILL: Duration = Duration::from_secs(20);
+
 pub struct DaemonProcess {
     machine: PathBuf,
     files: Files,
@@ -154,12 +158,12 @@ impl DaemonProcess {
         let process = process.and_then(Pid::from_raw).ok_or_else(|| {
             io::Error::other("it is running, and nothing says which process it is")
         })?;
-        for signal in [Signal::TERM, Signal::KILL] {
+        for (signal, wait) in [(Signal::TERM, grace), (Signal::KILL, GONE_AFTER_KILL)] {
             match kill_process(process, signal) {
                 Err(error) if error != rustix::io::Errno::SRCH => return Err(error.into()),
                 _ => {}
             }
-            if timeout(grace, self.end()).await.is_ok() {
+            if timeout(wait, self.end()).await.is_ok() {
                 return Ok(());
             }
         }

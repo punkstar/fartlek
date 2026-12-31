@@ -7,12 +7,5 @@ exit code 1
 --- standard output: nothing
 --- standard error
 Operation 1: add the runner app
-  … Download and unpack GitHub's runner
-  ✓ Download and unpack GitHub's runner
-  … Register it with GitHub
-  … Register it with GitHub (failed, undoing)
-  ✗ Register it with GitHub (failed, undone)
-  … Download and unpack GitHub's runner (undoing)
-  ↺ Download and unpack GitHub's runner (undone)
 error: Could not add the runner app, because GitHub's runner could not register with pretend-person/app: Response status code does not indicate success: 404.
   To try again, run `fartlek repair app`.
