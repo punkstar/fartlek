@@ -8,8 +8,8 @@ Macs with Apple silicon (D-016).
 ## Versions
 
 - **REL-17** Fartlek's version follows [Semantic Versioning](https://semver.org). It is
-  written in one place, the workspace's `Cargo.toml`. The first release is `1.0.0-alpha.1`,
-  the next `1.0.0-alpha.2`, and so on. The number is always written after a dot, so that
+  written in one place, `app/Cargo.toml`. The first release is `1.0.0-alpha.1`, the next
+  `1.0.0-alpha.2`, and so on. The number is always written after a dot, so that
   `alpha.10` comes after `alpha.9`. `beta.N` and `rc.N` may follow, in the same form, and
   then `1.0.0`. No other form of version can be released.
 - **REL-18** An alpha promises nothing about commands, output or `fartlek.toml`: the next one

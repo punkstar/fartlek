@@ -23,6 +23,8 @@ decision by merging the pull request that adds it.
 | D-015 | Tracks are built side by side and joined into one order | Proposed 2026-12-30 |
 | D-016 | Fartlek is public, and alphas come out early and often | Accepted 2026-12-31 |
 | D-017 | Releases are made by a workflow of our own | Proposed 2026-12-31 |
+| D-018 | One repository holds the program, the website and the brand | Accepted 2026-12-31 |
+| D-019 | Cloudflare builds and publishes the website | Proposed 2026-12-31 |
 
 "Accepted" decisions were made by Nick in conversation. "Proposed" decisions are the
 planner's and become accepted when the pull request that adds them merges. D-006 to D-011
@@ -319,3 +321,44 @@ workflow of its own and a small command in `xtask`.
 
 Consequence: when Linux comes (M8), its archives are added by hand to this workflow. If that
 grows, dist can be looked at again.
+
+## D-018 One repository holds the program, the website and the brand
+
+The repository is a monorepo. Nick decided it on 2026-12-31, when they asked for a website
+that lives beside the code. How the folders are cut is the planner's:
+
+| Folder | What it holds |
+|---|---|
+| `app/` | The program: the Rust workspace, its API definitions and its tools |
+| `site/` | The website, fartlek.nickjones.app |
+| `brand/` | The logo, the colours and type, and the guide to using them |
+| `specs/` | What each of them must do, the decisions and the plan |
+
+- The Rust workspace moves into `app/`. It could have stayed at the top with the other
+  folders beside it, but then every command and every file at the top would belong to one
+  part and look as if it belonged to all.
+- `specs/` stays at the top, because decisions and the plan are about all the parts.
+- The README, the licence, `CLAUDE.md` and `.github/` stay at the top, where GitHub and
+  agents look for them.
+- No tool that manages monorepos. One part is Rust and one is a small website, and each has
+  a tool of its own that does the job.
+
+Consequences:
+
+- `cargo` commands, `cargo xtask` among them, are run in `app/`.
+- The version of the program stays in one place, now `app/Cargo.toml`. A release still
+  begins when that changes, and what comes out of it is the same.
+- Each part's checks run only for a change that can break it. The program's tests read
+  `specs/` and `.github/`, so a change there still runs them.
+
+## D-019 Cloudflare builds and publishes the website
+
+Workers Builds, which is part of Cloudflare, watches `main` and publishes what is in
+`site/`. GitHub Actions checks the site, and publishes nothing.
+
+- Publishing from GitHub Actions needs a Cloudflare credential in this repository. REL-22
+  says that only the release has credentials, and a test holds the repository to it.
+- Cloudflare keeps the credential, so nobody who changes a workflow here can reach it.
+
+Consequence: a step of the set-up is in Cloudflare's dashboard and not in this repository.
+`site/README.md` says what it is.

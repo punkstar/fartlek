@@ -40,22 +40,28 @@ and its CLI noun, so one search finds all of it.
 | `tui` | [tui/](tui/spec.md) | none | The terminal interface |
 | `gui` | [gui/](gui/spec.md) | part of `runners` | Jobs that need a desktop session (M6) |
 | `release` | [release/](release/spec.md) | none | Building, signing, installing, upgrading |
+| `site` | [site/](site/spec.md) | none | The website. No part of the program |
 
 ## Repository layout
 
+The repository holds the program, the website and the brand (D-018).
+
 | Path | What it holds |
 |---|---|
+| `app/` | The program, a Rust workspace. `cargo` commands are run here |
+| `site/` | The website ([site/](site/spec.md)). A Cloudflare Worker |
+| `brand/` | The logo, the colours and type, and the guide to using them |
 | `specs/` | Decisions, the plan, and one folder per capability, written before its code |
-| `proto/fartlek/<capability>/v1/` | The API definitions |
-| `crates/fartlek/` | The executable: argument parsing, the CLI commands, wiring |
-| `crates/fartlek-core/` | The rules: types, validation, state machines, planning. No I/O, no async, no clock |
-| `crates/fartlek-api/` | Rust generated from `proto/`, and the client that connects to the socket |
-| `crates/fartlek-daemon/` | The API server, the reconciler, the runner installer, the shim |
-| `crates/fartlek-store/` | The only code that touches SQLite, and its migrations |
-| `crates/fartlek-platform/` | The platform seam: traits, and the `macos`, `linux` and `fake` implementations |
-| `crates/fartlek-github/` | The GitHub client and the fake GitHub server used in tests |
-| `crates/fartlek-tui/` | The terminal interface |
-| `crates/xtask/` | Repository commands: `check`, `gen`, `demo`, `release` |
+| `app/proto/fartlek/<capability>/v1/` | The API definitions |
+| `app/crates/fartlek/` | The executable: argument parsing, the CLI commands, wiring |
+| `app/crates/fartlek-core/` | The rules: types, validation, state machines, planning. No I/O, no async, no clock |
+| `app/crates/fartlek-api/` | Rust generated from `proto/`, and the client that connects to the socket |
+| `app/crates/fartlek-daemon/` | The API server, the reconciler, the runner installer, the shim |
+| `app/crates/fartlek-store/` | The only code that touches SQLite, and its migrations |
+| `app/crates/fartlek-platform/` | The platform seam: traits, and the `macos`, `linux` and `fake` implementations |
+| `app/crates/fartlek-github/` | The GitHub client and the fake GitHub server used in tests |
+| `app/crates/fartlek-tui/` | The terminal interface |
+| `app/crates/xtask/` | Repository commands: `check`, `gen`, `demo`, `release` |
 | `CLAUDE.md` | How agents work in this repository |
 
 Rules that go with the layout:
@@ -70,6 +76,10 @@ Rules that go with the layout:
 4. Generated code is committed. `cargo xtask gen` regenerates it and `cargo xtask check`
    fails when it is stale.
 5. A change to `proto/` must stay compatible with `main`. A check blocks one that is not.
+6. `app/` and `site/` take nothing from each other. The site takes its look from `brand/`.
+
+In these rules and in the other specs, a path that begins with `crates/` or `proto/` is
+inside `app/`.
 
 ## The platform seam
 
