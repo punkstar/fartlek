@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use fartlek_core::Secret;
+use fartlek_core::finding::desktops::SignIn;
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::{Access, Volume};
@@ -24,6 +25,7 @@ mod directories;
 mod exec;
 mod launchctl;
 mod services;
+mod sessions;
 mod volumes;
 
 pub struct MacOs;
@@ -96,6 +98,22 @@ impl Sessions for MacOs {
         let there = launchctl::Domain::Session(uid).is_there().await;
         there.map_err(|error| Error::Failed {
             what: "find out who is signed in".to_owned(),
+            why: error.to_string(),
+        })
+    }
+
+    async fn asks_before_ui_tests(&self) -> Result<Option<bool>> {
+        let asks = sessions::asks_before_ui_tests().await;
+        asks.map_err(|error| Error::Failed {
+            what: "find out whether UI tests need a password".to_owned(),
+            why: error.to_string(),
+        })
+    }
+
+    async fn after_a_restart(&self) -> Result<SignIn> {
+        let sign_in = sessions::after_a_restart().await;
+        sign_in.map_err(|error| Error::Failed {
+            what: "find out who signs in after a restart".to_owned(),
             why: error.to_string(),
         })
     }

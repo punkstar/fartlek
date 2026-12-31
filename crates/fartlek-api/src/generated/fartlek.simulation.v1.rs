@@ -92,6 +92,23 @@ pub struct SetPretendSessionRequest {
 pub struct SetPretendSessionResponse {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendDesktopRulesRequest {
+    /// Whether it asks for an administrator's password before a UI test may drive an app. Without this,
+    /// it is a machine that has no such setting.
+    #[prost(bool, optional, tag = "1")]
+    pub asks_before_ui_tests: ::core::option::Option<bool>,
+    /// Whether its disk is encrypted, so that nobody is signed in automatically.
+    #[prost(bool, tag = "2")]
+    pub file_vault: bool,
+    /// Who is signed in automatically otherwise. Empty if nobody is.
+    #[prost(string, tag = "3")]
+    pub automatic_login: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendDesktopRulesResponse {}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RemovePretendServiceRequest {
     /// The runner's name.
     #[prost(string, tag = "1")]
@@ -641,6 +658,37 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Changes what the pretend machine says about UI tests and about who signs in after a restart. It
+        /// forgets this when the daemon stops.
+        pub async fn set_pretend_desktop_rules(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetPretendDesktopRulesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendDesktopRulesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/SetPretendDesktopRules",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "SetPretendDesktopRules",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Stops and removes a runner's service, behind the daemon's back. It does not tell the daemon,
         /// which finds out by itself.
         pub async fn remove_pretend_service(
@@ -1015,6 +1063,15 @@ pub mod simulation_service_server {
             request: tonic::Request<super::SetPretendSessionRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetPretendSessionResponse>,
+            tonic::Status,
+        >;
+        /// Changes what the pretend machine says about UI tests and about who signs in after a restart. It
+        /// forgets this when the daemon stops.
+        async fn set_pretend_desktop_rules(
+            &self,
+            request: tonic::Request<super::SetPretendDesktopRulesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendDesktopRulesResponse>,
             tonic::Status,
         >;
         /// Stops and removes a runner's service, behind the daemon's back. It does not tell the daemon,
@@ -1416,6 +1473,55 @@ pub mod simulation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetPretendSessionSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/SetPretendDesktopRules" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetPretendDesktopRulesSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::SetPretendDesktopRulesRequest>
+                    for SetPretendDesktopRulesSvc<T> {
+                        type Response = super::SetPretendDesktopRulesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetPretendDesktopRulesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::set_pretend_desktop_rules(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetPretendDesktopRulesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

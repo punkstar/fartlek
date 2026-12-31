@@ -22,6 +22,7 @@ use crate::accounts;
 use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
+use crate::findings;
 use crate::github::{self, Connection};
 use crate::operation::{self, WaitArgs};
 use crate::output::{Output, ResultArgs};
@@ -261,6 +262,10 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     }
     let names: Vec<_> = names.iter().map(ToString::to_string).collect();
     let warned = runners::warn_of_blocked(output, &client, &names).await;
+    let warned = match args.gui {
+        true => warned.and(findings::warn_of_ui_tests(output, &client).await),
+        false => warned,
+    };
     added.and(warned)
 }
 

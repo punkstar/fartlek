@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use fartlek_core::finding::desktops::SignIn;
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::Volume;
@@ -85,6 +86,9 @@ struct Machine {
     users: BTreeMap<String, User>,
     /// The ids of those who are signed in at a desktop.
     signed_in: BTreeSet<u32>,
+    /// What the machine says that it asks of people.
+    asks_before_ui_tests: Option<bool>,
+    after_a_restart: SignIn,
     /// What else there is to know about the ones that Fartlek made.
     made: MadeUsers,
     /// Whether such a user is made an administrator, and a member of the control group.
@@ -145,6 +149,8 @@ impl Default for Machine {
             cores: 8,
             users: BTreeMap::new(),
             signed_in: BTreeSet::new(),
+            asks_before_ui_tests: Some(false),
+            after_a_restart: SignIn::ByHand,
             made: MadeUsers::new(),
             rights_of_made: (false, false),
             control_gid: None,
@@ -288,6 +294,8 @@ pub enum Call {
     MachineKind,
     Cores,
     SignedIn,
+    AsksBeforeUiTests,
+    AfterARestart,
     User,
     UserById,
     Administrators,
@@ -393,6 +401,15 @@ impl FakePlatform {
     /// Adds a user exactly as given, in place of any user with that name.
     pub fn put_user(&self, user: User) {
         self.machine().users.insert(user.name.clone(), user);
+    }
+
+    /// Changes whether the machine asks for a password before UI tests. `None` is one without the setting.
+    pub fn set_asks_before_ui_tests(&self, asks: Option<bool>) {
+        self.machine().asks_before_ui_tests = asks;
+    }
+
+    pub fn set_after_a_restart(&self, sign_in: SignIn) {
+        self.machine().after_a_restart = sign_in;
     }
 
     /// Signs a user in at a desktop, or out, which ends what runs in their session.
@@ -950,6 +967,20 @@ impl Sessions for FakePlatform {
     async fn is_signed_in(&self, uid: u32) -> Result<bool> {
         self.make_on(Call::SignedIn, |machine| {
             Ok(machine.signed_in.contains(&uid))
+        })
+        .await
+    }
+
+    async fn asks_before_ui_tests(&self) -> Result<Option<bool>> {
+        self.make_on(Call::AsksBeforeUiTests, |machine| {
+            Ok(machine.asks_before_ui_tests)
+        })
+        .await
+    }
+
+    async fn after_a_restart(&self) -> Result<SignIn> {
+        self.make_on(Call::AfterARestart, |machine| {
+            Ok(machine.after_a_restart.clone())
         })
         .await
     }

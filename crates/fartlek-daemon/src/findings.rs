@@ -17,8 +17,11 @@ use fartlek_api::daemon::v1 as api;
 use fartlek_api::daemon::v1::about::Kind;
 use fartlek_core::account::AccountName;
 use fartlek_core::finding::accounts::{AccountHome, Facts, UserFound, judge};
+use fartlek_core::finding::desktops::{self, Desktop};
 use fartlek_core::finding::storage::Answer;
-use fartlek_core::finding::{About, Finding, Home, Mode, Report, Unchecked, runners, storage};
+use fartlek_core::finding::{
+    About, Finding, Home, Mode, Note, Report, Unchecked, runners, storage,
+};
 use fartlek_platform::Accounts;
 
 use crate::accounts::rights;
@@ -50,6 +53,7 @@ impl Findings {
         let mut report = self.accounts().await;
         report.add(self.storage().await);
         report.add(self.runners().await);
+        report.add(self.desktops().await);
         report
     }
 
@@ -84,6 +88,38 @@ impl Findings {
         })
     }
 
+    /// GUI-7 and GUI-8. The machine is asked only if there is a runner that needs it.
+    async fn desktops(&self) -> Report {
+        let runners = self.hub.runners();
+        let mut desktops: Vec<Desktop<'_>> = vec![];
+        for runner in runners.iter().filter(|runner| runner.identity().gui()) {
+            let Some(known) = self.hub.account(runner.identity().account()) else {
+                continue;
+            };
+            let user = known.account.user.as_str();
+            match desktops.iter_mut().find(|desktop| desktop.user == user) {
+                Some(desktop) => desktop.runners.push(runner.name()),
+                None => desktops.push(Desktop {
+                    user: user.to_owned(),
+                    runners: vec![runner.name()],
+                }),
+            }
+        }
+        if desktops.is_empty() {
+            return Report::default();
+        }
+        let sessions = &self.storage.platform.sessions;
+        let unknown = |error| {
+            tracing::error!("{error}");
+            format!("The operating system did not say, because: {error}.")
+        };
+        desktops::judge(&desktops::Facts {
+            desktops,
+            asks_for_password: sessions.asks_before_ui_tests().await.map_err(unknown),
+            sign_in: sessions.after_a_restart().await.map_err(unknown),
+        })
+    }
+
     /// STO-30 to STO-35, and what ACC-43 says about a storage volume.
     async fn storage(&self) -> Report {
         match self.storage.look().await {
@@ -99,6 +135,7 @@ impl Findings {
                 Report {
                     findings: vec![],
                     unchecked: vec![unchecked],
+                    notes: vec![],
                 }
             }
         }
@@ -252,7 +289,13 @@ pub fn to_api(report: Report) -> api::ListFindingsResponse {
         about: unchecked.about.into_iter().map(about).collect(),
         why: unchecked.why,
     };
+    let note = |note: Note| api::Note {
+        rule: note.rule.to_owned(),
+        about: note.about.into_iter().map(about).collect(),
+        text: note.text,
+    };
     api::ListFindingsResponse {
+        notes: report.notes.into_iter().map(note).collect(),
         findings: report.findings.into_iter().map(finding).collect(),
         unchecked: report.unchecked.into_iter().map(unchecked).collect(),
     }

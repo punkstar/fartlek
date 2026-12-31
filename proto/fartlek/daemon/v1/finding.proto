@@ -28,6 +28,18 @@ message Finding {
   string command = 6;
 }
 
+// Something that is good to know about the machine. It is not wrong, and nobody has to do anything.
+message Note {
+  // As in Finding.
+  string rule = 1;
+
+  // As in Finding.
+  repeated About about = 2;
+
+  // Whole sentences.
+  string text = 3;
+}
+
 // One thing that a finding is about. A client that does not know the kind shows the texts, which say
 // it too.
 message About {

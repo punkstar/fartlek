@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use fartlek_core::Secret;
+use fartlek_core::finding::desktops::SignIn;
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::{Access, Volume};
@@ -78,6 +79,14 @@ fn token_file() -> Result<TokenFile> {
 #[async_trait]
 impl Sessions for Linux {
     async fn is_signed_in(&self, _uid: u32) -> Result<bool> {
+        not_implemented("give a runner a desktop")
+    }
+
+    async fn asks_before_ui_tests(&self) -> Result<Option<bool>> {
+        not_implemented("give a runner a desktop")
+    }
+
+    async fn after_a_restart(&self) -> Result<SignIn> {
         not_implemented("give a runner a desktop")
     }
 }

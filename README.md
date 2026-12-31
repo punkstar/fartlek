@@ -8,23 +8,22 @@ under a user account that is not yours, and keep their data on an external volum
 want it there. macOS comes first and Linux second.
 
 > **Fartlek is young.** On a Mac it runs real jobs, as a user that you already have. It
-> cannot create users, keep a token in the keychain or give a job a desktop yet, and it
-> does not work on Linux. In **simulation mode** you can try all of it anywhere: a pretend
+> cannot create users or keep a token in the keychain yet, and it does not work on Linux. In **simulation mode** you can try all of it anywhere: a pretend
 > machine and a pretend GitHub, with the real daemon, commands and terminal interface on
 > top.
 
 ```
  fartlek · a pretend machine           daemon ● running · storage ● ready · github ● pretend-person
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-    STATE        NAME ↓     TARGET              ACCOUNT    JOB                               FOR
-  ✗ failed       api        acme/api            ci         lost its registration             3h
-  ▲ blocked      mac-app    acme/mac-app        desktop    needs a desktop session           6m
-  ● idle         demo-1     pretend-person/app  ci         —                                 3s
-  ● idle         demo-2     pretend-person/app  ci         —                                 3s
-  ◆ busy         ios-app-1  acme/ios-app        ci         build-and-test / ios              12m
-  ● idle         ios-app-2  acme/ios-app        ci         —                                 41m
-  ○ stopped      shared     example-org (org)   ci         —                                 1d
-  ● idle         web        acme/web            ci         —                                 2h
+    STATE        NAME ↓     TARGET              ACCOUNT        JOB                           FOR
+  ✗ failed       api        acme/api            ci             lost its registration         3h
+  ▲ blocked      mac-app    acme/mac-app        desktop (gui)  needs a desktop session       6m
+  ● idle         demo-1     pretend-person/app  ci             —                             3s
+  ● idle         demo-2     pretend-person/app  ci             —                             3s
+  ◆ busy         ios-app-1  acme/ios-app        ci             build-and-test / ios          12m
+  ● idle         ios-app-2  acme/ios-app        ci             —                             41m
+  ○ stopped      shared     example-org (org)   ci             —                             1d
+  ● idle         web        acme/web            ci             —                             2h
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  8 runners · 1 busy · 2 need you       Enter open · l logs · a add · s start/stop · ? help · q quit
 ```
@@ -93,6 +92,42 @@ To take everything away again:
 ./target/debug/fartlek account rm ci
 sudo ./target/debug/fartlek daemon uninstall
 ```
+
+## Run UI tests of Mac apps
+
+UI tests in the iOS simulator run in any runner. A test that clicks through a Mac app
+needs a desktop, and only a user who is signed in has one. Add a runner for those with
+`--gui`:
+
+```sh
+./target/debug/fartlek add <owner>/<repository> --account ci --name ui --gui
+```
+
+What it needs from you:
+
+- **Take a user that is nobody's own login.** Jobs reach everything that is open in that
+  user's session, the unlocked login keychain included. Keep nothing there that a job may
+  not see.
+- **Sign in as that user**, and then switch to another user or to the login window if you
+  need the screen. The runner is `blocked` until somebody has signed in, and then starts
+  by itself. Switch away, but do not lock the user's screen: Apple does not support UI
+  tests on a locked one.
+- **Tell macOS once not to ask for a password before UI tests**, because nobody is there
+  to type it:
+
+  ```sh
+  sudo automationmodetool enable-automationmode-without-authentication
+  ```
+
+  This holds for the whole Mac. Any program there can then start UI automation without an
+  administrator agreeing. `automationmodetool disable-automationmode-without-authentication`,
+  also with `sudo`, undoes it.
+- **Sign in again after every restart.** macOS can do that by itself only if automatic
+  login is on, which FileVault rules out.
+
+Signing out ends the job that is running, and it is lost. Runners with a desktop under
+one account share one mouse, so give each an account of its own if their tests must run
+side by side. `fartlek doctor` says what is missing.
 
 ## The terminal interface
 

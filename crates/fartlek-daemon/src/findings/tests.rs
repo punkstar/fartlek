@@ -186,3 +186,39 @@ async fn run_5_run_82_what_is_wrong_with_a_runner_is_found() {
     daemon.put(runner).await;
     assert_eq!(machine.rules(&daemon).await, ["RUN-5"]);
 }
+
+#[tokio::test]
+async fn gui_7_gui_8_the_machine_is_asked_only_for_a_runner_with_a_desktop() {
+    let calls = [Call::AsksBeforeUiTests, Call::AfterARestart];
+    let (machine, daemon) = machine_with_runner(Run::Stopped).await;
+    for call in calls {
+        machine.fake.fail_always(call);
+    }
+    assert_eq!(machine.look(&daemon).await, Report::default());
+
+    let mut web = daemon.runner();
+    let identity = web.identity().clone().with_gui(true);
+    let now = std::time::SystemTime::now();
+    web = fartlek_core::runner::Runner::new(
+        identity,
+        web.mark().clone(),
+        web.settings,
+        State::Stopped,
+        now,
+        0,
+    );
+    daemon.put(web).await;
+    let report = machine.look(&daemon).await;
+    let unknown: Vec<_> = report.unchecked.iter().flat_map(|u| &u.rules).collect();
+    assert_eq!(unknown, [&"GUI-8", &"GUI-7"]);
+    for call in calls {
+        machine.fake.recover(call);
+    }
+    let report = machine.look(&daemon).await;
+    assert_eq!((report.findings, report.unchecked), (vec![], vec![]));
+    assert!(
+        report.notes[0].text.contains("sign in as `ci`"),
+        "{:?}",
+        report.notes
+    );
+}

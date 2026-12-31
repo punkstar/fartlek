@@ -1,6 +1,7 @@
 //! Runners with a desktop, on a simulated daemon in a process of its own.
 
 use fartlek_api::daemon::v1::Reason;
+use fartlek_api::simulation::v1::SetPretendDesktopRulesRequest;
 use insta::assert_snapshot;
 use serde_json::Value;
 
@@ -124,4 +125,41 @@ async fn gui_4_gui_14_gui_16_what_a_person_reads_while_the_user_signs_in_and_out
     let unknown = daemon.run(&["pretend-session", "in", "nobody-here"]);
     assert_ne!(unknown.code, 0);
     assert!(unknown.stderr.contains("has no user"), "{unknown}");
+}
+
+#[tokio::test]
+async fn gui_7_gui_8_add_and_doctor_say_what_a_mac_needs_only_while_it_does() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let rules = |asks| SetPretendDesktopRulesRequest {
+        asks_before_ui_tests: asks,
+        file_vault: true,
+        automatic_login: String::new(),
+    };
+    // Nothing is said while no runner has a desktop.
+    daemon.set_desktop_rules(rules(Some(true))).await;
+    let web = succeeds(&daemon, &["add", APP, "--stopped", "--name=web"]);
+    assert_eq!(warnings(&web), "");
+    let doctor = succeeds(&daemon, &["doctor", "--json"]);
+    let doctor: Value = serde_json::from_str(&doctor.stdout).unwrap();
+    assert_eq!(doctor["notes"], Value::Array(vec![]));
+
+    let mac = succeeds(&daemon, &["add", APP, "--gui", "--stopped", "--name=mac"]);
+    let warning = warnings(&mac);
+    let command = "`sudo automationmodetool enable-automationmode-without-authentication`";
+    assert!(warning.contains(command), "{mac}");
+    let doctor = daemon.run(&["doctor"]);
+    assert_eq!(doctor.code, 5, "{doctor}");
+    assert_snapshot!("gui_8_doctor", doctor);
+
+    for asks in [Some(false), None] {
+        daemon.set_desktop_rules(rules(asks)).await;
+        let doctor = succeeds(&daemon, &["doctor"]);
+        assert!(!doctor.stdout.contains("GUI-8"), "{doctor}");
+        // It is a note, so all is well.
+        assert!(doctor.stdout.contains("All is well"), "{doctor}");
+        assert!(doctor.stdout.contains("GUI-7: After a restart"), "{doctor}");
+        let name = format!("--name=app-{}", asks.is_some());
+        let app = succeeds(&daemon, &["add", APP, "--gui", "--stopped", &name]);
+        assert!(!warnings(&app).contains("automationmodetool"), "{app}");
+    }
 }

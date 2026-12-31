@@ -84,6 +84,8 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::MachineKind => platform.hardware.kind().map(drop),
         Call::Cores => platform.hardware.cores().map(drop),
         Call::SignedIn => platform.sessions.is_signed_in(0).await.map(drop),
+        Call::AsksBeforeUiTests => platform.sessions.asks_before_ui_tests().await.map(drop),
+        Call::AfterARestart => platform.sessions.after_a_restart().await.map(drop),
         Call::User => platform.accounts.user("ci").await.map(drop),
         Call::UserById => platform.accounts.user_by_id(0).await.map(drop),
         Call::Administrators => platform.accounts.administrators().await.map(drop),

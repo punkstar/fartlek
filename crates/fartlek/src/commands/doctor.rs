@@ -476,6 +476,8 @@ impl Health {
         if paragraphs.is_empty() {
             paragraphs.push(self.all_is_well());
         }
+        let notes = self.findings.notes.iter();
+        paragraphs.extend(notes.map(|note| format!("{}: {}", note.rule, note.text)));
         let lines = paragraphs.iter().map(|text| printable(text) + "\n");
         lines.collect::<Vec<_>>().join("\n")
     }

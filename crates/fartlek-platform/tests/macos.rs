@@ -615,3 +615,23 @@ async fn destructive_gui_10_a_service_runs_in_the_session_of_its_user_and_nowher
     assert_eq!(services.list().await.unwrap(), []);
     assert!(!Path::new(&list).exists());
 }
+
+/// Looking changes nothing. Then the machine is told to ask again, which nothing after this needs.
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_gui_7_gui_8_a_mac_says_what_it_asks_of_people() {
+    let sessions = destructive().sessions;
+    sessions.after_a_restart().await.unwrap();
+    assert_eq!(sessions.asks_before_ui_tests().await, Ok(Some(false)));
+    let asks_again = std::process::Command::new("/usr/bin/automationmodetool")
+        .arg("disable-automationmode-without-authentication")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let says = std::process::Command::new("/usr/bin/automationmodetool").output();
+    assert_eq!(
+        sessions.asks_before_ui_tests().await,
+        Ok(Some(true)),
+        "{asks_again:?} {says:?}"
+    );
+}
