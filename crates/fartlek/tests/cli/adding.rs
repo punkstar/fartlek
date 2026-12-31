@@ -249,6 +249,7 @@ mod command {
     use serde_json::Value;
 
     use super::*;
+    use crate::harness::Shown;
 
     const APP: &str = "pretend-person/app";
 
@@ -273,6 +274,18 @@ mod command {
             .collect()
     }
 
+    /// Checks that registering failed and that the download was undone, and leaves out the steps.
+    fn undone(shown: Shown) -> Shown {
+        let text = shown.to_string();
+        for end in [
+            "  ✗ Register it with GitHub (failed, undone)\n",
+            "  ↺ Download and unpack GitHub's runner (undone)\n",
+        ] {
+            assert!(text.contains(end), "{text}");
+        }
+        shown.without_steps()
+    }
+
     fn all(state: &str, names: &[&str]) -> Vec<(String, String)> {
         let entry = |name: &&str| ((*name).to_owned(), state.to_owned());
         names.iter().map(entry).collect()
@@ -281,7 +294,7 @@ mod command {
     #[test]
     fn cli_40_cli_50_add_shows_each_step_and_names_the_runner_after_the_repository() {
         let daemon = SimulatedDaemon::start_with_account();
-        assert_snapshot!(daemon.run(&["add", APP]));
+        assert_snapshot!(daemon.run(&["add", APP]).without_starts());
         assert_eq!(listed(&daemon), all("running", &["app"]));
         assert_eq!(daemon.run(&["stop", "app", "--now"]).code, 0);
         let shown = daemon.run(&["add", APP, "--stopped"]);
@@ -361,7 +374,7 @@ mod command {
     async fn run_22_run_23_what_github_refuses_is_said_and_stays_visible() {
         let daemon = SimulatedDaemon::start_with_account();
         daemon.break_github(REGISTER, GithubFault::Hide).await;
-        assert_snapshot!("refused", daemon.run(&["add", APP]));
+        assert_snapshot!("refused", undone(daemon.run(&["add", APP])));
         let status = daemon.run(&["status", "app"]).stdout;
         let why = "app has failed, because GitHub's runner could not register with \
                    pretend-person/app: Response status code does not indicate success: 404. To \
@@ -378,7 +391,10 @@ mod command {
         for name in ["mini", "maxi"] {
             daemon.add_github_runner(APP, name).await;
         }
-        assert_snapshot!("name_taken", daemon.run(&["add", APP, "--name", "mini"]));
+        assert_snapshot!(
+            "name_taken",
+            undone(daemon.run(&["add", APP, "--name", "mini"]))
+        );
         let shown = daemon.run(&["add", APP, "--name", "maxi", "--replace", "--yes"]);
         assert_eq!(shown.code, 0, "{shown}");
         assert_eq!(daemon.github().runners(&app()).await.unwrap().len(), 2);
