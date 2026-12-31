@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use super::launchctl::{self, Domain, property_list_of};
 use super::services;
+use crate::daemon_log::DaemonLog;
 use crate::installed_copy::InstalledCopy;
 use crate::launchd::{Value, property_list};
 use crate::{DAEMON_SERVICE, DaemonServiceStatus, Error, Paths, RESTART_DELAY, Result, STOP_GRACE};
@@ -171,13 +172,14 @@ pub async fn remove(paths: &Paths) -> Result<()> {
     deleted.await.map_err(failed("delete the program of"))
 }
 
-/// Its directory goes too, unless somebody keeps something there.
+/// The older files of it go with it (DMN-82), and its directory too, unless somebody keeps something there.
 fn delete_log(log: &Path) -> io::Result<()> {
     let unless_missing = |done: io::Result<()>| match done {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         done => done,
     };
     unless_missing(fs::remove_file(log))?;
+    DaemonLog::at(log.to_owned()).delete_older()?;
     match log.parent().map(fs::remove_dir) {
         Some(Err(error)) if error.kind() == ErrorKind::DirectoryNotEmpty => Ok(()),
         Some(removed) => unless_missing(removed),

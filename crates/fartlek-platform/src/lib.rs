@@ -15,6 +15,7 @@
 use std::sync::Arc;
 
 mod accounts;
+mod daemon_log;
 mod daemon_service;
 mod directories;
 mod error;
@@ -38,6 +39,7 @@ pub mod linux;
 pub mod macos;
 
 pub use accounts::{Accounts, Group, ManagedUser, ManagedUsers, User};
+pub use daemon_log::DaemonLog;
 pub use daemon_service::{DAEMON_SERVICE, DaemonService, DaemonServiceStatus};
 pub use directories::Directories;
 pub use error::{Error, Result};
