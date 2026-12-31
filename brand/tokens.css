@@ -1,0 +1,137 @@
+/* Fartlek's design tokens. The guide, README.md, says what each is for.
+   Light and dark follow the reader's system. data-theme="light" or "dark" on any element
+   fixes one for everything inside it. */
+
+@font-face {
+  font-family: "Anybody";
+  src: url("fonts/anybody.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 50% 150%;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("fonts/hanken-grotesk.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+/* The symbols of the states, the tick and the spinner, which JetBrains Mono lacks. */
+@font-face {
+  font-family: "Fartlek Symbols";
+  src: url("fonts/fartlek-symbols.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+25B2, U+25C6, U+25CB, U+25CF, U+2713, U+2717, U+2807, U+280B, U+280F,
+    U+2819, U+2826, U+2827, U+2834, U+2838, U+2839, U+283C;
+}
+
+:root {
+  /* The three brand colours. The same in both themes. */
+  --pink: #ff94c4;
+  --spruce: #0f2f2a;
+  --birch: #f7faf4;
+
+  /* Type */
+  --font-display: "Anybody", "Arial Black", sans-serif;
+  --font-text: "Hanken Grotesk", system-ui, sans-serif;
+  --font-mono: "Fartlek Symbols", "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --text-hero: clamp(2rem, 11.5vw, 7rem);
+  --text-title: clamp(2rem, 4.5vw, 3.25rem);
+  --text-heading: 1.5rem;
+  --text-lead: 1.3125rem;
+  --text-body: 1.0625rem;
+  --text-small: 0.9375rem;
+  --text-mono: 0.9375rem;
+
+  /* Space: one lane is 8px */
+  --space-1: 0.5rem;
+  --space-2: 1rem;
+  --space-3: 1.5rem;
+  --space-4: 2.5rem;
+  --space-5: 4rem;
+  --space-6: 7rem;
+  --measure: 42rem;
+  --page: 75rem;
+
+  /* Shape: small corners, and one bend */
+  --radius: 4px;
+  --bend: 40px;
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --ground: #f7faf4;
+  --raised: #e6ede2;
+  --ink: #0f2f2a;
+  --quiet: #4a635c;
+  --line: #c3d0c4;
+  --edge: #6d857c;
+  --action: #0f2f2a;
+  --on-action: #f7faf4;
+  --action-hover: #24544b;
+  --state-idle: #17713a;
+  --state-busy: #1f5bcc;
+  --state-blocked: #875300;
+  --state-failed: #bd2718;
+  --state-stopped: #4a635c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --ground: #0b211d;
+    --raised: #14362f;
+    --ink: #f1f6ed;
+    --quiet: #a3b8b0;
+    --line: #2a4e46;
+    --edge: #6f8f85;
+    --action: #ff94c4;
+    --on-action: #0f2f2a;
+    --action-hover: #ffb8d8;
+    --state-idle: #62d58c;
+    --state-busy: #86b8ff;
+    --state-blocked: #f4ba42;
+    --state-failed: #ff8371;
+    --state-stopped: #a3b8b0;
+  }
+}
+
+/* The same values as above. */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0b211d;
+  --raised: #14362f;
+  --ink: #f1f6ed;
+  --quiet: #a3b8b0;
+  --line: #2a4e46;
+  --edge: #6f8f85;
+  --action: #ff94c4;
+  --on-action: #0f2f2a;
+  --action-hover: #ffb8d8;
+  --state-idle: #62d58c;
+  --state-busy: #86b8ff;
+  --state-blocked: #f4ba42;
+  --state-failed: #ff8371;
+  --state-stopped: #a3b8b0;
+}
+
+/* A pink field. Text and buttons on it are spruce in both themes. */
+[data-theme="pink"] {
+  color-scheme: light;
+  --ground: #ff94c4;
+  --raised: #ffb8d8;
+  --ink: #0f2f2a;
+  --quiet: #0f2f2a;
+  --line: #0f2f2a;
+  --edge: #0f2f2a;
+  --action: #0f2f2a;
+  --on-action: #f7faf4;
+  --action-hover: #24544b;
+}

@@ -1,0 +1,125 @@
+/* Fartlek's few components. Load tokens.css first. README.md shows the markup. */
+
+.ft-hero {
+  font-family: var(--font-display);
+  font-size: var(--text-hero);
+  font-weight: 700;
+  line-height: 0.92;
+  margin: 0;
+}
+/* Two lines at two paces that end at the same place. The guide, under "Type", says how. */
+.ft-hero span {
+  display: block;
+  width: max-content;
+  font-size: var(--size, 1em);
+  font-stretch: var(--width, 100%);
+}
+.ft-title {
+  font-family: var(--font-display);
+  font-size: var(--text-title);
+  font-stretch: 115%;
+  font-weight: 700;
+  line-height: 1.05;
+  margin: 0;
+  text-wrap: balance;
+}
+
+/* A button, or a link that looks like one */
+.ft-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 2px solid var(--action);
+  border-radius: var(--radius);
+  background: var(--action);
+  color: var(--on-action);
+  font: 650 var(--text-body) / 1.2 var(--font-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+.ft-button:hover {
+  border-color: var(--action-hover);
+  background: var(--action-hover);
+}
+.ft-button-second {
+  border-color: var(--edge);
+  background: none;
+  color: var(--ink);
+}
+.ft-button-second:hover {
+  border-color: var(--ink);
+  background: none;
+}
+
+.ft-link {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+.ft-link:hover {
+  background: var(--pink);
+  color: var(--spruce);
+}
+
+.ft-button:focus-visible,
+.ft-link:focus-visible,
+.ft-command button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* A command to copy */
+.ft-command {
+  display: flex;
+  max-width: 100%;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--ground);
+  color: var(--ink);
+}
+.ft-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 0.8em 1em;
+  font: 500 var(--text-mono) / 1.5 var(--font-mono);
+  white-space: pre;
+}
+.ft-command button {
+  min-width: 72px;
+  min-height: 44px;
+  border: 0;
+  border-left: 1px solid var(--edge);
+  background: none;
+  color: inherit;
+  font: 650 var(--text-small) / 1 var(--font-text);
+  cursor: pointer;
+}
+.ft-command button:hover {
+  background: var(--pink);
+  color: var(--spruce);
+}
+
+/* The terminal. Always with data-theme="dark". One corner bends like the track in the mark. */
+.ft-terminal {
+  overflow-x: auto;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--bend) var(--radius) var(--radius);
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 var(--text-mono) / 1.5 var(--font-mono);
+  font-variant-ligatures: none;
+  white-space: pre;
+}
+
+/* What a state looks like. Always the symbol and the word. */
+.ft-idle { color: var(--state-idle); }
+.ft-busy { color: var(--state-busy); }
+.ft-blocked { color: var(--state-blocked); }
+.ft-failed { color: var(--state-failed); }
+.ft-stopped { color: var(--state-stopped); }
+.ft-quiet { color: var(--quiet); }
