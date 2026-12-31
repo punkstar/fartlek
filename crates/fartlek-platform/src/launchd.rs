@@ -84,6 +84,12 @@ pub fn is_true(list: &str, key: &str) -> Option<bool> {
     }
 }
 
+/// Whether what `defaults read` said, when it failed, is that nobody ever set this. macOS 26 and 27 word it
+/// differently.
+pub fn was_never_set(said: &str) -> bool {
+    said.contains(" does not exist") || said.contains(" not found")
+}
+
 /// What `launchctl print` says about a service that launchd has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Loaded {
@@ -185,6 +191,22 @@ mod tests {
         assert_eq!(is_true(list, "Internal"), Some(false));
         assert_eq!(is_true(list, "VolumeName"), None);
         assert_eq!(is_true(list, "Locked"), None);
+    }
+
+    /// The first is from macOS 26.7.3, the second from macOS 27.2.1.
+    #[test]
+    fn sto_32_gui_7_a_setting_that_was_never_set_is_known_on_each_macos() {
+        let file = "/Library/Preferences/SystemConfiguration/autodiskmount";
+        let key = "AutomountDisksWithoutUserLogin";
+        for said in [
+            format!("defaults[1:2] \nThe domain/default pair of ({file}, {key}) does not exist\n"),
+            format!("Error: Domain '{file}' not found.\n"),
+        ] {
+            assert!(was_never_set(&said), "{said}");
+        }
+        for said in ["", "1\n", "Error: not allowed\n"] {
+            assert!(!was_never_set(said), "{said}");
+        }
     }
 
     #[test]

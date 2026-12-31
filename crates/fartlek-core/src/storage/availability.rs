@@ -1,6 +1,6 @@
 //! Whether the storage root is there (STO-20).
 
-use super::{StorageId, StorageRecord};
+use super::{StorageId, StorageRecord, privacy};
 use crate::operation::{Failure, Reason};
 
 /// What there is in the place of a directory's marker file.
@@ -9,6 +9,8 @@ pub enum Marker {
     Id(StorageId),
     /// There is none, or no such directory.
     Absent,
+    /// The system's privacy protection does not let Fartlek look.
+    RefusedByPrivacy,
     /// There is something, and nobody can tell which storage root it is the marker of. Completes
     /// "because …".
     Wrong(String),
@@ -68,6 +70,18 @@ impl StorageRecord {
                 format!("what is at {path:?} is another storage root than the one Fartlek uses")
             }
             Marker::Absent => format!("Fartlek's storage root, {path:?}, is not there now"),
+            Marker::RefusedByPrivacy => {
+                return Err(Unavailable {
+                    why: format!(
+                        "nobody can tell whether {path:?} is Fartlek's storage root: {}",
+                        privacy::REFUSED
+                    ),
+                    next: format!(
+                        "{} The runners that wait for it then start by themselves.",
+                        privacy::allow()
+                    ),
+                });
+            }
             Marker::Wrong(why) => {
                 format!("nobody can tell whether {path:?} is Fartlek's storage root: {why}")
             }
@@ -106,5 +120,28 @@ mod tests {
             assert!(next.contains("connect that volume"), "{next}");
             assert!(next.contains("start by themselves"), "{next}");
         }
+    }
+
+    /// The volume is there, so nobody is told to connect it.
+    #[test]
+    fn sto_33_sto_20_a_marker_that_the_privacy_protection_hides_says_what_to_allow() {
+        let record = StorageRecord {
+            id: StorageId::new(1),
+            root: StorageRoot::parse("/Volumes/Data/fartlek").unwrap(),
+            volume: "5E1F".to_owned(),
+        };
+        let hidden = record.availability(&Marker::RefusedByPrivacy);
+        let Unavailable { why, next } = hidden.unwrap_err();
+        assert!(why.contains("/Volumes/Data/fartlek"), "{why}");
+        assert!(why.contains("privacy protection"), "{why}");
+        for says in [
+            "Full Disk Access",
+            "`/Library/Application Support/Fartlek/fartlek`",
+            "`sudo fartlek daemon restart`",
+            "start by themselves",
+        ] {
+            assert!(next.contains(says), "{next}");
+        }
+        assert!(!next.contains("connect"), "{next}");
     }
 }

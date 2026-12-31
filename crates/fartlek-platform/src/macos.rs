@@ -8,6 +8,7 @@ use fartlek_core::Secret;
 use fartlek_core::finding::desktops::SignIn;
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
+use fartlek_core::storage::privacy::PROGRAM_ON_A_MAC;
 use fartlek_core::storage::{Access, Volume};
 
 use crate::error::require_absolute;
@@ -63,7 +64,7 @@ impl Layout for MacOs {
             socket: "/var/run/fartlek/daemon.sock".into(),
             daemon_log: Some("/var/log/fartlek/daemon.log".into()),
             // Only root can change it and every directory above it, on every Mac.
-            daemon_program: "/Library/Application Support/Fartlek/fartlek".into(),
+            daemon_program: PROGRAM_ON_A_MAC.into(),
         })
     }
 }

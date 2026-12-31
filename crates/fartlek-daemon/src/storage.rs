@@ -25,10 +25,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use fartlek_core::operation::{Failure, Reason};
-use fartlek_core::storage::{Marker, StorageId, StorageRecord, StorageRoot};
+use fartlek_core::storage::{Marker, StorageId, StorageRecord, StorageRoot, privacy};
 use fartlek_platform::Volumes;
 use fartlek_store::Store;
 use rustix::fs::{Mode, OFlags};
+use rustix::io::Errno;
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 use tokio::time::Instant;
 
@@ -176,6 +177,7 @@ async fn make_default(volumes: &dyn Volumes, path: &Path) -> Result<StorageRecor
                 .map_err(|error| Error::failed(format!("mark {path:?}"), error))?;
             id
         }
+        Marker::RefusedByPrivacy => return Err(failed(privacy::REFUSED)),
         Marker::Wrong(why) => return Err(failed(&why)),
     };
     make_inside(&root)?;
@@ -266,8 +268,15 @@ fn read_marker_from(path: &Path, open: impl FnOnce() -> io::Result<fs::File>) ->
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             Marker::Absent
         }
+        Err(error) if is_refused_by_privacy(&error) => Marker::RefusedByPrivacy,
         Err(error) => Marker::Wrong(format!("{path:?} cannot be read: {error}")),
     }
+}
+
+/// Whether reading failed because of the system's privacy protection. That answers `EPERM`, and rights
+/// that are missing are `EACCES` (spike S-2).
+fn is_refused_by_privacy(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(Errno::PERM.raw_os_error())
 }
 
 #[cfg(test)]

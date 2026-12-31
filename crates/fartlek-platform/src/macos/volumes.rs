@@ -13,7 +13,7 @@ use rustix::io::Errno;
 
 use super::launchctl::run;
 use crate::error::require_absolute;
-use crate::launchd::is_true;
+use crate::launchd::{is_true, was_never_set};
 use crate::{Command, Environment, Result, RunAs};
 
 pub fn holding(path: &Path) -> io::Result<Option<Volume>> {
@@ -56,7 +56,7 @@ pub async fn mounts_by_itself(mounted_at: &Path) -> io::Result<bool> {
     match said.trim() {
         "1" if code == Some(0) => Ok(true),
         "0" if code == Some(0) => Ok(false),
-        said if said.contains("does not exist") => Ok(false),
+        said if code == Some(1) && was_never_set(said) => Ok(false),
         _ => Err(no_answer(DEFAULTS)),
     }
 }

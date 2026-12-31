@@ -55,15 +55,15 @@ Unlocks without a person       no
 
 STO-31: The volume with the storage root, "[DIR]/Volumes/Data", is mounted so that the system pays no attention to whose a file is. Every account can read and change the files of every other, so nothing keeps the jobs of one apart from those of another. Turn ownership on with `sudo diskutil enableOwnership [DIR]/Volumes/Data`. Until it is done, run only jobs that may see each other's files.
 
-STO-32: The volume with the storage root, "[DIR]/Volumes/Data", is not mounted after a restart until somebody signs in. Until then its runners are blocked, so a restart while nobody is there stops all jobs. Sign in after each restart, and the runners start by themselves. How to have it mounted without that, Fartlek cannot say yet.
+STO-32: The volume with the storage root, "[DIR]/Volumes/Data", is not mounted after a restart until somebody signs in. Until then its runners are blocked, so a restart while nobody is there stops all jobs. Run `sudo defaults write /Library/Preferences/SystemConfiguration/autodiskmount AutomountDisksWithoutUserLogin -bool true`. From the next restart on, this Mac then mounts every external disk before anybody signs in. Until then, sign in after each restart, and the runners start by themselves.
 
-STO-33: The daemon cannot read and write in the storage root. The operating system's privacy protection refuses it, whatever the files themselves allow. It can neither add runners nor look after the ones there are. Somebody has to allow it in the system's settings. Which permission that takes, and for which program, Fartlek cannot say yet.
+STO-33: The daemon cannot read and write in the storage root. The operating system's privacy protection refuses it, whatever the files themselves allow. It can neither add runners nor look after the ones there are. Open System Settings, and there Privacy & Security, then Full Disk Access. Press +, then Command-Shift-G, paste `/Library/Application Support/Fartlek/fartlek` and add it. Make sure that its switch is on, and run `sudo fartlek daemon restart`. This covers the daemon, every runner and their jobs.
 
 STO-33: The account `ci` cannot read and write in the storage root. The operating system said: Read-only file system. Jobs of `web` cannot work. Make sure that the volume is not mounted read-only and has no damage.
 
 STO-34: The volume with the storage root, "[DIR]/Volumes/Data", has only 3.1 GB free. Jobs fail when it is full. Below 20 GB there is little room for one that needs much. Delete what is not needed on that volume. A runner that is not needed any more goes with `fartlek rm <name>`, together with all that its jobs left.
 
-STO-35: The volume with the storage root, "[DIR]/Volumes/Data", is encrypted, and a person has to unlock it after a restart. Until then its runners are blocked, so a restart while nobody is there stops all jobs. Unlock it after each restart, and the runners start by themselves. How to have it unlocked without that, Fartlek cannot say yet.
+STO-35: The volume with the storage root, "[DIR]/Volumes/Data", is encrypted, and a person has to unlock it after a restart. Until then its runners are blocked, so a restart while nobody is there stops all jobs. Unlock it after each restart, and the runners start by themselves. A volume that is not encrypted needs nobody, and there can be one beside this on the same disk. Once there are no runners and no accounts that Fartlek made, choose a directory there with `fartlek storage init <path>`.
 --- standard error: nothing
 
 # Everything is wrong
@@ -74,15 +74,15 @@ ACC-28: The home of `ci`, "[DIR]/homes/ci", is not on the volume with the storag
 
 STO-31: The volume with the storage root, "[DIR]/Volumes/Data", is mounted so that the system pays no attention to whose a file is. Every account can read and change the files of every other, so nothing keeps the jobs of one apart from those of another. Turn ownership on with `sudo diskutil enableOwnership [DIR]/Volumes/Data`. Until it is done, run only jobs that may see each other's files.
 
-STO-32: The volume with the storage root, "[DIR]/Volumes/Data", is not mounted after a restart until somebody signs in. Until then its runners are blocked, so a restart while nobody is there stops all jobs. Sign in after each restart, and the runners start by themselves. How to have it mounted without that, Fartlek cannot say yet.
+STO-32: The volume with the storage root, "[DIR]/Volumes/Data", is not mounted after a restart until somebody signs in. Until then its runners are blocked, so a restart while nobody is there stops all jobs. Run `sudo defaults write /Library/Preferences/SystemConfiguration/autodiskmount AutomountDisksWithoutUserLogin -bool true`. From the next restart on, this Mac then mounts every external disk before anybody signs in. Until then, sign in after each restart, and the runners start by themselves.
 
-STO-33: The daemon cannot read and write in the storage root. The operating system's privacy protection refuses it, whatever the files themselves allow. It can neither add runners nor look after the ones there are. Somebody has to allow it in the system's settings. Which permission that takes, and for which program, Fartlek cannot say yet.
+STO-33: The daemon cannot read and write in the storage root. The operating system's privacy protection refuses it, whatever the files themselves allow. It can neither add runners nor look after the ones there are. Open System Settings, and there Privacy & Security, then Full Disk Access. Press +, then Command-Shift-G, paste `/Library/Application Support/Fartlek/fartlek` and add it. Make sure that its switch is on, and run `sudo fartlek daemon restart`. This covers the daemon, every runner and their jobs.
 
 STO-33: The account `ci` cannot read and write in the storage root. The operating system said: Read-only file system. Jobs of `web` cannot work. Make sure that the volume is not mounted read-only and has no damage.
 
 STO-34: The volume with the storage root, "[DIR]/Volumes/Data", has only 3.1 GB free. Jobs fail when it is full. Below 20 GB there is little room for one that needs much. Delete what is not needed on that volume. A runner that is not needed any more goes with `fartlek rm <name>`, together with all that its jobs left.
 
-STO-35: The volume with the storage root, "[DIR]/Volumes/Data", is encrypted, and a person has to unlock it after a restart. Until then its runners are blocked, so a restart while nobody is there stops all jobs. Unlock it after each restart, and the runners start by themselves. How to have it unlocked without that, Fartlek cannot say yet.
+STO-35: The volume with the storage root, "[DIR]/Volumes/Data", is encrypted, and a person has to unlock it after a restart. Until then its runners are blocked, so a restart while nobody is there stops all jobs. Unlock it after each restart, and the runners start by themselves. A volume that is not encrypted needs nobody, and there can be one beside this on the same disk. Once there are no runners and no accounts that Fartlek made, choose a directory there with `fartlek storage init <path>`.
 --- standard error
 error: Could not say that all is well, because 7 things need attention.
   `fartlek doctor` lists each of them, with what to do.

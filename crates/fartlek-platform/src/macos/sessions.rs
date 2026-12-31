@@ -6,6 +6,7 @@ use std::path::Path;
 use fartlek_core::finding::desktops::SignIn;
 
 use super::launchctl::run;
+use crate::launchd::was_never_set;
 
 const AUTOMATION: &str = "/usr/bin/automationmodetool";
 
@@ -40,7 +41,7 @@ pub async fn after_a_restart() -> io::Result<SignIn> {
     let (code, said) = run(DEFAULTS, &["read", window, "autoLoginUser"]).await?;
     match said.trim() {
         user if code == Some(0) && !user.is_empty() => Ok(SignIn::Automatic(user.to_owned())),
-        said if said.contains("does not exist") => Ok(SignIn::ByHand),
+        said if code == Some(1) && was_never_set(said) => Ok(SignIn::ByHand),
         _ => Err(no_answer(DEFAULTS)),
     }
 }

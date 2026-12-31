@@ -457,6 +457,15 @@ async fn sto_22_dmn_42_a_removal_that_goes_on_without_its_volume_deletes_nothing
 }
 
 /// A volume with another storage root is mounted there.
+/// As macOS answers when nobody has allowed Fartlek to use an external disk (spike S-2).
+#[test]
+fn sto_33_a_marker_that_the_privacy_protection_hides_is_told_from_one_without_rights() {
+    let read = |errno: Errno| read_marker_from(Path::new("/Volumes/Data/m"), || Err(errno.into()));
+    assert_eq!(read(Errno::PERM), Marker::RefusedByPrivacy);
+    assert!(matches!(read(Errno::ACCESS), Marker::Wrong(_)));
+    assert_eq!(read(Errno::NOENT), Marker::Absent);
+}
+
 #[tokio::test]
 async fn sto_21_nothing_is_put_into_another_storage_root() {
     let (dir, fake) = empty();
