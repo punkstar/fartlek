@@ -10,6 +10,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use fartlek_core::package::MachineKind;
 use fartlek_platform::{
     Command, Environment, Error, MOST_OUTPUT, Output, Platform, RESTART_DELAY, Result, RunAs,
     STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User, native,
@@ -195,6 +196,54 @@ async fn destructive_sto_23_a_mac_tells_when_a_volume_comes_and_goes() {
     image.attach();
     told().await;
     assert_eq!(id().await, before);
+}
+
+/// The commands that refusing a volume names (STO-12), tried.
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_12_ownership_can_be_turned_on_and_stays_and_what_was_there_has_no_owner() {
+    let platform = destructive();
+    let person = at_the_desktop(&platform).await;
+    let image = Image::new("fartlek-test owners");
+    let at = image.at();
+    let look = async || platform.volumes.holding(&at).await.unwrap().unwrap();
+    assert!(look().await.ignores_ownership);
+    let before = at.join("before");
+    let before_text = before.to_str().unwrap();
+    let mut make = command(
+        RunAs::User(person.name.clone()),
+        "/bin/mkdir",
+        &[before_text],
+        Path::new("/"),
+    );
+    text(platform.exec.run(make.clone()).await);
+
+    let turn_on = look().await.turn_ownership_on(MachineKind::MacArm64);
+    let turn_on = turn_on.split('`').nth(1).expect("a command");
+    works("/bin/sh", &["-c", turn_on]);
+    assert!(!look().await.ignores_ownership);
+    let owner = |path: &Path| fs::metadata(path).unwrap().uid();
+    // Only root sees that. Whoever else asks is told that it is theirs, and it is.
+    assert_eq!(owner(&before), 99);
+    let within = before.join("nobody's");
+    let nobody_s = as_nobody("/bin/mkdir", &[within.to_str().unwrap()]);
+    text(platform.exec.run(nobody_s).await);
+    works("/usr/sbin/chown", &["root", before_text]);
+    works("/bin/chmod", &["go-w", before_text]);
+    let within = before.join("again");
+    let refused = as_nobody("/bin/mkdir", &[within.to_str().unwrap()]);
+    assert!(!platform.exec.run(refused).await.unwrap().success());
+
+    // What is made from now on has an owner.
+    works("/bin/chmod", &["777", at.to_str().unwrap()]);
+    let after = at.join("after");
+    make.args = vec![after.clone().into()];
+    text(platform.exec.run(make).await);
+    assert_eq!(owner(&after), person.uid);
+    image.detach();
+    image.attach();
+    assert!(!look().await.ignores_ownership);
+    assert_eq!(owner(&after), person.uid);
 }
 
 #[tokio::test]

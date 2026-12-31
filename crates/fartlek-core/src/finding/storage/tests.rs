@@ -109,8 +109,9 @@ fn sto_31_acc_43_a_volume_that_does_not_keep_ownership_is_found() {
             let finding = only_finding(&facts, "STO-31");
             assert!(finding.what.contains("/Volumes/Data"), "{finding:?}");
             assert!(finding.why.contains("Every account"), "{finding:?}");
-            // Nobody has tried it on a Mac.
-            assert!(!finding.next.contains("diskutil"), "{finding:?}");
+            let is_mac = matches!(machine, MachineKind::MacArm64 | MachineKind::MacX64);
+            let says_how = finding.next.contains("enableOwnership /Volumes/Data`");
+            assert_eq!(says_how, is_mac && filesystem == "apfs", "{finding:?}");
         }
     }
 }

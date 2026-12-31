@@ -2,9 +2,11 @@
 //! volumes it can be on.
 
 mod availability;
+mod replacing;
 mod root;
 mod volume;
 
 pub use availability::{Marker, Unavailable, if_lost};
+pub use replacing::{Rights, Trusted};
 pub use root::{StorageId, StorageRecord, StorageRoot, in_use};
 pub use volume::{Access, Ownership, Unsuitable, Volume};
