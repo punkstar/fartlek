@@ -38,7 +38,7 @@ Whether the first program may replace itself, and not only its child, was not tr
 Fartlek 1.0.0-alpha.2, whose program had the permission. The runner's service had its `StandardOutPath` on the external
 volume. launchd opens that file before it runs the program, and was refused: "Unable to open stdout path (…), error
 0x1 - Operation not permitted". The program never ran. The spike's own services wrote to the Mac's disk, and named no
-working directory, so they did not meet this. Whether launchd may use a `WorkingDirectory` there is unknown. STO-36
+working directory, so they did not meet this. Whether launchd may use a `WorkingDirectory` there is unknown. STO-27
 does not rely on it.
 
 **4. A bare program.** *Observed.* System Settings takes one, without an application bundle, by its path.

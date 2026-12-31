@@ -154,7 +154,7 @@ why.
   interrupts its whole process group, not only GitHub's runner. A program that a job
   started in a session of its own is not reached, and goes on running after the runner
   has stopped. The shim starts GitHub's runner in the runner's directory. It is not the
-  service manager that goes there (STO-36).
+  service manager that goes there (STO-27).
 - **RUN-32** A runner that should be running starts at boot, without anyone signing in.
   With FileVault on, a Mac that lost power does not start macOS until somebody unlocks
   it, and no runner starts before that. The documentation says so.
@@ -303,7 +303,7 @@ why.
 - **RUN-70** The shim's output is captured to a log file per runner under the storage
   root. Files rotate at 10 MB and the 5 newest are kept. What the service manager
   captures from the shim itself, which is only why it could not write that log, goes to
-  `services/<runner>.log` in the state directory (STO-36). It begins again with every
+  `services/<runner>.log` in the state directory (STO-27). It begins again with every
   start, and is deleted when the runner is removed.
 - **RUN-71** `fartlek logs <name>` prints a runner's log; `--follow` keeps printing as it
   grows; `--since` and `--lines` choose where to start. The API streams the same thing.
