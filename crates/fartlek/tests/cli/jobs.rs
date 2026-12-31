@@ -63,6 +63,53 @@ fn cli_11_cli_12_a_runner_that_never_was_has_no_history() {
     assert_snapshot!("nothing_yet", daemon.run(&["jobs", "shared"]));
 }
 
+/// What was kept can be asked for, by the name that the runner had.
+#[tokio::test]
+async fn run_83_cli_12_the_jobs_of_a_runner_that_is_gone_can_be_asked_for() {
+    let daemon = SimulatedDaemon::start_with_account();
+    add_web(&daemon).await;
+    let added = daemon.run(&["add", "pretend-person/app", "--name", "api", "--stopped"]);
+    assert_eq!(added.code, 0, "{added}");
+    daemon.tell("web", Order::StartJob("build".into())).await;
+    let finish = Order::FinishJob("Succeeded".to_owned());
+    daemon.tell("web", finish).await;
+    let done = async || {
+        let jobs = jobs(&daemon.run(&["jobs", "--json"]));
+        jobs.first().is_some_and(|job| job["result"] == "succeeded")
+    };
+    wait_until("the end", done).await;
+    let before = daemon.run(&["jobs", "web", "--json"]);
+    assert_eq!(before.stderr, "");
+    for name in ["web", "api"] {
+        let removed = daemon.run(&["rm", name, "--yes"]);
+        assert_eq!(removed.code, 0, "{removed}");
+    }
+
+    let gone = "warning: The runner web was removed. The jobs that it ran are kept for 90 days.\n";
+    let shown = daemon.run(&["jobs", "web"]);
+    assert_eq!((shown.code, &*shown.stderr), (0, gone), "{shown}");
+    assert!(shown.stdout.contains("succeeded  web     build"), "{shown}");
+    // The same jobs for a program.
+    let after = daemon.run(&["jobs", "web", "--json"]);
+    assert_eq!((after.code, &*after.stderr), (0, gone), "{after}");
+    assert_eq!(after.stdout, before.stdout);
+    // It has a history, also if nothing in it is what was asked for.
+    let none = daemon.run(&["jobs", "web", "--result", "failed"]);
+    assert_eq!((none.code, &*none.stderr), (0, gone), "{none}");
+    assert!(none.stdout.contains("There is no such job."), "{none}");
+
+    // One that never ran a job left nothing, nor did one that never was.
+    for name in ["api", "never"] {
+        for args in [&["jobs", name][..], &["jobs", "web", name]] {
+            let shown = daemon.run(args);
+            assert_eq!(shown.code, 6, "{shown}");
+            assert!(shown.stderr.contains(&format!("the runner `{name}`")));
+        }
+    }
+    // Every other command is about runners that there are.
+    assert_eq!(daemon.run(&["logs", "web"]).code, 6);
+}
+
 /// From what a process prints, over a daemon that is killed, to what a person sees.
 #[tokio::test]
 async fn run_80_run_84_the_history_is_what_the_runner_said() {
