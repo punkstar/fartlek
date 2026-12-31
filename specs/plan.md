@@ -804,6 +804,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** each way in which somebody who is no administrator could replace the
   directory is refused, with the command that puts it right; on GitHub's Mac those
   commands, and the one that turns ownership on, do what the refusal says.
+- **PR:** #173
 
 ### F-042b The checks on macOS
 - **Rules:** STO-31 to STO-35.
