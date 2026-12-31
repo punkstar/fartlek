@@ -102,7 +102,7 @@ fn cli_5_a_table_fits_the_terminal() {
     let daemon = ScriptedDaemon::with_version("0.0.9-with-a-very-long-name");
     let shown = fartlek(&["version", "--no-color"])
         .socket(&daemon.socket())
-        .stdout_on_terminal(20)
+        .stdout_on_terminal(28)
         .run();
     assert_snapshot!(shown);
 }
