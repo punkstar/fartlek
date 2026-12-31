@@ -241,8 +241,8 @@ Consequences:
 - Upgrading has a second step: after the new program is in place, `sudo fartlek daemon
   install` again. Until then the client is newer than the daemon. `fartlek version`
   shows both, and `doctor` names the command.
-- Where the copy lives on macOS waits for spike S-2, which also decides whether it has to
-  be inside an application bundle.
+- On macOS the copy is a bare program and not inside an application bundle. Spike S-2 found
+  that System Settings gives a permission to one.
 
 ## D-015 Tracks are built side by side and joined into one order
 

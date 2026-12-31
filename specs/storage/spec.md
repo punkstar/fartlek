@@ -121,14 +121,24 @@ to do about it.
 - **STO-30** Is the storage root available.
 - **STO-31** Does its filesystem honour ownership.
 - **STO-32** Will its volume mount at boot before anyone signs in. On macOS, an external
-  volume does not unless the system is set to mount disks without a login.
+  volume does not unless the system is set to mount disks without a login. The check names
+  the command that sets it,
+  `sudo defaults write /Library/Preferences/SystemConfiguration/autodiskmount AutomountDisksWithoutUserLogin -bool true`,
+  and says that it holds for every external disk of this Mac.
 - **STO-33** Can the daemon, and can a runner's account, actually read and write it. On
   macOS the privacy system can refuse even root. When it does, the check says exactly
-  which permission to grant and to what.
+  which permission to grant and to what: Full Disk Access, to the installed program
+  (DMN-13). Runners' services run that same program (D-014), so granting it once covers
+  the daemon, every runner and what their jobs start. No shell needs it. The privacy
+  system also refuses to show the marker, so an external storage root counts as
+  unavailable without the permission. So choosing one (STO-10) and the check STO-30 say
+  the same, and do not ask for a volume to be connected that is there.
 - **STO-34** Is there less free space than a threshold, 20 GB by default. The threshold
   cannot be changed in the MVP.
 - **STO-35** Is the volume encrypted in a way that needs unlocking by a person after a
-  restart.
+  restart. For the Mac's own disk, the check names `sudo fdesetup authrestart`, which
+  restarts the Mac and unlocks the disk by itself that once. For another disk, it says
+  that a volume without encryption needs nobody.
 
 In the MVP these checks report. They do not change system settings. A later version may
 offer to fix what it safely can.
@@ -142,20 +152,8 @@ offer to fix what it safely can.
 
 ## To be checked
 
-By spike S-2, on the Mac mini with the real external volume:
-
-- Whether a service started by launchd, as root and as a runner's account, can use an
-  external volume at all without a privacy permission; if not, what must be granted, to
-  which executable, and whether the grant survives an upgrade of `fartlek`. Reports from
-  other people suggest this is the hardest part of the whole MVP, and that granting
-  access to a bare command-line program may not work on recent macOS.
-- Whether the "mount disks without a login" setting works on the current macOS, and
-  whether it needs FileVault to be off.
-
-What S-2 answered on GitHub's own Mac: ownership is ignored on every volume but the Mac's
-own until it is turned on, and `diskutil enableOwnership` lasts; a volume keeps its UUID; a
-new volume's top directory can be changed by its group.
-
-Until S-2 reports, STO-32 and STO-33 describe what must be true, not how. If S-2 finds
-that Fartlek cannot do better than today's workaround of granting Full Disk Access to a
-shell, the spec will say so and the workaround will be documented, not hidden.
+- Whether the permission of STO-33 outlives an upgrade. Spike S-2 did not try it. macOS
+  should know a signed release by its signature, which stays the same. Checkpoint C-3.
+- What happens at boot to an external volume that is encrypted, and whether macOS can be
+  made to unlock it before anybody signs in. Until somebody knows, STO-35 advises against
+  one.

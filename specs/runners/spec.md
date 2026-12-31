@@ -404,8 +404,6 @@ why.
   a job can build with Xcode and pass a UI test in the iOS simulator.
 - Whether jobs need more open files than the 256 that launchd allows a service.
   Checkpoint C-1.
-- Whether the shim must stay the parent, or may replace itself with the runner, for
-  privacy permissions to attach to `fartlek`. Spike S-2.
 - GitHub's runner does not print an end line for every job. Until the next job or a
   restart such a runner looks busy, and a polite stop waits out its limit. Whether the
   shim can tell that the listener has no job running, as a second signal, is for F-016b

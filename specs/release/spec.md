@@ -59,8 +59,8 @@ Macs with Apple silicon (D-016).
 
 - **REL-1** Every pull request builds `fartlek` for macOS on Apple silicon and for Linux
   on x86-64 and arm64, and the build's artefacts can be downloaded.
-- **REL-3** If spike S-2 finds that privacy permissions attach to an executable's
-  signature, builds meant for use are signed with a Developer ID, so a permission granted
+- **REL-3** macOS knows a program without a certificate by its hash alone, so a privacy
+  permission is probably lost with each build (spike S-2). Builds meant for use are signed with a Developer ID, so a permission granted
   once survives the next build. Signing needs a certificate only Nick can provide.
 
 ## Later
@@ -82,9 +82,7 @@ Macs with Apple silicon (D-016).
 
 ## To be checked
 
-- Whether the installed executable should live inside an application bundle on macOS.
-  Spike S-2 decides: some privacy permissions can only be granted to a bundle.
 - That Apple notarises the program as it is. A ticket cannot be attached to a bare program,
   so a Mac asks Apple for it the first time, which needs the network. Checkpoint C-6.
 - That the daemon's copy of a signed program (DMN-13) keeps its signature, and that a
-  permission survives an upgrade (REL-21). Checkpoint C-6, with S-2.
+  permission survives an upgrade (REL-21). Checkpoint C-6 for the keychain, C-3 for Full Disk Access.

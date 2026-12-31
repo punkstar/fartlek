@@ -17,7 +17,7 @@ tested against.
 | [runners](runners/spec.md), with [what GitHub's runner does](runners/upstream.md) | Draft for review |
 | [github](github/spec.md) | Draft for review |
 | [accounts](accounts/spec.md) | Draft for review; mechanism waits on S-1 |
-| [storage](storage/spec.md) | Draft for review; mechanism waits on S-2 |
+| [storage](storage/spec.md) | Draft for review |
 | [config](config/spec.md) | Draft for review |
 | [cli](cli/spec.md) | Draft for review |
 | [tui](tui/spec.md) | Draft for review |
