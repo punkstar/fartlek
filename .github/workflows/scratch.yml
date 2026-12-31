@@ -12,48 +12,54 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: spike
+      - name: does a permission outlive a new build
         run: |
           set -x
-          hdiutil create -size 2g -fs APFS -volname Ext /tmp/ext.dmg
-          hdiutil attach /tmp/ext.dmg
-          cd specs/spikes/S-2
-          sudo dscl . -list /Users UniqueID | grep -v _ || true
-          ./spike.sh look /Volumes/Ext
-          yes yes | sudo ./spike.sh setup /Volumes/Ext nobody || true
-          sudo ./spike.sh rebuild || true
-      - name: more
-        if: always()
-        run: |
-          set -x
-          diskutil info -plist /Volumes/fartlek-spike
-          diskutil info -plist /System/Volumes/Data
-          echo "--- ownership on a volume that has files already"
-          echo mine > /Volumes/Ext/mine; mkdir /Volumes/Ext/dir; sudo touch /Volumes/Ext/roots
-          ls -lena /Volumes/Ext
-          sudo diskutil enableOwnership /Volumes/Ext
-          ls -lena /Volumes/Ext
-          echo more >> /Volumes/Ext/mine; sudo -u nobody cat /Volumes/Ext/mine; sudo -u nobody sh -c 'echo x >> /Volumes/Ext/mine'
-          hdiutil detach /Volumes/Ext; hdiutil attach /tmp/ext.dmg; mount | grep Ext; ls -lena /Volumes/Ext
-          hdiutil detach /Volumes/Ext; hdiutil attach /tmp/ext.dmg -owners off; mount | grep Ext; hdiutil detach /Volumes/Ext; hdiutil attach /tmp/ext.dmg
-          echo "--- encrypted"
-          disk=$(diskutil info -plist /Volumes/Ext | plutil -extract APFSContainerReference raw -o - -)
-          echo secret | sudo diskutil apfs addVolume $disk APFS Locked -stdinpassphrase
-          diskutil info -plist /Volumes/Locked
-          echo "--- a service whose directories are not there"
-          cat > /tmp/gone.plist <<'P'
+          csrutil status
+          db="/Library/Application Support/com.apple.TCC/TCC.db"
+          sudo sqlite3 "$db" ".schema access"
+          sudo sqlite3 "$db" "select service,client,client_type,auth_value,length(csreq) from access"
+          p=/Library/s2/probe
+          sudo mkdir -p /Library/s2; sudo chmod 755 /Library/s2
+          build() { clang -DBUILD="\"$1\"" -o /tmp/probe specs/spikes/S-2/probe.c; sudo install -o root -m 755 /tmp/probe $p.new; sudo mv -f $p.new $p; codesign -dvv -r- $p; }
+          # Only somebody with Full Disk Access may list this directory.
+          run() {
+            sudo rm -f /tmp/s2.txt
+            sudo tee /Library/LaunchDaemons/s2.plist >/dev/null <<P
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict><key>Label</key><string>gone</string><key>UserName</key><string>nobody</string>
-          <key>ProgramArguments</key><array><string>/bin/date</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
-          <key>WorkingDirectory</key><string>/Volumes/Gone/a</string>
-          <key>StandardOutPath</key><string>/Volumes/Gone/a/log</string></dict></plist>
+          <plist version="1.0"><dict><key>Label</key><string>s2</string>
+          <key>ProgramArguments</key><array><string>$p</string><string>/Library/Application Support/com.apple.TCC</string><string>3</string></array>
+          <key>RunAtLoad</key><true/><key>StandardOutPath</key><string>/tmp/s2.txt</string></dict></plist>
           P
-          sudo install -o root -m 644 /tmp/gone.plist /Library/LaunchDaemons/gone.plist
-          sudo launchctl bootstrap system /Library/LaunchDaemons/gone.plist; sleep 15
-          ls -laR /Volumes/Gone; launchctl print system/gone; sudo launchctl bootout system/gone
-      - name: cleanup
+            sudo launchctl bootstrap system /Library/LaunchDaemons/s2.plist; sleep 6
+            echo "=== $1"; sudo cat /tmp/s2.txt; sudo launchctl bootout system/s2; sleep 1
+          }
+          allow() {
+            codesign -d -r- $p 2>/dev/null | sed 's/^# designated => //;s/^designated => //' > /tmp/req; cat /tmp/req
+            csreq -r /tmp/req -b /tmp/req.bin; hex=$(xxd -p /tmp/req.bin | tr -d '\n')
+            sudo sqlite3 "$db" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) values ('kTCCServiceSystemPolicyAllFiles','$p',1,2,4,1,X'$hex',0)"
+            sudo pkill -9 tccd; sleep 2
+          }
+          build one; run "nothing allowed"
+          allow; run "allowed"
+          build two; run "another build, not allowed again"
+          allow; run "another build, allowed again"
+      - name: volumes
         if: always()
         run: |
-          cd specs/spikes/S-2
-          yes yes | sudo ./spike.sh cleanup
+          set -x
+          hdiutil create -type SPARSE -size 2g -fs APFS -volname Ext /tmp/ext.sparseimage
+          hdiutil attach -nobrowse /tmp/ext.sparseimage
+          disk=$(diskutil info -plist /Volumes/Ext | plutil -extract APFSContainerReference raw -o - -)
+          sudo diskutil apfs addVolume $disk APFS Own
+          uuid=$(diskutil info -plist /Volumes/Own | plutil -extract VolumeUUID raw -o - -)
+          sudo diskutil enableOwnership /Volumes/Own
+          sudo install -d -o runner -m 700 /Volumes/Own/private; echo x > /Volumes/Own/private/file
+          echo "=== another user"; sudo -u nobody ls /Volumes/Own/private; sudo -u nobody cat /Volumes/Own/private/file
+          echo "=== a directory with something in it in the volume's place"
+          sudo diskutil unmount /Volumes/Own; sudo mkdir /Volumes/Own; sudo touch /Volumes/Own/here
+          sudo diskutil mount $uuid; mount | grep disk; ls -la /Volumes /Volumes/Own*
+          echo "=== encrypted, after it was detached"
+          printf secret | sudo diskutil apfs addVolume $disk APFS Locked -stdinpassphrase
+          hdiutil detach -force /Volumes/Ext; hdiutil attach -nobrowse /tmp/ext.sparseimage < /dev/null; mount | grep Volumes; diskutil apfs list | tail -40
