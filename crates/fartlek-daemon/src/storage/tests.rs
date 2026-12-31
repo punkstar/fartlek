@@ -530,7 +530,10 @@ async fn sto_4_runner_data_goes_nowhere_else() {
     let mut after = names(machine.dir.path());
     // Where the pretend machine writes down whose a directory is, and which users there are.
     after.retain(|name| !["owners", "users.json"].contains(&&**name) && !before.contains(name));
-    assert_eq!(after, BTreeSet::new());
+    // STO-27: what the service manager catches is no runner's data, and may not be there.
+    assert_eq!(after, ["services".to_owned()].into());
+    let caught = names(&machine.dir.path().join("services"));
+    assert_eq!(caught, ["web.log".to_owned()].into());
     let data = machine.data();
     for (dir, inside) in [("runners", "web"), ("logs", "web"), ("homes", "builds")] {
         assert_eq!(names(&data.join(dir)), [inside.to_owned()].into());

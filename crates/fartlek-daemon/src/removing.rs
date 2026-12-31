@@ -317,7 +317,7 @@ impl Work for Removing {
     async fn run(&self, step: &str, _secret: Option<&Secret>) -> Result<(), Failure> {
         match step {
             STOP => {
-                let removed = self.remover.services.remove(&self.name).await;
+                let removed = self.remover.services.remove_for_good(&self.name).await;
                 removed.map_err(|failure| self.files.failed(failure.why))
             }
             DIR => {

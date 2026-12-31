@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use fartlek_core::runner::log::{LOG_IN, file_names};
+use fartlek_core::runner::log::{LOG_IN, RUNNER_IN, file_names};
 use fartlek_core::runner::{Mark, Run, Settings, environment, service_environment};
 use fartlek_platform::{
     Environment, ManagedUser, Platform, ServiceName, ServiceSpec, User, native,
@@ -145,6 +145,7 @@ impl Place {
             env.set(name, value);
         }
         env.set(LOG_IN, logs.to_string_lossy());
+        env.set(RUNNER_IN, self.path("work").to_string_lossy());
         let spec = ServiceSpec {
             name: self.name.clone(),
             user: user.name.clone(),
@@ -152,7 +153,7 @@ impl Place {
             program: self.path("fartlek"),
             args: vec!["shim".into(), self.name.to_string().into()],
             env,
-            working_dir: self.path("work"),
+            working_dir: "/".into(),
             output: logs.join("service.log"),
         };
         let services = &platform.supervisor;

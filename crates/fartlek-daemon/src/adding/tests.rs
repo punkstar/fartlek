@@ -128,6 +128,7 @@ impl Machine {
             kind,
             storage.clone(),
             program,
+            self.dir.path().join("services"),
         );
         let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
         let adder = Adder::new(

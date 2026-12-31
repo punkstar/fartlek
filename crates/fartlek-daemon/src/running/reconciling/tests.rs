@@ -574,7 +574,8 @@ async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     supervisor.create(ghost).await.unwrap();
 
     let kind = platform.hardware.kind().unwrap();
-    let services = Services::new(runners, platform, kind, storage, program);
+    let started_in = dir.path().join("services");
+    let services = Services::new(runners, platform, kind, storage, program, started_in);
     let operations = Operations::resume(store, hub, &services.kinds()).await;
     let operations = operations.unwrap();
     let service = self::web();
