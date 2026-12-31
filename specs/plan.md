@@ -1333,7 +1333,7 @@ built one on top of the other.
 ### P-22 The monorepo and the website
 - **Goal:** [site/spec.md](site/spec.md), D-018 and D-019, the new layout in
   [architecture.md](architecture.md), and these items.
-- **PR:** #PR22
+- **PR:** #196
 
 ### F-100 The program moves into `app/`
 - **Goal:** The repository has the layout in D-018, and the program is what it was.
