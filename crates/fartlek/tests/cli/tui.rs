@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use fartlek_api::simulation::v1::tell_pretend_runner_request::Order;
-use fartlek_api::simulation::v1::{GithubFault, PrintLines};
+use fartlek_api::simulation::v1::{
+    GithubFault, LoseRegistration, PrintLines, SetPretendVolumeConditionRequest,
+};
 use rustix::process::Signal;
 
 use crate::adding::app;
@@ -19,7 +21,7 @@ fn tui_1_without_arguments_it_opens_and_shows_the_machine() {
     window.wait_for("daemon ●");
     window.wait_for("6 runners");
     // The fake GitHub's own person. The one who runs this is not even looked for.
-    window.wait_for("daemon ● · storage ● · github ●");
+    window.wait_for("daemon ● · storage ● 412 GB free · github ●");
     window.wait_for("a pretend machine");
     window.type_in("q");
     let left = window.finish();
@@ -541,6 +543,83 @@ async fn tui_43_without_an_account_nothing_has_to_be_typed() {
     daemon.adopt_ci();
     window.wait_for("pretend-person/app");
     window.type_in("\x03");
+    window.finish();
+}
+
+/// What `fartlek setup` does in another window is seen here, as the page says.
+#[test]
+fn tui_24_a_machine_is_set_up_while_the_dashboard_is_open() {
+    let daemon = SimulatedDaemon::start();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("`fartlek setup`");
+    let shown = daemon.run(&["setup", "--yes", "--no-runner"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_without("`fartlek setup`");
+    window.wait_for("Press a to add the first runner.");
+    let shown = daemon.run(&["setup", "--yes", "--runner", "pretend-person/app"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_for("● idle");
+    window.type_in("q");
+    window.finish();
+}
+
+#[tokio::test]
+async fn tui_71_an_action_and_a_runner_are_found_by_a_few_letters() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in(":rest");
+    window.wait_for("1 of ");
+    window.type_in("\r");
+    window.wait_for("● Restarted web.");
+    window.type_in("\x10we");
+    window.wait_for("idle · pretend-person/app");
+    window.type_in("\r");
+    window.wait_for("Should be");
+    window.type_in("q");
+    window.finish();
+}
+
+/// GitHub forgot it, and has it again afterwards.
+#[tokio::test]
+async fn tui_71_run_42_a_runner_that_lost_its_registration_is_repaired_from_the_palette() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in(":repair\r");
+    window.wait_for("because nothing is wrong with it");
+    window.type_in("\x1b");
+    window.wait_for("● idle");
+    let known = daemon.github().runners(&app()).await.expect("the runners");
+    let forgotten = daemon.github().forget_runner(&app(), known[0].id).await;
+    forgotten.expect("gone");
+    let lose = Order::LoseRegistration(LoseRegistration {});
+    daemon.tell("web", lose).await;
+    window.wait_for("✗ failed");
+    window.type_in(":repair\r");
+    window.wait_for("register it with pretend-person/app again");
+    window.type_in("y");
+    window.wait_for("● Repaired web.");
+    window.wait_for("● idle");
+    assert_eq!(on_github(&daemon).await, ["web"]);
+    window.type_in("q");
+    window.finish();
+}
+
+/// From the pretend machine to the header, when the volume fills up while the screen is open.
+#[tokio::test]
+async fn tui_20_sto_34_the_header_shows_how_much_room_there_is() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("storage ● 412 GB free");
+    let nearly_full = SetPretendVolumeConditionRequest {
+        free_bytes: Some(3_000_000_000),
+        ..Default::default()
+    };
+    daemon.set_volume_condition(nearly_full).await;
+    window.wait_for("storage ▲ 3.0 GB free");
+    window.wait_for("storage: Only 3.0 GB free.");
+    window.type_in("q");
     window.finish();
 }
 

@@ -30,6 +30,7 @@ use fartlek_platform::Volumes;
 use fartlek_store::Store;
 use rustix::fs::{Mode, OFlags};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
+use tokio::time::Instant;
 
 use crate::Error;
 use crate::files::own_directory;
@@ -60,6 +61,8 @@ struct Inner {
     now: Mutex<Arc<Found>>,
     /// Held by whoever looks, so that nobody takes in what is older than what another has seen.
     looking: tokio::sync::Mutex<Option<Reading>>,
+    /// When the free space was last measured that is in `now`.
+    measured: Mutex<Option<Instant>>,
     volumes: Arc<dyn Volumes>,
     store: Store,
     losses: Mutex<Losses>,
@@ -99,6 +102,7 @@ impl Storage {
         let this = Self(Arc::new(Inner {
             now: Mutex::new(Arc::new(Found::nothing(record))),
             looking: tokio::sync::Mutex::default(),
+            measured: Mutex::default(),
             volumes: volumes.clone(),
             store: store.clone(),
             losses: Mutex::new(Losses {

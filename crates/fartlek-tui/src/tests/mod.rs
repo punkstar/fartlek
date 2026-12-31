@@ -7,6 +7,8 @@ mod doctor;
 mod header;
 mod jobs;
 mod log;
+mod palette;
+mod repairing;
 mod runner;
 
 use std::time::Duration;

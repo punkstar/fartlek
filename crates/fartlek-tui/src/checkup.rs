@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 use fartlek_api::accounts::v1::Account;
 use fartlek_api::runners::v1::{BlockedReason, FailedReason, RunnerIdentity};
 use fartlek_api::storage::v1::Storage;
+use fartlek_core::finding::storage::LEAST_FREE;
 
 use crate::Trouble;
 use crate::machine::{Link, Machine, SignIn};
@@ -63,8 +64,15 @@ pub struct Checkup {
 struct Basis {
     runners: Vec<(Option<RunnerIdentity>, BlockedReason, FailedReason)>,
     accounts: BTreeMap<String, Account>,
+    /// How much is free changes all the time. What counts is whether that is too little (STO-34).
     storage: Option<Storage>,
+    is_nearly_full: bool,
     sign_in: SignIn,
+}
+
+/// Whether there is less room than runners need (STO-34). Not if nobody knows.
+pub fn is_nearly_full(storage: &Storage) -> bool {
+    storage.free_bytes.is_some_and(|free| free < LEAST_FREE)
 }
 
 impl Basis {
@@ -83,7 +91,11 @@ impl Basis {
         Some(Self {
             runners: runners.collect(),
             accounts: known.accounts.clone(),
-            storage: known.storage.clone(),
+            is_nearly_full: known.storage.as_ref().is_some_and(is_nearly_full),
+            storage: known.storage.clone().map(|storage| Storage {
+                free_bytes: None,
+                ..storage
+            }),
             sign_in,
         })
     }

@@ -693,7 +693,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** F-014, S-1 and its P-2. **Verify:** macOS.
 - **Done when:** `fartlek account create` and `rm` make and delete a hidden user as S-1
   found; running either twice, or after a failure halfway, finishes the job.
-- **PR:** #56, #57, #58
+- **PR:** #56, #57, #58, #168
 
 ### F-031 A runner's environment
 - **Rules:** RUN-33, RUN-34, RUN-3 for `env`, ACC-30, ACC-31.
@@ -935,6 +935,7 @@ On the Mac mini, with an existing account and the default storage root:
   room there is; the header shows it, and below STO-34's threshold it is amber with what
   to do, each with a snapshot; a daemon too old to say it leaves the header as it is
   today.
+- **PR:** #149, #150, #153
 
 ### F-072 Tests the tracks left thin
 - **Goal:** What the tracks tested too little, or by luck, is tested.
@@ -1119,7 +1120,7 @@ Built against simulation mode. Can start once F-013 has merged.
 - **Done when:** besides what every item in M5 is done by: the dashboard's count of what
   needs a person includes the machine's findings; with no runners on a machine that has
   not been set up the dashboard names `fartlek setup`; the palette runs `repair`.
-- **PR:** #139, #142
+- **PR:** #139, #142, #143, #146, #147, #148
 
 ### F-067 Demos and the README
 - **Rules:** TUI-82.

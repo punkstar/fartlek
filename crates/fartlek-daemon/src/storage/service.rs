@@ -138,6 +138,7 @@ fn choice_to_api(choice: Choice) -> api::InitStorageResponse {
             volume: Some(volume_to_api(volume)),
             unavailable_why: String::new(),
             unavailable_next: String::new(),
+            free_bytes: None,
         }),
     }
 }
@@ -148,6 +149,7 @@ pub fn to_api(found: &Found) -> api::Storage {
         record,
         marker,
         volume,
+        free,
     } = found;
     let (marker, why) = match marker {
         Marker::Id(id) if *id == record.id => (api::MarkerState::Matches, String::new()),
@@ -168,6 +170,7 @@ pub fn to_api(found: &Found) -> api::Storage {
         volume: volume.clone().map(volume_to_api),
         unavailable_why,
         unavailable_next,
+        free_bytes: *free,
     }
 }
 
