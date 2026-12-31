@@ -10,15 +10,17 @@ use super::launchctl::run;
 const AUTOMATION: &str = "/usr/bin/automationmodetool";
 
 /// What it says is not described anywhere, so whatever is neither of the two answers is no answer.
+/// One of them is in capitals and the other is not.
 pub async fn asks_before_ui_tests() -> io::Result<Option<bool>> {
     if !Path::new(AUTOMATION).try_exists()? {
         return Ok(None);
     }
     let (_, said) = run(AUTOMATION, &[]).await?;
-    if said.contains("DOES NOT REQUIRE user authentication") {
+    let said = said.to_lowercase();
+    if said.contains("does not require user authentication") {
         return Ok(Some(false));
     }
-    if said.contains("REQUIRES user authentication") {
+    if said.contains("requires user authentication") {
         return Ok(Some(true));
     }
     Err(no_answer(AUTOMATION))
