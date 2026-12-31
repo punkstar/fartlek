@@ -3,6 +3,7 @@
 mod check;
 mod graph;
 mod proto;
+mod release;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -12,7 +13,11 @@ Usage: cargo xtask <command>
 
 Commands:
   check  Check everything that must pass before a review, as CI does
-  gen    Generate the Rust in crates/fartlek-api from proto/";
+  gen    Generate the Rust in crates/fartlek-api from proto/
+
+  release version                        Print the version, if it can be released
+  release archive <program> <directory>  Make the archive of a release
+  release formula <sha256> [<url>]       Print the Homebrew formula for an archive";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -21,6 +26,12 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         ["check"] => check::run(),
         ["gen"] => proto::generate(workspace_root()),
+        ["release", "version"] => release::version(),
+        ["release", "archive", program, directory] => {
+            release::archive(workspace_root(), Path::new(program), Path::new(directory))
+        }
+        ["release", "formula", sha256] => release::formula(sha256, None),
+        ["release", "formula", sha256, url] => release::formula(sha256, Some(url)),
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
             Ok(())

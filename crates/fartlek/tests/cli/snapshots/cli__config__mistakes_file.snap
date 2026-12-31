@@ -28,13 +28,12 @@ error: Could not plan what to change, because there is a mistake in ./fartlek.to
 version = 2
 new = 1
 ---
-  × version 2 of the file is newer than Fartlek 0.1.0
+  × version 2 of the file is newer than Fartlek [VERSION]
    ╭─[./fartlek.toml:1:11]
  1 │ 2
    · ─
    ╰────
-  help: Fartlek 0.1.0 reads version 1. To read version 2, upgrade to a Fartlek that came out with
-        it or later.
+  help: Fartlek [VERSION] reads version 1. To read version 2, upgrade to a Fartlek that came out with it or later.
 
 error: Could not plan what to change, because there is a mistake in ./fartlek.toml, which is shown above.
   Nothing was changed. Correct the file, then run the command again.

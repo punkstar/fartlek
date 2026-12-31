@@ -1,0 +1,85 @@
+name: Packaging
+
+# Goes through a release without any credential: builds the archive, has Homebrew install it
+# and runs what it installed (REL-23). It publishes nothing. Making a real release is another
+# workflow, which no pull request can start.
+on:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "crates/xtask/src/release.rs"
+      - ".github/workflows/packaging.yml"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  homebrew:
+    name: Install with Homebrew
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --no-self-update --profile minimal
+          rustup override set "$version"
+      - name: Build
+        run: cargo build --release --locked --package fartlek
+      - name: Sign without a certificate
+        run: |
+          codesign --force --sign - --identifier tech.nickjones.fartlek --options runtime target/release/fartlek
+          codesign --verify --strict --verbose=2 target/release/fartlek
+      - name: Make the archive and the formula
+        run: |
+          mkdir dist
+          archive="$(cargo xtask release archive target/release/fartlek "$PWD/dist")"
+          sha256="$(shasum -a 256 "$archive" | cut -d ' ' -f 1)"
+          brew tap-new --no-git punkstar/tap
+          formula="$(brew --repository punkstar/tap)/Formula/fartlek.rb"
+          cargo xtask release formula "$sha256" "file://$archive" > "$formula"
+          cat "$formula"
+      - name: Homebrew puts versions in the same order (REL-17)
+        run: |
+          brew ruby -e '
+            order = %w[1.0.0-alpha.1 1.0.0-alpha.2 1.0.0-alpha.9 1.0.0-alpha.10 1.0.0-beta.1 1.0.0-rc.1 1.0.0 1.0.1-alpha.1]
+            versions = order.map { |version| Version.new(version) }
+            abort "Homebrew has another order: #{versions.sort.join(" ")}" if versions.sort != versions || versions.uniq != versions
+          '
+      - name: Install it
+        run: |
+          brew install punkstar/tap/fartlek
+          brew test punkstar/tap/fartlek
+      - name: It is the program that was signed, with completion (REL-25)
+        run: |
+          prefix="$(brew --prefix)"
+          cmp target/release/fartlek "$prefix/bin/fartlek"
+          test "$("$prefix/bin/fartlek" --version)" = "fartlek $(cargo xtask release version)"
+          test -s "$prefix/etc/bash_completion.d/fartlek"
+          test -s "$prefix/share/zsh/site-functions/_fartlek"
+          test -s "$prefix/share/fish/vendor_completions.d/fartlek.fish"
+      # This machine is thrown away.
+      - name: The daemon's copy of it is signed too, and it can all be removed
+        run: |
+          sudo fartlek daemon install --yes
+          copy="$(fartlek daemon status --json | tee /dev/stderr | jq -er '.service.program')"
+          sudo codesign --verify --strict --verbose=2 "$copy"
+          sudo cmp target/release/fartlek "$copy"
+          sudo fartlek daemon uninstall --yes
+          brew uninstall fartlek
+      # Last, because it says the least about whether it works.
+      - name: Homebrew has nothing to say about how the formula is written
+        if: ${{ !cancelled() }}
+        run: brew style punkstar/tap/fartlek

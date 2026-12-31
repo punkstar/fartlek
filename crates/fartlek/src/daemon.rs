@@ -554,7 +554,9 @@ mod tests {
                 assert!(warning.contains("Upgrade the older one"), "{warning}");
             }
         }
-        for older in ["0.0.9", "0.0.9+build", &format!("{CLIENT_VERSION}-rc.1")] {
+        // Comes before this version, also when that is an alpha itself.
+        let numbers = CLIENT_VERSION.split('-').next().unwrap();
+        for older in ["0.0.9", "0.0.9+build", &format!("{numbers}-a")] {
             let real = warning(older, Some(&Machine::This)).unwrap();
             assert!(real.contains("`sudo fartlek daemon install`"), "{real}");
             let pretend = warning(older, Some(&pretend)).unwrap();

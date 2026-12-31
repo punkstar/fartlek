@@ -7,6 +7,6 @@ exit code 0
 --- standard output
 PART    VERSION
 Client  [VERSION]
-Daemon  0.0.9-with-…
+Daemon  0.0.9-with-a-very-l…
 --- standard error
 warning: This is fartlek [VERSION], but the daemon is 0.0.9-with-a-very-long-name. Run `sudo fartlek daemon install` to bring the daemon up to date.

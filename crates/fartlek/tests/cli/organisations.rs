@@ -135,7 +135,7 @@ async fn run_2_run_23_a_group_that_cannot_be_is_refused() {
     assert_eq!(daemon.run(&["follow", "1"]).code, 6, "nothing was started");
     // Only GitHub's runner can find out that there is none, when it registers.
     let absent = add(ORG, "Mac maxis");
-    let story = [repository, absent].map(|shown| shown.without_starts().to_string());
+    let story = [repository, absent].map(|shown| shown.without_steps().to_string());
     assert_snapshot!(story.join("\n"));
     assert_eq!(on_github(&daemon, ORG).await, []);
     assert_eq!(status(&daemon, "web")["reason"], "registration-refused");

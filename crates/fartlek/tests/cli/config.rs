@@ -138,7 +138,7 @@ fn cfg_6_every_mistake_says_where_it_is_and_what_was_expected() {
             assert!(!shown.stderr.contains("hunter2"), "{shown}");
             assert!(!shown.stderr.contains('\u{1b}'), "{shown}");
             let text = text.replace('\u{1b}', "␛");
-            story += &format!("{text}---\n{}\n========\n", shown.stderr);
+            story += &format!("{text}---\n{}\n========\n", without_version(&shown.stderr));
         }
         assert_snapshot!(format!("mistakes_{name}"), story);
     }
@@ -324,4 +324,16 @@ async fn cfg_22_cfg_31_sto_12_another_storage_root_is_planned_if_it_can_be_chose
     let dir = daemon.dir().to_string_lossy().into_owned();
     assert_snapshot!("storage_chosen", story.replace(&dir, "[DIR]"));
     assert_eq!(daemon.run(&["storage", "status", "--json"]).stdout, before);
+}
+
+/// A new version changes no snapshot. How long it is decides where the text around it breaks, so
+/// text with a version in it is put on one line.
+fn without_version(shown: &str) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    if !shown.contains(version) {
+        return shown.to_owned();
+    }
+    shown
+        .replace("\n        ", " ")
+        .replace(version, "[VERSION]")
 }
