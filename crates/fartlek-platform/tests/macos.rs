@@ -121,7 +121,9 @@ impl Image {
             name: name.to_owned(),
         };
         let file = image.file();
-        let of = ["-size", "256m", "-fs", "APFS", "-volname", name];
+        // macOS lets a small one have only one volume. This takes room only for what is in it.
+        let kind = ["-type", "SPARSE", "-size", "2g"];
+        let of = [&kind[..], &["-fs", "APFS", "-volname", name]].concat();
         works(
             "/usr/bin/hdiutil",
             &[&["create"], &of[..], &[&file]].concat(),
@@ -131,7 +133,7 @@ impl Image {
     }
 
     fn file(&self) -> String {
-        let file = self.dir.path().join("disk.dmg");
+        let file = self.dir.path().join("disk.sparseimage");
         file.to_str().expect("text").to_owned()
     }
 

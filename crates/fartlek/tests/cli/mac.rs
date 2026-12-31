@@ -168,12 +168,27 @@ fn destructive_sto_12_sto_23_sto_30_to_sto_35_a_mac_keeps_runners_files_on_anoth
     assert!(geteuid().is_root(), "run it as root");
     let _uninstall = Uninstall;
     let dir = tempfile::tempdir().expect("a directory");
-    let image = dir.path().join("disk.dmg");
+    let image = dir.path().join("disk.sparseimage");
     let image = image.to_str().expect("text");
     let _eject = Eject;
-    let shape = ["create", "-size", "256m", "-fs", "APFS", "-volname", DISK];
-    system("/usr/bin/hdiutil", &[&shape[..], &[image]].concat());
+    // macOS lets a small one have only one volume. This takes room only for what is in it.
+    let create = ["create", "-type", "SPARSE", "-size", "2g"];
+    let shape = ["-fs", "APFS", "-volname", BESIDE, image];
+    system("/usr/bin/hdiutil", &[&create[..], &shape].concat());
     system("/usr/bin/hdiutil", &["attach", "-nobrowse", image]);
+    // A volume of its own beside the one that is there, which nothing changes.
+    let beside = format!("/Volumes/{BESIDE}");
+    let info = system("/usr/sbin/diskutil", &["info", &beside]);
+    let container = info.lines().find(|line| line.contains("APFS Container:"));
+    let container = container.expect("a container").split_whitespace().last();
+    let add = [
+        "apfs",
+        "addVolume",
+        container.expect("its name"),
+        "APFS",
+        DISK,
+    ];
+    system("/usr/sbin/diskutil", &add);
     let at = format!("/Volumes/{DISK}");
     let root = format!("{at}/fartlek");
     system("/bin/mkdir", &[&root]);
@@ -183,6 +198,8 @@ fn destructive_sto_12_sto_23_sto_30_to_sto_35_a_mac_keeps_runners_files_on_anoth
     // What each refusal says to do is done.
     let command = format!("sudo diskutil enableOwnership {at}");
     refused_until(&init, &command);
+    let ignores = |at: &str| system("/usr/sbin/diskutil", &["info", at]).contains("Disabled");
+    assert!(ignores(&beside) && !ignores(&at));
     // As a disk that a person made, which everybody on this Mac could change.
     system("/usr/sbin/chown", &[":staff", &at]);
     system("/bin/chmod", &["775", &at]);
@@ -210,7 +227,7 @@ fn destructive_sto_12_sto_23_sto_30_to_sto_35_a_mac_keeps_runners_files_on_anoth
     }
 
     // The daemon has nothing open there, so it can be ejected like any disk.
-    system("/usr/bin/hdiutil", &["detach", &at]);
+    system("/usr/bin/hdiutil", &["detach", &beside]);
     let told = |marker: &str| {
         let given_up = Instant::now() + Duration::from_secs(20);
         while status()["marker"] != marker {
@@ -230,22 +247,24 @@ fn destructive_sto_12_sto_23_sto_30_to_sto_35_a_mac_keeps_runners_files_on_anoth
 }
 
 const DISK: &str = "fartlek-test-disk";
+const BESIDE: &str = "fartlek-test-beside";
 
 struct Eject;
 
 impl Drop for Eject {
     fn drop(&mut self) {
         let _ = Command::new("/usr/bin/hdiutil")
-            .args(["detach", "-force", &format!("/Volumes/{DISK}")])
+            .args(["detach", "-force", &format!("/Volumes/{BESIDE}")])
             .output();
     }
 }
 
-fn system(program: &str, args: &[&str]) {
+fn system(program: &str, args: &[&str]) -> String {
     let ran = Command::new(program).args(args).output().expect(program);
     let said = [ran.stdout, ran.stderr].concat();
     let said = String::from_utf8_lossy(&said).into_owned();
     assert!(ran.status.success(), "{program} {args:?}: {said}");
+    said
 }
 
 /// It is refused, and names this command, which is then run.
