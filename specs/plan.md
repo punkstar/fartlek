@@ -172,7 +172,7 @@ can hold a check for half an hour. F-074 needs F-058 and the TUI below it. D-015
 order in which all of this is merged.
 
 The macOS track follows, in this order, once its spikes have reported: F-014b, F-015b,
-F-016b, F-021b, F-030b, F-032b, F-011b, F-043b, F-041b, F-042b. The checkpoints C-1 to
+F-016b, F-021b, F-041b, F-040b, F-042b, F-042c, F-030b, F-032b, F-011b, F-043b. The checkpoints C-1 to
 C-4 come after the parts of the macOS track they use.
 
 Building the stack showed three things the macOS track has to do that no item owned:
@@ -781,6 +781,41 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** a managed account's home is on the storage root and a job's caches land
   there; an existing account whose home is elsewhere gets the warning.
 - **PR:** #78
+
+### P-17 Storage on a real Mac
+- **Goal:** Nick asked for external storage now. What S-2 can show without the mini is in
+  the specs, and what is left of M3 is split so that only the advice waits for the mini.
+- **Depends on:** S-2, as far as GitHub's own Mac could answer it.
+- **Result:** STO-12 is stricter: a directory that a runner's user could replace is
+  refused, whatever lets them. It names the command that turns ownership on. F-040b and
+  F-042c are new.
+- **PR:** #170
+
+### F-041b Mounts on macOS
+- **Rules:** STO-23, STO-20, STO-21.
+- **Depends on:** P-17. **Verify:** macOS.
+- **Done when:** on GitHub's Mac the daemon is told when a disk image is attached and
+  detached, without waiting for its next look.
+
+### F-040b Nobody can put another directory in the storage root's place
+- **Rules:** STO-12.
+- **Depends on:** F-041b. **Verify:** anywhere; the command on macOS.
+- **Done when:** each way in which somebody who is no administrator could replace the
+  directory is refused, with the command that puts it right; on GitHub's Mac those
+  commands, and the one that turns ownership on, do what the refusal says.
+
+### F-042b The checks on macOS
+- **Rules:** STO-31 to STO-35.
+- **Depends on:** F-040b. **Verify:** macOS.
+- **Done when:** on GitHub's Mac each check is right about the Mac's own disk and about a
+  disk image, encrypted ones included, and the installed daemon chooses a storage root on
+  an image, notices when it goes and comes back, and makes nothing in its place.
+
+### F-042c What S-2 found, said
+- **Rules:** STO-32, STO-33, STO-35.
+- **Depends on:** F-042b, S-2 on the Mac mini. **Verify:** anywhere, then in C-3.
+- **Done when:** `after_s_2.rs` is gone: each check names the setting, the permission and
+  the program that S-2 found, and the README says how to use an external disk.
 
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.
