@@ -217,7 +217,12 @@ impl Services {
             return self.block(name, Blocked::StorageUnavailable).await;
         }
         // So may the session.
-        if started.is_err() && self.lacks_session(&*self.runner(name)?).unwrap_or(false) {
+        if started.is_err()
+            && self
+                .lacks_session(&*self.runner(name)?)
+                .await
+                .unwrap_or(false)
+        {
             return self.block(name, Blocked::SessionRequired).await;
         }
         started
@@ -243,7 +248,7 @@ impl Services {
             }
             Err(unusable) => return Err(unusable.failure(name, &try_again(name))),
         };
-        if self.lacks_session(&runner)? {
+        if self.lacks_session(&runner).await? {
             return self.block(name, Blocked::SessionRequired).await;
         }
         let service = service_name(name)?;
@@ -360,7 +365,7 @@ impl Services {
             }
             if drain.looks_at_service() {
                 // If nobody can tell, it is asked again.
-                if self.lacks_session(&runner).unwrap_or(false) {
+                if self.lacks_session(&runner).await.unwrap_or(false) {
                     // As with its storage (GUI-11).
                     return self.say_lost_job(name, Blocked::SessionRequired);
                 }
@@ -438,6 +443,7 @@ impl Services {
         Ok(ServiceSpec {
             name: service,
             user: user.name.clone(),
+            session: runner.identity().gui().then_some(user.uid),
             program: self.0.program.clone(),
             args: vec!["shim".into(), name.as_str().into()],
             env,
@@ -517,7 +523,7 @@ impl Services {
         if matches!(need, Need::GiveUp | Need::Repair(_)) {
             if self.0.storage.check().await.is_err() {
                 need = Need::Block(Blocked::StorageUnavailable);
-            } else if self.lacks_session(&*self.runner(name)?)? {
+            } else if self.lacks_session(&*self.runner(name)?).await? {
                 need = Need::Block(Blocked::SessionRequired);
             }
         }
@@ -573,7 +579,7 @@ impl Services {
         let Some(runs) = dead().await? else {
             return Ok(());
         };
-        if self.0.storage.check().await.is_err() || self.lacks_session(&runner)? {
+        if self.0.storage.check().await.is_err() || self.lacks_session(&runner).await? {
             // That is why it died, and the look goes on from there.
             return Ok(());
         }
@@ -596,7 +602,7 @@ impl Services {
             return Ok(Need::Block(Blocked::StorageUnavailable));
         }
         // It has ended with the session, so nothing that its service says counts against it (GUI-11).
-        let is_signed_out = has_files && self.lacks_session(&runner)?;
+        let is_signed_out = has_files && self.lacks_session(&runner).await?;
         if is_signed_out && !matches!(state, State::Blocked(_)) {
             return Ok(Need::Block(Blocked::SessionRequired));
         }

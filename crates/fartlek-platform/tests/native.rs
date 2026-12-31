@@ -67,6 +67,7 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
         let service = ServiceSpec {
             name: name.clone(),
             user: "ci".to_owned(),
+            session: None,
             program: "/usr/bin/true".into(),
             args: vec![],
             env: Environment::new(),

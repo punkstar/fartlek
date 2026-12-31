@@ -30,6 +30,7 @@ impl Machine {
         ServiceSpec {
             name: name.parse().unwrap(),
             user: "ci".to_owned(),
+            session: None,
             program: "/pretend/fartlek".into(),
             args: vec!["shim".into(), name.into()],
             env: Default::default(),
@@ -563,6 +564,7 @@ async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     let ghost = ServiceSpec {
         name: "ghost".parse().unwrap(),
         user: "nobody".to_owned(),
+        session: None,
         program: program.clone(),
         args: vec![],
         env: Default::default(),

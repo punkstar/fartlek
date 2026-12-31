@@ -1,7 +1,7 @@
 //! Talking to launchd, which is done through the program that Apple gives for it.
 //!
-//! Every service here is in the system's domain, because a user who has never signed in can have one
-//! nowhere else (spike S-1).
+//! A service is in the system's domain, because a user who has never signed in can have one nowhere else
+//! (spike S-1). Only one that needs a desktop is in the session of its user (spike S-3).
 
 use std::fs::{self, File, Permissions};
 use std::io::{self, ErrorKind, Write};
@@ -19,10 +19,13 @@ use crate::{STOP_GRACE, exec};
 const LAUNCHCTL: &str = "/bin/launchctl";
 
 /// Where launchd looks at boot. Only root can change what is in it.
-const DIRECTORY: &str = "/Library/LaunchDaemons";
+pub const AT_BOOT: &str = "/Library/LaunchDaemons";
 
 /// What `launchctl` ends with when launchd does not have the service.
 const NO_SUCH_SERVICE: i32 = 113;
+
+/// What it says about the session of somebody who is not signed in.
+const NO_SUCH_DOMAIN: &str = "Could not find domain";
 
 /// How long one call may take. None of them waits for a service to do anything.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -35,31 +38,64 @@ const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// The start of the name of a file that is not whole yet. launchd takes only names that end in `.plist`.
 const UNFINISHED: &str = ".fartlek-unfinished-";
 
+/// Where in launchd a service is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Domain {
+    System,
+    /// The session of the user with this id, which is there while they are signed in.
+    Session(u32),
+}
+
+impl Domain {
+    fn name(self) -> String {
+        match self {
+            Self::System => "system".to_owned(),
+            Self::Session(uid) => format!("gui/{uid}"),
+        }
+    }
+
+    fn target(self, label: &str) -> String {
+        format!("{}/{label}", self.name())
+    }
+
+    /// Whether launchd has it. Anybody may ask.
+    pub async fn is_there(self) -> io::Result<bool> {
+        let (code, said) = call(&["print", &self.name()]).await?;
+        match code {
+            Some(0) => Ok(true),
+            _ if said.contains(NO_SUCH_DOMAIN) => Ok(false),
+            _ => Err(refused("print", &said)),
+        }
+    }
+}
+
 /// Where the property list of a service is that starts at boot.
 pub fn property_list_of(label: &str) -> PathBuf {
-    Path::new(DIRECTORY).join(format!("{label}.plist"))
+    Path::new(AT_BOOT).join(format!("{label}.plist"))
 }
 
 /// What launchd says about a service, if it has it. Anybody may ask.
-pub async fn look(label: &str) -> io::Result<Option<Loaded>> {
-    let (code, said) = call(&["print", &target(label)]).await?;
+pub async fn look(domain: Domain, label: &str) -> io::Result<Option<Loaded>> {
+    let (code, said) = call(&["print", &domain.target(label)]).await?;
     match code {
         Some(0) => Ok(Some(launchd::read(&said))),
         Some(NO_SUCH_SERVICE) => Ok(None),
+        // What was in a session has gone with it.
+        _ if domain != Domain::System && !domain.is_there().await? => Ok(None),
         _ => Err(refused("print", &said)),
     }
 }
 
 /// Gives launchd a service and has it start.
-pub async fn load(label: &str, property_list: &Path) -> io::Result<()> {
+pub async fn load(domain: Domain, label: &str, property_list: &Path) -> io::Result<()> {
     let Some(path) = property_list.to_str() else {
         return Err(io::Error::other(
             "the path of its property list is not text",
         ));
     };
-    let (code, said) = call(&["bootstrap", "system", path]).await?;
+    let (code, said) = call(&["bootstrap", &domain.name(), path]).await?;
     // It can say that it failed about one that it has.
-    if code == Some(0) || look(label).await?.is_some() {
+    if code == Some(0) || look(domain, label).await?.is_some() {
         return Ok(());
     }
     Err(refused("bootstrap", &said))
@@ -67,8 +103,8 @@ pub async fn load(label: &str, property_list: &Path) -> io::Result<()> {
 
 /// Has launchd stop a service and forget it, and returns once it has gone, with all of its process
 /// group. The property list stays.
-pub async fn unload(label: &str) -> io::Result<()> {
-    let Some(loaded) = look(label).await? else {
+pub async fn unload(domain: Domain, label: &str) -> io::Result<()> {
+    let Some(loaded) = look(domain, label).await? else {
         return Ok(());
     };
     let group = match loaded.process {
@@ -77,16 +113,18 @@ pub async fn unload(label: &str) -> io::Result<()> {
     };
     // What it says is not to be relied on: it returns before the service has gone, and can say then
     // that this is still in progress.
-    let (_, said) = call(&["bootout", &target(label)]).await?;
+    let (_, said) = call(&["bootout", &domain.target(label)]).await?;
     let given_up = Instant::now() + STOP_GRACE + MORE;
-    while look(label).await?.is_some() {
+    while look(domain, label).await?.is_some() {
         if Instant::now() > given_up {
             return Err(refused("bootout", &said));
         }
         sleep(LOOK_EVERY).await;
     }
     // launchd kills the process and only asks the others in its group (spike S-1).
-    if let Some((group, uid)) = group {
+    if let Some((group, uid)) = group
+        && (domain == Domain::System || domain == Domain::Session(uid))
+    {
         kill_group(group, uid).await?;
     }
     Ok(())
@@ -127,27 +165,32 @@ async fn kill_group(group: i32, uid: u32) -> io::Result<()> {
 /// Writes a property list that only root can change. It has its name only once it is whole. `mode` says
 /// who may read it.
 pub fn write(path: &Path, text: &str, mode: u32) -> io::Result<()> {
-    clear_unfinished()?;
+    let dir = path.parent().unwrap_or(Path::new(AT_BOOT));
+    clear_unfinished(dir)?;
     let mut file = tempfile::Builder::new()
         .prefix(UNFINISHED)
         .permissions(Permissions::from_mode(0o600))
-        .tempfile_in(DIRECTORY)?;
+        .tempfile_in(dir)?;
     file.write_all(text.as_bytes())?;
     file.as_file()
         .set_permissions(Permissions::from_mode(mode))?;
     file.as_file().sync_all()?;
     file.persist(path).map_err(|error| error.error)?;
-    sync()
+    sync(dir)
 }
 
-/// Makes sure that what was done in the directory lasts, also through a power cut.
-pub fn sync() -> io::Result<()> {
-    File::open(DIRECTORY)?.sync_all()
+/// Makes sure that what was done in a directory lasts, also through a power cut.
+pub fn sync(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
 }
 
-/// The names of the files in the directory.
-pub fn files() -> io::Result<Vec<String>> {
-    let names = fs::read_dir(DIRECTORY)?.map(|entry| Ok(entry?.file_name().into_string().ok()));
+/// The names of the files in a directory. One that is not there has none.
+pub fn files(dir: &Path) -> io::Result<Vec<String>> {
+    let entries = match fs::read_dir(dir) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(vec![]),
+        entries => entries?,
+    };
+    let names = entries.map(|entry| Ok(entry?.file_name().into_string().ok()));
     Ok(names
         .collect::<io::Result<Vec<_>>>()?
         .into_iter()
@@ -159,22 +202,18 @@ pub fn delete(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
-        Ok(()) => sync(),
+        Ok(()) => path.parent().map_or(Ok(()), sync),
     }
 }
 
 /// Of a call that was interrupted.
-fn clear_unfinished() -> io::Result<()> {
-    for name in files()? {
+fn clear_unfinished(dir: &Path) -> io::Result<()> {
+    for name in files(dir)? {
         if name.starts_with(UNFINISHED) {
-            delete(&Path::new(DIRECTORY).join(name))?;
+            delete(&dir.join(name))?;
         }
     }
     Ok(())
-}
-
-fn target(label: &str) -> String {
-    format!("system/{label}")
 }
 
 fn refused(what: &str, said: &str) -> io::Error {

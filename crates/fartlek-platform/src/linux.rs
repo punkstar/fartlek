@@ -75,8 +75,9 @@ fn token_file() -> Result<TokenFile> {
     }
 }
 
+#[async_trait]
 impl Sessions for Linux {
-    fn is_signed_in(&self, _uid: u32) -> Result<bool> {
+    async fn is_signed_in(&self, _uid: u32) -> Result<bool> {
         not_implemented("give a runner a desktop")
     }
 }

@@ -48,7 +48,7 @@ fn lost(job: &str) -> [(String, Option<JobResult>); 1] {
 }
 
 #[tokio::test]
-async fn gui_4_gui_16_a_runner_waits_for_its_user_to_sign_in_and_then_starts_by_itself() {
+async fn gui_4_gui_10_gui_16_a_runner_waits_for_its_user_to_sign_in_and_then_starts_by_itself() {
     let (machine, daemon) = machine_with_desktop(Run::Running, false).await;
     for _ in 0..3 {
         assert_eq!(state(&daemon), WAITS);
@@ -61,6 +61,8 @@ async fn gui_4_gui_16_a_runner_waits_for_its_user_to_sign_in_and_then_starts_by_
         daemon.look().await;
         assert_eq!(state(&daemon), State::Starting);
         assert!(machine.runs().await);
+        let service = machine.fake.service(&web()).unwrap();
+        assert_eq!(service.session, Some(machine.uid()));
         machine.sign(false);
         daemon.look().await;
         assert_eq!(state(&daemon), WAITS);
@@ -93,6 +95,7 @@ async fn gui_2_a_headless_runner_does_not_care_who_is_signed_in() {
         daemon.look().await;
         assert_eq!(state(&daemon), State::Starting);
         assert!(machine.runs().await);
+        assert_eq!(machine.fake.service(&web()).unwrap().session, None);
     }
 }
 
@@ -218,3 +221,6 @@ async fn gui_4_a_runner_is_left_alone_while_nobody_can_tell_who_is_signed_in() {
     web.daemon.look().await;
     assert_eq!(state(&web.daemon), busy("a"));
 }
+
+#[cfg(target_os = "macos")]
+mod on_a_mac;

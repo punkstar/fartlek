@@ -99,8 +99,13 @@ fn runner_called(name: &str, run: Run) -> Runner {
 impl Machine {
     /// Starts a daemon, which goes on with what the last one left.
     pub async fn daemon(&self) -> Daemon {
+        let program = PathBuf::from("/pretend/fartlek");
+        self.daemon_on(self.fake.platform(), program).await
+    }
+
+    /// Starts one that has other parts of the seam, and whose services run this program.
+    pub async fn daemon_on(&self, platform: Platform, program: PathBuf) -> Daemon {
         let store = Store::open(self.dir.path()).await.unwrap();
-        let platform = self.fake.platform();
         let (accounts, runners) = (store.accounts().await, store.runners().await);
         let hub = Hub::new(accounts.unwrap(), runners.unwrap());
         let root = self.dir.path().join("data");
@@ -117,7 +122,6 @@ impl Machine {
             platform.clone(),
             storage.clone(),
         );
-        let program = PathBuf::from("/pretend/fartlek");
         let services = Services::new(
             runners.clone(),
             platform.clone(),

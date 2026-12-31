@@ -36,6 +36,13 @@ async fn nobody(platform: &Platform) -> User {
     nobody.expect("an answer").expect("nobody")
 }
 
+/// Whoever ran `sudo`, who is signed in at the desktop of GitHub's Mac.
+async fn at_the_desktop(platform: &Platform) -> User {
+    let name = std::env::var("SUDO_USER").expect("whoever ran sudo");
+    let user = platform.accounts.user(&name).await;
+    user.expect("an answer").expect("whoever ran sudo")
+}
+
 fn command(user: RunAs, program: &str, args: &[&str], working_dir: &Path) -> Command {
     Command {
         user,
@@ -295,6 +302,9 @@ async fn destructive_run_14_acc_40_a_directory_is_given_to_an_account_and_to_nob
     }
 }
 
+/// Where the property lists are of services that have a desktop.
+const IN_SESSIONS: &str = "/Library/Application Support/Fartlek/sessions";
+
 /// A runner's service, which is taken away however the test ends.
 struct Service {
     name: ServiceName,
@@ -315,18 +325,23 @@ impl Service {
 
     /// It runs this script, and prints into a file that is its account's, as `service.log` is.
     async fn runs(&self, platform: &Platform, script: &str) -> ServiceSpec {
-        let theirs = self.dir.path().join("theirs");
         let user = nobody(platform).await;
-        let given = platform.directories.give(&theirs, &user);
+        self.runs_as(platform, &user, script).await
+    }
+
+    async fn runs_as(&self, platform: &Platform, user: &User, script: &str) -> ServiceSpec {
+        let theirs = self.dir.path().join("theirs");
+        let given = platform.directories.give(&theirs, user);
         given.await.expect("a directory");
         let output = self.output();
-        let given = platform.directories.give_file(&output, "nobody");
+        let given = platform.directories.give_file(&output, &user.name);
         given.await.expect("a file");
         let mut env = Environment::new();
         env.set("GREETING", "two\nlines & <more>");
         ServiceSpec {
             name: self.name.clone(),
-            user: "nobody".to_owned(),
+            user: user.name.clone(),
+            session: None,
             program: "/bin/sh".into(),
             args: ["-c", script, "sh", "an argument"].map(Into::into).to_vec(),
             env,
@@ -368,6 +383,13 @@ impl Drop for Service {
         let _ = std::process::Command::new("/bin/launchctl")
             .args(["bootout", &target])
             .output();
+        if let Ok(uid) = std::env::var("SUDO_UID") {
+            let target = format!("gui/{uid}/{}", self.label());
+            let _ = std::process::Command::new("/bin/launchctl")
+                .args(["bootout", &target])
+                .output();
+            let _ = fs::remove_file(format!("{IN_SESSIONS}/{}.{uid}.plist", self.label()));
+        }
         for ending in ["", ".stopped"] {
             let list = format!("/Library/LaunchDaemons/{}.plist{ending}", self.label());
             let _ = fs::remove_file(list);
@@ -441,6 +463,7 @@ async fn destructive_run_30_run_32_run_43_a_service_runs_as_its_account_and_star
     ] {
         let wrong = ServiceSpec {
             user: user.to_owned(),
+            session: None,
             ..spec.clone()
         };
         assert_eq!(services.create(wrong).await, Err(error));
@@ -516,4 +539,79 @@ async fn destructive_run_53_a_service_is_asked_and_then_killed_with_what_it_star
     for process in processes {
         wait_until("ended", || !is_running(process)).await;
     }
+}
+
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_gui_4_a_mac_says_who_is_signed_in() {
+    let platform = destructive();
+    let user = at_the_desktop(&platform).await;
+    assert_eq!(platform.sessions.is_signed_in(user.uid).await, Ok(true));
+    // One has no session, and the other id is nobody's at all.
+    let nobody = nobody(&platform).await;
+    for uid in [nobody.uid, 4711] {
+        assert_eq!(platform.sessions.is_signed_in(uid).await, Ok(false));
+    }
+}
+
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_gui_10_a_service_runs_in_the_session_of_its_user_and_nowhere_else() {
+    let platform = destructive();
+    let services = &platform.supervisor;
+    let user = at_the_desktop(&platform).await;
+    let service = Service::new("fartlek-test-desktop");
+    let name = &service.name;
+    let script = "id -un; pwd; /bin/launchctl managername; ps -o pgid= -p $$; echo $$; sleep 300";
+    let spec = ServiceSpec {
+        session: Some(user.uid),
+        ..service.runs_as(&platform, &user, script).await
+    };
+    let wrong = ServiceSpec {
+        user: "nobody".to_owned(),
+        ..spec.clone()
+    };
+    let refused = services.create(wrong).await;
+    assert!(matches!(refused, Err(Error::Failed { .. })), "{refused:?}");
+
+    services.create(spec.clone()).await.unwrap();
+    let again = services.create(spec.clone()).await;
+    assert_eq!(again, Err(Error::ServiceExists(name.clone())));
+    let list = format!("{IN_SESSIONS}/{}.{}.plist", service.label(), user.uid);
+    let root_only = |path: &str| {
+        let found = fs::symlink_metadata(path).unwrap();
+        assert_eq!((found.uid(), found.mode() & 0o077), (0, 0), "{path}");
+    };
+    root_only(IN_SESSIONS);
+    root_only(&list);
+    let stopped = Some(ServiceState::Stopped);
+    let state = async || {
+        let status = services.inspect(name).await.unwrap();
+        status.map(|status| status.state)
+    };
+    assert_eq!(state().await, stopped);
+
+    services.start(name).await.unwrap();
+    services.start(name).await.unwrap();
+    wait_until("printed", || service.printed().lines().count() >= 5).await;
+    let printed = service.printed();
+    let lines: Vec<_> = printed.lines().map(str::trim).collect();
+    let dir = spec.working_dir.canonicalize().unwrap();
+    assert_eq!(lines[..3], [&*user.name, dir.to_str().unwrap(), "Aqua"]);
+    assert_eq!(lines[3], lines[4], "it leads its process group: {printed}");
+    assert_eq!(state().await, Some(ServiceState::Running));
+    assert_eq!(services.list().await.unwrap(), std::slice::from_ref(name));
+    // Nothing of it would start at boot.
+    for ending in ["", ".stopped"] {
+        let list = format!("/Library/LaunchDaemons/{}.plist{ending}", service.label());
+        assert!(!Path::new(&list).exists(), "{list}");
+    }
+
+    services.stop(name).await.unwrap();
+    assert!(!is_running(lines[4]));
+    assert_eq!(state().await, stopped);
+    services.remove(name).await.unwrap();
+    assert_eq!(state().await, None);
+    assert_eq!(services.list().await.unwrap(), []);
+    assert!(!Path::new(&list).exists());
 }

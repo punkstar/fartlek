@@ -90,9 +90,14 @@ impl Keychain for MacOs {
     }
 }
 
+#[async_trait]
 impl Sessions for MacOs {
-    fn is_signed_in(&self, _uid: u32) -> Result<bool> {
-        not_implemented("give a runner a desktop")
+    async fn is_signed_in(&self, uid: u32) -> Result<bool> {
+        let there = launchctl::Domain::Session(uid).is_there().await;
+        there.map_err(|error| Error::Failed {
+            what: "find out who is signed in".to_owned(),
+            why: error.to_string(),
+        })
     }
 }
 
@@ -185,6 +190,13 @@ impl Supervisor for MacOs {
         match self.user(&service.user).await? {
             None => return Err(Error::NoSuchUser(service.user)),
             Some(user) if user.is_root() => return Err(Error::RunsAsRoot(service.user)),
+            // In a session everything runs as whoever is signed in there.
+            Some(user) if service.session.is_some_and(|uid| uid != user.uid) => {
+                return Err(Error::Failed {
+                    what: format!("create the service of {}", service.name),
+                    why: format!("the session is not that of {}", service.user),
+                });
+            }
             Some(_) => {}
         }
         services::create(service).await

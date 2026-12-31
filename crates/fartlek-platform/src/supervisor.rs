@@ -96,6 +96,10 @@ pub struct ServiceSpec {
     pub name: ServiceName,
     /// The user to run as.
     pub user: String,
+    /// That user's id, if it runs in their session, where there is a desktop (GUI-10). It can be started
+    /// only while they are signed in, and is stopped when they sign out. `None` if it needs no desktop
+    /// and starts at boot.
+    pub session: Option<u32>,
     pub program: PathBuf,
     /// Visible to every user of the machine. Never a secret.
     pub args: Vec<OsString>,

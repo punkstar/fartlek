@@ -8,7 +8,8 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use super::launchctl::{self, property_list_of};
+use super::launchctl::{self, Domain, property_list_of};
+use super::services;
 use crate::installed_copy::InstalledCopy;
 use crate::launchd::{Value, property_list};
 use crate::{DAEMON_SERVICE, DaemonServiceStatus, Error, Paths, RESTART_DELAY, Result, STOP_GRACE};
@@ -104,10 +105,10 @@ pub async fn install(paths: &Paths, program: &Path, version: &str) -> Result<()>
             make_log_directory(dir)?;
         }
         launchctl::write(&list, &describe(paths, None)?, MODE)?;
-        launchctl::unload(DAEMON_SERVICE).await?;
+        launchctl::unload(Domain::System, DAEMON_SERVICE).await?;
         prepared.put_in_place()?;
         launchctl::write(&list, &describe(paths, Some(version))?, MODE)?;
-        launchctl::load(DAEMON_SERVICE, &list).await
+        launchctl::load(Domain::System, DAEMON_SERVICE, &list).await
     };
     install.await.map_err(failed("install"))
 }
@@ -134,22 +135,22 @@ pub async fn restart() -> Result<()> {
         return Err(Error::DaemonNotInstalled);
     }
     let restart = async {
-        launchctl::unload(DAEMON_SERVICE).await?;
-        launchctl::load(DAEMON_SERVICE, &list).await
+        launchctl::unload(Domain::System, DAEMON_SERVICE).await?;
+        launchctl::load(Domain::System, DAEMON_SERVICE, &list).await
     };
     restart.await.map_err(failed("restart"))
 }
 
 /// The property list stays, so launchd starts it at the next boot.
 pub async fn stop() -> Result<()> {
-    let stopped = launchctl::unload(DAEMON_SERVICE).await;
+    let stopped = launchctl::unload(Domain::System, DAEMON_SERVICE).await;
     stopped.map_err(failed("stop"))
 }
 
 pub async fn remove(paths: &Paths) -> Result<()> {
     let list = property_list_of(DAEMON_SERVICE);
     let removed = async {
-        launchctl::unload(DAEMON_SERVICE).await?;
+        launchctl::unload(Domain::System, DAEMON_SERVICE).await?;
         launchctl::delete(&list)
     };
     removed.await.map_err(failed("remove"))?;
@@ -159,6 +160,8 @@ pub async fn remove(paths: &Paths) -> Result<()> {
             let why = format!("others than root can change {path:?}, so nothing was deleted there");
             return Err(io::Error::other(why));
         }
+        // Nothing is in it, because this is not done while a runner has a service (DMN-14).
+        let _ = fs::remove_dir(services::IN_SESSIONS);
         InstalledCopy::at(paths.daemon_program.clone()).remove()?;
         match &paths.daemon_log {
             Some(log) => delete_log(log),
@@ -194,7 +197,7 @@ async fn inspected() -> io::Result<Option<DaemonServiceStatus>> {
     let program = read(&list, "ProgramArguments.0").await?;
     let program = program
         .ok_or_else(|| io::Error::other(format!("{list:?} does not say which program it runs")))?;
-    let loaded = launchctl::look(DAEMON_SERVICE).await?;
+    let loaded = launchctl::look(Domain::System, DAEMON_SERVICE).await?;
     Ok(Some(DaemonServiceStatus {
         program: program.into(),
         version: read(&list, VERSION).await?,

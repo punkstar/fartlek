@@ -113,7 +113,7 @@ impl Adder {
         let name = runner.name();
         let work = self.adding(name.clone(), How::Add, false, false);
         let user = work.files.user(runner).await?;
-        self.check_desktop(runner, &user)?;
+        self.check_desktop(runner, &user).await?;
         let free = operations.claims().check_free(&subject(name));
         free.map_err(|Taken(holder)| Problem::Busy(holder))?;
         if self.runners.hub().runner(name.as_str()).is_some() {
@@ -123,7 +123,7 @@ impl Adder {
     }
 
     /// Makes sure that a new runner can have a desktop if it is to have one (GUI-3).
-    fn check_desktop(&self, runner: &Runner, user: &User) -> Result<(), Problem> {
+    async fn check_desktop(&self, runner: &Runner, user: &User) -> Result<(), Problem> {
         let identity = runner.identity();
         if !identity.gui() {
             return Ok(());
@@ -132,7 +132,7 @@ impl Adder {
         let is_managed = known.is_some_and(|known| known.account.managed().is_some());
         check_desktop(identity.account(), is_managed)?;
         // They need not be signed in now. But where nobody can say, it would never start.
-        self.platform.sessions.is_signed_in(user.uid)?;
+        self.platform.sessions.is_signed_in(user.uid).await?;
         Ok(())
     }
 
@@ -152,7 +152,7 @@ impl Adder {
         let work = self.adding(runner.name().clone(), How::Add, replace, start);
         // Not to leave a runner behind that failed for a reason that was known before.
         let user = work.files.user(&runner).await?;
-        self.check_desktop(&runner, &user)?;
+        self.check_desktop(&runner, &user).await?;
         let runners = self.runners.clone();
         let dir = work.files.dir.clone();
         // Asked once nothing else can be changing a runner by this name.

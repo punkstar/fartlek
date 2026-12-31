@@ -11,14 +11,14 @@ use super::{Services, failed};
 impl Services {
     /// Whether a runner needs the desktop of a user who is not signed in. One that never had a
     /// directory has no such user.
-    pub(super) fn lacks_session(&self, runner: &Runner) -> Result<bool, Failure> {
+    pub(super) async fn lacks_session(&self, runner: &Runner) -> Result<bool, Failure> {
         if !runner.identity().gui() {
             return Ok(false);
         }
         let Some(uid) = runner.uid else {
             return Ok(true);
         };
-        let signed_in = self.0.platform.sessions.is_signed_in(uid);
+        let signed_in = self.0.platform.sessions.is_signed_in(uid).await;
         let signed_in = signed_in
             .map_err(|error| failed("looking whether its account is signed in", &error))?;
         Ok(!signed_in)

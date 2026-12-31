@@ -395,13 +395,23 @@ impl FakePlatform {
         self.machine().users.insert(user.name.clone(), user);
     }
 
-    /// Signs a user in at a desktop, or out.
+    /// Signs a user in at a desktop, or out, which ends what runs in their session.
     pub fn set_signed_in(&self, uid: u32, is_signed_in: bool) {
-        let signed_in = &mut self.machine().signed_in;
-        match is_signed_in {
-            true => signed_in.insert(uid),
-            false => signed_in.remove(&uid),
-        };
+        if is_signed_in {
+            self.machine().signed_in.insert(uid);
+            return;
+        }
+        let mut machine = self.machine();
+        machine.signed_in.remove(&uid);
+        for service in machine.services.values_mut() {
+            if service.spec.session == Some(uid) {
+                service.process = Process::Stopped;
+            }
+        }
+        drop(machine);
+        if let Some(real) = self.real_services() {
+            real.end_session(uid);
+        }
     }
 
     /// Adds the person running this process, with their real ids, as a member of the control
@@ -935,9 +945,13 @@ impl Hardware for FakePlatform {
     }
 }
 
+#[async_trait]
 impl Sessions for FakePlatform {
-    fn is_signed_in(&self, uid: u32) -> Result<bool> {
-        self.now(Call::SignedIn, |machine| machine.signed_in.contains(&uid))
+    async fn is_signed_in(&self, uid: u32) -> Result<bool> {
+        self.make_on(Call::SignedIn, |machine| {
+            Ok(machine.signed_in.contains(&uid))
+        })
+        .await
     }
 }
 
@@ -1269,7 +1283,11 @@ impl Supervisor for FakePlatform {
 
     async fn start(&self, name: &ServiceName) -> Result<()> {
         self.make(Call::StartService, async {
-            let user = self.require_service(name)?.user;
+            let ServiceSpec { user, session, .. } = self.require_service(name)?;
+            if session.is_some_and(|uid| !self.machine().signed_in.contains(&uid)) {
+                let why = std::io::Error::other(format!("{user} is not signed in"));
+                return Err(failed("start", name)(why));
+            }
             self.machine().require_account(&user)?;
             let real = self.real_services();
             let user = self.machine().users.get(&user).cloned();
@@ -1350,6 +1368,7 @@ impl Machine {
         let spec = ServiceSpec {
             name: "daemon".parse()?,
             user: "root".to_owned(),
+            session: None,
             program: program.to_owned(),
             args: daemon_service::arguments(dir),
             env: Environment::new(),
