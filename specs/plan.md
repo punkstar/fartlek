@@ -1205,6 +1205,7 @@ MVP's stack.
 - **Done when:** the version is `1.0.0-alpha.1`; `cargo xtask release` checks a version and
   writes the formula; and on GitHub's Mac Homebrew installs the archive, the installed
   program is the one that was built, bit for bit, and each shell has its completion.
+- **PR:** #175
 
 ### F-091 The signed release
 - **Rules:** REL-3, REL-10, REL-11, REL-12, REL-16, REL-19, REL-21, REL-22, REL-24.
