@@ -25,6 +25,14 @@ design depends on how macOS behaves.
   Fartlek warns that their UI tests can interfere with each other.
 - **GUI-7** `fartlek doctor` explains what a desktop session needs on this machine:
   whether automatic login is possible, and what prevents it when it is not.
+- **GUI-8** macOS asks for an administrator's password before a UI test may drive a Mac app,
+  and nobody is there to type it for a runner. The Mac has to be told once not to ask:
+  `sudo automationmodetool enable-automationmode-without-authentication`. While a runner
+  has `gui = true` and the Mac still asks, `fartlek doctor` warns and names that command.
+  The setting holds for the whole Mac and lets any program there start UI automation
+  without an administrator agreeing, so Fartlek never changes it itself. The
+  documentation says all of this where it explains runners with a desktop, and says how to
+  undo it: `sudo automationmodetool disable-automationmode-without-authentication`.
 
 ## What is believed, and must be checked
 
