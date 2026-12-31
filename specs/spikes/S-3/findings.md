@@ -18,8 +18,9 @@ login window, and `runner` was signed in behind it.
 
 That error comes from macOS asking for a password, and not from the test. Before a UI test starts, macOS wants
 an administrator to allow "Automation Mode", unless the Mac was told not to ask. It could not ask on a desktop
-that is not on screen. So **whether a UI test passes there is still unknown**. It has to be run again after
-`automation`.
+that is not on screen. After that run, `sudo automationmodetool enable-automationmode-without-authentication`
+worked on the mini. It asked for a password once itself. So **whether a UI test passes there is still unknown**. It has to be run again after
+that.
 
 ## On GitHub's Mac, 30 December 2026
 
