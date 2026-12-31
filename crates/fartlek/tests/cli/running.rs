@@ -198,7 +198,9 @@ async fn run_36_a_runner_without_its_user_is_not_started() {
     let status = status(&daemon).await;
     assert_eq!(status.state(), RunnerState::Blocked);
     assert_eq!(status.blocked_reason(), BlockedReason::AccountMissing);
-    assert!(daemon.runner_log("web").ends_with("Exiting runner...\n"));
+    // It is blocked from the moment its user is gone, and its process ends after that.
+    let ended = async || daemon.runner_log("web").ends_with("Exiting runner...\n");
+    wait_until("ending the runner", ended).await;
 
     // Starting it is no mistake, and changes nothing.
     succeeds(&daemon, start(&daemon, "web").await).await;
