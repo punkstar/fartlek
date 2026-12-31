@@ -796,6 +796,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** P-17. **Verify:** macOS.
 - **Done when:** on GitHub's Mac the daemon is told when a disk image is attached and
   detached, without waiting for its next look.
+- **PR:** #171
 
 ### F-040b Nobody can put another directory in the storage root's place
 - **Rules:** STO-12.
