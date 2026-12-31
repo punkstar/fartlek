@@ -72,22 +72,19 @@ fn gh_3_gh_9_a_simulation_leaves_the_saved_token_alone() {
     assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
 }
 
-/// Until F-011b. A plain file is not a way out on macOS.
+/// It is looked for in the keychain of this home directory, which has none. The keychain itself is in
+/// the platform's tests, because signing in here would ask the real GitHub.
 #[cfg(target_os = "macos")]
 #[test]
-fn gh_3_macos_saves_no_token_in_a_plain_file() {
+fn gh_5_on_a_mac_without_a_keychain_there_is_nothing_to_delete() {
     let home = tempfile::tempdir().unwrap();
-    let command = fartlek(&["auth", "login", "--with-token"]);
-    let shown = command.home(home.path()).stdin("a-real-token").run();
-    assert_eq!(shown.code, 1, "{shown}");
-    assert!(
-        shown
-            .stderr
-            .contains("does not save a token in a plain file")
-    );
-    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
     let shown = fartlek(&["auth", "logout"]).home(home.path()).run();
     assert_eq!(shown.code, 0, "{shown}");
+    assert!(
+        shown.to_string().contains("There was no saved token"),
+        "{shown}"
+    );
+    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
 }
 
 /// What a person sees who really signs in to github.com.
