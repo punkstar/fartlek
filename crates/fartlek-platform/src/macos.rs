@@ -24,6 +24,7 @@ mod daemon;
 mod directories;
 mod exec;
 mod launchctl;
+mod managed;
 mod services;
 mod sessions;
 mod volumes;
@@ -141,20 +142,20 @@ impl Accounts for MacOs {
 
 #[async_trait]
 impl ManagedUsers for MacOs {
-    async fn ensure(&self, _user: &ManagedUser) -> Result<User> {
-        not_implemented("create users")
+    async fn ensure(&self, user: &ManagedUser) -> Result<User> {
+        managed::ensure(user).await
     }
 
-    async fn find(&self, _name: &str, _mark: &Mark) -> Result<Option<User>> {
-        not_implemented("look up users")
+    async fn find(&self, name: &str, mark: &Mark) -> Result<Option<User>> {
+        managed::find(name, mark).await
     }
 
     async fn list(&self) -> Result<Vec<String>> {
-        not_implemented("list the users it made")
+        managed::list().await
     }
 
-    async fn delete(&self, _name: &str, _mark: &Mark) -> Result<bool> {
-        not_implemented("delete users")
+    async fn delete(&self, name: &str, mark: &Mark) -> Result<bool> {
+        managed::delete(name, mark).await
     }
 }
 

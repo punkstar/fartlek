@@ -40,16 +40,18 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
         assert_not_implemented(platform.accounts.administrators().await);
         assert_not_implemented(platform.accounts.control_group().await);
     }
-    let ci = ManagedUser {
-        name: "_fartlek-ci".to_owned(),
-        mark: Mark::new(1),
-        home: "/nonexistent/ci".into(),
-        uid: None,
-    };
-    assert_not_implemented(platform.managed_users.ensure(&ci).await);
-    assert_not_implemented(platform.managed_users.find(&ci.name, &ci.mark).await);
-    assert_not_implemented(platform.managed_users.list().await);
-    assert_not_implemented(platform.managed_users.delete(&ci.name, &ci.mark).await);
+    if cfg!(target_os = "linux") {
+        let ci = ManagedUser {
+            name: "_fartlek-ci".to_owned(),
+            mark: Mark::new(1),
+            home: "/nonexistent/ci".into(),
+            uid: None,
+        };
+        assert_not_implemented(platform.managed_users.ensure(&ci).await);
+        assert_not_implemented(platform.managed_users.find(&ci.name, &ci.mark).await);
+        assert_not_implemented(platform.managed_users.list().await);
+        assert_not_implemented(platform.managed_users.delete(&ci.name, &ci.mark).await);
+    }
     if cfg!(target_os = "linux") {
         for user in [RunAs::User("ci".to_owned()), RunAs::Id(501)] {
             let command = Command {
@@ -181,14 +183,10 @@ fn gh_3_macos_does_not_save_a_token_yet() {
 /// A managed account's home on a volume of its own (ACC-23, STO-3), and telling that volume from the
 /// Mac's own disk (ACC-28). The volume is a disk image. This makes a user, so it has to be root, and the
 /// machine has to be one that is thrown away.
-///
-/// Whoever writes the last of `ManagedUsers`, `Directories`, `Exec` and `Volumes` for macOS takes
-/// `ignore` away. Until then, `cargo test -p fartlek-platform -- --ignored macos_track` finds it, and it
-/// fails. It has never run.
 #[cfg(target_os = "macos")]
 #[tokio::test]
-#[ignore = "macOS track: users and volumes are not implemented on macOS yet"]
-async fn macos_track_acc_23_acc_28_sto_3_a_home_on_another_volume_is_the_account_s_alone() {
+#[ignore = "changes the machine"]
+async fn destructive_acc_23_acc_28_sto_3_a_home_on_another_volume_is_the_account_s_alone() {
     use std::fs;
     use std::os::unix::fs::MetadataExt;
 

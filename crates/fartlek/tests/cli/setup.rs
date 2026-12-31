@@ -313,13 +313,10 @@ fn acc_4_acc_20_an_account_is_created_only_if_there_is_none() {
 
 /// Everything for real, on a machine to be thrown away: it installs the daemon as root, and creates a
 /// user. It stops before GitHub, which no test ever asks for anything.
-///
-/// It has never run. Whoever finishes the macOS track takes `ignore` away. Until then,
-/// `cargo test -p fartlek --test cli -- --ignored macos_track` finds it, and it fails. It is
-/// compiled everywhere, so that it cannot rot unseen.
+/// It is compiled everywhere, so that it cannot rot unseen.
 #[test]
-#[ignore = "macOS track: the daemon's service and users are not implemented on macOS yet"]
-fn macos_track_cli_54_a_real_mac_is_set_up_as_far_as_github() {
+#[ignore = "changes the machine"]
+fn destructive_cli_54_a_real_mac_is_set_up_as_far_as_github() {
     let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
     assert!(allowed, "this changes the machine it runs on");
     assert_eq!(std::env::consts::OS, "macos");
@@ -334,6 +331,13 @@ fn macos_track_cli_54_a_real_mac_is_set_up_as_far_as_github() {
     assert_eq!(first.code, 4, "{first}");
     let accounts = fartlek(&["account", "ls", "--json"]).run();
     assert_eq!(json(&accounts)["accounts"][0]["user"], "_fartlek-ci");
+    let knows_user = || {
+        let id = std::process::Command::new("/usr/bin/id")
+            .arg("_fartlek-ci")
+            .output();
+        id.unwrap().status.success()
+    };
+    assert!(knows_user());
     let again = setup();
     assert_eq!(again.code, 4, "{again}");
     assert!(!again.stdout.contains("This runs"), "{again}");
@@ -344,4 +348,5 @@ fn macos_track_cli_54_a_real_mac_is_set_up_as_far_as_github() {
         let shown = fartlek(args).run();
         assert_eq!(shown.code, 0, "{shown}");
     }
+    assert!(!knows_user());
 }
