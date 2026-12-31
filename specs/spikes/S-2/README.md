@@ -10,8 +10,8 @@ is on the machine already, but step 5 restarts the Mac, which ends the jobs that
 
 Every step that changes something says what, and waits for `yes`.
 
-Steps 1, 2, 4 and 8 ran on GitHub's own Mac on 31 December 2026, with a disk image in place of the disk.
-[findings.md](findings.md) has what that showed. The others have never run.
+They ran on the Mac mini on 31 December 2026, without step 4, which ran on GitHub's own Mac with a disk image in
+place of the disk. [findings.md](findings.md) has what that showed.
 
 ## Steps
 

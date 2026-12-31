@@ -395,7 +395,7 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 ### S-2 Storage and privacy
 - [The spike](spikes/S-2-storage-and-privacy.md). **Verify:** Mac mini.
 - **Blocks:** F-041, F-042, F-043.
-- **Result so far:** [findings](spikes/S-2/findings.md) from GitHub's own Mac. The mini is still to come.
+- **Result:** [findings](spikes/S-2/findings.md).
 - **PR:** #169
 
 ### S-3 Desktop session
@@ -815,17 +815,27 @@ On the Mac mini, with an existing account and the default storage root:
   an image, notices when it goes and comes back, and makes nothing in its place.
 - **PR:** #174
 
+### P-20 What S-2 found
+- **Goal:** S-2's findings from the Mac mini turned into spec changes (P-2).
+- **Depends on:** S-2.
+- **Result:** STO-32, STO-33 and STO-35 name what a person has to do. STO-33 also covers what
+  the checks cannot reach without the permission.
+- **PR:** #PRNUM
+
 ### F-042c What S-2 found, said
 - **Rules:** STO-32, STO-33, STO-35.
-- **Depends on:** F-042b, S-2 on the Mac mini. **Verify:** anywhere, then in C-3.
+- **Depends on:** F-042b, P-20. **Verify:** anywhere, then in C-3.
 - **Done when:** `after_s_2.rs` is gone: each check names the setting, the permission and
-  the program that S-2 found, and the README says how to use an external disk.
+  the program that S-2 found; choosing a storage root and STO-30 name the permission when
+  the privacy system hides the marker; what macOS 27 says of a setting that is not there is
+  understood; and the README says how to use an external disk.
 
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Done when:** with the storage root on the external volume: runners come up after a
   restart with nobody signed in; ejecting the volume blocks them; attaching it resumes
-  them; a real job's workspace and caches are on the volume. Written to
+  them; a real job's workspace and caches are on the volume; and all of that still holds
+  after an upgrade, without allowing the program again. Written to
   `specs/evidence/C-3.md`.
 
 ---
