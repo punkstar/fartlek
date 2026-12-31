@@ -1,0 +1,59 @@
+name: Scratch (S-2 on GitHub's Mac)
+on:
+  push:
+    branches: [claude/project-thread-oits07]
+permissions:
+  contents: read
+jobs:
+  spike:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: spike
+        run: |
+          set -x
+          hdiutil create -size 2g -fs APFS -volname Ext /tmp/ext.dmg
+          hdiutil attach /tmp/ext.dmg
+          cd specs/spikes/S-2
+          sudo dscl . -list /Users UniqueID | grep -v _ || true
+          ./spike.sh look /Volumes/Ext
+          yes yes | sudo ./spike.sh setup /Volumes/Ext nobody || true
+          sudo ./spike.sh rebuild || true
+      - name: more
+        if: always()
+        run: |
+          set -x
+          diskutil info -plist /Volumes/fartlek-spike
+          diskutil info -plist /System/Volumes/Data
+          echo "--- ownership on a volume that has files already"
+          echo mine > /Volumes/Ext/mine; mkdir /Volumes/Ext/dir; sudo touch /Volumes/Ext/roots
+          ls -lena /Volumes/Ext
+          sudo diskutil enableOwnership /Volumes/Ext
+          ls -lena /Volumes/Ext
+          echo more >> /Volumes/Ext/mine; sudo -u nobody cat /Volumes/Ext/mine; sudo -u nobody sh -c 'echo x >> /Volumes/Ext/mine'
+          hdiutil detach /Volumes/Ext; hdiutil attach /tmp/ext.dmg; mount | grep Ext; ls -lena /Volumes/Ext
+          hdiutil detach /Volumes/Ext; hdiutil attach /tmp/ext.dmg -owners off; mount | grep Ext; hdiutil detach /Volumes/Ext; hdiutil attach /tmp/ext.dmg
+          echo "--- encrypted"
+          disk=$(diskutil info -plist /Volumes/Ext | plutil -extract APFSContainerReference raw -o - -)
+          echo secret | sudo diskutil apfs addVolume $disk APFS Locked -stdinpassphrase
+          diskutil info -plist /Volumes/Locked
+          echo "--- a service whose directories are not there"
+          cat > /tmp/gone.plist <<'P'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>Label</key><string>gone</string><key>UserName</key><string>nobody</string>
+          <key>ProgramArguments</key><array><string>/bin/date</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+          <key>WorkingDirectory</key><string>/Volumes/Gone/a</string>
+          <key>StandardOutPath</key><string>/Volumes/Gone/a/log</string></dict></plist>
+          P
+          sudo install -o root -m 644 /tmp/gone.plist /Library/LaunchDaemons/gone.plist
+          sudo launchctl bootstrap system /Library/LaunchDaemons/gone.plist; sleep 15
+          ls -laR /Volumes/Gone; launchctl print system/gone; sudo launchctl bootout system/gone
+      - name: cleanup
+        if: always()
+        run: |
+          cd specs/spikes/S-2
+          yes yes | sudo ./spike.sh cleanup
