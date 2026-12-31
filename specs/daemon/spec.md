@@ -62,7 +62,9 @@ covers the process itself, its socket, the rules every API call follows, and the
 - **DMN-12** The state directory is owned by root with mode `0755`. Only root can create
   anything in it, and every file directly in it, the store included, is readable only by
   root. Other users can see the names of what is in it and pass through to the default
-  storage root. GitHub's runner refuses to start unless it can list every directory above
+  storage root. Its directory `services` belongs to root with mode `0711`, and holds what
+  the service manager captures from each runner's service (RUN-70, RUN-74). GitHub's
+  runner refuses to start unless it can list every directory above
   its own ([upstream.md](../runners/upstream.md)).
 - **DMN-13** The daemon's service runs a copy of `fartlek` that `daemon install` makes in
   a place only root can change (D-014). The place comes from `Layout` and is the same
