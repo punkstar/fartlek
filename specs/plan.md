@@ -812,6 +812,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** on GitHub's Mac each check is right about the Mac's own disk and about a
   disk image, encrypted ones included, and the installed daemon chooses a storage root on
   an image, notices when it goes and comes back, and makes nothing in its place.
+- **PR:** #174
 
 ### F-042c What S-2 found, said
 - **Rules:** STO-32, STO-33, STO-35.
