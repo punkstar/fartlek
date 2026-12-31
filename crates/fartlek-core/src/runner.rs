@@ -21,6 +21,7 @@ mod deaths;
 mod draining;
 mod env_change;
 mod environment;
+mod gui;
 mod heard;
 pub mod log;
 mod mark;
@@ -34,6 +35,7 @@ pub use deaths::Deaths;
 pub use draining::{DRAIN_LIMIT, drain_limit, drain_timed_out};
 pub use env_change::EnvChange;
 pub use environment::{LISTED_IN, default_path, environment, service_environment};
+pub use gui::{check_desktop, warn_of_one_desktop};
 pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, Lost, News, Output};
 pub use mark::Mark;
 pub use pool::{AT_ONCE, check_free, expand};
@@ -198,6 +200,7 @@ pub struct Identity {
     account: AccountName,
     group: Option<GroupName>,
     pool: Option<PoolName>,
+    gui: bool,
 }
 
 impl Identity {
@@ -218,7 +221,13 @@ impl Identity {
             account,
             group,
             pool,
+            gui: false,
         })
+    }
+
+    /// The same, with or without a desktop (GUI-1).
+    pub fn with_gui(self, gui: bool) -> Self {
+        Self { gui, ..self }
     }
 
     pub fn name(&self) -> &RunnerName {
@@ -239,6 +248,11 @@ impl Identity {
 
     pub fn pool(&self) -> Option<&PoolName> {
         self.pool.as_ref()
+    }
+
+    /// Whether it works inside the desktop session of its account's user.
+    pub fn gui(&self) -> bool {
+        self.gui
     }
 }
 

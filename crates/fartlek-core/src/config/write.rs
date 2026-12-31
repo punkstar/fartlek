@@ -121,7 +121,8 @@ fn looks_like_secret(name: &EnvName, value: &str) -> bool {
 fn is_one_entry(pool: &PoolName, runners: &[&KnownRunner]) -> bool {
     let alike = |one: &KnownRunner, other: &KnownRunner| {
         let (a, b) = (&one.identity, &other.identity);
-        (a.target(), a.account(), a.group()) == (b.target(), b.account(), b.group())
+        (a.target(), a.account(), a.group(), a.gui())
+            == (b.target(), b.account(), b.group(), b.gui())
             && one.settings == other.settings
     };
     let names: BTreeSet<_> = runners.iter().map(|r| r.identity.name().as_str()).collect();
@@ -168,6 +169,9 @@ fn entry(name: &str, count: Option<usize>, runner: &KnownRunner) -> Table {
     table.insert("account", value(identity.account().as_str()));
     if let Some(group) = identity.group() {
         table.insert("group", value(group.as_str()));
+    }
+    if identity.gui() {
+        table.insert("gui", value(true));
     }
     if !settings.labels.is_empty() {
         let labels: Array = settings.labels.iter().map(|label| label.as_str()).collect();

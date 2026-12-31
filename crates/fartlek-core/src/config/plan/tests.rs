@@ -490,3 +490,65 @@ fn cfg_22_an_existing_account_is_known_by_its_user() {
     let same = "version = 1\naccounts.ci = { kind = \"existing\", user = \"me\" }";
     assert_eq!(plan(&File::read(same).unwrap(), &there), Plan::default());
 }
+
+const DESKTOP: &str = "[accounts.desktop]\nkind = \"existing\"\nuser = \"me\"\n";
+
+fn on_desktop(name: &str, lines: &str) -> String {
+    runner(name, lines).replace("\"ci\"", "\"desktop\"")
+}
+
+#[test]
+fn gui_1_run_2_a_desktop_comes_and_goes_only_with_a_new_runner() {
+    let with = file(&format!("{DESKTOP}{}", on_desktop("mac", "gui = true")));
+    let without = file(&format!("{DESKTOP}{}", on_desktop("mac", "gui = false")));
+    let created = "create runner mac: for acme/web; as the account `desktop`; with a desktop";
+    assert_eq!(lines(&plan(&with, &machine(&file(DESKTOP)))), [created]);
+    assert_eq!(plan(&with, &machine(&with)), Plan::default());
+    assert_eq!(
+        lines(&plan(&with, &machine(&without))),
+        ["replace runner mac: with a desktop instead of without one"]
+    );
+    assert_eq!(
+        lines(&plan(&without, &machine(&with))),
+        ["replace runner mac: without a desktop instead of with one"]
+    );
+    // It stays when GitHub calls the target by another name.
+    let target = |text| Target::parse(text).unwrap();
+    let renamed = with.with_targets(&[(target("acme/web"), target("acme/site"))]);
+    assert!(renamed.runners[0].identity.gui());
+}
+
+#[test]
+fn gui_3_a_managed_account_cannot_have_one_wherever_it_is_defined() {
+    let there = machine(&file(""));
+    let entry = runner("mac", "gui = true\ncount = 2");
+    let here = File::read(&format!("version = 1\n{entry}")).unwrap();
+    for file in [file(&entry), here] {
+        let NoPlan::File(refused) = Plan::new(&file, &there, false, &[]).unwrap_err() else {
+            panic!("it is the file that is wrong");
+        };
+        assert_eq!(refused.problems.len(), 1, "{refused:?}");
+        let Problem { at, why, .. } = &refused.problems[0];
+        assert_eq!(&refused.shown[at.clone()], "true");
+        assert!(why.contains("`ci` can never sign in"), "{why}");
+    }
+}
+
+#[test]
+fn gui_6_a_plan_warns_of_a_second_runner_on_one_desktop() {
+    let one = format!("{DESKTOP}{}", on_desktop("mac", "gui = true"));
+    let two = file(&format!("{one}{}", on_desktop("app", "gui = true")));
+    let one = file(&one);
+    let nobody = machine(&file(DESKTOP));
+    assert_eq!(plan(&one, &nobody).warnings, [""; 0]);
+    let warnings = plan(&two, &nobody).warnings;
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("`app` and `mac`"), "{warnings:?}");
+    assert_eq!(plan(&two, &machine(&one)).warnings, warnings);
+    // Nothing is said again about what is there already.
+    assert_eq!(plan(&two, &machine(&two)).warnings, [""; 0]);
+    // One that is on the machine alone counts, unless it goes.
+    let other = file(&format!("{DESKTOP}{}", on_desktop("app", "gui = true")));
+    assert_eq!(plan(&other, &machine(&one)).warnings.len(), 1);
+    assert_eq!(pruned(&other, &machine(&one)).warnings, [""; 0]);
+}

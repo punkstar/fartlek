@@ -10,7 +10,9 @@ use std::fmt::Display;
 use super::{Account, File, Problem, Refused, Runner, User};
 use crate::Target;
 use crate::account::{AccountName, SearchPath};
-use crate::runner::{EnvName, Identity, Label, Run, RunnerName, Settings};
+use crate::runner::{
+    EnvName, Identity, Label, Run, RunnerName, Settings, check_desktop, warn_of_one_desktop,
+};
 use crate::storage::{self, StorageRoot};
 
 /// The machine as it is.
@@ -154,6 +156,8 @@ pub struct Plan {
     pub changes: Vec<Change>,
     pub impossible: Vec<Impossible>,
     pub left_alone: Vec<LeftAlone>,
+    /// What to think about before the changes are made.
+    pub warnings: Vec<String>,
 }
 
 /// Why there is no plan at all.
@@ -290,6 +294,7 @@ fn described(runner: &Runner) -> Vec<String> {
     ];
     let group = identity.group();
     details.extend(group.map(|group| format!("in the group `{group}`")));
+    details.extend(identity.gui().then(|| "with a desktop".to_owned()));
     if !settings.labels.is_empty() {
         details.push(format!("labels {}", listed(&settings.labels)));
     }
@@ -331,7 +336,7 @@ impl File {
                 old.pool().cloned(),
             );
             if let Ok(identity) = identity {
-                runner.identity = identity;
+                runner.identity = identity.with_gui(runner.identity.gui());
             }
         }
         file
@@ -354,6 +359,7 @@ impl Plan {
     ) -> Result<Self, NoPlan> {
         let storage = storage(file, machine)?;
         every_account_is_somewhere(file, machine)?;
+        every_desktop_can_be(file, machine)?;
 
         let mut plan = Self::default();
         plan.changes.extend(storage);
@@ -381,7 +387,35 @@ impl Plan {
         plan.give_up_what_clashes(machine);
         plan.other_accounts(file, machine, prune);
         plan.changes.sort_by_key(turn);
+        plan.warnings = plan.shared_desktops(machine);
         Ok(plan)
+    }
+
+    /// A warning for each account that gets another runner with a desktop and then has several (GUI-6).
+    fn shared_desktops(&self, machine: &Machine) -> Vec<String> {
+        let new = self.changes.iter().filter_map(Change::registers);
+        let new: Vec<_> = new.map(|runner| &runner.identity).collect();
+        let stays = machine.runners.iter().map(|runner| &runner.identity);
+        let stays = stays.filter(|old| {
+            let removal = Change::RemoveRunner(old.name().clone());
+            !self.changes.contains(&removal) && !new.iter().any(|new| new.name() == old.name())
+        });
+        let all: Vec<_> = stays
+            .chain(new.iter().copied())
+            .filter(|r| r.gui())
+            .collect();
+        let accounts: BTreeSet<_> = new
+            .iter()
+            .filter(|r| r.gui())
+            .map(|r| r.account())
+            .collect();
+        let warnings = accounts.into_iter().filter_map(|account| {
+            let sharing = all.iter().filter(|runner| runner.account() == account);
+            let mut names: Vec<_> = sharing.map(|runner| runner.name().as_str()).collect();
+            names.sort_unstable();
+            warn_of_one_desktop(account.as_str(), &names)
+        });
+        warnings.collect()
     }
 
     /// The targets that runners would be registered with, each once. Whether that can be done, only GitHub
@@ -639,6 +673,28 @@ fn every_account_is_somewhere(file: &File, machine: &Machine) -> Result<(), NoPl
     }
 }
 
+/// Each runner with a desktop has to have an account whose user can sign in (GUI-3).
+fn every_desktop_can_be(file: &File, machine: &Machine) -> Result<(), NoPlan> {
+    let mut problems = vec![];
+    for runner in &file.runners {
+        let Some(at) = &runner.gui_at else { continue };
+        let account = runner.identity.account();
+        let mut in_file = file.accounts.iter();
+        let in_file = in_file.find(|known| known.name == *account);
+        let user = in_file.map(|known| &known.user);
+        let user = user.or(machine.account(account).map(|known| &known.user));
+        if let Err(invalid) = check_desktop(account, user == Some(&User::Managed)) {
+            problems.push(Problem::invalid(at.clone(), invalid));
+        }
+    }
+    // The runners of one entry have one mistake.
+    problems.dedup();
+    match problems.is_empty() {
+        true => Ok(()),
+        false => Err(file.refused(problems)),
+    }
+}
+
 /// What has to be done to a runner, if anything (CFG-22).
 fn runner_change(wanted: &Runner, known: Option<&KnownRunner>) -> Option<Change> {
     let Some(known) = known else {
@@ -665,6 +721,12 @@ fn runner_change(wanted: &Runner, known: Option<&KnownRunner>) -> Option<Change>
             None => "the default group".to_owned(),
         };
         because.push(format!("in {} instead of {}", group(new), group(old)));
+    }
+    if new.gui() != old.gui() {
+        because.push(match new.gui() {
+            true => "with a desktop instead of without one".to_owned(),
+            false => "without a desktop instead of with one".to_owned(),
+        });
     }
     // That one of them was made alone, and the other with a `count`, makes no difference to it.
     if !because.is_empty() {

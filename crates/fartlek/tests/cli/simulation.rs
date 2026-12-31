@@ -6,7 +6,7 @@ use fartlek_api::simulation::v1::GithubFault;
 use insta::assert_snapshot;
 use rustix::process::Signal;
 
-use crate::harness::{SimulatedDaemon, fartlek};
+use crate::harness::SimulatedDaemon;
 
 const WHO_AM_I: &str = "GET /user";
 
@@ -84,17 +84,19 @@ fn dmn_9_a_new_machine_has_six_runners_to_look_at() {
 }
 
 /// The message a person gets where Fartlek does not work yet names a command. It has to be
-/// one that works.
+/// one that works. On macOS nobody gets this message when they ask for a version: it knows where the
+/// daemon would be.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_command_suggested_where_nothing_is_implemented_can_be_run() {
-    let shown = fartlek(&["version"]).run();
+    let shown = crate::harness::fartlek(&["version"]).run();
     assert_eq!(shown.code, 3, "{shown}");
     let mut words = shown.stderr.split('`');
     let command = words.find(|words| words.starts_with("fartlek "));
     let command: Vec<_> = command.expect("a command").split(' ').skip(1).collect();
 
     let parent = tempfile::tempdir().unwrap();
-    SimulatedDaemon::start_without_dir_as(fartlek(&command), parent.path());
+    SimulatedDaemon::start_without_dir_as(crate::harness::fartlek(&command), parent.path());
 }
 
 #[test]
@@ -156,6 +158,7 @@ mod escape {
     use std::path::{Component, Path};
 
     use super::*;
+    use crate::harness::fartlek;
 
     /// What the C library, the Rust library and SQLite read of the system itself on Linux:
     /// shared libraries, what the process may use, and random numbers. It says nothing about

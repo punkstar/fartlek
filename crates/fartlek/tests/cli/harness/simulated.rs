@@ -5,9 +5,9 @@ use fartlek_api::runners::v1::Runner;
 use fartlek_api::simulation::v1::simulation_service_client::SimulationServiceClient;
 use fartlek_api::simulation::v1::{
     AddGithubRunnerRequest, AddPretendRunnerRequest, GithubFault, RemovePretendServiceRequest,
-    RemovePretendUserRequest, SetGithubFaultRequest, SetPretendPaceRequest, SetPretendUserRequest,
-    SetPretendVolumeConditionRequest, SetPretendVolumeRequest, TellPretendRunnerRequest,
-    tell_pretend_runner_request::Order,
+    RemovePretendUserRequest, SetGithubFaultRequest, SetPretendDesktopRulesRequest,
+    SetPretendPaceRequest, SetPretendUserRequest, SetPretendVolumeConditionRequest,
+    SetPretendVolumeRequest, TellPretendRunnerRequest, tell_pretend_runner_request::Order,
 };
 use fartlek_api::storage::v1::Volume;
 use fartlek_github::GitHub;
@@ -220,6 +220,13 @@ impl SimulatedDaemon {
         let mut client = SimulationServiceClient::new(self.connect().await);
         let removed = client.remove_pretend_user(RemovePretendUserRequest { name });
         removed.await.expect("a user removed");
+    }
+
+    /// Changes what its machine says about UI tests and about who signs in after a restart.
+    pub async fn set_desktop_rules(&self, rules: SetPretendDesktopRulesRequest) {
+        let mut client = SimulationServiceClient::new(self.connect().await);
+        let set = client.set_pretend_desktop_rules(rules);
+        set.await.expect("rules set");
     }
 
     /// Removes a runner's service behind its back.

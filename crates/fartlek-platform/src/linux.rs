@@ -1,20 +1,21 @@
-//! The Linux platform. Only saving a token, naming the machine and telling who asks are implemented
-//! yet: macOS comes first (D-002).
+//! The Linux platform. Only saving a token, naming the machine, telling who asks and measuring free
+//! space are implemented yet: macOS comes first (D-002).
 
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use fartlek_core::Secret;
+use fartlek_core::finding::desktops::SignIn;
 use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::{Access, Volume};
 
-use crate::volumes::measure_free_space;
+use crate::error::require_absolute;
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
     Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
-    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Supervisor, User, Volumes,
-    hardware, token_file::TokenFile,
+    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Sessions, Supervisor, User,
+    Volumes, hardware, token_file::TokenFile,
 };
 
 pub struct Linux;
@@ -73,6 +74,21 @@ fn token_file() -> Result<TokenFile> {
             what: "find the saved token".to_owned(),
             why: "this user has no home directory".to_owned(),
         }),
+    }
+}
+
+#[async_trait]
+impl Sessions for Linux {
+    async fn is_signed_in(&self, _uid: u32) -> Result<bool> {
+        not_implemented("give a runner a desktop")
+    }
+
+    async fn asks_before_ui_tests(&self) -> Result<Option<bool>> {
+        not_implemented("give a runner a desktop")
+    }
+
+    async fn after_a_restart(&self) -> Result<SignIn> {
+        not_implemented("give a runner a desktop")
     }
 }
 
@@ -163,6 +179,12 @@ impl Supervisor for Linux {
     }
 }
 
+/// How many bytes somebody who is not root can still write where this path is.
+fn free_bytes(path: &Path) -> rustix::io::Result<u64> {
+    let volume = rustix::fs::statvfs(path)?;
+    Ok(volume.f_bavail.saturating_mul(volume.f_frsize))
+}
+
 #[async_trait]
 impl Volumes for Linux {
     async fn holding(&self, _path: &Path) -> Result<Option<Volume>> {
@@ -170,7 +192,19 @@ impl Volumes for Linux {
     }
 
     async fn free_space(&self, path: &Path) -> Result<u64> {
-        measure_free_space(path).await
+        require_absolute(path)?;
+        let at = path.to_owned();
+        // A volume that is going away may never answer, and this must not keep anybody else from working.
+        let asked = tokio::task::spawn_blocking(move || free_bytes(&at)).await;
+        let why = match asked {
+            Ok(Ok(free)) => return Ok(free),
+            Ok(Err(error)) => error.to_string(),
+            Err(error) => error.to_string(),
+        };
+        Err(Error::Failed {
+            what: format!("find out how much space is free at {path:?}"),
+            why,
+        })
     }
 
     async fn mounts_by_itself(&self, _path: &Path) -> Result<bool> {

@@ -344,7 +344,7 @@ impl Reader {
         self.know(
             part,
             &[
-                "name", "repo", "org", "account", "group", "labels", "env", "run", "count",
+                "name", "repo", "org", "account", "group", "gui", "labels", "env", "run", "count",
             ],
         );
         let expanded = self.names(part);
@@ -366,6 +366,7 @@ impl Reader {
             }
             Some(group)
         });
+        let gui_at = self.gui(part);
         let settings = Settings {
             labels: self.labels(part),
             env: self.env(part),
@@ -379,10 +380,12 @@ impl Reader {
         let runners = names.into_iter().filter_map(|name| {
             let (target, account) = (target.clone(), account.clone());
             let identity = Identity::new(name, target, account, group.clone(), pool.clone());
+            let identity = self.checked(at.clone(), identity)?;
             Some(Runner {
-                identity: self.checked(at.clone(), identity)?,
+                identity: identity.with_gui(gui_at.is_some()),
                 settings: settings.clone(),
                 account_at: account_at.clone(),
+                gui_at: gui_at.clone(),
             })
         });
         runners.collect()
@@ -476,6 +479,20 @@ impl Reader {
              account.",
         );
         None
+    }
+
+    /// What says that the runner has a desktop, if anything does (GUI-1).
+    fn gui(&mut self, part: &Part) -> Option<Span> {
+        let value = part.table.get("gui")?;
+        let gui = value.get_ref().as_bool();
+        if gui.is_none() {
+            self.problem(
+                value.span(),
+                format!("`gui` is {}, and not `true` or `false`", kind(value)),
+                "Write `gui = true` for a runner that needs a desktop, and leave it out for any other.",
+            );
+        }
+        gui?.then(|| value.span())
     }
 
     fn labels(&mut self, part: &Part) -> BTreeSet<Label> {

@@ -43,6 +43,7 @@ fn plant_old(dir: &TempDir, fake: &FakePlatform) {
     let service = ServiceSpec {
         name: "daemon".parse().unwrap(),
         user: "root".to_owned(),
+        session: None,
         program: OLD.into(),
         args: vec![],
         env: Environment::new(),
@@ -208,6 +209,7 @@ fn plant_runner(dir: &TempDir, fake: &FakePlatform, name: &str) {
     let service = ServiceSpec {
         name: name.parse().unwrap(),
         user: "ci".to_owned(),
+        session: None,
         program: dir.path().join("program/fartlek"),
         args: vec![],
         env: Environment::new(),
@@ -253,6 +255,7 @@ async fn dmn_14_a_service_that_an_operation_makes_while_the_daemon_stops_is_seen
     let web = ServiceSpec {
         name: "web".parse().unwrap(),
         user,
+        session: None,
         program: place(&target),
         args: vec!["shim".into(), "web".into()],
         env: Environment::new(),

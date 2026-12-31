@@ -227,6 +227,11 @@ fn cfg_6_a_value_that_cannot_be_is_pointed_at() {
             "nothing that a runner can be told",
         ),
         (
+            "gui = \"yes\"",
+            "\"yes\"",
+            "`gui` is text, and not `true` or `false`",
+        ),
+        (
             "run = true",
             "true",
             "`run` is `true` or `false`, and not text",

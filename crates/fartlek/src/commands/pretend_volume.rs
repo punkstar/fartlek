@@ -10,7 +10,7 @@ use fartlek_api::simulation::v1::{BringPretendVolumeBackRequest, TakePretendVolu
 use serde::Serialize;
 
 use crate::accounts::answer_within;
-use crate::daemon;
+use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
 use crate::output::{Output, ResultArgs};
 
@@ -41,6 +41,21 @@ struct Moved {
     plugged_in: bool,
 }
 
+/// Refuses to do this to a real machine, whose daemon does not have the call either.
+pub fn check_pretends(client: &Client, what: &str) -> Result<(), Failure> {
+    if client.info.simulated {
+        return Ok(());
+    }
+    Err(Failure {
+        exit: Exit::CommandFailed,
+        what: what.to_owned(),
+        why: "this daemon manages a real machine".to_owned(),
+        next: "Start a pretend machine with `fartlek daemon run --simulate`, which says how to \
+               reach it."
+            .to_owned(),
+    })
+}
+
 pub async fn run(
     output: &Output,
     socket: Option<&Path>,
@@ -51,17 +66,7 @@ pub async fn run(
         To::Away => "unplug the pretend volume",
         To::Back => "plug the pretend volume in",
     };
-    // A real daemon does not have the call either.
-    if !client.info.simulated {
-        return Err(Failure {
-            exit: Exit::CommandFailed,
-            what: what.to_owned(),
-            why: "this daemon manages a real machine".to_owned(),
-            next: "Start a pretend machine with `fartlek daemon run --simulate`, which says how \
-                   to reach it."
-                .to_owned(),
-        });
-    }
+    check_pretends(&client, what)?;
     let mut service = SimulationServiceClient::new(client.channel.clone());
     let mounted_at = String::new();
     let (mounted_at, plugged_in) = match args.to {

@@ -45,12 +45,12 @@ expression: "both(|screen| { screen.connect(machine()); screen.press(\"j space s
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│    STATE        NAME ↓     TARGET             ACCOUNT    JOB                                                    FOR    │
-│  ▲ blocked      mac-app    acme/mac-app       desktop    needs a desktop session                                6m     │
-│✓ ◆ busy         ios-app-1  acme/ios-app       ci         build-and-test / ios                                   3m 12s │
-│✓ ● idle         ios-app-2  acme/ios-app       ci         —                                                      41m    │
-│  ○ stopped      shared     example-org (org)  ci         —                                                      1d     │
-│  ● idle         web        acme/web           ci         —                                                      2h     │
+│    STATE        NAME ↓     TARGET             ACCOUNT        JOB                                                FOR    │
+│  ▲ blocked      mac-app    acme/mac-app       desktop (gui)  needs a desktop session                            6m     │
+│✓ ◆ busy         ios-app-1  acme/ios-app       ci             build-and-test / ios                               3m 12s │
+│✓ ● idle         ios-app-2  acme/ios-app       ci             —                                                  41m    │
+│  ○ stopped      shared     example-org (org)  ci             —                                                  1d     │
+│  ● idle         web        acme/web           ci             —                                                  2h     │
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
@@ -90,7 +90,7 @@ expression: "both(|screen| { screen.connect(machine()); screen.press(\"j space s
  4  yellow ‹▲›  yellow ‹blocked›  bold ‹mac-app›
  5  bold ‹✓›  blue ‹◆›  blue ‹busy›  bold ‹ios-app-1›
  6  bold ‹✓›  green ‹●›  green ‹idle›  bold ‹ios-app-2›  dim ‹—›
- 7  reversed ‹  ›  dim+reversed ‹○›  reversed ‹ ›  dim+reversed ‹stopped›  reversed ‹      ›  bold+reversed ‹shared›  reversed ‹     example-org (org)  ci         ›  dim+reversed ‹—›  reversed ‹                                                      1d     ›
+ 7  reversed ‹  ›  dim+reversed ‹○›  reversed ‹ ›  dim+reversed ‹stopped›  reversed ‹      ›  bold+reversed ‹shared›  reversed ‹     example-org (org)  ci             ›  dim+reversed ‹—›  reversed ‹                                                  1d     ›
  8  green ‹●›  green ‹idle›  bold ‹web›  dim ‹—›
 39  dim ‹─…›
 40  yellow ‹1 needs you›  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

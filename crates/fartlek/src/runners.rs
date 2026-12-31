@@ -53,6 +53,8 @@ pub struct Entry {
     pub group: Option<String>,
     /// `null` if it was made alone.
     pub pool: Option<String>,
+    /// Whether it works in the desktop session of its account's user.
+    pub gui: bool,
     pub labels: Vec<String>,
     pub env: BTreeMap<String, String>,
     /// Whether it should be `running` or `stopped`.
@@ -310,6 +312,7 @@ impl Entry {
             account_kind: None,
             group: some(identity.group),
             pool: some(identity.pool),
+            gui: identity.gui,
             run: word(settings.run().as_str_name(), "RUN_"),
             labels: settings.labels,
             env: settings.env.into_iter().collect(),
@@ -418,6 +421,11 @@ impl Entry {
     }
 
     /// The target, linked to its page on GitHub (CLI-6).
+    /// The account, and whether the runner has its desktop (GUI-9).
+    pub fn account_cell(&self) -> Cell {
+        Cell::new(fartlek_tui::account_and_desktop(&self.account, self.gui))
+    }
+
     pub fn target_cell(&self) -> Cell {
         let cell = Cell::new(target_and_kind(&self.target, self.target_kind));
         match &self.url {

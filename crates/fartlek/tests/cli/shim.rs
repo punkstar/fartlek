@@ -27,11 +27,16 @@ struct Service {
 }
 
 fn service(run: &str) -> Service {
-    let dir = tempfile::tempdir().expect("a directory");
+    // On a Mac, everybody's own temporary directory is closed to everybody else.
+    let place = match geteuid().is_root() && cfg!(target_os = "macos") {
+        true => "/private/tmp".into(),
+        false => std::env::temp_dir(),
+    };
+    let dir = tempfile::tempdir_in(&place).expect("a directory");
     let script = dir.path().join("run.sh");
     fs::write(&script, run).expect("run.sh written");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("run.sh made a program");
-    let logs = tempfile::tempdir().expect("another directory");
+    let logs = tempfile::tempdir_in(&place).expect("another directory");
     let mut command = Command::new(env!("CARGO_BIN_EXE_fartlek"));
     command
         .args(["shim", "web"])
@@ -321,16 +326,14 @@ fn run_70_a_runner_does_not_run_without_a_log() {
     assert!(!service.dir.path().join("started").exists());
 }
 
-/// The same with launchd, once there is a macOS platform: whatever launchd adds stops at the shim. It
+/// The same with launchd: whatever launchd adds stops at the shim. It
 /// makes a service in the system's domain, so it has to be root, and the machine has to be one that is
-/// thrown away. `nobody` is who the runner is, and it has a `PATH` of its account's.
-///
-/// Whoever writes the macOS half of `Supervisor` takes `ignore` away. Until then,
-/// `cargo test -p fartlek -- --ignored macos_track` finds it, and it fails. It has never run.
+/// thrown away. `nobody` is who the runner is, and it has a `PATH` of its account's. One with a desktop
+/// runs as whoever ran `sudo`, who is signed in.
 #[cfg(target_os = "macos")]
 #[tokio::test]
-#[ignore = "macOS track: services are not implemented on macOS yet"]
-async fn macos_track_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_environment() {
+#[ignore = "changes the machine"]
+async fn destructive_run_33_run_34_acc_30_gui_13_launchd_adds_nothing_to_a_job_s_environment() {
     use fartlek_core::account::SearchPath;
     use fartlek_core::runner::{Run, Settings, environment, service_environment};
     use fartlek_platform::{Environment, ServiceName, ServiceSpec, native};
@@ -338,7 +341,6 @@ async fn macos_track_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_enviro
     let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
     assert!(allowed, "this changes the machine it runs on");
     let platform = native();
-    let user = platform.accounts.user("nobody").await.unwrap().unwrap();
     // `nobody` has to be able to run it, and a build is in somebody's home.
     let place = tempfile::tempdir_in("/private/tmp").unwrap();
     fs::set_permissions(place.path(), fs::Permissions::from_mode(0o711)).unwrap();
@@ -346,9 +348,18 @@ async fn macos_track_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_enviro
     fs::copy(env!("CARGO_BIN_EXE_fartlek"), &program).unwrap();
 
     let path = SearchPath::parse("/opt/tools:/usr/bin:/bin").unwrap();
-    for path in [None, Some(&path)] {
+    let signed_in = std::env::var("SUDO_USER").expect("whoever ran sudo");
+    for (user, has_desktop, path) in [
+        ("nobody", false, None),
+        ("nobody", false, Some(&path)),
+        (&*signed_in, true, None),
+    ] {
+        let user = platform.accounts.user(user).await.unwrap().unwrap();
         let service = service("#!/bin/sh\nexec /usr/bin/env\n");
-        for owned in file_names().map(|name| service.logs.path().join(name)) {
+        let output = service.logs.path().join("service.log");
+        fs::write(&output, "").unwrap();
+        let logs = file_names().map(|name| service.logs.path().join(name));
+        for owned in logs.chain([output.clone()]) {
             chown(owned, Some(user.uid), Some(user.gid)).unwrap();
         }
         chown(service.dir.path(), Some(user.uid), Some(user.gid)).unwrap();
@@ -368,17 +379,32 @@ async fn macos_track_run_33_run_34_acc_30_launchd_adds_nothing_to_a_job_s_enviro
         let spec = ServiceSpec {
             name: name.clone(),
             user: user.name.clone(),
+            session: has_desktop.then_some(user.uid),
             program: program.clone(),
             args: vec!["shim".into(), "environment-test".into()],
             env,
             working_dir: service.dir.path().to_owned(),
-            output: service.logs.path().join("service.log"),
+            output,
         };
         platform.supervisor.create(spec).await.unwrap();
         platform.supervisor.start(&name).await.unwrap();
         let given_up = Instant::now() + Duration::from_secs(20);
         while without_the_shell_s(&service.log()).len() < expected.len() {
-            assert!(Instant::now() < given_up, "{}", service.caught());
+            let domain = match has_desktop {
+                true => format!("gui/{}", user.uid),
+                false => "system".to_owned(),
+            };
+            let target = format!("{domain}/tech.nickjones.fartlek.runner.environment-test");
+            let print = || {
+                let mut launchctl = Command::new("/bin/launchctl");
+                launchctl.args(["print", &target]).output()
+            };
+            assert!(
+                Instant::now() < given_up,
+                "{} {:?}",
+                service.caught(),
+                print()
+            );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         platform.supervisor.remove(&name).await.unwrap();
