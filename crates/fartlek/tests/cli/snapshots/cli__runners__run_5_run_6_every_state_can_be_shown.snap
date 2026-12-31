@@ -20,8 +20,8 @@ blocked storage-unavailable the storage its files are on is not available
   It starts by itself when that storage is back. To stop it from waiting, run `fartlek stop web-07`.
 blocked account-missing the user it runs as does not exist on this machine
   It starts by itself when that user exists again. To stop it from waiting, run `fartlek stop web-08`.
-blocked session-required it needs its account to be signed in to the desktop
-  It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop web-09`.
+blocked session-required the user it runs as is not signed in to this machine
+  It starts by itself when you sign in at the desktop as that user. You can switch to another user after that. To stop it from waiting, run `fartlek stop web-09`.
 failed installation-failed it broke
   To install it again, run `fartlek repair web-10`.
 failed registration-refused it broke

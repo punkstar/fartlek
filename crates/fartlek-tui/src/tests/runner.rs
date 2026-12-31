@@ -88,10 +88,10 @@ fn failed() -> Runner {
 fn blocked() -> Runner {
     let runner = in_state("mac-app", RunnerState::Blocked, HOUR);
     settled(doing(runner, |status| {
-        status.why = "it needs its account to be signed in to the desktop".to_owned();
+        status.why = "the user it runs as is not signed in to this machine".to_owned();
         status.way_out = way_out(
-            "It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop \
-             mac-app`.",
+            "It starts by itself when you sign in at the desktop as that user. You can switch to another \
+             user after that. To stop it from waiting, run `fartlek stop mac-app`.",
             "fartlek stop mac-app",
         );
     }))

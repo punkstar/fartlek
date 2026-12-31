@@ -826,6 +826,14 @@ async fn destructive_gui_4_a_mac_says_who_is_signed_in() {
     for uid in [nobody.uid, 4711] {
         assert_eq!(platform.sessions.is_signed_in(uid).await, Ok(false));
     }
+    // launchd says it in another way while something runs as them, as a runner without a desktop does.
+    let service = Service::new("fartlek-test-signed-out");
+    let spec = service.runs(&platform, "echo runs; sleep 60").await;
+    platform.supervisor.create(spec).await.unwrap();
+    platform.supervisor.start(&service.name).await.unwrap();
+    service.has_printed("runs").await;
+    let is_signed_in = platform.sessions.is_signed_in(nobody.uid).await;
+    assert_eq!(is_signed_in, Ok(false));
 }
 
 #[tokio::test]

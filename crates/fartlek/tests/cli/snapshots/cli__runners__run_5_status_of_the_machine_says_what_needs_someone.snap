@@ -9,7 +9,7 @@ exit code 0
 
 api has failed, because GitHub does not know its registration any more. To register it again, run `fartlek repair api`.
 
-mac-app is blocked, because it needs its account to be signed in to the desktop. It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop mac-app`.
+mac-app is blocked, because the user it runs as is not signed in to this machine. It starts by itself when you sign in at the desktop as that user. You can switch to another user after that. To stop it from waiting, run `fartlek stop mac-app`.
 
 1 thing needs attention. `fartlek doctor` says what, and what to do about it.
 --- standard error: nothing

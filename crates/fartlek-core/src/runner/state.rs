@@ -113,15 +113,19 @@ impl Blocked {
         match self {
             Self::StorageUnavailable => "the storage its files are on is not available",
             Self::AccountMissing => "the user it runs as does not exist on this machine",
-            Self::SessionRequired => "it needs its account to be signed in to the desktop",
+            Self::SessionRequired => "the user it runs as is not signed in to this machine",
         }
     }
 
+    /// How it starts again.
     fn clears(self) -> &'static str {
         match self {
-            Self::StorageUnavailable => "that storage is back",
-            Self::AccountMissing => "that user exists again",
-            Self::SessionRequired => "its account signs in",
+            Self::StorageUnavailable => "It starts by itself when that storage is back.",
+            Self::AccountMissing => "It starts by itself when that user exists again.",
+            Self::SessionRequired => {
+                "It starts by itself when you sign in at the desktop as that user. You can switch to \
+                 another user after that."
+            }
         }
     }
 }
@@ -310,7 +314,7 @@ impl State {
                 " --now",
             ),
             Self::Blocked(blocked) => (
-                format!("It starts by itself when {}.", blocked.clears()),
+                blocked.clears().to_owned(),
                 "stop it from waiting",
                 "stop",
                 "",

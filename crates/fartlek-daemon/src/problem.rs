@@ -286,12 +286,15 @@ impl Problem {
             }
             Self::Platform(error) => {
                 tracing::error!("{error}");
-                (
-                    Code::Internal,
-                    Reason::Internal,
-                    "the operating system did not answer the daemon".to_owned(),
-                    "Nothing was changed. The daemon's log says what went wrong.".to_owned(),
-                )
+                let why = match error {
+                    fartlek_platform::Error::Failed { what, why } => {
+                        format!("the daemon could not {what}: {}", why.trim_end_matches('.'))
+                    }
+                    _ => "the operating system did not answer the daemon".to_owned(),
+                };
+                let next = "Nothing was changed. Try again. If it goes on, `fartlek doctor` says \
+                            what is wrong with this machine.";
+                (Code::Internal, Reason::Internal, why, next.to_owned())
             }
             Self::Log(error) => {
                 tracing::error!("Could not {what}: {error}.");
@@ -354,4 +357,24 @@ pub fn user_gone(user: &UserName) -> (String, String) {
         "Create that user again, or use another account. `fartlek account ls` shows them all."
             .to_owned(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_10_what_the_system_refused_is_said() {
+        let problem = Problem::Platform(fartlek_platform::Error::Failed {
+            what: "find out who is signed in".to_owned(),
+            why: "`launchctl print` said: no.".to_owned(),
+        });
+        let status = problem.status("add the runner `mac`");
+        assert_eq!(
+            status.message(),
+            "Could not add the runner `mac`, because the daemon could not find out who is signed in: \
+             `launchctl print` said: no. Nothing was changed. Try again. If it goes on, `fartlek doctor` \
+             says what is wrong with this machine."
+        );
+    }
 }

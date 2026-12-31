@@ -24,9 +24,6 @@ pub const AT_BOOT: &str = "/Library/LaunchDaemons";
 /// What `launchctl` ends with when launchd does not have the service.
 const NO_SUCH_SERVICE: i32 = 113;
 
-/// What it says about the session of somebody who is not signed in.
-const NO_SUCH_DOMAIN: &str = "Could not find domain";
-
 /// How long one call may take. None of them waits for a service to do anything.
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -58,12 +55,12 @@ impl Domain {
         format!("{}/{label}", self.name())
     }
 
-    /// Whether launchd has it. Anybody may ask.
+    /// Whether launchd has it, which it does of a session while its user is signed in. Anybody may ask.
     pub async fn is_there(self) -> io::Result<bool> {
         let (code, said) = call(&["print", &self.name()]).await?;
         match code {
             Some(0) => Ok(true),
-            _ if said.contains(NO_SUCH_DOMAIN) => Ok(false),
+            _ if launchd::is_not_signed_in(code, &said) => Ok(false),
             _ => Err(refused("print", &said)),
         }
     }
