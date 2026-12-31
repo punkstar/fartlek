@@ -933,7 +933,7 @@ On the Mac mini, with an existing account and the default storage root:
   room there is; the header shows it, and below STO-34's threshold it is amber with what
   to do, each with a snapshot; a daemon too old to say it leaves the header as it is
   today.
-- **PR:** #149, #150
+- **PR:** #149, #150, #153
 
 ### F-072 Tests the tracks left thin
 - **Goal:** What the tracks tested too little, or by luck, is tested.
