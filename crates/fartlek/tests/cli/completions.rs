@@ -93,6 +93,22 @@ fn cli_31_commands_flags_and_values_are_completed() {
     assert_eq!(offered(nowhere, "fartlek pre"), <[&str; 0]>::default());
 }
 
+/// Its history can be asked for, but nobody is reminded of it (RUN-83).
+#[tokio::test]
+async fn cli_31_run_83_the_name_of_a_runner_that_is_gone_is_not_offered() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    let names = || answered(|| names(&daemon.socket(), "fartlek jobs ''"));
+    assert!(names().contains(&"web".to_owned()));
+    let removed = daemon.run(&["rm", "web", "--yes", "--local"]);
+    assert_eq!(removed.code, 0, "{removed}");
+    assert_eq!(daemon.run(&["jobs", "web"]).code, 0);
+    let left = names();
+    assert!(
+        !left.is_empty() && !left.contains(&"web".to_owned()),
+        "{left:?}"
+    );
+}
+
 #[test]
 fn cli_31_names_are_the_ones_that_the_daemon_has_at_that_moment() {
     let daemon = SimulatedDaemon::start_with_account();

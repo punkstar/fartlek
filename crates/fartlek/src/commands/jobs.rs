@@ -201,10 +201,19 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &JobsArgs) -> Res
 
     let jobs = list(&client, &request).await?;
     // A runner that was removed has a history, and one that never was has none.
+    let mut gone = vec![];
     for name in &names {
-        if !jobs.jobs.iter().any(|job| job.runner == *name) {
+        if runners.iter().any(|runner| runner.name == *name) || gone.contains(&&**name) {
+            continue;
+        }
+        let is_listed = jobs.jobs.iter().any(|job| job.runner == *name);
+        if !is_listed && !has_history(&client, name).await? {
             runners::named(&runners, name)?;
         }
+        gone.push(&**name);
+    }
+    if let Some(gone) = say_gone(&gone) {
+        output.warn(&gone);
     }
     let all = args.names.is_empty() && args.since.is_none() && args.result.is_empty();
     let nothing = match all {
@@ -223,6 +232,34 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &JobsArgs) -> Res
         return output.outcome(&args.output, &jobs, nothing);
     }
     output.result(&args.output, &jobs)
+}
+
+/// Says of these runners that they were removed, so that nobody looks for them on this machine.
+fn say_gone(names: &[&str]) -> Option<String> {
+    let (last, others) = names.split_last()?;
+    Some(match others {
+        [] => format!("The runner {last} was removed. The jobs that it ran are kept for 90 days."),
+        _ => format!(
+            "The runners {} and {last} were removed. The jobs that they ran are kept for 90 days.",
+            others.join(", ")
+        ),
+    })
+}
+
+/// Whether a runner with this name ran any job, whatever else is asked for.
+async fn has_history(client: &Client, name: &str) -> Result<bool, Failure> {
+    let mut daemon = RunnersServiceClient::new(client.channel.clone());
+    let request = ListJobsRequest {
+        runners: vec![name.to_owned()],
+        ..Default::default()
+    };
+    let refused = |status| daemon::failure(WHAT, &status);
+    let answers = daemon.list_jobs(request).await;
+    let mut answers = answers.map_err(refused)?.into_inner();
+    // The first part is enough. There is none without a job in it.
+    let answer = tokio::time::timeout(PATIENCE, answers.message()).await;
+    let answer = answer.map_err(|_| daemon::no_answer(WHAT, PATIENCE))?;
+    Ok(answer.map_err(refused)?.is_some())
 }
 
 async fn list(client: &Client, request: &ListJobsRequest) -> Result<Jobs, Failure> {
