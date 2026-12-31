@@ -75,9 +75,9 @@ expression: "both(|screen| screen.press(\"?\"))"
 │                                                                                                                        │
 │ Everywhere                                                                                                             │
 │   ?           show every key, or hide them again                                                                       │
+│   : Ctrl-P    find an action or a runner by a few letters, and run it                                                  │
 │   Esc         go back one step                                                                                         │
 │   q Ctrl-C    leave. The daemon and the runners go on                                                                  │
-│                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
@@ -115,7 +115,8 @@ expression: "both(|screen| screen.press(\"?\"))"
 18  bold ‹  G End       ›
 20  bold ‹Everywhere›
 21  bold ‹  ?           ›
-22  bold ‹  Esc         ›
-23  bold ‹  q Ctrl-C    ›
+22  bold ‹  : Ctrl-P    ›
+23  bold ‹  Esc         ›
+24  bold ‹  q Ctrl-C    ›
 39  dim ‹─…›
 40  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

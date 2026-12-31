@@ -11,13 +11,16 @@ use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::checkup::{Checkup, Findings};
-use crate::dashboard::Dashboard;
+use crate::dashboard::{self, Dashboard};
 use crate::footer::{self, Footer};
 use crate::header;
 use crate::help::Help;
-use crate::keys::{EVERYWHERE, Everywhere, Key, action};
+use crate::keys::{EVERYWHERE, Everywhere, Key, action, shown};
 use crate::machine::{Machine, SignIn, Trouble};
 use crate::orders::{Begun, Errand, Orders};
+use crate::palette::{Choice, Palette};
+use crate::repairing::Repairing;
+use crate::runner_view::RunnerView;
 use crate::theme;
 use crate::view::{Context, Next, View};
 use crate::wishes::{Answer, Wish, Wishes};
@@ -210,6 +213,10 @@ impl App {
                 self.views.push(view);
             }
             Next::Back => self.back(),
+            Next::Choose(choice) => {
+                self.back();
+                self.choose(choice);
+            }
             Next::Do(order) => {
                 if self.view().is_question() {
                     self.back();
@@ -222,10 +229,41 @@ impl App {
                     let help = Help::about(self.view());
                     self.views.push(Box::new(help));
                 }
+                // Whoever is asked something answers with its own keys.
+                Some(Everywhere::Palette) if self.view().is_question() => {}
+                Some(Everywhere::Palette) => self.open_palette(),
                 Some(Everywhere::Back) => self.back(),
                 Some(Everywhere::Quit) => self.leaving = true,
                 None => {}
             },
+        }
+    }
+
+    fn open_palette(&mut self) {
+        let view = self.view();
+        let here = [view.keys(), shown(EVERYWHERE)].concat();
+        let at_home = match self.views.len() {
+            1 => vec![],
+            _ => dashboard::general_keys(),
+        };
+        let runners = view.acts_on(self.context());
+        let palette = Palette::new(&here, &at_home, runners);
+        self.views.push(Box::new(palette));
+    }
+
+    /// What was chosen in the palette, which is closed.
+    fn choose(&mut self, choice: Choice) {
+        match choice {
+            Choice::Press(key) => self.press(key),
+            Choice::PressAtHome(key) => {
+                self.views.truncate(1);
+                self.press(key);
+            }
+            Choice::Repair(runners) => self.views.push(Box::new(Repairing::new(runners))),
+            Choice::Runner(name) => {
+                self.views.truncate(1);
+                self.views.push(Box::new(RunnerView::new(name)));
+            }
         }
     }
 

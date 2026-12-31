@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
+use fartlek_api::accounts::v1::Account;
 use fartlek_api::daemon::v1::watch_response::Event as Said;
 use fartlek_api::daemon::v1::{GetInfoResponse, SnapshotComplete, WatchResponse};
 use fartlek_api::runners::v1::target::Kind;
@@ -264,7 +265,29 @@ fn tui_21_pools_stand_together_and_who_needs_someone_is_at_the_top() {
 
 #[test]
 fn tui_24_without_runners_it_says_what_fartlek_is() {
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![]);
+        screen.hear(account());
+    }));
+}
+
+fn account() -> Said {
+    Said::Account(Account {
+        name: "ci".to_owned(),
+        ..Default::default()
+    })
+}
+
+/// It has no account. As soon as it has one, there is nothing more to say about that.
+#[test]
+fn tui_24_on_a_machine_that_is_not_set_up_it_names_setup() {
     assert_snapshot!(both(|screen| screen.connect(vec![])));
+    let mut screen = Screen::new(80, 24);
+    screen.connect(vec![]);
+    assert!(screen.text().contains("`fartlek setup`"));
+    screen.hear(account());
+    assert!(!screen.text().contains("`fartlek setup`"));
+    assert!(screen.text().contains("Press a to add the first runner."));
 }
 
 #[test]

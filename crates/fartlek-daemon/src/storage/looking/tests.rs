@@ -1,7 +1,7 @@
 use std::fs;
 
 use fartlek_core::storage::StorageId;
-use fartlek_platform::fake::Call;
+use fartlek_platform::fake::{Call, Condition};
 
 use super::*;
 use crate::adding::tests::{Daemon, Machine, machine};
@@ -229,4 +229,60 @@ async fn sto_23_a_volume_gets_2_seconds_to_answer() {
         let marker = marker_of(&root, &mut reading).await;
         assert_eq!(matches!(marker, Marker::Id(_)), in_time, "{takes}");
     }
+}
+
+/// How much is free, the next time that a client is told something about storage, and after how long.
+async fn told_free(client: &mut Subscription) -> (Option<u64>, Duration) {
+    let before = Instant::now();
+    loop {
+        if let Change::Storage(found) = client.changes.recv().await.unwrap() {
+            return (found.free, before.elapsed());
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn sto_34_tui_20_whoever_watches_is_told_how_much_is_free() {
+    let machine = machine().await;
+    let daemon = machine.daemon().await;
+    let usual = Condition::default().free;
+    let mut client = subscribe(&daemon);
+    assert_eq!(client.storage.take().unwrap().free, Some(usual));
+    daemon.storage.keep_looking(&daemon.operations, || async {});
+    let set = |free| {
+        machine.fake.set_condition(Condition {
+            free,
+            ..Condition::default()
+        });
+    };
+    // What a person would see is told at the next look.
+    set(5_000_000_000);
+    let (free, after) = told_free(&mut client).await;
+    assert_eq!(free, Some(5_000_000_000));
+    assert!(after <= LOOK_EVERY + Duration::from_secs(1), "{after:?}");
+    // Anything else within a minute, and not at every look.
+    set(5_000_000_001);
+    let (free, after) = told_free(&mut client).await;
+    assert_eq!(free, Some(5_000_000_001));
+    assert!(
+        after > LOOK_EVERY && after <= Duration::from_secs(60),
+        "{after:?}"
+    );
+    // That nothing has changed is not told at all.
+    let waited = timeout(Duration::from_secs(600), told_free(&mut client)).await;
+    assert!(waited.is_err(), "{waited:?}");
+}
+
+#[tokio::test]
+async fn sto_34_how_much_is_free_is_not_known_without_storage_or_an_answer() {
+    let machine = machine().await;
+    let daemon = machine.daemon().await;
+    machine.unplug();
+    assert_eq!(daemon.storage.look().await.free, None);
+    machine.plug_in();
+    let usual = Condition::default().free;
+    assert_eq!(daemon.storage.look().await.free, Some(usual));
+    machine.fake.fail_always(Call::FreeSpace);
+    let found = daemon.storage.look().await;
+    assert_eq!((found.free, found.availability()), (None, Ok(())));
 }

@@ -1,7 +1,9 @@
 //! The users of a Mac, as the system's directory service knows them.
 //!
-//! It is asked through the C library, which also answers for users that are not in any file, and for a
-//! group that is in another one. Nothing here changes anything.
+//! One user is asked for through `dscacheutil`, because the C library keeps what it was told for as long
+//! as a process lives: a daemon that asked it once would never see that a user was deleted (ACC-13). It
+//! answers for the rest, also for users that are not in any file, and for a group that is in another one.
+//! Nothing here changes anything.
 
 use std::ffi::{CStr, CString, OsStr, c_char, c_int};
 use std::io;
@@ -12,6 +14,7 @@ use std::sync::{Mutex, PoisonError};
 
 use libc::{gid_t, uid_t};
 
+use super::launchctl::run;
 use crate::process::OperatingSystem;
 use crate::{Error, Group, Result, User};
 
@@ -48,24 +51,12 @@ pub async fn ask<T: Send + 'static>(
     })
 }
 
-pub fn user(name: &str) -> io::Result<Option<User>> {
-    // No user has a name with a zero in it.
-    let Ok(name) = CString::new(name) else {
-        return Ok(None);
-    };
-    let found = look_up(|entry, buffer, size, found| {
-        // SAFETY: `name` ends with a zero and lives until this returns. The rest is as `look_up` says.
-        unsafe { libc::getpwnam_r(name.as_ptr(), entry, buffer, size, found) }
-    })?;
-    found.map(with_groups).transpose()
+pub async fn user(name: &str) -> Result<Option<User>> {
+    look_up("name", name).await
 }
 
-pub fn user_by_id(uid: u32) -> io::Result<Option<User>> {
-    let found = look_up(|entry, buffer, size, found| {
-        // SAFETY: as `look_up` says.
-        unsafe { libc::getpwuid_r(uid, entry, buffer, size, found) }
-    })?;
-    found.map(with_groups).transpose()
+pub async fn user_by_id(uid: u32) -> Result<Option<User>> {
+    look_up("uid", &uid.to_string()).await
 }
 
 pub fn administrators() -> io::Result<Vec<User>> {
@@ -122,29 +113,42 @@ pub fn group_id(name: &str) -> io::Result<gid_t> {
     }
 }
 
-/// Calls one of the functions that look up a user with all it needs: a place for the entry, a buffer
-/// with its size for what the entry points to, and a place for whether there is one. All of that lives
-/// until the function returns.
-fn look_up(
-    ask: impl Fn(*mut libc::passwd, *mut c_char, usize, *mut *mut libc::passwd) -> c_int,
-) -> io::Result<Option<Entry>> {
-    let mut size = FIRST_BUFFER;
-    loop {
-        let mut buffer: Vec<c_char> = vec![0; size];
-        // SAFETY: a `passwd` is numbers and pointers, for which all zeroes is a value.
-        let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut found = ptr::null_mut();
-        match ask(&raw mut entry, buffer.as_mut_ptr(), size, &raw mut found) {
-            0 if found.is_null() => return Ok(None),
-            // SAFETY: it was filled in, and what it points to is in `buffer`, which still lives.
-            0 => return unsafe { read(&entry) }.map(Some),
-            // What macOS says for a user that is not there, depending on who was asked.
-            libc::ENOENT | libc::ESRCH => return Ok(None),
-            libc::ERANGE if size < LARGEST_BUFFER => size *= 4,
-            libc::EINTR => {}
-            error => return Err(io::Error::from_raw_os_error(error)),
-        }
+/// It ends with success and says nothing if there is no such user.
+async fn look_up(key: &str, value: &str) -> Result<Option<User>> {
+    const DSCACHEUTIL: &str = "/usr/bin/dscacheutil";
+    let failed = |why: String| Error::Failed {
+        what: "ask this Mac about its users".to_owned(),
+        why,
+    };
+    let asked = run(DSCACHEUTIL, &["-q", "user", "-a", key, value]).await;
+    let (code, said) = asked.map_err(|error| failed(error.to_string()))?;
+    if code != Some(0) {
+        return Err(failed(format!("`dscacheutil` said: {}", said.trim())));
     }
+    if said.trim().is_empty() {
+        return Ok(None);
+    }
+    let entry = read_answer(&said);
+    let entry = entry.ok_or_else(|| {
+        failed("`dscacheutil` said something that Fartlek does not know".to_owned())
+    })?;
+    ask(move || with_groups(entry)).await.map(Some)
+}
+
+/// It says one thing in each line. The user's full name, which can be anything, comes last.
+fn read_answer(said: &str) -> Option<Entry> {
+    let find = |key: &str| {
+        let mut lines = said.lines();
+        lines.find_map(|line| line.strip_prefix(key)?.strip_prefix(": "))
+    };
+    // The user nobody has a number that some programs show as a negative one.
+    let number = |key| u32::try_from(find(key)?.trim().parse::<i64>().ok()? & 0xffff_ffff).ok();
+    Some(Entry {
+        name: find("name")?.to_owned(),
+        uid: number("uid")?,
+        gid: number("gid")?,
+        home: find("dir")?.into(),
+    })
 }
 
 /// Everybody whom the Mac lists.
