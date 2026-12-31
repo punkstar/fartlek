@@ -14,12 +14,13 @@ jobs:
           persist-credentials: false
       - name: does a permission outlive a new build
         run: |
-          set -x
+          set -x +e
           csrutil status
           db="/Library/Application Support/com.apple.TCC/TCC.db"
           sudo sqlite3 "$db" ".schema access"
           sudo sqlite3 "$db" "select service,client,client_type,auth_value,length(csreq) from access"
           p=/Library/s2/probe
+          guarded="$HOME/Library/Messages"; mkdir -p "$guarded" "$HOME/Library/Safari" "$HOME/Library/Mail"; sudo mkdir -p /Library/s2
           sudo mkdir -p /Library/s2; sudo chmod 755 /Library/s2
           build() { clang -DBUILD="\"$1\"" -o /tmp/probe specs/spikes/S-2/probe.c; sudo install -o root -m 755 /tmp/probe $p.new; sudo mv -f $p.new $p; codesign -dvv -r- $p; }
           # Only somebody with Full Disk Access may list this directory.
@@ -29,7 +30,7 @@ jobs:
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict><key>Label</key><string>s2</string>
-          <key>ProgramArguments</key><array><string>$p</string><string>/Library/Application Support/com.apple.TCC</string><string>3</string></array>
+          <key>ProgramArguments</key><array><string>$p</string><string>$guarded</string><string>3</string></array>
           <key>RunAtLoad</key><true/><key>StandardOutPath</key><string>/tmp/s2.txt</string></dict></plist>
           P
             sudo launchctl bootstrap system /Library/LaunchDaemons/s2.plist; sleep 6
@@ -41,14 +42,15 @@ jobs:
             sudo sqlite3 "$db" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) values ('kTCCServiceSystemPolicyAllFiles','$p',1,2,4,1,X'$hex',0)"
             sudo pkill -9 tccd; sleep 2
           }
-          build one; run "nothing allowed"
+          build one
+          for guarded in "$HOME/Library/Mail" "$HOME/Library/Safari" "$HOME/Desktop" "$HOME/Library/Messages"; do run "nothing allowed: $guarded"; grep -q there /tmp/s2.txt || break; done
           allow; run "allowed"
           build two; run "another build, not allowed again"
           allow; run "another build, allowed again"
       - name: volumes
         if: always()
         run: |
-          set -x
+          set -x +e
           hdiutil create -type SPARSE -size 2g -fs APFS -volname Ext /tmp/ext.sparseimage
           hdiutil attach -nobrowse /tmp/ext.sparseimage
           disk=$(diskutil info -plist /Volumes/Ext | plutil -extract APFSContainerReference raw -o - -)
