@@ -5,26 +5,38 @@ on:
 permissions:
   contents: read
 jobs:
-  words:
+  busy:
     strategy:
+      fail-fast: false
       matrix:
-        os: [macos-latest, macos-27]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+        copy: [1, 2, 3, 4]
+    runs-on: macos-latest
+    timeout-minutes: 12
     steps:
       - run: |
           set +e
-          sw_vers
-          f=/Library/Preferences/SystemConfiguration/autodiskmount
-          k=AutomountDisksWithoutUserLogin
-          say() { echo "== $1"; shift; "$@" 2>&1; echo "[exit $?]"; }
-          say "no file" defaults read $f $k
-          say "no file, all" defaults read $f
-          sudo defaults write $f Other -bool true
-          say "no key" defaults read $f $k
-          sudo defaults write $f $k -bool true
-          say "on" defaults read $f $k
-          sudo defaults write $f $k -bool false
-          say "off" defaults read $f $k
-          sudo defaults delete $f $k; sudo defaults delete $f Other
-          say "emptied" defaults read $f $k
+          cd "$(mktemp -d)"
+          end=$((SECONDS + 420)); n=0; bad=0
+          while [ $SECONDS -lt $end ]; do
+            n=$((n + 1)); name="busy-$n"
+            hdiutil create -quiet -type SPARSE -size 2g -fs APFS -volname "$name" "$name.sparseimage"
+            sudo hdiutil attach -nobrowse "$name.sparseimage" > a.txt
+            whole=$(head -1 a.txt | awk '{print $1}'); container=$(tail -1 a.txt | awk '{print $1}')
+            sleep $((n % 3))
+            before=$(sudo lsof 2>/dev/null | grep -E "$whole|$container|r${whole#/dev/}|/Volumes/$name" | awk '{print $1, $2, $NF}' | sort -u)
+            t=$(date +%H:%M:%S)
+            said=$(sudo hdiutil detach -force "/Volumes/$name" 2>&1); code=$?
+            if [ $code != 0 ]; then
+              bad=$((bad + 1))
+              echo "== $n after $((n % 3))s, at $t: exit $code: $said"
+              echo "whole $whole container $container; open before:"; echo "$before"
+              echo "open now:"; sudo lsof 2>/dev/null | grep -E "${whole#/dev/}|${container#/dev/}|/Volumes/$name" | head
+              ls -d "/Volumes/$name"; hdiutil info | grep -A3 "$name" ; mount | grep "$name"
+              for try in 1 2 3 4 5 6; do
+                sudo hdiutil detach -force "$whole" && echo "gone at try $try" && break; sleep 1
+              done
+              sudo log show --last 20s --style compact --predicate 'process == "diskarbitrationd" OR process == "diskimagesiod" OR process == "hdiutil"' | tail -40
+            fi
+            rm -f "$name.sparseimage"
+          done
+          echo "TOTAL $n rounds, $bad busy"
