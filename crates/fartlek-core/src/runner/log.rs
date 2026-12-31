@@ -50,6 +50,10 @@ pub const LATEST: u64 = 253_402_300_799_999;
 /// variable that is called this (RUN-4).
 pub const LOG_IN: &str = "RUNNER_FARTLEK_LOG";
 
+/// Tells the shim in which directory the runner is, which is not where its service starts (STO-27).
+/// Kept from the runner and from people as [`LOG_IN`] is.
+pub const RUNNER_IN: &str = "RUNNER_FARTLEK_DIR";
+
 /// The name of the file with this number, in the log's directory.
 pub fn file_name(number: u64) -> String {
     format!("runner.{}.log", number % FILES)

@@ -231,6 +231,7 @@ impl Daemon {
             machine,
             storage.clone(),
             program,
+            paths.services(),
         );
         let adder = Adder::new(
             runners.clone(),

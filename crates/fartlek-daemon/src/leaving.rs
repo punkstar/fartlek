@@ -31,6 +31,7 @@ use rustix::io::Errno;
 
 use crate::Error;
 use crate::files::{LOCK, Lock, WRITABLE_BY_OTHERS};
+use crate::logs;
 use crate::packages;
 use crate::storage::{UNFINISHED_MARKER, read_marker_in};
 
@@ -109,6 +110,7 @@ pub async fn look(paths: &Paths, recorded: Option<Recorded>) -> Files {
     let chosen = recorded
         .storage
         .filter(|record| record.root.path() != default);
+    let services = paths.services();
     let paths = paths.clone();
     let looking = tokio::task::spawn_blocking(move || {
         let looked = go_through(&paths, chosen.as_ref(), false);
@@ -126,7 +128,7 @@ pub async fn look(paths: &Paths, recorded: Option<Recorded>) -> Files {
                 Some(record) => Some(record.root.clone()),
                 None => StorageRoot::parse(&default.to_string_lossy()).ok(),
             };
-            let known = root.map(|root| theirs(&root, &files.runners, &files.accounts));
+            let known = root.map(|root| theirs(&root, &services, &files.runners, &files.accounts));
             let known = known.unwrap_or_default();
             files.others.retain(|path| !known.contains(path));
             files.chosen = chosen.map(|record| Chosen {
@@ -140,11 +142,19 @@ pub async fn look(paths: &Paths, recorded: Option<Recorded>) -> Files {
 }
 
 /// Where the files of these runners and accounts are.
-fn theirs(root: &StorageRoot, runners: &[String], accounts: &[String]) -> Vec<PathBuf> {
+fn theirs(
+    root: &StorageRoot,
+    services: &Path,
+    runners: &[String],
+    accounts: &[String],
+) -> Vec<PathBuf> {
     let runners = runners
         .iter()
         .filter_map(|name| RunnerName::parse(name).ok());
-    let runners = runners.flat_map(|name| [root.runner(&name), root.log(&name)]);
+    let runners = runners.flat_map(|name| {
+        let caught = logs::caught(services, &name);
+        [root.runner(&name), root.log(&name), caught]
+    });
     let accounts = accounts
         .iter()
         .filter_map(|name| AccountName::parse(name).ok());
@@ -217,6 +227,7 @@ fn go_through(paths: &Paths, chosen: Option<&StorageRecord>, delete: bool) -> io
         chosen_is_there = true;
         let mut walk = Walk {
             root,
+            services: paths.services(),
             delete,
             others,
         };
@@ -228,6 +239,7 @@ fn go_through(paths: &Paths, chosen: Option<&StorageRecord>, delete: bool) -> io
     let default = StorageRoot::parse(&text).map_err(|invalid| io::Error::other(invalid.why))?;
     let mut walk = Walk {
         root: &default,
+        services: paths.services(),
         delete,
         others,
     };
@@ -246,7 +258,7 @@ fn go_through(paths: &Paths, chosen: Option<&StorageRecord>, delete: bool) -> io
 enum Place {
     State,
     Storage,
-    /// The one that holds the runners' directories, the homes or the logs. When there are no runners and
+    /// The one that holds the runners' directories, the homes, the logs or what services print. When there are no runners and
     /// no accounts, nothing of Fartlek's is in it.
     OfOthers,
     Cache,
@@ -263,6 +275,7 @@ enum Own {
 struct Walk<'a> {
     /// The storage root that this goes into.
     root: &'a StorageRoot,
+    services: PathBuf,
     delete: bool,
     others: Vec<PathBuf>,
 }
@@ -313,6 +326,7 @@ impl Walk<'_> {
         let root = self.root;
         match place {
             Place::State if path == root.path() => Some(Own::Dir(Place::Storage)),
+            Place::State if path == self.services => Some(Own::Dir(Place::OfOthers)),
             Place::State => (name == LOCK || fartlek_store::is_own_file(name)).then_some(Own::File),
             Place::Storage => {
                 if path == root.marker() || name.starts_with(UNFINISHED_MARKER) {

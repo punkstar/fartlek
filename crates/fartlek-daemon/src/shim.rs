@@ -1,7 +1,8 @@
 //! The shim: what a runner's service runs (RUN-31).
 //!
-//! It runs as the runner's account, in the runner's directory. It starts GitHub's runner there
-//! as its child, passes signals on to it, and ends when it ends, with the same code.
+//! It runs as the runner's account. It starts GitHub's runner in the runner's directory as its child,
+//! passes signals on to it, and ends when it ends, with the same code. The service manager does not
+//! start the shim itself there, because it may not be allowed to go there (STO-27).
 //!
 //! # What it sends when it is told to stop
 //!
@@ -29,11 +30,11 @@ use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::os::fd::OwnedFd;
 use std::os::unix::process::ExitStatusExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::{Duration, SystemTime};
 
-use fartlek_core::runner::log::LOG_IN;
+use fartlek_core::runner::log::{LOG_IN, RUNNER_IN};
 use fartlek_core::runner::{LISTED_IN, RunnerName};
 use fartlek_platform::ProcessIds;
 use rustix::process::{Signal, getpgrp, getpid, kill_current_process_group, setpgid};
@@ -202,8 +203,13 @@ async fn run_to_the_end(
 /// in which it was printed.
 fn start(env: Vec<(OsString, OsString)>) -> io::Result<(Option<Receiver>, Child)> {
     let (printed, prints) = io::pipe()?;
-    let program = env::current_dir()?.join(RUN);
-    let child = Command::new(program)
+    // An older daemon's service does not say where, and starts there itself.
+    let dir = match env::var_os(RUNNER_IN) {
+        Some(dir) => PathBuf::from(dir),
+        None => env::current_dir()?,
+    };
+    let child = Command::new(dir.join(RUN))
+        .current_dir(dir)
         .env_clear()
         .envs(env)
         .stdin(Stdio::null())

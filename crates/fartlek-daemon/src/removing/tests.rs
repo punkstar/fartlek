@@ -61,6 +61,20 @@ impl Machine {
             assert!(fs::symlink_metadata(&dir).is_err(), "{how}: {dir:?}");
         }
         assert_eq!(self.fake.owner(&self.runner_dir()), None, "{how}");
+        self.assert_nothing_caught(how);
+    }
+
+    /// What its service printed itself goes, because it is not on the storage root (STO-27).
+    fn everything_that_stays(&self) -> Vec<PathBuf> {
+        let mut all = self.everything();
+        all.retain(|path| *path != self.dir.path().join("services/web.log"));
+        all
+    }
+
+    /// Nothing is left of what its service printed itself.
+    fn assert_nothing_caught(&self, how: &str) {
+        let left = fs::read_dir(self.dir.path().join("services"));
+        assert_eq!(left.map_or(0, Iterator::count), 0, "{how}");
     }
 }
 
@@ -746,7 +760,7 @@ async fn sto_26_sto_21_without_its_volume_a_runner_goes_and_no_file_is_touched()
             fs::write(machine.log_dir().join("left"), "").unwrap();
             prepare(&machine, mode);
             lose_volume(&machine, something_there);
-            let (files, ran) = (machine.everything(), machine.fake.ran());
+            let (files, ran) = (machine.everything_that_stays(), machine.fake.ran());
 
             let id = daemon.ask_to_leave_data(mode).await.unwrap();
             let ended = daemon.end(id).await;
@@ -814,7 +828,7 @@ async fn sto_26_run_66_wherever_it_stops_the_same_command_finishes_it() {
                 machine.unplug();
                 // As its owner would see it, before the look that comes with that.
                 daemon.storage.check().await.unwrap_err();
-                let files = machine.everything();
+                let files = machine.everything_that_stays();
                 let mut reached = None;
                 let untouched;
                 match dies {

@@ -110,19 +110,23 @@ fn stored_subject() -> Subject {
 }
 
 #[tokio::test]
-async fn run_30_run_31_run_33_a_service_runs_the_shim_as_the_account_with_a_clean_environment() {
+async fn run_30_run_31_run_33_sto_27_a_service_runs_the_shim_as_the_account_with_a_clean_environment()
+ {
     let (machine, _daemon) = machine_with_runner(Run::Running).await;
     let service = machine.fake.service(&web()).unwrap();
     assert_eq!(service.user, "ci");
     assert_eq!(service.program, std::path::Path::new("/pretend/fartlek"));
     assert_eq!(service.args, ["shim", "web"]);
     let data = machine.dir.path().join("data");
-    assert_eq!(service.working_dir, data.join("runners/web"));
-    assert_eq!(service.output, data.join("logs/web/service.log"));
+    // STO-27: on a Mac, launchd may not use an external volume.
+    let started_in = machine.dir.path().join("services");
+    assert_eq!(service.working_dir, started_in);
+    assert_eq!(service.output, started_in.join("web.log"));
     // All of it, so nothing is there that this process or its caller had.
     let env: Vec<_> = service.env.iter().collect();
     let home = machine.dir.path().join("homes/ci");
     let log = data.join("logs/web");
+    let runner = data.join("runners/web");
     let listed = "A,HOME,LANG,LOGNAME,PATH,SHELL,TMPDIR,USER";
     let path = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
     let expected = [
@@ -131,6 +135,7 @@ async fn run_30_run_31_run_33_a_service_runs_the_shim_as_the_account_with_a_clea
         ("LANG", "en_US.UTF-8"),
         ("LOGNAME", "ci"),
         ("PATH", path),
+        ("RUNNER_FARTLEK_DIR", runner.to_str().unwrap()),
         ("RUNNER_FARTLEK_ENV", listed),
         ("RUNNER_FARTLEK_LOG", log.to_str().unwrap()),
         ("SHELL", "/bin/zsh"),
@@ -147,23 +152,28 @@ async fn run_70_run_74_a_log_is_the_account_s_to_write_in_a_directory_that_is_no
     let log = logs.join("web");
     let mode = |path: &std::path::Path| fs::symlink_metadata(path).unwrap().permissions().mode();
     let own = |path: &std::path::Path| fs::metadata(path).unwrap().uid();
-    for dir in [&logs, &log] {
+    let services = machine.dir.path().join("services");
+    for dir in [&logs, &log, &services] {
         assert_eq!(mode(dir) & 0o7777, 0o711);
         assert_eq!(own(dir), ProcessIds::current().uid);
     }
-    let files = || fs::read_dir(&log).unwrap().map(|file| file.unwrap().path());
+    let caught = services.join("web.log");
+    let files = || {
+        let log = fs::read_dir(&log).unwrap();
+        log.map(|file| file.unwrap().path()).chain([caught.clone()])
+    };
     assert_eq!(files().count(), 6);
     for file in files() {
         assert_eq!(mode(&file) & 0o7777, 0o600);
         fs::write(file, "a line").unwrap();
     }
-    fs::write(log.join("service.log"), "from before").unwrap();
+    fs::write(&caught, "from before").unwrap();
     daemon.change_and_wait(STOP_NOW).await;
     daemon.change_and_wait(Change::Start).await;
     // The log goes on, and what the service manager wrote begins again.
     assert_eq!(files().count(), 6);
     for file in files() {
-        let expected: &[u8] = match file.ends_with("service.log") {
+        let expected: &[u8] = match file == caught {
             true => b"",
             false => b"a line",
         };

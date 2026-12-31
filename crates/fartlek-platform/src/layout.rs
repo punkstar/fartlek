@@ -27,4 +27,10 @@ impl Paths {
     pub fn default_storage_root(&self) -> PathBuf {
         self.state_dir.join("data")
     }
+
+    /// Where runners' services start, and where what they print themselves goes. Never on the storage
+    /// root (STO-27).
+    pub fn services(&self) -> PathBuf {
+        self.state_dir.join("services")
+    }
 }

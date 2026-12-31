@@ -106,6 +106,8 @@ pub struct ServiceSpec {
     /// All of the service's environment, apart from what the service manager insists on
     /// adding.
     pub env: Environment,
+    /// The service manager goes there before it runs the program. On a Mac it may not go to an external
+    /// volume, whatever the program may, and the same holds for `output` (STO-27).
     pub working_dir: PathBuf,
     /// The file that everything the service itself prints is added to. A runner's service prints
     /// only what keeps it from writing the runner's log, which it writes itself (RUN-70). It is there

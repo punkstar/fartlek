@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use fartlek_core::runner::log::RUNNER_IN;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use serde::{Deserialize, Serialize};
 use tokio::process::{Child, Command};
@@ -426,7 +427,9 @@ impl Service {
             .process_group(0);
         if let Some((uid, gid)) = record.run_as {
             // On the pretend machine it is that user's already.
-            chown(&record.working_dir, Some(uid), Some(gid))?;
+            if let Some(runner) = record.env.get(RUNNER_IN) {
+                chown(runner, Some(uid), Some(gid))?;
+            }
             command.uid(uid).gid(gid);
         }
         command.spawn()

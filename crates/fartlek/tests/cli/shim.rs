@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use fartlek_core::runner::log::{LOG_IN, file_names};
+use fartlek_core::runner::log::{LOG_IN, RUNNER_IN, file_names};
 use rustix::process::{
     Pid, Signal, geteuid, kill_process, kill_process_group, test_kill_process_group,
 };
@@ -40,11 +40,12 @@ fn service(run: &str) -> Service {
     let mut command = Command::new(env!("CARGO_BIN_EXE_fartlek"));
     command
         .args(["shim", "web"])
-        .current_dir(dir.path())
+        .current_dir("/")
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("RUNNER_FARTLEK_ENV", "PATH,HOME")
         .env(LOG_IN, logs.path())
+        .env(RUNNER_IN, dir.path())
         .stdin(Stdio::null());
     // As on a real machine, the directory stays root's, if these tests are root's.
     fs::set_permissions(logs.path(), fs::Permissions::from_mode(0o711)).expect("a way through");
@@ -159,6 +160,23 @@ bash helper.sh
 echo "the helper ended with $?"
 exit 5
 "#;
+
+/// The service may start anywhere. One that an older daemon made starts in the runner's directory, and
+/// does not say so.
+#[test]
+fn run_31_sto_27_the_runner_starts_in_its_directory_wherever_its_service_does() {
+    let from_before = |service: &mut Service| {
+        let dir = service.dir.path().to_owned();
+        service.command.current_dir(dir).env_remove(RUNNER_IN);
+    };
+    for change in [|_: &mut Service| {}, from_before] {
+        let mut service = service("#!/bin/sh\npwd -P\n");
+        change(&mut service);
+        assert_eq!(service.start().code(), Some(0));
+        let dir = service.dir.path().canonicalize().expect("its directory");
+        assert_eq!(service.log().trim_end(), dir.to_str().expect("text"));
+    }
+}
 
 #[test]
 fn run_31_a_signal_reaches_the_listener_behind_the_shells() {
@@ -374,6 +392,7 @@ async fn destructive_run_33_run_34_acc_30_gui_13_launchd_adds_nothing_to_a_job_s
             env.set(name, value);
         }
         env.set(LOG_IN, service.logs.path().to_string_lossy());
+        env.set(RUNNER_IN, service.dir.path().to_string_lossy());
 
         let name: ServiceName = "environment-test".parse().unwrap();
         let spec = ServiceSpec {
@@ -383,7 +402,7 @@ async fn destructive_run_33_run_34_acc_30_gui_13_launchd_adds_nothing_to_a_job_s
             program: program.clone(),
             args: vec!["shim".into(), "environment-test".into()],
             env,
-            working_dir: service.dir.path().to_owned(),
+            working_dir: "/".into(),
             output,
         };
         platform.supervisor.create(spec).await.unwrap();

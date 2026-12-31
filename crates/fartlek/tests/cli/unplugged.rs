@@ -92,13 +92,14 @@ fn named(daemon: &SimulatedDaemon, shown: &Shown) -> String {
     lines.collect::<Vec<_>>().join("\n") + "\n"
 }
 
-/// Everything in the state directory but the daemon's own files.
+/// Everything in the state directory but the daemon's own files, and what services print, which is never
+/// on the volume (STO-27).
 fn in_state(dir: &Path) -> Vec<PathBuf> {
     let entries = fs::read_dir(dir.join("state")).expect("the state directory");
     let paths = entries.map(|entry| entry.expect("an entry").path());
     let own = |path: &PathBuf| {
         let name = path.file_name().expect("a name").to_string_lossy();
-        name.starts_with("store.db") || name == "daemon.lock"
+        name.starts_with("store.db") || name == "daemon.lock" || name == "services"
     };
     paths.filter(|path| !own(path)).collect()
 }

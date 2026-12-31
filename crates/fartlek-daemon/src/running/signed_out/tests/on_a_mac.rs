@@ -4,11 +4,12 @@
 
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, chown};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Instant;
 
+use fartlek_core::runner::log::RUNNER_IN;
 use fartlek_platform::{Result, ServiceName, ServiceSpec, ServiceState, ServiceStatus};
 use fartlek_platform::{Supervisor, User, native};
 
@@ -45,7 +46,9 @@ struct Launchd {
 impl Supervisor for Launchd {
     async fn create(&self, mut service: ServiceSpec) -> Result<()> {
         service.user = self.user.name.clone();
-        for path in [&service.working_dir, &service.output] {
+        let runner = service.env.iter().find(|(name, _)| *name == RUNNER_IN);
+        let runner = PathBuf::from(runner.unwrap().1);
+        for path in [&runner, &service.output] {
             chown(path, Some(self.user.uid), Some(self.user.gid)).unwrap();
         }
         self.real.create(service).await
@@ -134,7 +137,7 @@ async fn destructive_gui_10_gui_12_a_runner_has_a_desktop_and_comes_back_after_i
     // The first time, its job removes the service that it runs in.
     let program = dir.join("program");
     let script = format!(
-        "#!/bin/sh\n'{}'\n/bin/launchctl managername\n/usr/bin/env\n\
+        "#!/bin/sh\ncd \"${RUNNER_IN}\"\n'{}'\n/bin/launchctl managername\n/usr/bin/env\n\
          if [ ! -e removed ]; then touch removed; /bin/launchctl bootout gui/{}/{LABEL}; fi\n\
          echo still here\nsleep 300\n",
         window.display(),
@@ -166,7 +169,7 @@ async fn destructive_gui_10_gui_12_a_runner_has_a_desktop_and_comes_back_after_i
         let status = native.supervisor.inspect(&web()).await.unwrap();
         status.map(|status| status.state)
     };
-    let log = dir.join("data/logs/web/service.log");
+    let log = dir.join("services/web.log");
     let printed = || fs::read_to_string(&log).unwrap_or_default();
     let removed = async || state().await == Some(ServiceState::Stopped);
     wait_until("its job removes its service", removed).await;

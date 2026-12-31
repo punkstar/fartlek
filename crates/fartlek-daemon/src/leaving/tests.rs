@@ -40,6 +40,7 @@ async fn machine_with(chosen: Option<&str>) -> Machine {
         let choice = storage.choose(&store, &platform, chosen, false).await;
         choice.unwrap();
     }
+    crate::files::own_directory(&paths.services(), 0o711).unwrap();
     let packages = storage.root().packages();
     crate::files::own_directory(&packages.join(VERSION), 0o755).unwrap();
     fs::write(packages.join(VERSION).join(PACKAGE), "package").unwrap();
@@ -140,6 +141,7 @@ async fn dmn_15_whatever_is_somebody_s_keeps_everything() {
     for dir in ["runners/web", "logs/web", "homes/ci"] {
         fs::create_dir(with_runner.path("state/data").join(dir)).unwrap();
     }
+    fs::write(with_runner.path("state/services/web.log"), "").unwrap();
     for (machine, runners) in [(with_account, vec![]), (with_runner, vec!["web"])] {
         let before = machine.everything();
         let found = machine.delete().await;
@@ -158,6 +160,7 @@ async fn dmn_15_what_nobody_knows_is_named_and_keeps_everything() {
     let packages = format!("state/data/cache/runner/{VERSION}");
     for (path, is_dir) in [
         ("state/notes", false),
+        ("state/services/ghost.log", false),
         ("state/data/notes", false),
         ("state/data/runners/ghost", true),
         ("state/data/homes/somebody", true),

@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use fartlek_core::Secret;
 use fartlek_core::operation::{Failure, Plan, Reason, RequestedBy, StepPlan, Subject, SubjectKind};
 use fartlek_core::package::MachineKind;
-use fartlek_core::runner::log::LOG_IN;
+use fartlek_core::runner::log::{LOG_IN, RUNNER_IN};
 use fartlek_core::runner::{
     Blocked, Deaths, Failed, Lost, Rec, Runner, RunnerName, State, drain_timed_out, environment,
     service_environment,
@@ -62,6 +62,8 @@ struct Inner {
     storage: Storage,
     /// This program, which is also the shim.
     program: PathBuf,
+    /// Where the services start, and where what they print themselves goes.
+    started_in: PathBuf,
     watched: Mutex<HashMap<RunnerName, Watched>>,
     said: Mutex<reconciling::Said>,
 }
@@ -101,6 +103,7 @@ impl Services {
         machine: MachineKind,
         storage: Storage,
         program: PathBuf,
+        started_in: PathBuf,
     ) -> Self {
         Self(Arc::new(Inner {
             listener: Listener::new(runners.clone(), storage.clone()),
@@ -109,6 +112,7 @@ impl Services {
             machine,
             storage,
             program,
+            started_in,
             watched: Mutex::default(),
             said: Mutex::default(),
         }))
@@ -331,7 +335,18 @@ impl Services {
         }
     }
 
-    /// The same, and records that it is meant to be stopped.
+    /// The same for one that is being removed, and deletes what its service printed itself. That is not
+    /// on the storage root, so it goes also when the runner's data stays.
+    pub async fn remove_for_good(&self, name: &RunnerName) -> Result<(), Failure> {
+        self.remove(name).await?;
+        logs::remove_caught(&self.0.started_in, name).map_err(|error| Failure {
+            reason: Reason::StepFailed,
+            why: format!("deleting what its service printed failed: {error}"),
+            next: "Run the command again.".to_owned(),
+        })
+    }
+
+    /// The same as [`Services::remove`], and records that it is meant to be stopped.
     pub async fn stop(&self, name: &RunnerName) -> Result<(), Failure> {
         self.remove(name).await?;
         self.save(name, Runner::stopped).await
@@ -419,7 +434,6 @@ impl Services {
             why,
             next: try_again(name),
         };
-        let working_dir = self.directory(name);
         let root = self.0.storage.prepare();
         let root = root.map_err(|error| not_prepared(error, &try_again(name)))?;
         let log = root.log(name);
@@ -427,6 +441,16 @@ impl Services {
         prepared.map_err(|error| {
             tracing::error!(runner = %name, "{error}");
             failed(format!("{log:?} cannot be used for its log"))
+        })?;
+        let started_in = &self.0.started_in;
+        let caught = logs::caught(started_in, name);
+        let directories = &*self.0.platform.directories;
+        let prepared = logs::prepare_caught(directories, started_in, name, &user.name).await;
+        prepared.map_err(|error| {
+            tracing::error!(runner = %name, "{error}");
+            failed(format!(
+                "{caught:?} cannot be used for what its service prints"
+            ))
         })?;
         let home = user.home.to_string_lossy();
         let account = self.0.runners.hub().account(runner.identity().account());
@@ -440,6 +464,7 @@ impl Services {
         }
         // Not listed as the runner's, so the shim keeps it to itself.
         env.set(LOG_IN, log.to_string_lossy());
+        env.set(RUNNER_IN, self.directory(name).to_string_lossy());
         Ok(ServiceSpec {
             name: service,
             user: user.name.clone(),
@@ -447,8 +472,8 @@ impl Services {
             program: self.0.program.clone(),
             args: vec!["shim".into(), name.as_str().into()],
             env,
-            working_dir,
-            output: log.join(logs::SERVICE),
+            working_dir: started_in.clone(),
+            output: caught,
         })
     }
 

@@ -7,9 +7,10 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use fartlek_core::runner::RunnerName;
 use fartlek_core::runner::log::{HEADER, file_name, file_names, read_header};
 use fartlek_platform::Directories;
 use rustix::fs::OFlags;
@@ -25,10 +26,6 @@ pub use reader::{AT_ONCE, Next, Reader, piece};
 pub use stream::{Wanted, read_log};
 pub use writer::Writer;
 
-/// What the service manager catches: what the shim says when it cannot write the log. The
-/// runner's own output never gets here.
-pub const SERVICE: &str = "service.log";
-
 /// Accounts may pass through to the files that are theirs, and nothing more.
 const MODE: u32 = 0o711;
 
@@ -40,16 +37,37 @@ pub async fn prepare(directories: &dyn Directories, log: &Path, user: &str) -> R
     for name in file_names() {
         directories.give_file(&log.join(name), user).await?;
     }
-    // It begins again with every start, so that it never gets large. launchd opens it with the rights
-    // of the account, which cannot make a file here.
-    let service = log.join(SERVICE);
-    match fs::remove_file(&service) {
-        Err(error) if error.kind() != ErrorKind::NotFound => {
-            return Err(Error::failed(format!("empty {SERVICE} in {log:?}"), error));
-        }
-        _ => {}
+    Ok(())
+}
+
+/// The file for what the service manager catches: what the shim says when it cannot write the log. The
+/// runner's own output never gets here. It is not with the log (STO-27).
+pub fn caught(services: &Path, name: &RunnerName) -> PathBuf {
+    services.join(format!("{name}.log"))
+}
+
+/// Makes sure that this file is there, and empty, for a service that runs as this user. It begins again
+/// with every start, so that it never gets large. launchd opens it with the rights of the account, which
+/// cannot make a file there.
+pub async fn prepare_caught(
+    directories: &dyn Directories,
+    services: &Path,
+    name: &RunnerName,
+    user: &str,
+) -> Result<(), Error> {
+    own_directory(services, MODE)?;
+    let caught = caught(services, name);
+    remove_caught(services, name)
+        .map_err(|error| Error::failed(format!("empty {caught:?}"), error))?;
+    Ok(directories.give_file(&caught, user).await?)
+}
+
+/// Deletes it, if it is there. Only root can put anything into that directory.
+pub fn remove_caught(services: &Path, name: &RunnerName) -> io::Result<()> {
+    match fs::remove_file(caught(services, name)) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
-    Ok(directories.give_file(&service, user).await?)
 }
 
 /// Deletes a log that nothing writes to any more, if it is there. The account may write into its

@@ -127,7 +127,11 @@ mod tests {
     /// What Fartlek tells the shim, and not the runner, is never mistaken for a person's variable.
     #[test]
     fn run_4_run_33_nobody_can_set_what_only_the_shim_is_told() {
-        for name in [LISTED_IN, crate::runner::log::LOG_IN] {
+        for name in [
+            LISTED_IN,
+            crate::runner::log::LOG_IN,
+            crate::runner::log::RUNNER_IN,
+        ] {
             assert!(Settings::new([], [(name, "1")], Run::Running).is_err());
         }
     }
