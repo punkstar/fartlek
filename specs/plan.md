@@ -1048,6 +1048,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** `fartlek jobs <name>` lists the jobs of a runner that was removed, and
   says that the runner is gone; a name that has neither a runner nor a history ends with
   6; completion offers no name of a runner that is gone; `--json` has the same jobs.
+- **PR:** #185
 
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
