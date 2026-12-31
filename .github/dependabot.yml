@@ -7,6 +7,10 @@ updates:
     directory: "/app"
     schedule:
       interval: "daily"
+  - package-ecosystem: "npm"
+    directory: "/site"
+    schedule:
+      interval: "daily"
   # "/" makes Dependabot look in .github/workflows.
   - package-ecosystem: "github-actions"
     directory: "/"

@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fartlek-site",
+  "compatibility_date": "2026-12-01",
+  // No "main": the Worker is only the files in dist/, and no code runs for a visit (SITE-6).
+  "assets": {
+    "directory": "dist",
+    "not_found_handling": "404-page"
+  },
+  "build": {
+    "command": "node build.js",
+    "watch_dir": ["pages", "../brand"]
+  },
+  // The only address (SITE-5). Cloudflare makes the DNS record and the certificate.
+  "routes": [{ "pattern": "fartlek.nickjones.app", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

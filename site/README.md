@@ -1,0 +1,54 @@
+# The website
+
+[fartlek.nickjones.app](https://fartlek.nickjones.app), a Cloudflare Worker that serves
+files. [The spec](../specs/site/spec.md) says what it does, and
+[the brand's guide](../brand/README.md) how it looks and sounds.
+
+| Path | What it holds |
+|---|---|
+| `pages/` | The pages, and where things go on them. Copied as they are |
+| `pages/_headers` | What Cloudflare tells browsers, such as to load nothing from anybody else |
+| `build.js` | Puts `pages/` and what they need of `brand/` into `dist/` |
+| `wrangler.jsonc` | The address, and how Cloudflare serves `dist/` |
+
+## Work on it
+
+You need Node.js 22.19 or newer.
+
+```sh
+npm install
+npm run dev
+```
+
+The site is then at http://localhost:8787, and changes when a file does. `npm run check`
+runs what a change has to pass. It needs no Cloudflare account, and publishes nothing.
+
+A colour, a size or a font that is missing is added to `brand/` first. A command on the site
+has to be in the [README](../README.md), word for word.
+
+## How it is published
+
+Cloudflare publishes what is on `main` (D-019). This is set up once, by somebody who can
+administer both the repository and the Cloudflare account that has the domain
+`nickjones.app`:
+
+1. In [Cloudflare's dashboard](https://dash.cloudflare.com/?to=/:account/workers-and-pages),
+   under Workers & Pages, create an application from a Git repository. Choose
+   `punkstar/fartlek`.
+2. Give it these settings:
+
+   | Setting | Value |
+   |---|---|
+   | Name | `fartlek-site` |
+   | Production branch | `main` |
+   | Builds for other branches | Off |
+   | Root directory | `site` |
+   | Build command | None. Deploying builds it |
+   | Deploy command | `npx wrangler deploy` |
+   | Build watch paths | `site/*` and `brand/*` |
+
+3. Deploy. It makes the DNS record and the certificate for `fartlek.nickjones.app` itself.
+   If it says that the domain has a DNS record already, delete that record and deploy again.
+
+To go back to an earlier version, revert the change on `main`. When that is too slow, choose
+the version under Deployments in the dashboard, and revert the change afterwards.

@@ -1,0 +1,42 @@
+name: Site
+
+# Checks the website. It publishes nothing: Cloudflare does that from main (D-019).
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - "brand/**"
+      # The commands on the site have to be the ones in here.
+      - "README.md"
+      # A test looks whether one of them publishes the site.
+      - ".github/workflows/**"
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "brand/**"
+      - "README.md"
+      - ".github/workflows/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # GitHub's machines come with Node.js.
+      - run: npm ci
+      - run: npm run check
