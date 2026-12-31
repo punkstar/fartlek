@@ -846,6 +846,7 @@ On the Mac mini, with an existing account and the default storage root:
   root; the shim starts GitHub's runner in its directory, also for a service that an older
   Fartlek made; removing a runner deletes what was captured, and `daemon uninstall` leaves
   nothing of it; and on GitHub's Mac a service that launchd runs does the same.
+- **PR:** #191
 
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.
