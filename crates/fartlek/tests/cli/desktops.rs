@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::adding::{create, error, request, runner};
 use crate::harness::{Shown, SimulatedDaemon};
+use crate::running::wait_until;
 
 const APP: &str = "pretend-person/app";
 
@@ -90,4 +91,37 @@ fn gui_6_add_warns_of_a_second_runner_on_one_desktop() {
     assert!(warning.contains("2 runners share the desktop"), "{warning}");
     assert!(warning.contains("`mac` and `app`"), "{warning}");
     assert_eq!(add("api", &[]), "");
+}
+
+/// Everything that a person does with such a runner, and what they read meanwhile.
+#[tokio::test]
+async fn gui_4_gui_14_gui_16_what_a_person_reads_while_the_user_signs_in_and_out() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let state = |name| status(&daemon, name)["state"].clone();
+    let added = succeeds(&daemon, &["add", APP, "--gui", "--name=mac"]);
+    assert_eq!(state("mac"), "blocked");
+    let signed_in = succeeds(&daemon, &["pretend-session", "in", "ci"]);
+    wait_until("the runner to start", async || state("mac") != "blocked").await;
+    let signed_out = succeeds(&daemon, &["pretend-session", "out", "ci"]);
+    wait_until("the runner to be blocked", async || {
+        state("mac") == "blocked"
+    })
+    .await;
+    assert_snapshot!(
+        [
+            warnings(&added),
+            signed_in.to_string(),
+            signed_out.to_string()
+        ]
+        .join("\n\n")
+    );
+    succeeds(&daemon, &["stop", "mac"]);
+    assert_eq!(state("mac"), "stopped");
+    let started = succeeds(&daemon, &["start", "mac"]);
+    assert!(warnings(&started).contains("signed in"), "{started}");
+    succeeds(&daemon, &["rm", "mac", "--yes"]);
+
+    let unknown = daemon.run(&["pretend-session", "in", "nobody-here"]);
+    assert_ne!(unknown.code, 0);
+    assert!(unknown.stderr.contains("has no user"), "{unknown}");
 }

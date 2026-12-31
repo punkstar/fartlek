@@ -27,6 +27,10 @@ service SimulationService {
   // Takes a user off the pretend machine, behind the daemon's back. Then lets the daemon look.
   rpc RemovePretendUser(RemovePretendUserRequest) returns (RemovePretendUserResponse);
 
+  // Signs a user of the pretend machine in at its desktop, or out, behind the daemon's back. Then lets
+  // the daemon look, as TakePretendVolumeAway does. Nobody is signed in when the daemon starts.
+  rpc SetPretendSession(SetPretendSessionRequest) returns (SetPretendSessionResponse);
+
   // Stops and removes a runner's service, behind the daemon's back. It does not tell the daemon,
   // which finds out by itself.
   rpc RemovePretendService(RemovePretendServiceRequest) returns (RemovePretendServiceResponse);
@@ -144,6 +148,14 @@ message RemovePretendUserRequest {
 }
 
 message RemovePretendUserResponse {}
+
+message SetPretendSessionRequest {
+  // The user's name.
+  string name = 1;
+  bool signed_in = 2;
+}
+
+message SetPretendSessionResponse {}
 
 message RemovePretendServiceRequest {
   // The runner's name.

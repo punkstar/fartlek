@@ -80,6 +80,18 @@ pub struct RemovePretendUserRequest {
 pub struct RemovePretendUserResponse {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendSessionRequest {
+    /// The user's name.
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(bool, tag = "2")]
+    pub signed_in: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetPretendSessionResponse {}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RemovePretendServiceRequest {
     /// The runner's name.
     #[prost(string, tag = "1")]
@@ -598,6 +610,37 @@ pub mod simulation_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Signs a user of the pretend machine in at its desktop, or out, behind the daemon's back. Then lets
+        /// the daemon look, as TakePretendVolumeAway does. Nobody is signed in when the daemon starts.
+        pub async fn set_pretend_session(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetPretendSessionRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendSessionResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.simulation.v1.SimulationService/SetPretendSession",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.simulation.v1.SimulationService",
+                        "SetPretendSession",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Stops and removes a runner's service, behind the daemon's back. It does not tell the daemon,
         /// which finds out by itself.
         pub async fn remove_pretend_service(
@@ -965,6 +1008,15 @@ pub mod simulation_service_server {
             tonic::Response<super::RemovePretendUserResponse>,
             tonic::Status,
         >;
+        /// Signs a user of the pretend machine in at its desktop, or out, behind the daemon's back. Then lets
+        /// the daemon look, as TakePretendVolumeAway does. Nobody is signed in when the daemon starts.
+        async fn set_pretend_session(
+            &self,
+            request: tonic::Request<super::SetPretendSessionRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetPretendSessionResponse>,
+            tonic::Status,
+        >;
         /// Stops and removes a runner's service, behind the daemon's back. It does not tell the daemon,
         /// which finds out by itself.
         async fn remove_pretend_service(
@@ -1315,6 +1367,55 @@ pub mod simulation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RemovePretendUserSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.simulation.v1.SimulationService/SetPretendSession" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetPretendSessionSvc<T: SimulationService>(pub Arc<T>);
+                    impl<
+                        T: SimulationService,
+                    > tonic::server::UnaryService<super::SetPretendSessionRequest>
+                    for SetPretendSessionSvc<T> {
+                        type Response = super::SetPretendSessionResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetPretendSessionRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SimulationService>::set_pretend_session(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetPretendSessionSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

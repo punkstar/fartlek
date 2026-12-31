@@ -97,8 +97,9 @@ async fn run_40_the_cases_are_the_model_s() {
             }
             put_in(&daemon, state.clone()).await;
             daemon.look().await;
-            // Its storage is there, so that does not block it any more (STO-23).
-            let clears = state == State::Blocked(Blocked::StorageUnavailable);
+            // Its storage is there (STO-23), and it needs no desktop (GUI-2), so neither blocks it.
+            let clears = [Blocked::StorageUnavailable, Blocked::SessionRequired];
+            let clears = clears.map(State::Blocked).contains(&state);
             let blocked = matches!(state, State::Blocked(_)) && !clears;
             let starts = clears || state.rec() == Rec::Running && !blocked && !has_service;
             let expected = match state.rec() {

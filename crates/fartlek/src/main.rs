@@ -46,6 +46,7 @@ use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
 use commands::plan::{self, PlanArgs};
 use commands::pretend::{self, PretendArgs};
+use commands::pretend_session::{self, PretendSessionArgs};
 use commands::pretend_volume::{self, PretendVolumeArgs};
 use commands::repair::{self, RepairArgs};
 use commands::rm::{self, RmArgs};
@@ -109,6 +110,9 @@ enum Command {
     /// Try following an operation that does nothing.
     #[command(hide = true)]
     Pretend(PretendArgs),
+    /// Sign a user in at the desktop of a pretend machine, or out.
+    #[command(hide = true)]
+    PretendSession(PretendSessionArgs),
     /// Unplug the volume with runners' files on a pretend machine, or plug it in again.
     #[command(hide = true)]
     PretendVolume(PretendVolumeArgs),
@@ -340,6 +344,11 @@ fn main() -> ExitCode {
         Some(Command::Follow(args)) => {
             wait_for(follow::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::PretendSession(args)) => wait_for(pretend_session::run(
+            &output,
+            cli.global.socket.as_deref(),
+            args,
+        )),
         Some(Command::PretendVolume(args)) => wait_for(pretend_volume::run(
             &output,
             cli.global.socket.as_deref(),

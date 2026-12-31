@@ -258,6 +258,25 @@ impl Daemon {
         self.end(id).await
     }
 
+    /// Adds the runner that every test has, with a desktop.
+    pub async fn add_with_desktop(&self, machine: &Machine) -> Operation {
+        let mut web = runner(machine.run);
+        let identity = web.identity().clone().with_gui(true);
+        web = Runner::new(
+            identity,
+            web.mark().clone(),
+            web.settings,
+            State::Installing,
+            SystemTime::now(),
+            0,
+        );
+        let token = Secret::new(machine.token()).unwrap();
+        let started = self
+            .adder
+            .start(&self.operations, web, false, token, nick());
+        self.end(started.await.unwrap()).await
+    }
+
     pub async fn end(&self, id: u64) -> Operation {
         let mut subscription = self.operations.hub().subscribe();
         let now = subscription.operations.iter().find(|now| now.id == id);

@@ -188,6 +188,29 @@ impl SimulationService for Service {
         Ok(Response::new(api::RemovePretendUserResponse {}))
     }
 
+    async fn set_pretend_session(
+        &self,
+        request: Request<api::SetPretendSessionRequest>,
+    ) -> Result<Response<api::SetPretendSessionResponse>, Status> {
+        let request = request.into_inner();
+        let name = user_name(&request.name, "sign a pretend user in or out")?;
+        let mut users = self.machine.users().into_iter();
+        let user = users.find(|user| user.name == name.as_str());
+        let user = user.ok_or_else(|| {
+            let invalid = Invalid {
+                field: "name",
+                why: format!("the pretend machine has no user {name}"),
+                next:
+                    "Give the name of a user that an account has. `fartlek account ls` lists them."
+                        .to_owned(),
+            };
+            Problem::from(invalid).status("sign a pretend user in or out")
+        })?;
+        self.machine.set_signed_in(user.uid, request.signed_in);
+        self.look().await;
+        Ok(Response::new(api::SetPretendSessionResponse {}))
+    }
+
     async fn remove_pretend_service(
         &self,
         request: Request<api::RemovePretendServiceRequest>,
