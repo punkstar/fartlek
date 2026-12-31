@@ -3,32 +3,28 @@ on: { push: { branches: ["claude/project-thread-rosq32"] } }
 permissions: { contents: read }
 jobs:
   probe:
-    runs-on: macos-latest
+    strategy: { matrix: { os: [macos-26, macos-15] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     steps:
       - run: |
-          csrutil status; sudo mkdir -p /private/var/probe
-          cat > p.c <<'C'
-          #include <stdio.h>
-          #include <fcntl.h>
-          #include <errno.h>
-          #include <string.h>
-          #include <unistd.h>
-          #include <stdlib.h>
-          int main(void){
-            const char *f[]={"/Library/Application Support/com.apple.TCC/TCC.db","/Users/runner/Library/Application Support/com.apple.TCC/TCC.db","/Users/runner/Library/Safari","/Users/runner/Library/Mail"};
-            for(int i=0;i<4;i++){int d=open(f[i],O_RDONLY); printf("open %s: %s\n",f[i],d<0?strerror(errno):"allowed");}
-            fflush(stdout);
-            system("/usr/bin/dscl . -create /Users/_probe; /usr/bin/dscl . -create /Users/_probe UniqueID 498; /usr/bin/dscl . -read /Users/_probe UniqueID; /usr/bin/dscl . -delete /Users/_probe; echo delete: $?");
-            return 0; }
-          C
-          cc -o p p.c; sudo cp p /private/var/probe/p
-          cat > probe.plist <<'P'
+          set +e
+          sw_vers -productVersion
+          sudo sysadminctl -addUser probe -password "$(uuidgen)" -home /Users/probe 2>/dev/null
+          uid=$(id -u probe); echo "uid $uid"
+          p() { for d in gui user; do for who in "" sudo; do echo "-- $1: $who print $d/$uid"; $who launchctl print $d/$uid 2>&1 | head -4; echo "exit ${PIPESTATUS[0]}"; done; done; echo "-- $1: a service in gui"; sudo launchctl print gui/$uid/none 2>&1 | head -3; echo "exit ${PIPESTATUS[0]}"; }
+          p "nothing runs as it"
+          cat > /tmp/t.plist <<P
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict><key>Label</key><string>test.probe</string><key>ProgramArguments</key><array><string>/private/var/probe/p</string></array><key>RunAtLoad</key><true/><key>StandardOutPath</key><string>/private/var/probe/out</string><key>StandardErrorPath</key><string>/private/var/probe/out</string></dict></plist>
+          <plist version="1.0"><dict><key>Label</key><string>test.probe</string><key>UserName</key><string>probe</string><key>ProgramArguments</key><array><string>/bin/sleep</string><string>300</string></array><key>RunAtLoad</key><true/></dict></plist>
           P
-          mkdir -p ~/Library/Safari; sudo cp probe.plist /private/var/probe/; sudo chown -R root:wheel /private/var/probe
-          sudo launchctl bootstrap system /private/var/probe/probe.plist; sleep 8
-          echo "== in a service of launchd"; sudo cat /private/var/probe/out
-          echo "== from this shell, which has full disk access"; sudo /private/var/probe/p
+          sudo cp /tmp/t.plist /Library/LaunchDaemons/test.probe.plist; sudo chown root:wheel /Library/LaunchDaemons/test.probe.plist
+          sudo launchctl bootstrap system /Library/LaunchDaemons/test.probe.plist; sleep 2; ps -U probe -o pid,comm
+          p "a service of the system runs as it"
+          sudo launchctl asuser $uid sudo -u probe /usr/bin/defaults read com.apple.finder >/dev/null 2>&1; sleep 2
+          p "after asuser"
+          sudo launchctl bootstrap user/$uid /dev/null; sudo launchctl kickstart -p user/$uid/com.apple.cfprefsd.xpc.agent; sleep 1
+          p "after its user domain was used"
+          sudo cp /tmp/t.plist /tmp/g.plist; sudo chown root:wheel /tmp/g.plist
+          sudo launchctl bootstrap gui/$uid /tmp/g.plist; echo "bootstrap gui: $?"
