@@ -1157,6 +1157,7 @@ on top of the other, and are not part of the MVP's stack.
 - **Done when:** the platform seam has `Sessions`, and in simulation a runner blocks when
   its user signs out and comes back when they sign in, also across a restart of the
   daemon and while it drains.
+- **PR:** #165
 
 ### F-082 The service in the session
 - **Rules:** GUI-2, GUI-10, GUI-12, GUI-13, and GUI-4 on a real Mac.
