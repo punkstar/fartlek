@@ -11,8 +11,8 @@ way.
 | **Direction** | Build Fartlek's MVP: a daemon, a CLI and a TUI that set up and run GitHub Actions runners on a Mac |
 | **Purpose** | Replace hand-configured runners on the Mac mini with something that sets them up by itself, keeps them under a separate account and on the external volume, and is a pleasure to use |
 | **Owner** | Nick |
-| **In scope** | macOS. Runners for personal repositories and for organisations. Several runners. Automatic set-up. Runners under a separate account. Runner data on an external volume. The CLI. The first version of the TUI. Runners with a desktop, for UI tests of Mac apps |
-| **Not in scope** | Linux, signed releases and Homebrew, scale sets, schedules, clean-up, notifications. Each has a place under "After the MVP" |
+| **In scope** | macOS. Runners for personal repositories and for organisations. Several runners. Automatic set-up. Runners under a separate account. Runner data on an external volume. The CLI. The first version of the TUI. Runners with a desktop, for UI tests of Mac apps. Signed alphas, installed with Homebrew |
+| **Not in scope** | Linux, scale sets, schedules, clean-up, notifications. Each has a place under "After the MVP" |
 | **Finish** | The Mac mini's own CI runs on runners that Fartlek set up from one `fartlek.toml`, under an account that is not Nick's, with their data on the external volume. They come back after a restart with nobody signed in. They have run real jobs for 7 days without anyone touching them. `fartlek rm --all` then leaves nothing on the machine or on GitHub |
 | **Stop and ask** | A spike shows an MVP requirement cannot be met as specified. A work item fails review twice. Building something shows a decision in [decisions.md](decisions.md) is wrong |
 | **Human-only steps** | Listed under "What only Nick can do" |
@@ -204,6 +204,7 @@ Building the stack showed three things the macOS track has to do that no item ow
 | M4 | Many runners, organisations, the file | One `fartlek.toml` describes the whole machine |
 | M5 | TUI | The live terminal interface |
 | M6 | Runners with a desktop | UI tests of Mac apps run on the mini while its screen is free for somebody else |
+| M7 | Signed alphas | Fartlek is installed and upgraded on a Mac with Homebrew, signed and notarised |
 | C-4 | The MVP in use | The charter's finish |
 
 The milestones are built in the stack's order. The spikes can run at any time while the
@@ -1227,6 +1228,49 @@ on top of the other, and are not part of the MVP's stack.
 
 ---
 
+## M7 Signed alphas
+
+Fartlek is installed on a Mac with `brew install punkstar/tap/fartlek`, signed and
+notarised. Nick asked for it on 2026-12-31, before the MVP is done, so that it is tested the
+way people will get it. The items are built one on top of the other, and are not part of the
+MVP's stack.
+
+### P-18 Signed alphas
+- **Goal:** [release/spec.md](release/spec.md) complete for what an alpha needs, D-016 and
+  D-017, and these items.
+- **PR:** #172
+
+### F-090 An archive that Homebrew installs
+- **Rules:** REL-2, REL-17, REL-20, REL-23, REL-25.
+- **Depends on:** P-18. **Verify:** anywhere; once on macOS.
+- **Done when:** the version is `1.0.0-alpha.1`; `cargo xtask release` checks a version and
+  writes the formula; and on GitHub's Mac Homebrew installs the archive, the installed
+  program is the one that was built, bit for bit, and each shell has its completion.
+
+### F-091 The signed release
+- **Rules:** REL-3, REL-10, REL-11, REL-12, REL-16, REL-19, REL-21, REL-22, REL-24.
+- **Depends on:** F-090. H-8 and H-9 before it is merged. **Verify:** what needs no
+  credential, in its pull request; the rest in C-6.
+- **Done when:** merging a changed version ends in a draft with a signed and notarised
+  archive, publishing it updates the tap, and without credentials the run fails and says
+  which one is missing.
+
+### F-092 The README for people who install it
+- **Rules:** REL-2.
+- **Depends on:** C-6's first release. **Verify:** anywhere.
+- **Done when:** the README installs Fartlek with Homebrew, upgrades and removes it, and says
+  what an alpha is. Building from source moves to its end.
+
+### C-6 The first alpha
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Depends on:** F-091.
+- **Done when:** `1.0.0-alpha.1` is published and installed on the mini with Homebrew in
+  place of the build that is there, the runners go on working, and `1.0.0-alpha.2` has
+  replaced it with `brew upgrade` and `sudo fartlek daemon install`. What happened is in
+  `specs/evidence/C-6.md`.
+
+---
+
 ## C-4 The MVP in use
 
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -1242,7 +1286,7 @@ Each becomes a milestone with its own specs and items when its turn comes.
 
 | | What | Waits on |
 |---|---|---|
-| M7 | Release: signed and notarised builds, Homebrew, upgrades, complete removal | The `release` spec |
+| M9 | The rest of release: a script to install with, upgrades in one step, complete removal | The `release` spec |
 | M8 | Linux: systemd, accounts, storage | Specs for the Linux half of the platform seam |
 | Later | Scale sets and one-job runners; signing in through the browser; clean-up of workspaces and caches; pausing on a schedule; notifications; job statistics; a machine view in the TUI; an MCP server; reporting into Takumi | Decisions of their own |
 
@@ -1280,8 +1324,11 @@ Proven since this list was first written:
 | H-3 | Be at the Mac mini for the spikes: an administrator's password, and clicks in System Settings | S-1, S-2, S-3 |
 | H-4 | Provide a scratch repository, and an organisation to test against | Before C-1 and F-050 |
 | H-5 | Grant whatever privacy permission S-2 finds is needed | After S-2 |
-| H-6 | Provide a Developer ID certificate, if S-2 finds builds must be signed | After S-2 |
-| H-7 | Take part in each checkpoint | C-1 to C-4 |
+| H-6 | Provide a Developer ID certificate. Part of H-8 | See H-8 |
+| H-7 | Take part in each checkpoint | C-1 to C-6 |
+| H-8 | Make the repository public, and put the Developer ID certificate and a key for Apple's notary service into its `release` environment | Before F-091 is merged |
+| H-9 | Create the public repository `punkstar/homebrew-tap`, and give the `release` environment a key that can write to it | Before F-091 is merged |
+| H-10 | Publish each release | C-6, and after |
 
 ## Open for Nick
 
