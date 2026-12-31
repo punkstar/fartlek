@@ -4,6 +4,7 @@
 //! away. CI runs them with `--ignored`. They work as `nobody`, a user that every Mac has.
 #![cfg(target_os = "macos")]
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
@@ -17,6 +18,9 @@ use fartlek_platform::{
     STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User, native,
 };
 use tempfile::TempDir;
+
+mod disk;
+use disk::eject;
 
 /// The platform, if this may change the machine.
 fn destructive() -> Platform {
@@ -111,6 +115,8 @@ async fn sto_12_acc_28_the_volume_that_a_directory_is_on_is_known() {
 struct Image {
     dir: TempDir,
     name: String,
+    /// The disk that it is while it is attached.
+    disk: RefCell<String>,
 }
 
 impl Image {
@@ -119,6 +125,7 @@ impl Image {
         let image = Self {
             dir: place(),
             name: name.to_owned(),
+            disk: RefCell::default(),
         };
         let file = image.file();
         // macOS lets a small one have only one volume. This takes room only for what is in it.
@@ -142,15 +149,14 @@ impl Image {
     }
 
     fn attach(&self) {
-        works("/usr/bin/hdiutil", &["attach", "-nobrowse", &self.file()]);
+        let said = works("/usr/bin/hdiutil", &["attach", "-nobrowse", &self.file()]);
+        *self.disk.borrow_mut() = said.split_whitespace().next().expect("a disk").to_owned();
         assert!(self.at().exists());
     }
 
     /// As if somebody had pulled it out.
     fn detach(&self) {
-        let at = self.at();
-        let at = at.to_str().expect("text");
-        works("/usr/bin/hdiutil", &["detach", "-force", at]);
+        eject(&self.disk.borrow());
         assert!(!self.at().exists());
     }
 }
@@ -159,7 +165,7 @@ impl Drop for Image {
     fn drop(&mut self) {
         let _ = std::process::Command::new("/usr/bin/hdiutil")
             .args(["detach", "-force"])
-            .arg(self.at())
+            .arg(&*self.disk.borrow())
             .output();
     }
 }

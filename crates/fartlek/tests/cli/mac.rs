@@ -199,7 +199,7 @@ fn destructive_sto_12_sto_23_sto_30_to_sto_35_a_mac_keeps_runners_files_on_anoth
     let create = ["create", "-type", "SPARSE", "-size", "2g"];
     let shape = ["-fs", "APFS", "-volname", BESIDE, image];
     system("/usr/bin/hdiutil", &[&create[..], &shape].concat());
-    system("/usr/bin/hdiutil", &["attach", "-nobrowse", image]);
+    let attached = system("/usr/bin/hdiutil", &["attach", "-nobrowse", image]);
     // A volume of its own beside the one that is there, which nothing changes.
     let beside = format!("/Volumes/{BESIDE}");
     let info = system("/usr/sbin/diskutil", &["info", &beside]);
@@ -251,7 +251,8 @@ fn destructive_sto_12_sto_23_sto_30_to_sto_35_a_mac_keeps_runners_files_on_anoth
     }
 
     // The daemon has nothing open there, so it can be ejected like any disk.
-    system("/usr/bin/hdiutil", &["detach", &beside]);
+    let disk = attached.split_whitespace().next();
+    eject(disk.expect("a disk"));
     let told = |marker: &str| {
         let given_up = Instant::now() + Duration::from_secs(20);
         while status()["marker"] != marker {
@@ -280,6 +281,26 @@ impl Drop for Eject {
         let _ = Command::new("/usr/bin/hdiutil")
             .args(["detach", "-force", &format!("/Volumes/{BESIDE}")])
             .output();
+    }
+}
+
+/// Ejects this disk, which an image is, like `/dev/disk7`, as a person does. macOS's own `storagekitd` opens
+/// a disk now and then to look at it. Until it is done, the volume goes and the disk is refused as busy.
+/// Whatever has a file open there and keeps it is still a mistake.
+fn eject(disk: &str) {
+    let given_up = Instant::now() + Duration::from_secs(20);
+    loop {
+        let ran = Command::new("/usr/bin/hdiutil")
+            .args(["detach", disk])
+            .output();
+        let ran = ran.expect("hdiutil");
+        if ran.status.success() {
+            return;
+        }
+        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+        let is_early = Instant::now() < given_up;
+        assert!(is_early && said.contains("Resource busy"), "{disk}: {said}");
+        sleep(Duration::from_millis(100));
     }
 }
 

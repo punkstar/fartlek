@@ -8,6 +8,9 @@ use fartlek_platform::{
     Command, Environment, Error, ManagedUser, Result, RunAs, ServiceName, ServiceSpec, native,
 };
 
+#[cfg(target_os = "macos")]
+mod disk;
+
 fn assert_not_implemented<T: std::fmt::Debug>(result: Result<T>) {
     let error = result.expect_err("nothing is implemented yet");
     assert!(matches!(error, Error::NotImplemented { .. }), "{error:?}");
@@ -203,10 +206,12 @@ async fn destructive_acc_23_acc_28_sto_3_a_home_on_another_volume_is_the_account
     let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
     assert!(allowed, "this changes the machine it runs on");
     let hdiutil = |args: &[&str]| {
-        let status = std::process::Command::new("/usr/bin/hdiutil")
+        let ran = std::process::Command::new("/usr/bin/hdiutil")
             .args(args)
-            .status();
-        assert!(status.unwrap().success(), "{args:?}");
+            .output();
+        let ran = ran.unwrap();
+        assert!(ran.status.success(), "{args:?}: {ran:?}");
+        String::from_utf8(ran.stdout).unwrap()
     };
     let dir = tempfile::tempdir().unwrap();
     let image = dir.path().join("disk.dmg");
@@ -214,7 +219,7 @@ async fn destructive_acc_23_acc_28_sto_3_a_home_on_another_volume_is_the_account
     let mounted_at = "/Volumes/fartlek-test";
     let create = ["create", "-size", "64m", "-fs", "APFS"];
     hdiutil(&[&create[..], &["-volname", "fartlek-test", image]].concat());
-    hdiutil(&["attach", image, "-owners", "on", "-mountpoint", mounted_at]);
+    let attached = hdiutil(&["attach", image, "-owners", "on", "-mountpoint", mounted_at]);
 
     let platform = native();
     let home = Path::new(mounted_at).join("homes/test");
@@ -255,5 +260,5 @@ async fn destructive_acc_23_acc_28_sto_3_a_home_on_another_volume_is_the_account
 
     let deleted = platform.managed_users.delete(&wanted.name, &wanted.mark);
     assert!(deleted.await.unwrap());
-    hdiutil(&["detach", mounted_at]);
+    disk::eject(attached.split_whitespace().next().unwrap());
 }
