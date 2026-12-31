@@ -48,7 +48,19 @@ security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password"
 security list-keychains -d user -s "$keychain" login.keychain-db
 
 identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / { print $2; exit }')"
-[ -n "$identity" ] || fail "APPLE_CERTIFICATE_P12 has no valid \"Developer ID Application\" certificate with its private key. Export that one, not one for development."
+if [ -z "$identity" ]; then
+  # Only the kinds are printed, such as "Apple Development", and what macOS holds against them.
+  keys="$(security find-identity -p codesigning "$keychain" | sed -n 's/^ *[0-9]*) [0-9A-F]* "\([^":]*\)[^"]*"\(.*\)$/\1\2/p' | sort -u | paste -s -d ';' -)"
+  certificates="$(security find-certificate -a "$keychain" | sed -n 's/^ *"labl"<blob>="\([^":]*\).*$/\1/p' | sort -u | paste -s -d ';' -)"
+  echo "With a private key: ${keys:-none}" >&2
+  echo "All certificates: ${certificates:-none}" >&2
+  case "$keys" in
+    *"Developer ID Application"*)
+      fail "macOS does not accept the \"Developer ID Application\" certificate in APPLE_CERTIFICATE_P12. The reason is in brackets above. Either it has expired or been revoked, or this Mac lacks Apple's certificate that vouches for it." ;;
+    *)
+      fail "APPLE_CERTIFICATE_P12 has no \"Developer ID Application\" certificate with its private key. What it has is listed above. In Keychain Access, under My Certificates, export the one with that name, then store it again." ;;
+  esac
+fi
 
 codesign --force --sign "$identity" --keychain "$keychain" --identifier "$identifier" --options runtime --timestamp "$program"
 codesign --verify --strict --verbose=2 "$program"
