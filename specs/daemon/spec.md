@@ -187,6 +187,14 @@ operation.
   runner or operation it concerns. `--log-format json` writes the same events as JSON.
 - **DMN-81** The log never contains a token, a registration credential or the contents of
   a job's output.
+- **DMN-82** Where the daemon's log is a file, it never fills the disk. The daemon looks at
+  its size when it starts and once a minute after that. A log of 10 MB or more becomes
+  `daemon.log.1`, the one that had that name becomes `daemon.log.2` and so on, and a new
+  `daemon.log` begins. The 5 newest files are kept, the current one included. No event is
+  lost or split while this happens. If it cannot be done, the daemon goes on in the file it
+  has, says so in it once, and tries again. `daemon uninstall` deletes all of them. A daemon
+  that somebody runs in a terminal, or whose output they sent to a file of their own, leaves
+  that alone: only the log of the installed service is rotated.
 
 ## Out of scope
 

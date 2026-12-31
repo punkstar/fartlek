@@ -1273,6 +1273,24 @@ MVP's stack.
   `specs/evidence/C-6.md`.
 - **PR:** #181
 
+### P-19 The daemon's log
+- Planning only. Nothing said what becomes of `/var/log/fartlek/daemon.log`, and nothing
+  makes it smaller, so a daemon that runs for months fills the disk a little at a time.
+  DMN-82 says how it is rotated, as RUN-70 does for a runner's log. F-093 builds it. Not
+  macOS's own `newsyslog`: launchd opens the file and hands it to the daemon, so the daemon
+  would go on writing to the one that was moved away.
+- **PR:** #182
+
+### F-093 The daemon's log is rotated
+- **Goal:** The daemon's log cannot fill the disk.
+- **Rules:** DMN-82.
+- **Depends on:** P-19, F-021b. **Verify:** anywhere; once on macOS.
+- **Done when:** in simulation, an installed daemon whose log is over the limit goes on in a
+  new file, and the 5 newest are kept; a line written while the files change is in one of
+  them, whole; a daemon whose output goes elsewhere leaves that file alone; a failure is
+  said once and does not stop the daemon; and on GitHub's Mac the daemon that launchd
+  started does the same, and `daemon uninstall` leaves none of the files.
+
 ---
 
 ## C-4 The MVP in use
