@@ -365,14 +365,10 @@ fn logout(output: &Output, args: &LogoutArgs) -> Result<(), Failure> {
         true => keychain.load().map(|token| token.is_some()),
         false => keychain.delete(),
     };
-    let deleted = match deleted {
-        // Where nothing can be saved, nothing was.
-        Err(Error::NotImplemented { .. }) => false,
-        deleted => deleted.map_err(|error| Failure {
-            next: "Put that right, then run the command again.".to_owned(),
-            ..github::cannot_use_keychain("sign out", &error)
-        })?,
-    };
+    let deleted = deleted.map_err(|error| Failure {
+        next: "Put that right, then run the command again.".to_owned(),
+        ..github::cannot_use_keychain("sign out", &error)
+    })?;
     if dry_run {
         let delete = deleted.then(|| Change {
             what: "delete the saved token".to_owned(),
@@ -412,17 +408,5 @@ fn kind_of(place: &Place) -> (&'static str, Option<PathBuf>) {
 }
 
 fn keychain_failure(error: &Error) -> Failure {
-    match error {
-        Error::NotImplemented { platform, .. } => Failure {
-            exit: Exit::CommandFailed,
-            what: "sign in".to_owned(),
-            why: format!(
-                "Fartlek cannot use the {platform} keychain yet, and does not save a token in a \
-                 plain file here"
-            ),
-            next: "Put the token in `FARTLEK_GITHUB_TOKEN`, or sign in with `gh auth login`."
-                .to_owned(),
-        },
-        error => github::cannot_use_keychain("sign in", error),
-    }
+    github::cannot_use_keychain("sign in", error)
 }

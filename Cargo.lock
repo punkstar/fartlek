@@ -713,6 +713,7 @@ dependencies = [
  "fartlek-core",
  "libc",
  "rustix",
+ "security-framework",
  "serde",
  "serde_json",
  "tempfile",
