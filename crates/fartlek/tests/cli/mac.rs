@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use fartlek_platform::{Paths, native};
 use rustix::process::geteuid;
@@ -155,4 +157,102 @@ fn destructive_dmn_2_dmn_13_dmn_15_acc_26_a_mac_gets_a_daemon_and_is_rid_of_it()
     }
     let doctor = fartlek(&["doctor"]).run();
     assert_eq!(doctor.code, 5, "{doctor}");
+}
+
+/// The storage root on another disk, from a disk as people have it to one that is ejected and comes back.
+#[test]
+#[ignore = "changes the machine"]
+fn destructive_sto_12_sto_23_sto_30_to_sto_35_a_mac_keeps_runners_files_on_another_disk() {
+    let allowed = std::env::var("FARTLEK_TEST_DESTRUCTIVE").is_ok_and(|value| value == "1");
+    assert!(allowed, "this changes the machine it runs on");
+    assert!(geteuid().is_root(), "run it as root");
+    let _uninstall = Uninstall;
+    let dir = tempfile::tempdir().expect("a directory");
+    let image = dir.path().join("disk.dmg");
+    let image = image.to_str().expect("text");
+    let _eject = Eject;
+    let shape = ["create", "-size", "256m", "-fs", "APFS", "-volname", DISK];
+    system("/usr/bin/hdiutil", &[&shape[..], &[image]].concat());
+    system("/usr/bin/hdiutil", &["attach", "-nobrowse", image]);
+    let at = format!("/Volumes/{DISK}");
+    let root = format!("{at}/fartlek");
+    system("/bin/mkdir", &[&root]);
+
+    works(&["daemon", "install", "--yes"]);
+    let init = ["storage", "init", &root, "--yes"];
+    // What each refusal says to do is done.
+    let command = format!("sudo diskutil enableOwnership {at}");
+    refused_until(&init, &command);
+    // As a disk that a person made, which everybody on this Mac could change.
+    system("/usr/sbin/chown", &[":staff", &at]);
+    system("/bin/chmod", &["775", &at]);
+    refused_until(&init, &format!("sudo chmod go-w {at}"));
+    works(&init);
+
+    let status = || json(&works(&["storage", "status", "--json"]));
+    let result = |shown: &Value, rule: &str| {
+        let checks = shown["checks"].as_array().expect("checks");
+        let check = checks.iter().find(|check| check["rule"] == rule);
+        check.expect(rule)["result"].clone()
+    };
+    let shown = status();
+    for (rule, expected) in [
+        ("STO-30", "passed"),
+        ("STO-31", "passed"),
+        // Nobody has set this Mac to mount disks without a person.
+        ("STO-32", "failed"),
+        ("STO-33", "passed"),
+        // It is a small disk.
+        ("STO-34", "failed"),
+        ("STO-35", "passed"),
+    ] {
+        assert_eq!(result(&shown, rule), expected, "{rule}: {shown}");
+    }
+
+    // The daemon has nothing open there, so it can be ejected like any disk.
+    system("/usr/bin/hdiutil", &["detach", &at]);
+    let told = |marker: &str| {
+        let given_up = Instant::now() + Duration::from_secs(20);
+        while status()["marker"] != marker {
+            assert!(Instant::now() < given_up, "{}", status());
+            sleep(Duration::from_millis(100));
+        }
+    };
+    told("missing");
+    assert_eq!(result(&status(), "STO-30"), "failed");
+    works(&["daemon", "restart"]);
+    told("missing");
+    assert!(!Path::new(&at).exists(), "made in the disk's place");
+    system("/usr/bin/hdiutil", &["attach", "-nobrowse", image]);
+    told("matches");
+    assert_eq!(result(&status(), "STO-30"), "passed");
+    works(&["daemon", "uninstall", "--yes"]);
+}
+
+const DISK: &str = "fartlek-test-disk";
+
+struct Eject;
+
+impl Drop for Eject {
+    fn drop(&mut self) {
+        let _ = Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-force", &format!("/Volumes/{DISK}")])
+            .output();
+    }
+}
+
+fn system(program: &str, args: &[&str]) {
+    let ran = Command::new(program).args(args).output().expect(program);
+    let said = [ran.stdout, ran.stderr].concat();
+    let said = String::from_utf8_lossy(&said).into_owned();
+    assert!(ran.status.success(), "{program} {args:?}: {said}");
+}
+
+/// It is refused, and names this command, which is then run.
+fn refused_until(args: &[&str], command: &str) {
+    let shown = fartlek(args).run();
+    assert_ne!(shown.code, 0, "{shown}");
+    let text = shown.stderr.split_whitespace().collect::<Vec<_>>();
+    assert!(text.join(" ").contains(&format!("`{command}`")), "{shown}");
+    system("/bin/sh", &["-c", command]);
 }

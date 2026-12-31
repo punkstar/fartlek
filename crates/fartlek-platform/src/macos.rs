@@ -47,10 +47,19 @@ async fn ask_of_volume<T: Send + 'static>(
     let asked = path.to_owned();
     let answer = tokio::task::spawn_blocking(move || question(&asked)).await;
     let answer = answer.unwrap_or_else(|gone| Err(io::Error::other(gone)));
-    answer.map_err(|error| Error::Failed {
-        what: format!("look at the volume that {path:?} is on"),
+    answer.map_err(cannot_look_at(path))
+}
+
+fn cannot_look_at(path: &Path) -> impl FnOnce(io::Error) -> Error {
+    let what = format!("look at the volume that {path:?} is on");
+    move |error| Error::Failed {
+        what,
         why: error.to_string(),
-    })
+    }
+}
+
+fn existing(volume: Option<Volume>, path: &Path) -> Result<Volume> {
+    volume.ok_or_else(|| cannot_look_at(path)(io::Error::other("there is nothing")))
 }
 
 impl Layout for MacOs {
@@ -252,16 +261,28 @@ impl Volumes for MacOs {
         ask_of_volume(path, volumes::free_space).await
     }
 
-    async fn mounts_by_itself(&self, _path: &Path) -> Result<bool> {
-        not_implemented("say whether a volume is mounted before anybody signs in")
+    async fn mounts_by_itself(&self, path: &Path) -> Result<bool> {
+        let volume = existing(self.holding(path).await?, path)?;
+        // The Mac's own disk, which it cannot start without.
+        let own = self.holding(Path::new("/System/Volumes/Data")).await?;
+        if own.is_some_and(|own| own.id == volume.id) {
+            return Ok(true);
+        }
+        let answer = volumes::mounts_by_itself(&volume.mounted_at).await;
+        answer.map_err(cannot_look_at(path))
     }
 
-    async fn needs_unlocking(&self, _path: &Path) -> Result<bool> {
-        not_implemented("say whether a volume has to be unlocked")
+    async fn needs_unlocking(&self, path: &Path) -> Result<bool> {
+        let volume = existing(self.holding(path).await?, path)?;
+        let answer = volumes::needs_unlocking(&volume.mounted_at).await;
+        answer.map_err(cannot_look_at(path))
     }
 
-    async fn access(&self, _dir: &Path, _user: Option<&str>) -> Result<Access> {
-        not_implemented("find out who can use a volume")
+    async fn access(&self, dir: &Path, user: Option<&str>) -> Result<Access> {
+        match user {
+            None => ask_of_volume(dir, volumes::access).await,
+            Some(user) => volumes::access_of(dir, user).await,
+        }
     }
 
     fn changes(&self) -> Result<MountChanges> {

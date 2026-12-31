@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use fartlek_core::package::MachineKind;
+use fartlek_core::storage::Access;
 use fartlek_platform::{
     Command, Environment, Error, MOST_OUTPUT, Output, Platform, RESTART_DELAY, Result, RunAs,
     STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User, native,
@@ -120,7 +121,7 @@ impl Image {
             name: name.to_owned(),
         };
         let file = image.file();
-        let of = ["-size", "64m", "-fs", "APFS", "-volname", name];
+        let of = ["-size", "256m", "-fs", "APFS", "-volname", name];
         works(
             "/usr/bin/hdiutil",
             &[&["create"], &of[..], &[&file]].concat(),
@@ -244,6 +245,136 @@ async fn destructive_sto_12_ownership_can_be_turned_on_and_stays_and_what_was_th
     image.attach();
     assert!(!look().await.ignores_ownership);
     assert_eq!(owner(&after), person.uid);
+}
+
+/// The Mac's own disk, and one that is not, as it is and with the setting that is for the whole Mac.
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_32_sto_35_a_mac_says_what_a_volume_needs_of_people() {
+    let volumes = destructive().volumes;
+    let own = Path::new("/Users");
+    assert_eq!(volumes.mounts_by_itself(own).await, Ok(true));
+    // GitHub's Mac has no FileVault.
+    assert_eq!(volumes.needs_unlocking(own).await, Ok(false));
+
+    let image = Image::new("fartlek-test-needs");
+    let at = image.at();
+    assert_eq!(volumes.needs_unlocking(&at).await, Ok(false));
+    assert_eq!(volumes.mounts_by_itself(&at).await, Ok(false));
+    let setting = [
+        "/Library/Preferences/SystemConfiguration/autodiskmount",
+        "AutomountDisksWithoutUserLogin",
+    ];
+    for (value, answer) in [("true", true), ("false", false)] {
+        works(
+            "/usr/bin/defaults",
+            &[&["write"], &setting[..], &["-bool", value]].concat(),
+        );
+        let said = volumes.mounts_by_itself(&at).await;
+        works("/usr/bin/defaults", &[&["delete"], &setting[..]].concat());
+        assert_eq!(said, Ok(answer));
+    }
+
+    let encrypt = "printf secret | /usr/sbin/diskutil apfs addVolume \
+                   \"$(/usr/sbin/diskutil info -plist \"$1\" | \
+                   /usr/bin/plutil -extract APFSContainerReference raw -o - -)\" \
+                   APFS fartlek-test-locked -stdinpassphrase";
+    works("/bin/sh", &["-c", encrypt, "sh", at.to_str().unwrap()]);
+    let locked = Path::new("/Volumes/fartlek-test-locked");
+    assert_eq!(volumes.needs_unlocking(locked).await, Ok(true));
+    let absent = volumes.needs_unlocking(&at.join("absent")).await;
+    assert!(matches!(absent, Err(Error::Failed { .. })), "{absent:?}");
+}
+
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_33_whoever_is_asked_tries_to_read_and_write_and_leaves_nothing() {
+    let platform = destructive();
+    let volumes = &platform.volumes;
+    let image = Image::new("fartlek-test-access");
+    let at = image.at();
+    works(
+        "/usr/sbin/diskutil",
+        &["enableOwnership", at.to_str().unwrap()],
+    );
+    let theirs = at.join("it's theirs");
+    let user = nobody(&platform).await;
+    platform.directories.give(&theirs, &user).await.unwrap();
+    assert_eq!(volumes.access(&at, None).await, Ok(Access::Works));
+    let tried = volumes.access(&theirs, Some("nobody")).await;
+    assert_eq!(tried, Ok(Access::Works));
+    assert_eq!(fs::read_dir(&theirs).unwrap().count(), 0);
+
+    let roots = at.join("roots");
+    fs::create_dir(&roots).unwrap();
+    let tried = volumes.access(&roots, Some("nobody")).await;
+    let refused = |why: &str| Ok(Access::Refused(why.to_owned()));
+    assert_eq!(tried, refused("Permission denied"));
+    // The same answer that the privacy protection gives, which no test can turn on.
+    works("/usr/bin/chflags", &["uchg", theirs.to_str().unwrap()]);
+    let tried = volumes.access(&theirs, Some("nobody")).await;
+    works("/usr/bin/chflags", &["nouchg", theirs.to_str().unwrap()]);
+    assert_eq!(tried, Ok(Access::RefusedByPrivacy));
+
+    image.detach();
+    works(
+        "/usr/bin/hdiutil",
+        &["attach", "-nobrowse", "-readonly", &image.file()],
+    );
+    for (dir, user) in [(&at, None), (&theirs, Some("nobody"))] {
+        let tried = volumes.access(dir, user).await;
+        let Ok(Access::Refused(why)) = &tried else {
+            panic!("{tried:?}");
+        };
+        assert!(why.starts_with("Read-only file system"), "{why}");
+    }
+}
+
+/// A runner's service when the disk is pulled out under it (STO-24), and at boot when the disk is late.
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_21_sto_24_a_service_whose_volume_went_makes_nothing_in_its_place() {
+    let platform = destructive();
+    let services = &platform.supervisor;
+    let image = Image::new("fartlek-test-pulled");
+    let at = image.at();
+    works(
+        "/usr/sbin/diskutil",
+        &["enableOwnership", at.to_str().unwrap()],
+    );
+    let service = Service::new("fartlek-test-pulled");
+    let mut spec = service
+        .runs(&platform, "echo started >> log; sleep 300")
+        .await;
+    let user = nobody(&platform).await;
+    let theirs = at.join("theirs");
+    platform.directories.give(&theirs, &user).await.unwrap();
+    let output = theirs.join("service.log");
+    platform
+        .directories
+        .give_file(&output, &user.name)
+        .await
+        .unwrap();
+    spec.working_dir = theirs.clone();
+    spec.output = output;
+    let started = || fs::read_to_string(theirs.join("log")).unwrap_or_default();
+    services.create(spec).await.unwrap();
+    services.start(&service.name).await.unwrap();
+    wait_until("started", || started() == "started\n").await;
+
+    image.detach();
+    services.stop(&service.name).await.unwrap();
+    // As launchd does at boot, when nobody has stopped it.
+    services.start(&service.name).await.unwrap();
+    tokio::time::sleep(RESTART_DELAY + Duration::from_secs(2)).await;
+    assert!(!at.exists(), "something was made in the volume's place");
+    services.stop(&service.name).await.unwrap();
+    assert!(!at.exists());
+
+    image.attach();
+    services.start(&service.name).await.unwrap();
+    wait_until("started again", || started() == "started\nstarted\n").await;
+    services.remove(&service.name).await.unwrap();
 }
 
 #[tokio::test]
