@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use fartlek_platform::{
@@ -103,6 +103,98 @@ async fn sto_12_acc_28_the_volume_that_a_directory_is_on_is_known() {
     assert!(volumes.free_space(Path::new("/Users")).await.unwrap() > 0);
     let relative = volumes.holding(Path::new("Users")).await;
     assert!(matches!(relative, Err(Error::NotAbsolute(_))));
+}
+
+/// A disk image, which is a disk to macOS. It is taken away however the test ends.
+struct Image {
+    dir: TempDir,
+    name: String,
+}
+
+impl Image {
+    /// It is attached, and holds one empty volume with this name.
+    fn new(name: &str) -> Self {
+        let image = Self {
+            dir: place(),
+            name: name.to_owned(),
+        };
+        let file = image.file();
+        let of = ["-size", "64m", "-fs", "APFS", "-volname", name];
+        works(
+            "/usr/bin/hdiutil",
+            &[&["create"], &of[..], &[&file]].concat(),
+        );
+        image.attach();
+        image
+    }
+
+    fn file(&self) -> String {
+        let file = self.dir.path().join("disk.dmg");
+        file.to_str().expect("text").to_owned()
+    }
+
+    fn at(&self) -> PathBuf {
+        Path::new("/Volumes").join(&self.name)
+    }
+
+    fn attach(&self) {
+        works("/usr/bin/hdiutil", &["attach", "-nobrowse", &self.file()]);
+        assert!(self.at().exists());
+    }
+
+    /// As if somebody had pulled it out.
+    fn detach(&self) {
+        let at = self.at();
+        let at = at.to_str().expect("text");
+        works("/usr/bin/hdiutil", &["detach", "-force", at]);
+        assert!(!self.at().exists());
+    }
+}
+
+impl Drop for Image {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-force"])
+            .arg(self.at())
+            .output();
+    }
+}
+
+/// Runs one of the system's programs as root, and returns what it said.
+fn works(program: &str, args: &[&str]) -> String {
+    let ran = std::process::Command::new(program).args(args).output();
+    let ran = ran.expect(program);
+    let said = String::from_utf8_lossy(&[ran.stdout, ran.stderr].concat()).into_owned();
+    assert!(ran.status.success(), "{program} {args:?}: {said}");
+    said
+}
+
+#[tokio::test]
+#[ignore = "changes the machine"]
+async fn destructive_sto_23_a_mac_tells_when_a_volume_comes_and_goes() {
+    let platform = destructive();
+    let mut changes = platform.volumes.changes().unwrap();
+    let mut told = async || {
+        let told = tokio::time::timeout(Duration::from_secs(20), changes.next());
+        told.await.expect("nobody told of it");
+    };
+    let image = Image::new("fartlek-test-mounts");
+    told().await;
+    let id = async || {
+        let volume = platform.volumes.holding(&image.at()).await.unwrap();
+        volume.map(|volume| volume.id)
+    };
+    let before = id().await;
+    assert!(before.is_some());
+    // What is still to be told of the first time.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    image.detach();
+    told().await;
+    assert_eq!(id().await, None);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    image.attach();
+    told().await;
+    assert_eq!(id().await, before);
 }
 
 #[tokio::test]

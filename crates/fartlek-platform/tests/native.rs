@@ -85,12 +85,12 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     if cfg!(target_os = "linux") {
         assert_not_implemented(platform.volumes.holding(root).await);
         assert_not_implemented(platform.volumes.free_space(root).await);
+        assert_not_implemented(platform.volumes.changes().map(|_| ()));
     }
     assert_not_implemented(platform.volumes.mounts_by_itself(root).await);
     assert_not_implemented(platform.volumes.needs_unlocking(root).await);
     assert_not_implemented(platform.volumes.access(root, None).await);
     assert_not_implemented(platform.volumes.access(root, Some("ci")).await);
-    assert_not_implemented(platform.volumes.changes().map(|_| ()));
     if cfg!(target_os = "linux") {
         let daemon = platform.daemon_service;
         let program = Path::new("/usr/bin/true");

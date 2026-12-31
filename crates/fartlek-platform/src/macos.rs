@@ -24,6 +24,7 @@ mod daemon;
 mod directories;
 mod exec;
 mod launchctl;
+mod mounts;
 mod services;
 mod sessions;
 mod volumes;
@@ -264,7 +265,10 @@ impl Volumes for MacOs {
     }
 
     fn changes(&self) -> Result<MountChanges> {
-        not_implemented("tell when volumes are mounted")
+        mounts::changes().map_err(|error| Error::Failed {
+            what: "ask to be told when something is mounted".to_owned(),
+            why: error.to_string(),
+        })
     }
 }
 
