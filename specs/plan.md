@@ -1279,6 +1279,7 @@ MVP's stack.
   DMN-82 says how it is rotated, as RUN-70 does for a runner's log. F-093 builds it. Not
   macOS's own `newsyslog`: launchd opens the file and hands it to the daemon, so the daemon
   would go on writing to the one that was moved away.
+- **PR:** #182
 
 ### F-093 The daemon's log is rotated
 - **Goal:** The daemon's log cannot fill the disk.
