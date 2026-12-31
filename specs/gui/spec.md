@@ -19,14 +19,16 @@ UI tests in the iOS simulator do not need any of this. They pass in an ordinary 
   (RUN-32), and has no desktop, also while its account's user is signed in.
 - **GUI-3** A runner with a desktop needs an `existing` account, because only a user who
   can sign in has a session. With a managed account, `add` and `plan` refuse and say so.
-- **GUI-5** A job should not get the desktop of the person at the machine. `add --gui` is
-  refused when the account's user is the one who runs the command, unless they pass
-  `--allow-shared-desktop`. `apply` refuses in the same way and takes the same option.
+- **GUI-5** A job never gets the desktop of somebody who can manage Fartlek. That needs
+  nothing new: a user who may control the daemon is refused as an account, with no
+  override (ACC-12), and is looked at again when a runner is added. The README says to
+  take a user who is nobody's own login.
 - **GUI-6** Runners with a desktop under one account share one mouse and one window in
   front, so their UI tests can disturb each other. `add` and `plan` warn when there would
   be a second. The way to run tests side by side is an account for each.
 - **GUI-9** `ls`, `status` and the TUI show which runners have a desktop, and `export`
-  writes it.
+  writes it. In a list `(gui)` stands behind the account, as `(org)` does behind an
+  organisation.
 
 ## Running
 

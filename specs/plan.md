@@ -1138,6 +1138,10 @@ this soon, so it comes before what is left of the macOS halves of M2 and M3: it 
 an existing account and the default storage root, and both work. The items are built one
 on top of the other, and are not part of the MVP's stack.
 
+### P-16 No option for a shared desktop
+- **Goal:** GUI-5 without `--allow-shared-desktop`. Whoever can run `add` is refused as an
+  account already (ACC-12), so the option could never have had an effect.
+
 ### F-080 A runner that asks for a desktop
 - **Rules:** GUI-1 to GUI-3, GUI-5, GUI-6, GUI-9, RUN-2 for `gui`.
 - **Depends on:** [gui/spec.md](gui/spec.md) agreed. **Verify:** anywhere.
