@@ -820,7 +820,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** S-2.
 - **Result:** STO-32, STO-33 and STO-35 name what a person has to do. STO-33 also covers what
   the checks cannot reach without the permission.
-- **PR:** #PRNUM
+- **PR:** #186
 
 ### F-042c What S-2 found, said
 - **Rules:** STO-32, STO-33, STO-35.
