@@ -293,10 +293,12 @@ async fn run_71_following_goes_on_while_the_runner_is_stopped_and_ends_with_the_
         assert_eq!(daemon.run(command).code, 0);
     }
     let mut pieces = vec![];
-    while !text(&pieces).ends_with(b"Listening for Jobs\n") {
+    let mut said = String::new();
+    // What it says when it starts first may still have been to come when this began to follow.
+    while !(said.contains("Exiting runner") && said.ends_with("Listening for Jobs\n")) {
         pieces.extend(stream.message().await.unwrap().unwrap().pieces);
+        said = String::from_utf8(text(&pieces)).unwrap();
     }
-    let said = String::from_utf8(text(&pieces)).unwrap();
     assert!(said.contains("Exiting runner...\n\n√ Connected"), "{said}");
 
     // Beside this, because the client has to hear of it.
