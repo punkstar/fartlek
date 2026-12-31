@@ -837,6 +837,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** P-20.
 - **Result:** STO-36 is new. RUN-31, RUN-70, RUN-74 and DMN-12 say where the service starts
   and where what it prints goes. S-2's findings say what the spike had missed.
+- **PR:** #190
 
 ### F-042d Runners start from an external volume
 - **Rules:** STO-36, RUN-31, RUN-70, RUN-74, DMN-12, DMN-15.
