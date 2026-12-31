@@ -92,14 +92,9 @@ pub async fn ensure(wanted: &ManagedUser) -> Result<User> {
         return Err(failed(io::Error::other("that is no name for a user")));
     }
     let _changing = CHANGING.lock().await;
-    // It is asked of the whole Mac, which may have a server that knows more users.
-    let known = ask({
-        let name = name.to_owned();
-        move || accounts::user(&name)
-    });
     let is_ours = has_mark(Kind::User, name, &wanted.mark).await;
     let is_ours = is_ours.map_err(failed)?;
-    if !is_ours && known.await?.is_some() {
+    if !is_ours && is_somebody_else(name).await? {
         return Err(Error::UserExists(name.to_owned()));
     }
     let details = details(&wanted.home).map_err(failed)?;
@@ -115,10 +110,10 @@ pub async fn ensure(wanted: &ManagedUser) -> Result<User> {
     } else {
         make(wanted, details).await.map_err(failed)?
     };
-    until(name, |user| {
+    let made = until(name, |user| {
         user.filter(|user| user.uid == uid && user.home == wanted.home)
-    })
-    .await
+    });
+    made.await?.ok_or_else(|| failed(not_changed()))
 }
 
 pub async fn find(name: &str, mark: &Mark) -> Result<Option<User>> {
@@ -157,12 +152,11 @@ pub async fn delete(name: &str, mark: &Mark) -> Result<bool> {
         dscl(&["-delete", &record(Kind::User, name)])
             .await
             .map_err(failed)?;
-        until(name, |user| user.is_none().then_some(())).await?;
-    } else {
-        let name = name.to_owned();
-        if ask(move || accounts::user(&name)).await?.is_some() {
-            return Ok(false);
+        if !is_gone(name).await? {
+            return Err(failed(not_changed()));
         }
+    } else if is_somebody_else(name).await? {
+        return Ok(false);
     }
     // The user goes first, so that it is never without its group.
     if has_mark(Kind::Group, name, mark).await.map_err(failed)? {
@@ -316,19 +310,47 @@ async fn dscl(args: &[&str]) -> io::Result<String> {
     Err(io::Error::other(format!("`dscl {what}` said: {why}")))
 }
 
-/// Waits until the system's answer about a user is what it should be after a change.
-async fn until<T>(name: &str, is_so: impl Fn(Option<User>) -> Option<T>) -> Result<T> {
+/// Whether there is a user with this name, who does not carry the mark. A server may have one too.
+async fn is_somebody_else(name: &str) -> Result<bool> {
+    let here = attribute(Kind::User, name, Kind::User.id()).await;
+    let here = here.map_err(|error| Error::Failed {
+        what: format!("look for the user {name:?}"),
+        why: error.to_string(),
+    })?;
+    let asked = name.to_owned();
+    if here.is_some() {
+        return Ok(true);
+    }
+    Ok(ask(move || accounts::user(&asked)).await?.is_some() && !is_gone(name).await?)
+}
+
+/// Whether nobody has this name, once the system has forgotten what it knew. It goes on answering with a
+/// user that was deleted.
+async fn is_gone(name: &str) -> Result<bool> {
+    let flushed = run("/usr/bin/dscacheutil", &["-flushcache"]).await;
+    flushed.map_err(|error| Error::Failed {
+        what: "have this Mac forget the users that it knew".to_owned(),
+        why: error.to_string(),
+    })?;
+    let gone = until(name, |user| user.is_none().then_some(())).await?;
+    Ok(gone.is_some())
+}
+
+fn not_changed() -> io::Error {
+    io::Error::other("this Mac still answers as if nothing had changed")
+}
+
+/// Waits until the system's answer about a user is what it should be after a change. `None` means that
+/// it never was.
+async fn until<T>(name: &str, is_so: impl Fn(Option<User>) -> Option<T>) -> Result<Option<T>> {
     let given_up = Instant::now() + PATIENCE;
     loop {
         let asked = name.to_owned();
         if let Some(answer) = is_so(ask(move || accounts::user(&asked)).await?) {
-            return Ok(answer);
+            return Ok(Some(answer));
         }
         if Instant::now() > given_up {
-            return Err(Error::Failed {
-                what: format!("change the user {name:?}"),
-                why: "this Mac still answers as if nothing had changed".to_owned(),
-            });
+            return Ok(None);
         }
         sleep(LOOK_EVERY).await;
     }
