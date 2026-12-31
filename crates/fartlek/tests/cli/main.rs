@@ -23,6 +23,7 @@ mod jobs;
 mod labels;
 mod logs;
 mod mac;
+mod mac_xcode;
 mod missed;
 mod operations;
 mod organisations;

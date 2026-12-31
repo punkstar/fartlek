@@ -111,12 +111,12 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     let root = Path::new("/");
     if cfg!(target_os = "linux") {
         assert_not_implemented(platform.volumes.holding(root).await);
+        assert_not_implemented(platform.volumes.changes().map(|_| ()));
+        assert_not_implemented(platform.volumes.mounts_by_itself(root).await);
+        assert_not_implemented(platform.volumes.needs_unlocking(root).await);
+        assert_not_implemented(platform.volumes.access(root, None).await);
+        assert_not_implemented(platform.volumes.access(root, Some("ci")).await);
     }
-    assert_not_implemented(platform.volumes.mounts_by_itself(root).await);
-    assert_not_implemented(platform.volumes.needs_unlocking(root).await);
-    assert_not_implemented(platform.volumes.access(root, None).await);
-    assert_not_implemented(platform.volumes.access(root, Some("ci")).await);
-    assert_not_implemented(platform.volumes.changes().map(|_| ()));
     if cfg!(target_os = "linux") {
         let daemon = platform.daemon_service;
         let program = Path::new("/usr/bin/true");
@@ -188,20 +188,6 @@ fn dmn_11_dmn_13_fartlek_s_files_go_where_only_root_can_make_them() {
             assert_eq!(found.mode() & 0o022, 0, "{dir:?}");
         }
     }
-}
-
-/// GH-3: a token is never saved in a plain file on macOS, so until F-011b nothing saves one.
-#[cfg(target_os = "macos")]
-#[test]
-fn gh_3_macos_does_not_save_a_token_yet() {
-    use fartlek_platform::Keychain;
-
-    let keychain = fartlek_platform::keychain();
-    assert_not_implemented(keychain.place());
-    assert_not_implemented(keychain.load());
-    let token = fartlek_core::Secret::new("not-a-real-token".to_owned()).unwrap();
-    assert_not_implemented(keychain.save(&token));
-    assert_not_implemented(keychain.delete());
 }
 
 /// A managed account's home on a volume of its own (ACC-23, STO-3), and telling that volume from the

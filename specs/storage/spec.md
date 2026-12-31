@@ -39,11 +39,16 @@ ownership.
   volume the path is on.
 - **STO-12** Initialising refuses a filesystem that cannot keep ownership and
   permissions (FAT, exFAT, NTFS), a network share, and a volume mounted with ownership
-  ignored. The message will say how to fix the last one once spike S-2 has found out
-  how. Until then it says that Fartlek cannot say yet, and gives no advice that nobody
-  has tried. It also refuses a directory that
-  every user could replace with another, because the daemon would then use whatever was
-  put in its place.
+  ignored. On macOS the last one names the command that turns ownership on,
+  `sudo diskutil enableOwnership <volume>`, which lasts. It also refuses a directory that
+  somebody who is no administrator could replace with another, because the daemon would
+  then use whatever was put in its place. So every directory above it belongs to root or
+  to an administrator, and nobody else can change what is in it, by its group either. A
+  directory in which people can only replace what is their own (the sticky bit) will do.
+  A group will do whose members are administrators. The refusal names the directory and
+  the command that puts it right. On macOS a volume that was used while ownership was
+  ignored keeps no owner for what was made then, and macOS takes everybody for its
+  owner. So the top directory of such a volume is refused until it is given to root.
 - **STO-13** Initialising warns, and asks, when the path contains a space, because many
   build tools mishandle one.
 - **STO-14** The storage root can be changed only while no runner and no managed account
@@ -137,7 +142,7 @@ offer to fix what it safely can.
 
 ## To be checked
 
-All by spike S-2, on the Mac mini with the real external volume:
+By spike S-2, on the Mac mini with the real external volume:
 
 - Whether a service started by launchd, as root and as a runner's account, can use an
   external volume at all without a privacy permission; if not, what must be granted, to
@@ -146,14 +151,10 @@ All by spike S-2, on the Mac mini with the real external volume:
   access to a bare command-line program may not work on recent macOS.
 - Whether the "mount disks without a login" setting works on the current macOS, and
   whether it needs FileVault to be off.
-- How to detect a volume mounted with ownership ignored, and the reliable way to turn
-  ownership on.
-- How to identify a volume so that the same volume is recognised after it is unplugged
-  and plugged back in.
-- Whether the directories macOS makes for a volume can be written by a group, which
-  would let its members replace the storage root (STO-12).
-- Whether `diskutil enableOwnership` is the right advice for a volume that ignores
-  ownership. Nobody has tried it, so Fartlek does not say it yet.
+
+What S-2 answered on GitHub's own Mac: ownership is ignored on every volume but the Mac's
+own until it is turned on, and `diskutil enableOwnership` lasts; a volume keeps its UUID; a
+new volume's top directory can be changed by its group.
 
 Until S-2 reports, STO-32 and STO-33 describe what must be true, not how. If S-2 finds
 that Fartlek cannot do better than today's workaround of granting Full Disk Access to a
