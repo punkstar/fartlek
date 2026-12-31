@@ -1197,6 +1197,7 @@ MVP's stack.
 ### P-18 Signed alphas
 - **Goal:** [release/spec.md](release/spec.md) complete for what an alpha needs, D-016 and
   D-017, and these items.
+- **PR:** #172
 
 ### F-090 An archive that Homebrew installs
 - **Rules:** REL-2, REL-17, REL-20, REL-23, REL-25.
