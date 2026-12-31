@@ -1117,7 +1117,7 @@ Built against simulation mode. Can start once F-013 has merged.
 - **Done when:** besides what every item in M5 is done by: the dashboard's count of what
   needs a person includes the machine's findings; with no runners on a machine that has
   not been set up the dashboard names `fartlek setup`; the palette runs `repair`.
-- **PR:** #139, #142
+- **PR:** #139, #142, #143, #146
 
 ### F-067 Demos and the README
 - **Rules:** TUI-82.
