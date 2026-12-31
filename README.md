@@ -1,32 +1,52 @@
 # Fartlek
 
-A terminal-based manager for self-hosted GitHub Actions runners: a daemon, a command
-line and a full-screen terminal interface, in one program.
+**Turn a Mac into a set of GitHub Actions runners with three commands, and watch them work
+from your terminal.**
 
-Fartlek is built to set runners up for you, run several side by side, run their jobs
-under a user account that is not yours, and keep their data on an external volume if you
-want it there. macOS comes first and Linux second.
+```sh
+sudo fartlek daemon install
+fartlek account create ci
+fartlek add <owner>/<repository> --account ci
+```
 
-> **Fartlek is young.** On a Mac it runs real jobs, as a user that it creates for them or
-> one that you already have. It does not work on Linux yet. In **simulation mode** you can
-> try all of it without changing anything: a pretend machine and a pretend GitHub, with the
-> real daemon, commands and terminal interface on top.
+Fartlek downloads GitHub's own runner, checks it, registers it and keeps it running. You
+get a live dashboard, a command line that scripts can use too, and one file that can describe the
+whole machine.
 
 ```
- fartlek · a pretend machine           daemon ● running · storage ● ready · github ● pretend-person
+ fartlek · a pretend machine     daemon ● running · storage ● 412 GB free · github ● pretend-person
 ────────────────────────────────────────────────────────────────────────────────────────────────────
     STATE        NAME ↓     TARGET              ACCOUNT        JOB                           FOR
   ✗ failed       api        acme/api            ci             lost its registration         3h
   ▲ blocked      mac-app    acme/mac-app        desktop (gui)  needs a desktop session       6m
-  ● idle         demo-1     pretend-person/app  ci             —                             3s
-  ● idle         demo-2     pretend-person/app  ci             —                             3s
+  ● idle         demo-1     pretend-person/app  ci             —                             5s
+  ● idle         demo-2     pretend-person/app  ci             —                             5s
   ◆ busy         ios-app-1  acme/ios-app        ci             build-and-test / ios          12m
   ● idle         ios-app-2  acme/ios-app        ci             —                             41m
   ○ stopped      shared     example-org (org)   ci             —                             1d
   ● idle         web        acme/web            ci             —                             2h
-────────────────────────────────────────────────────────────────────────────────────────────────────
- 8 runners · 1 busy · 2 need you       Enter open · l logs · a add · s start/stop · ? help · q quit
 ```
+
+## Why Fartlek
+
+- **As many runners as you want.** `--count 4` adds four at once. They can work for
+  different repositories and organisations, side by side on one Mac.
+- **Jobs don't run as you.** They run as a user of their own, which Fartlek creates: hidden,
+  unable to sign in, and with no administrator's rights.
+- **They come back by themselves.** Runners start with the Mac, before anybody signs in,
+  and start again when they crash.
+- **UI tests work.** iOS simulator tests run in any runner. Tests that click through a Mac
+  app get a real desktop with `--gui`, even when their user is not the one on screen.
+- **Builds can live on an external disk.** Runners wait when it is unplugged, and carry on
+  when it is back.
+- **It tells you what is wrong.** `fartlek doctor` checks the whole machine, and says what
+  to do about each thing it finds.
+- **Your GitHub token stays with you.** The daemon never stores it. Your Mac's keychain can.
+- **It cleans up after itself.** Removing a runner takes it off the Mac and off GitHub, and
+  uninstalling takes the rest.
+
+Curious, but not ready to install a daemon? [Try all of it in
+simulation](#try-it-in-simulation), on a pretend machine that changes nothing on yours.
 
 ## Install
 
@@ -36,55 +56,14 @@ You need a Mac with Apple silicon and [Homebrew](https://brew.sh).
 brew install punkstar/tap/fartlek
 ```
 
-This installs the program and nothing else. The program is signed, and Apple has checked
-it. The daemon comes later, because it needs an administrator's password.
+The program is signed, and notarised by Apple. Linux is next. Until then, Fartlek runs
+there in simulation only.
 
-> **This is an alpha.** The next one may change commands, their output and `fartlek.toml`,
-> and its [notes](https://github.com/punkstar/fartlek/releases) say so. What an alpha has
-> set up goes on working after an upgrade.
+## Run your first job
 
-To upgrade, replace the program and then the daemon. Runners go on working meanwhile:
-
-```sh
-brew upgrade punkstar/tap/fartlek
-sudo fartlek daemon install
-```
-
-Going back to an older version is not supported.
-
-## Try it in simulation
-
-Simulation needs no root and no GitHub account, and leaves the rest of your machine alone.
-On Linux, [build Fartlek from source](#build-it-from-source) first. Start a pretend
-machine, and leave it running:
-
-```sh
-mkdir -p ~/fartlek-demo
-fartlek daemon run --simulate --dir ~/fartlek-demo
-```
-
-In a second terminal, add two runners and open the terminal interface:
-
-```sh
-export FARTLEK_SOCKET=~/fartlek-demo/daemon.sock
-fartlek add pretend-person/app --account ci --name demo --count 2
-fartlek
-```
-
-`add` warns that the account `ci` is shared with other runners. That is expected here.
-
-The six runners that were there already are for looking at, and some are broken on
-purpose. Starting, repairing or removing them can fail, because they have no files and
-the pretend GitHub does not know their repositories. Use the ones you added to try
-things out.
-
-To finish, stop the daemon with Ctrl-C, delete `~/fartlek-demo` and close the second
-terminal. Runners you added go on running until that directory is gone.
-
-## Run a real job on a Mac
-
-You need an administrator's password. Jobs run as a user of their own, which Fartlek
-creates: a hidden one that cannot sign in and has no rights beyond its own files.
+You need an administrator's password for the first command, and a GitHub token. If you are
+signed in to `gh`, Fartlek uses that one. Otherwise set `FARTLEK_GITHUB_TOKEN`, or keep a
+token in your keychain with `fartlek auth login --with-token < file`.
 
 ```sh
 sudo fartlek daemon install
@@ -92,26 +71,122 @@ fartlek account create ci
 fartlek add <owner>/<repository> --account ci --name first
 ```
 
-`add` takes your GitHub token from `gh`, if you are signed in there, or from
-`FARTLEK_GITHUB_TOKEN`. Without `gh`, `fartlek auth login --with-token < file` keeps one
-in your keychain. A job that says `runs-on: [self-hosted, macOS]` now runs on this Mac,
-and `fartlek logs first --follow` shows what the runner prints.
+A job that says `runs-on: [self-hosted, macOS]` now runs on this Mac. Watch it with
+`fartlek logs first --follow`, or run `fartlek` and see everything at once.
 
-To use a user that you already have, say `account adopt ci --user <user>` in place of
-`account create ci`. It must not be an administrator. Removing the account leaves such a
-user as it is, and deletes one that Fartlek created, with its home.
+- **For an organisation**, give its name alone: `fartlek add <organisation>`.
+- **For files on an external disk**, [set that up](#keep-runners-files-on-an-external-disk)
+  before you create the account.
+- **To use a user that you already have**, run `fartlek account adopt ci --user <user>`
+  instead of `account create`. It must not be an administrator.
 
-Only use it for repositories whose contributors you trust. A job can do whatever its user
-can.
+Only add repositories whose contributors you trust. A job can do whatever its user can.
 
-To take everything away again, in this order:
+## The terminal interface
+
+Run `fartlek` with no arguments. Everything on screen changes as the machine does, and
+everything can be done from the keyboard. The most useful keys are always shown at the
+bottom, and `?` lists all of them.
+
+| Key | What it does |
+|---|---|
+| `Enter` | Open a runner: its overview, jobs and logs |
+| `a` | Add a runner |
+| `s` | Stop a runner, or start it if it is stopped |
+| `r` | Restart |
+| `d` | Remove, here and from GitHub. It asks first |
+| `L` | Edit labels |
+| `l` | Show the log |
+| `Space` | Select several runners, to act on all of them |
+| `/` | Filter |
+| `D` | Show what is wrong with the machine, and what to do about it |
+| `:` | Find any action or runner by a few letters, and run it |
+| `q` | Quit. Work the daemon is doing goes on |
+
+## The command line
+
+`fartlek help` lists every command, and `fartlek <command> --help` explains one. These
+are the ones you will use most:
+
+| Command | What it does |
+|---|---|
+| `fartlek setup` | Set a machine up, step by step |
+| `fartlek add <target>` | Add runners for a repository (`owner/name`) or an organisation |
+| `fartlek ls`, `fartlek status [name]` | List runners, or show one in detail |
+| `fartlek start`, `stop`, `restart <name>` | Stopping waits for the current job, unless you say `--now` |
+| `fartlek logs <name> --follow` | Follow a runner's log |
+| `fartlek jobs` | Show the jobs that runners have run |
+| `fartlek repair <name>` | Register a runner again when GitHub has lost it |
+| `fartlek rm <name>` | Remove a runner from the machine and from GitHub |
+| `fartlek doctor` | Check everything, and say how to fix what is wrong |
+
+Commands that remove or replace something ask first. `--dry-run` shows what a command
+would change, and `--json` prints results for a script. Homebrew installs completion for
+bash, zsh and fish, which knows the names of your runners.
+
+## Describe a machine in a file
+
+Set up a Mac once, and get the same runners again with one command. `fartlek.toml` says
+which ones a machine should have:
+
+```toml
+version = 1
+
+[accounts.ci]
+kind = "managed"
+
+[[runners]]
+name = "app"
+repo = "pretend-person/app"
+account = "ci"
+labels = ["xcode"]
+count = 2
+```
+
+`fartlek plan` shows what would change, `fartlek apply` changes it, and `fartlek export`
+prints the file for the machine as it is. Runners and accounts that are missing from the
+file are left alone unless you say `--prune`.
+
+To try this one, start a pretend machine in a new directory with `--empty` added to
+`daemon run`. The usual one already has an account called `ci`, of another kind.
+
+## Run UI tests of Mac apps
+
+UI tests in the iOS simulator run in any runner. A test that clicks through a Mac app
+needs a desktop, and only a user who is signed in has one. Its account has to be a user
+that you already have, because one that Fartlek creates cannot sign in. Sign in as that
+user, switch back to your own, and add a runner with `--gui`:
 
 ```sh
-fartlek rm first
-fartlek account rm ci
-sudo fartlek daemon uninstall
-brew uninstall fartlek
+fartlek account adopt desktop --user <user>
+fartlek add <owner>/<repository> --account desktop --name ui --gui
 ```
+
+What it needs from you:
+
+- **Take a user that is nobody's own login.** Jobs reach everything that is open in that
+  user's session, the unlocked login keychain included. Keep nothing there that a job may
+  not see.
+- **Keep that user signed in.** You can switch to another user or to the login window when
+  you need the screen. When nobody is signed in as that user, the runner is `blocked`, and it
+  starts by itself after the next sign-in. Switch away, but do not lock the user's screen:
+  Apple does not support UI tests on a locked one.
+- **Tell macOS once not to ask for a password before UI tests**, because nobody is there
+  to type it:
+
+  ```sh
+  sudo automationmodetool enable-automationmode-without-authentication
+  ```
+
+  This holds for the whole Mac. Any program there can then start UI automation without an
+  administrator agreeing. `automationmodetool disable-automationmode-without-authentication`,
+  also with `sudo`, undoes it.
+- **Sign in again after every restart.** macOS can do that by itself only if automatic
+  login is on, which FileVault rules out.
+
+Signing out ends the job that is running, and it is lost. Runners with a desktop under
+one account share one mouse, so give each an account of its own if their tests must run
+side by side. `fartlek doctor` says what is missing.
 
 ## Keep runners' files on an external disk
 
@@ -165,105 +240,63 @@ running are lost. They start by themselves once it is back.
 With FileVault on, a Mac that restarts waits for somebody to unlock it before macOS starts.
 `sudo fdesetup authrestart` restarts it without that, once.
 
-## Run UI tests of Mac apps
+## Try it in simulation
 
-UI tests in the iOS simulator run in any runner. A test that clicks through a Mac app
-needs a desktop, and only a user who is signed in has one. Add a runner for those with
-`--gui`. Its account has to be a user that you already have, because one that Fartlek
-creates cannot sign in:
+See the dashboard, add and remove runners, and break nothing. Simulation is a pretend
+machine and a pretend GitHub, with the real daemon, commands and terminal interface on top.
+It needs no root and no GitHub account, and leaves the rest of your machine alone.
+
+On Linux, [build Fartlek from source](#build-it-from-source) first. Start a pretend
+machine, and leave it running:
 
 ```sh
-fartlek account adopt desktop --user <user>
-fartlek add <owner>/<repository> --account desktop --name ui --gui
+mkdir -p ~/fartlek-demo
+fartlek daemon run --simulate --dir ~/fartlek-demo
 ```
 
-What it needs from you:
+In a second terminal, add two runners and open the terminal interface:
 
-- **Take a user that is nobody's own login.** Jobs reach everything that is open in that
-  user's session, the unlocked login keychain included. Keep nothing there that a job may
-  not see.
-- **Sign in as that user**, and then switch to another user or to the login window if you
-  need the screen. The runner is `blocked` until somebody has signed in, and then starts
-  by itself. Switch away, but do not lock the user's screen: Apple does not support UI
-  tests on a locked one.
-- **Tell macOS once not to ask for a password before UI tests**, because nobody is there
-  to type it:
-
-  ```sh
-  sudo automationmodetool enable-automationmode-without-authentication
-  ```
-
-  This holds for the whole Mac. Any program there can then start UI automation without an
-  administrator agreeing. `automationmodetool disable-automationmode-without-authentication`,
-  also with `sudo`, undoes it.
-- **Sign in again after every restart.** macOS can do that by itself only if automatic
-  login is on, which FileVault rules out.
-
-Signing out ends the job that is running, and it is lost. Runners with a desktop under
-one account share one mouse, so give each an account of its own if their tests must run
-side by side. `fartlek doctor` says what is missing.
-
-## The terminal interface
-
-`fartlek` with no arguments opens it. The most useful keys are always shown at the
-bottom, and `?` lists all of them.
-
-| Key | What it does |
-|---|---|
-| `Enter` | Open a runner: its overview, jobs and logs |
-| `a` | Add a runner |
-| `s` | Stop a runner, or start it if it is stopped |
-| `r` | Restart |
-| `d` | Remove, here and from GitHub. It asks first |
-| `L` | Edit labels |
-| `l` | Show the log |
-| `Space` | Select several runners, to act on all of them |
-| `/` | Filter |
-| `q` | Quit. Work the daemon is doing goes on |
-
-## The command line
-
-`fartlek help` lists every command, and `fartlek <command> --help` explains one. These
-are the ones you will use most:
-
-| Command | What it does |
-|---|---|
-| `fartlek setup` | Set a machine up, step by step |
-| `fartlek add <target>` | Add runners for a repository (`owner/name`) or an organisation |
-| `fartlek ls`, `fartlek status [name]` | List runners, or show one in detail |
-| `fartlek start`, `stop`, `restart <name>` | Stopping waits for the current job, unless you say `--now` |
-| `fartlek logs <name> --follow` | Follow a runner's log |
-| `fartlek jobs` | Show the jobs that runners have run |
-| `fartlek rm <name>` | Remove a runner from the machine and from GitHub |
-| `fartlek doctor` | Check everything, and say how to fix what is wrong |
-
-Commands that remove or replace something ask first. `--dry-run` shows what a command
-would change, and `--json` prints results for a script.
-
-## Describe a machine in a file
-
-`fartlek.toml` says which runners a machine should have:
-
-```toml
-version = 1
-
-[accounts.ci]
-kind = "managed"
-
-[[runners]]
-name = "app"
-repo = "pretend-person/app"
-account = "ci"
-labels = ["xcode"]
-count = 2
+```sh
+export FARTLEK_SOCKET=~/fartlek-demo/daemon.sock
+fartlek add pretend-person/app --account ci --name demo --count 2
+fartlek
 ```
 
-`fartlek plan` shows what would change, `fartlek apply` changes it, and `fartlek export`
-prints the file for the machine as it is. Runners and accounts that are missing from the
-file are left alone unless you say `--prune`.
+`add` warns that the account `ci` is shared with other runners. That is expected here.
 
-To try this one, start a pretend machine in a new directory with `--empty` added to
-`daemon run`. The usual one already has an account called `ci`, of another kind.
+The six runners that were there already are for looking at, and some are broken on
+purpose. Starting, repairing or removing them can fail, because they have no files and
+the pretend GitHub does not know their repositories. Use the ones you added to try
+things out.
+
+To finish, stop the daemon with Ctrl-C, delete `~/fartlek-demo` and close the second
+terminal. Runners you added go on running until that directory is gone.
+
+## Upgrade and uninstall
+
+To upgrade, replace the program and then the daemon. Runners go on working meanwhile:
+
+```sh
+brew upgrade punkstar/tap/fartlek
+sudo fartlek daemon install
+```
+
+Releases are alphas for now: a new one may change commands, their output and
+`fartlek.toml`, and its [notes](https://github.com/punkstar/fartlek/releases) say so. What
+you have set up goes on working after an upgrade. Going back to an older version is not
+supported.
+
+To take everything away again, in this order:
+
+```sh
+fartlek rm --all
+fartlek account rm ci
+sudo fartlek daemon uninstall
+brew uninstall fartlek
+```
+
+Removing an account deletes a user that Fartlek created, with its home. A user that you
+already had stays as it is.
 
 ## How it works
 
