@@ -10,7 +10,8 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: ["Cargo.toml"]
+    # The second one, so that a release that a mistake in here stopped goes on once that is mended.
+    paths: ["Cargo.toml", ".github/workflows/release.yml", ".github/release/**"]
   # For a run that failed.
   workflow_dispatch:
   release:
