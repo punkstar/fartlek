@@ -8,9 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use fartlek_core::short_size;
 use fartlek_core::storage::{Marker, StorageRecord, StorageRoot, Unavailable, Volume, if_lost};
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use super::{Inner, Losses, Storage, read_marker};
 use crate::hub::Hub;
@@ -23,6 +24,10 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(10);
 /// How long the system gets to say how things are. A volume that is going away may never answer.
 const PATIENCE: Duration = Duration::from_secs(2);
 
+/// After how long the free space is told again, however little it has changed. The next look may come
+/// [`LOOK_EVERY`] later, and that is still within a minute.
+const MEASURED_ANEW: Duration = Duration::from_secs(45);
+
 /// How the storage root was when somebody looked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
@@ -30,6 +35,9 @@ pub struct Found {
     pub marker: Marker,
     /// `None` if there is nothing there, or if the system does not say.
     pub volume: Option<Volume>,
+    /// How many bytes can still be written there, up to a minute ago. `None` while it is not available, or
+    /// if the system does not say.
+    pub free: Option<u64>,
 }
 
 /// A marker that is being read, and where. One that never comes to an end is not begun again and
@@ -46,6 +54,7 @@ impl Found {
             record: Arc::new(record),
             marker: Marker::Absent,
             volume: None,
+            free: None,
         }
     }
 
@@ -165,7 +174,9 @@ impl Storage {
     pub(super) async fn set(&self, record: StorageRecord, volume: Volume) {
         // Nobody is to find the old one gone after this.
         let _looking = self.0.looking.lock().await;
+        let free = self.free_space(&record.root, None).await;
         self.store(Found {
+            free,
             marker: Marker::Id(record.id.clone()),
             record: Arc::new(record),
             volume: Some(volume),
@@ -188,15 +199,39 @@ impl Storage {
             }
             Err(_) => None,
         };
-        let found = Found {
+        let mut found = Found {
             record: record.clone(),
             marker,
             volume,
+            free: None,
         };
+        if found.availability().is_ok() {
+            found.free = self.free_space(&record.root, before.free).await;
+        }
         // Written down before anybody can act on it, or find it there again.
         self.has_gone(before.availability().is_ok() && found.availability().is_err())
             .await;
         self.store(found)
+    }
+
+    /// Measures how many bytes are free there. Files are written all the time, and whoever watches is not to
+    /// be told at every look. So this stays what it was `before` for as long as a person would see no
+    /// difference, but not for longer than a minute (TUI-20).
+    async fn free_space(&self, root: &StorageRoot, before: Option<u64>) -> Option<u64> {
+        let measuring = self.0.volumes.free_space(root.path());
+        // Why it does not say is told by the checks (STO-34).
+        let free = timeout(PATIENCE, measuring).await.ok()?.ok()?;
+        let measured = self.0.measured.lock();
+        let mut measured = measured.unwrap_or_else(PoisonError::into_inner);
+        let is_recent = measured.is_some_and(|then| then.elapsed() < MEASURED_ANEW);
+        if let Some(before) = before
+            && is_recent
+            && short_size(before) == short_size(free)
+        {
+            return Some(before);
+        }
+        *measured = Some(Instant::now());
+        Some(free)
     }
 
     /// Counts one time more that it has gone, if it `has`. What could not be stored is stored at the

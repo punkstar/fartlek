@@ -1,0 +1,38 @@
+---
+source: crates/fartlek-tui/src/tests/repairing.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Repair 2 runners?                                                             │
+│                                                                                │
+│  This will repair the runner api:                                              │
+│  - delete its directory with all that its jobs left there, and install         │
+│    GitHub's runner anew                                                        │
+│  - register it with acme/api again                                             │
+│  - start it                                                                    │
+│                                                                                │
+│  The runner web is left alone: it needs no repair, or cannot have one now.     │
+│                                                                                │
+│  y  Repair                                                                     │
+│     `fartlek repair api`                                                       │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ y repair · Esc leave it · j down · k up · ? help · q quit                      │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Repair 2 runners?›
+14  bold ‹y  ›
+15  bold ‹`fartlek repair api`›
+22  dim ‹─…›
+24  bold ‹y›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

@@ -298,7 +298,7 @@ fn tui_81_tui_4_every_way_to_a_tab_leads_there() {
 
 #[test]
 fn tui_70_every_key_of_a_runner_is_in_its_help() {
-    let mut screen = Screen::new(80, 24);
+    let mut screen = Screen::new(80, 30);
     open(&mut screen, vec![named("web")]);
     screen.press("?");
     let help = screen.text();
@@ -317,6 +317,7 @@ fn tui_70_every_key_of_a_runner_is_in_its_help() {
         "g Home",
         "G End",
         "?",
+        ": Ctrl-P",
         "Esc",
         "q Ctrl-C",
     ] {
