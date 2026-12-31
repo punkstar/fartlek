@@ -380,11 +380,18 @@ mod tests {
         fs::write(path("calls"), "").unwrap();
         fs::create_dir(path("bin")).unwrap();
         fs::create_dir(path("tmp")).unwrap();
+        // A certificate that macOS does not accept is listed only when `-v` is not asked for.
+        let (kind, refused) = identity.split_once(" (").map_or_else(
+            || (identity, String::new()),
+            |(kind, reason)| (kind, format!(" ({reason}")),
+        );
         let answer = format!(r#"{{"id":"1","status":"{status}"}}"#);
         for (name, answers) in [
             (
                 "security",
-                format!("[ \"$1\" != find-identity ] || echo '  1) ABC \"{identity}: N\"'"),
+                format!(
+                    "[ \"$1\" != find-identity ] || [ -n \"{refused}\" -a \"$2\" = -v ] || echo '  1) ABC \"{kind}: N (T)\"{refused}'"
+                ),
             ),
             ("codesign", String::new()),
             ("ditto", String::new()),
@@ -471,9 +478,21 @@ mod tests {
         assert!(!succeeded);
         assert!(printed.contains("Apple refused to notarise"), "{printed}");
 
-        let (succeeded, printed, calls) = sign(&CREDENTIALS, "Apple Development", "Accepted");
-        assert!(!succeeded);
-        assert!(printed.contains("Developer ID Application"), "{printed}");
-        assert!(!calls.contains("codesign --force"), "{calls}");
+        for (identity, says) in [
+            (
+                "Apple Development",
+                "With a private key: Apple Development\n",
+            ),
+            (
+                "Developer ID Application (CSSMERR_TP_NOT_TRUSTED)",
+                "With a private key: Developer ID Application (CSSMERR_TP_NOT_TRUSTED)\n",
+            ),
+        ] {
+            let (succeeded, printed, calls) = sign(&CREDENTIALS, identity, "Accepted");
+            assert!(!succeeded);
+            assert!(printed.contains(says), "{printed}");
+            assert!(printed.contains("Developer ID Application"), "{printed}");
+            assert!(!calls.contains("codesign --force"), "{calls}");
+        }
     }
 }

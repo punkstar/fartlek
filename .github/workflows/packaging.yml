@@ -10,6 +10,7 @@ on:
       - "crates/xtask/src/release.rs"
       - ".github/workflows/packaging.yml"
       - ".github/workflows/release.yml"
+      - ".github/release/**"
   workflow_dispatch:
 
 concurrency:
@@ -31,6 +32,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: This Mac has Apple's certificates that vouch for a Developer ID
+        run: |
+          security find-certificate -a -c "Developer ID Certification Authority" -p > "$RUNNER_TEMP/authorities.pem"
+          cd "$RUNNER_TEMP"
+          awk '/BEGIN/ { n++ } { print > ("authority-" n ".pem") }' authorities.pem
+          for authority in authority-*.pem; do
+            openssl x509 -in "$authority" -noout -subject -enddate
+          done | tee authorities.txt
+          grep -q G2 authorities.txt
       - name: Install the pinned toolchain
         run: |
           version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
