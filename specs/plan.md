@@ -789,7 +789,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Result:** STO-12 is stricter: a directory that a runner's user could replace is
   refused, whatever lets them. It names the command that turns ownership on. F-040b and
   F-042c are new.
-- **PR:** #TBD
+- **PR:** #170
 
 ### F-041b Mounts on macOS
 - **Rules:** STO-23, STO-20, STO-21.
