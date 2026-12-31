@@ -1284,7 +1284,7 @@ MVP's stack.
   place of the build that is there, the runners go on working, and `1.0.0-alpha.2` has
   replaced it with `brew upgrade` and `sudo fartlek daemon install`. What happened is in
   `specs/evidence/C-6.md`.
-- **PR:** #181
+- **PR:** #181, #189
 
 ### P-19 The daemon's log
 - Planning only. Nothing said what becomes of `/var/log/fartlek/daemon.log`, and nothing
