@@ -90,6 +90,17 @@ pub fn was_never_set(said: &str) -> bool {
     said.contains(" does not exist") || said.contains(" not found")
 }
 
+/// Whether `launchctl print gui/<uid>`, when it failed, says that this user is not signed in. It has two
+/// ways to say so, and which one it is depends on whether anything runs as the user: a runner's service in
+/// the system's domain is enough. Both were seen on macOS 15 and 26.
+pub fn is_not_signed_in(code: Option<i32>, said: &str) -> bool {
+    const NO_SUCH_DOMAIN: (i32, &str) = (112, "Could not find domain");
+    const NO_DESKTOP: (i32, &str) = (125, "Domain does not support specified action");
+    [NO_SUCH_DOMAIN, NO_DESKTOP]
+        .iter()
+        .any(|(its_code, words)| code == Some(*its_code) || said.contains(words))
+}
+
 /// What `launchctl print` says about a service that launchd has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Loaded {
@@ -191,6 +202,24 @@ mod tests {
         assert_eq!(is_true(list, "Internal"), Some(false));
         assert_eq!(is_true(list, "VolumeName"), None);
         assert_eq!(is_true(list, "Locked"), None);
+    }
+
+    /// What macOS 26.7.3 said about a user as whom nothing ran, and about one as whom a service did.
+    #[test]
+    fn gui_4_a_user_who_is_not_signed_in_is_known_whatever_runs_as_them() {
+        let nothing = "Bad request.\nCould not find domain for user gui: 502\n";
+        let service = "Could not print domain: 125: Domain does not support specified action\n";
+        assert!(is_not_signed_in(Some(112), nothing));
+        assert!(is_not_signed_in(Some(125), service));
+        for (code, said) in [
+            (
+                Some(1),
+                "Could not print domain: 1: Operation not permitted\n",
+            ),
+            (None, ""),
+        ] {
+            assert!(!is_not_signed_in(code, said), "{said}");
+        }
     }
 
     /// The first is from macOS 26.7.3, the second from macOS 27.2.1.

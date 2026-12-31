@@ -2,7 +2,7 @@
 source: crates/fartlek/tests/cli/desktops.rs
 expression: "[warnings(&added), signed_in.to_string(), signed_out.to_string()].join(\"\\n\\n\")"
 ---
-warning: mac is blocked, because it needs its account to be signed in to the desktop. It starts by itself when its account signs in. To stop it from waiting, run `fartlek stop mac`.
+warning: mac is blocked, because its user `ci` is not signed in to this machine. It starts by itself when you sign in at the desktop as that user. You can switch to another user after that. To stop it from waiting, run `fartlek stop mac`.
 
 $ fartlek pretend-session in ci
 exit code 0

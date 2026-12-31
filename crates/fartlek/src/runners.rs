@@ -13,6 +13,7 @@ use fartlek_core::runner::{crowded, missed_in_words};
 use fartlek_core::{Organisation, Repository, Target, duration_in_words, short_duration};
 use serde::Serialize;
 
+use crate::accounts;
 use crate::daemon::{self, Client};
 use crate::failure::Failure;
 use crate::operation;
@@ -231,8 +232,19 @@ pub async fn warn_of_blocked(
     client: &Client,
     names: &[String],
 ) -> Result<(), Failure> {
-    for runner in list(client).await? {
+    for mut runner in list(client).await? {
         if runner.known_state == RunnerState::Blocked && names.contains(&runner.name) {
+            // An account can have another name than its user, and only the user can sign in.
+            if runner.reason.as_deref() == Some("session-required") {
+                let accounts = accounts::list(client).await?;
+                let account = accounts.iter().find(|known| known.name == runner.account);
+                runner.why = account.map_or(runner.why, |account| {
+                    let user = &account.user;
+                    Some(format!(
+                        "its user `{user}` is not signed in to this machine"
+                    ))
+                });
+            }
             output.warn(&runner.sentences());
         }
     }
