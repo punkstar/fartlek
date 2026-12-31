@@ -23,7 +23,8 @@ ownership.
   daemon's state directory.
 - **STO-2** The storage root and the directories directly inside it belong to root. A
   runner's directory and an account's home belong to that account and nobody else can
-  read them.
+  read them. Everybody can list the storage root and `runners/`, because GitHub's runner
+  has to. That shows the names of the runners, which their services show anyway.
 - **STO-3** A managed account's home is `homes/<account>` inside the storage root.
 - **STO-4** Fartlek writes runner data nowhere else. Jobs can still write wherever their
   account is allowed to; that is the account's business, not storage's.

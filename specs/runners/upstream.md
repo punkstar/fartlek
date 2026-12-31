@@ -36,6 +36,7 @@ download and verify.
 |---|---|
 | `run.sh` starts the listener and starts it again when it exits with code 2 (a retryable error, or after a self-update). Any other code ends `run.sh` | `src/Misc/layoutroot/run.sh`, `run-helper.sh.template` |
 | The listener's exit codes: 0 stopped, 1 fatal error, 2 retryable, 3 and 4 updating, 5 session conflict, 7 version no longer accepted | `src/Runner.Common/Constants.cs` |
+| Before anything else, the listener lists its own directory and each one above it, up to `/`, and ends with an error if it may not. That holds for registering, for running and for `--version` | `src/Runner.Listener/Program.cs`, `src/Runner.Sdk/Util/IOUtil.cs` |
 | The runner updates itself in place unless configured with `--disableupdate` | `src/Runner.Listener/CommandSettings.cs` |
 | The listener reads a `.env` file in the runner's directory at start. Each line `NAME=value` sets that variable in its environment, in place of one that is there. A line `NAME=` with no value removes the variable | `src/Runner.Listener/Program.cs`, `LoadAndSetEnv` |
 | Diagnostic logs go to `_diag/` in the runner's directory | `src/Runner.Common/Constants.cs` |

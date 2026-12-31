@@ -1,4 +1,5 @@
-//! Until the real platforms are written, almost every call says so instead of doing something.
+//! What the real platforms do on the machine that this runs on. What is not written yet says so
+//! instead of doing something.
 
 use std::path::Path;
 
@@ -32,13 +33,13 @@ fn run_93_this_machine_has_at_least_one_core() {
 #[tokio::test]
 async fn the_other_calls_say_that_they_are_not_implemented() {
     let platform = native();
-    let name: ServiceName = "web".parse().unwrap();
-
-    assert_not_implemented(platform.layout.paths());
-    assert_not_implemented(platform.accounts.user("ci").await);
-    assert_not_implemented(platform.accounts.user_by_id(501).await);
-    assert_not_implemented(platform.accounts.administrators().await);
-    assert_not_implemented(platform.accounts.control_group().await);
+    if cfg!(target_os = "linux") {
+        assert_not_implemented(platform.layout.paths());
+        assert_not_implemented(platform.accounts.user("ci").await);
+        assert_not_implemented(platform.accounts.user_by_id(501).await);
+        assert_not_implemented(platform.accounts.administrators().await);
+        assert_not_implemented(platform.accounts.control_group().await);
+    }
     let ci = ManagedUser {
         name: "_fartlek-ci".to_owned(),
         mark: Mark::new(1),
@@ -49,58 +50,63 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     assert_not_implemented(platform.managed_users.find(&ci.name, &ci.mark).await);
     assert_not_implemented(platform.managed_users.list().await);
     assert_not_implemented(platform.managed_users.delete(&ci.name, &ci.mark).await);
-    for user in [RunAs::User("ci".to_owned()), RunAs::Id(501)] {
-        let command = Command {
-            user,
+    if cfg!(target_os = "linux") {
+        for user in [RunAs::User("ci".to_owned()), RunAs::Id(501)] {
+            let command = Command {
+                user,
+                program: "/usr/bin/true".into(),
+                args: vec![],
+                env: Environment::new(),
+                working_dir: "/".into(),
+            };
+            assert_not_implemented(platform.exec.run(command).await);
+        }
+    }
+    if cfg!(target_os = "linux") {
+        let name: ServiceName = "web".parse().unwrap();
+        let service = ServiceSpec {
+            name: name.clone(),
+            user: "ci".to_owned(),
             program: "/usr/bin/true".into(),
             args: vec![],
             env: Environment::new(),
             working_dir: "/".into(),
+            output: "/dev/null".into(),
         };
-        assert_not_implemented(platform.exec.run(command).await);
+        assert_not_implemented(platform.supervisor.create(service).await);
+        assert_not_implemented(platform.supervisor.start(&name).await);
+        assert_not_implemented(platform.supervisor.stop(&name).await);
+        assert_not_implemented(platform.supervisor.remove(&name).await);
+        assert_not_implemented(platform.supervisor.inspect(&name).await);
+        assert_not_implemented(platform.supervisor.list().await);
     }
-    let service = ServiceSpec {
-        name: name.clone(),
-        user: "ci".to_owned(),
-        program: "/usr/bin/true".into(),
-        args: vec![],
-        env: Environment::new(),
-        working_dir: "/".into(),
-        output: "/dev/null".into(),
-    };
-    assert_not_implemented(platform.supervisor.create(service).await);
-    assert_not_implemented(platform.supervisor.start(&name).await);
-    assert_not_implemented(platform.supervisor.stop(&name).await);
-    assert_not_implemented(platform.supervisor.remove(&name).await);
-    assert_not_implemented(platform.supervisor.inspect(&name).await);
-    assert_not_implemented(platform.supervisor.list().await);
-    assert_not_implemented(platform.volumes.holding(Path::new("/")).await);
     let root = Path::new("/");
-    assert_not_implemented(platform.volumes.free_space(root).await);
+    if cfg!(target_os = "linux") {
+        assert_not_implemented(platform.volumes.holding(root).await);
+        assert_not_implemented(platform.volumes.free_space(root).await);
+    }
     assert_not_implemented(platform.volumes.mounts_by_itself(root).await);
     assert_not_implemented(platform.volumes.needs_unlocking(root).await);
     assert_not_implemented(platform.volumes.access(root, None).await);
     assert_not_implemented(platform.volumes.access(root, Some("ci")).await);
     assert_not_implemented(platform.volumes.changes().map(|_| ()));
-    let daemon = platform.daemon_service;
-    let program = Path::new("/usr/bin/true");
-    assert_not_implemented(daemon.changeable_by_others(program).await);
-    assert_not_implemented(daemon.install(program, "0.1.0").await);
-    assert_not_implemented(daemon.restart().await);
-    assert_not_implemented(daemon.stop().await);
-    assert_not_implemented(daemon.remove().await);
-    assert_not_implemented(daemon.inspect().await);
+    if cfg!(target_os = "linux") {
+        let daemon = platform.daemon_service;
+        let program = Path::new("/usr/bin/true");
+        assert_not_implemented(daemon.changeable_by_others(program).await);
+        assert_not_implemented(daemon.install(program, "0.1.0").await);
+        assert_not_implemented(daemon.restart().await);
+        assert_not_implemented(daemon.stop().await);
+        assert_not_implemented(daemon.remove().await);
+        assert_not_implemented(daemon.inspect().await);
+    }
 }
 
 /// The proof of the checks on accounts on a real Mac: they are only as good as what the
 /// system is read to say. It changes nothing, so it needs no throwaway machine.
-///
-/// Whoever writes the macOS half of `Accounts` takes `ignore` away. Until then,
-/// `cargo test -p fartlek-platform -- --ignored macos_track` finds it, and it fails.
 #[cfg(target_os = "macos")]
 #[tokio::test]
-#[ignore = "macOS track: looking up users is not implemented on macOS yet"]
-async fn macos_track_acc_10_acc_11_acc_12_acc_13_users_and_their_groups_are_read_as_they_are() {
+async fn acc_10_acc_11_acc_12_acc_13_users_and_their_groups_are_read_as_they_are() {
     let accounts = native().accounts;
     let group = accounts.control_group().await.unwrap();
     assert_eq!(group.name, "admin");
@@ -129,6 +135,32 @@ async fn macos_track_acc_10_acc_11_acc_12_acc_13_users_and_their_groups_are_read
     assert!(administrators.contains(&root));
     assert_eq!(administrators.contains(&me), administrator);
     assert!(!administrators.contains(&ordinary));
+
+    // The one on the other end of the socket is known by a number.
+    assert_eq!(accounts.user_by_id(me.uid).await, Ok(Some(me)));
+    assert_eq!(accounts.user_by_id(ordinary.uid).await, Ok(Some(ordinary)));
+    assert_eq!(accounts.user_by_id(4_000_000_000).await, Ok(None));
+}
+
+/// Nobody but root can put something in the place of what root runs or keeps there (DMN-13).
+#[cfg(target_os = "macos")]
+#[test]
+fn dmn_11_dmn_13_fartlek_s_files_go_where_only_root_can_make_them() {
+    use std::os::unix::fs::MetadataExt;
+
+    let paths = native().layout.paths().unwrap();
+    assert_eq!(paths.state_dir, Path::new("/var/db/fartlek"));
+    assert_eq!(paths.socket, Path::new("/var/run/fartlek/daemon.sock"));
+    let log = paths.daemon_log.clone().unwrap();
+    assert_eq!(log, Path::new("/var/log/fartlek/daemon.log"));
+    for path in [&paths.state_dir, &paths.daemon_program] {
+        let there = path.ancestors().skip(1).filter(|dir| dir.exists());
+        for dir in there {
+            let found = std::fs::metadata(dir).unwrap();
+            assert_eq!(found.uid(), 0, "{dir:?}");
+            assert_eq!(found.mode() & 0o022, 0, "{dir:?}");
+        }
+    }
 }
 
 /// GH-3: a token is never saved in a plain file on macOS, so until F-011b nothing saves one.

@@ -9,8 +9,9 @@ use fartlek_platform::{Paths, ProcessIds};
 
 use crate::Error;
 
-/// Others may pass through and nothing more (DMN-12).
-const STATE_DIR_MODE: u32 = 0o711;
+/// Others may see the names of what is in it and pass through, because GitHub's runner lists every
+/// directory above its own (DMN-12). The files themselves are closed to them.
+const STATE_DIR_MODE: u32 = 0o755;
 
 /// Others may look, and the socket's own mode says who may connect.
 const SOCKET_DIR_MODE: u32 = 0o755;
@@ -159,22 +160,22 @@ mod tests {
     }
 
     #[test]
-    fn dmn_12_the_state_directory_lets_others_pass_through_and_nothing_more() {
+    fn dmn_12_the_state_directory_lets_others_look_and_pass_through_and_nothing_more() {
         let dir = tempfile::tempdir().unwrap();
         let paths = paths(dir.path());
 
         prepare_directories(&paths).unwrap();
-        assert_eq!(mode(&paths.state_dir), 0o711);
+        assert_eq!(mode(&paths.state_dir), 0o755);
         assert_eq!(
             fs::metadata(&paths.state_dir).unwrap().uid(),
             ProcessIds::current().uid
         );
 
         // One that was loosened, or closed so that no account could pass, is put right.
-        for wrong in [0o777, 0o700] {
+        for wrong in [0o777, 0o700, 0o711] {
             set_mode(&paths.state_dir, wrong).unwrap();
             prepare_directories(&paths).unwrap();
-            assert_eq!(mode(&paths.state_dir), 0o711);
+            assert_eq!(mode(&paths.state_dir), 0o755);
         }
         assert_eq!(mode(&dir.path().join("run")), 0o755);
     }

@@ -40,13 +40,16 @@ pub async fn prepare(directories: &dyn Directories, log: &Path, user: &str) -> R
     for name in file_names() {
         directories.give_file(&log.join(name), user).await?;
     }
-    // It begins again with every start, so that it never gets large.
-    match fs::remove_file(log.join(SERVICE)) {
+    // It begins again with every start, so that it never gets large. launchd opens it with the rights
+    // of the account, which cannot make a file here.
+    let service = log.join(SERVICE);
+    match fs::remove_file(&service) {
         Err(error) if error.kind() != ErrorKind::NotFound => {
-            Err(Error::failed(format!("empty {SERVICE} in {log:?}"), error))
+            return Err(Error::failed(format!("empty {SERVICE} in {log:?}"), error));
         }
-        _ => Ok(()),
+        _ => {}
     }
+    Ok(directories.give_file(&service, user).await?)
 }
 
 /// Deletes a log that nothing writes to any more, if it is there. The account may write into its

@@ -32,6 +32,8 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 getrandom = "0.4.4"
 http = "1"
 insta = { version = "1.49.0", default-features = false }
+# The C library's own names. Most of what is built here uses it already.
+libc = "0.2.192"
 # Points at a mistake in a file. Without what it would find out about the terminal by itself.
 miette = { version = "7.6.0", default-features = false, features = ["fancy-no-syscall"] }
 prost = "0.14.6"

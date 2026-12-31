@@ -56,8 +56,10 @@ desktop of the person who owns the machine.
   and `doctor` reports it (ACC-45). `doctor` tells by the user id. A user that was made
   again with the same id is not reported: it owns the files the old one owned, so nothing
   new is open to it.
-- **ACC-22** The user has no administrator rights, is in no group beyond its own primary
-  group, and cannot use `sudo`.
+- **ACC-22** The user has no administrator rights, is put in no group beyond its own
+  primary group, and cannot use `sudo`. macOS counts every user as a member of a few
+  groups of its own, such as `everyone` and `localaccounts`, and Fartlek leaves that as it
+  is.
 - **ACC-23** Its home directory is under the storage root
   ([storage/spec.md](../storage/spec.md), STO-3), so everything its jobs cache lands on
   the storage volume. Only the account can read its home.
@@ -161,13 +163,14 @@ plainly and points to GitHub's own advice on self-hosted runners and public repo
 
 ## To be checked
 
-All by spike S-1:
-
-- How a hidden, password-less user is best created and deleted on the current macOS,
-  which user-id range it should take, and what its primary group should be.
+- Whether a hidden user is kept out of the login window, and whether anything in macOS
+  objects to one over time. S-1 made and deleted such users with `dscl`, with ids from 450
+  to 499 and a primary group of their own, but the Mac was not restarted
+  ([findings](../spikes/S-1/findings.md)). F-030b.
 - Whether such a user's home can live on an external volume without trouble.
-- What such a user lacks that jobs commonly need: a keychain for code signing, a
-  per-user launchd domain for the iOS simulator, a login shell environment.
+- Whether the iOS simulator works for such a user. It does for an existing one: in C-1 a
+  UI test passed in it, from a runner's service. S-1 found that a hidden user's job can
+  make a keychain and sign with it, and that there is no login keychain. F-030b.
 - Whether a home on macOS can be read by other users through the group `staff`. ACC-43
   looks for homes that every user can read, and would miss that.
 - Whether a user id can be kept from ever being given out again, so that what an account

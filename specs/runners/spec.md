@@ -143,7 +143,9 @@ why.
 
 - **RUN-30** Each runner is one service of the operating system's service manager,
   running as the runner's account (D-008). On macOS its label is
-  `tech.nickjones.fartlek.runner.<name>`. A stopped runner has no service.
+  `tech.nickjones.fartlek.runner.<name>`, and it is in launchd's system domain and names
+  its user: a user who has never signed in can have a service nowhere else
+  ([S-1](../spikes/S-1/findings.md)). A stopped runner has no service.
 - **RUN-31** The service runs the shim: `fartlek shim <name>`. The shim starts GitHub's
   runner as its child, passes signals on to it, and exits when it exits, with the same
   code. The shim never runs as root and refuses to start if it is. Asked to stop, it
@@ -151,6 +153,8 @@ why.
   started in a session of its own is not reached, and goes on running after the runner
   has stopped.
 - **RUN-32** A runner that should be running starts at boot, without anyone signing in.
+  With FileVault on, a Mac that lost power does not start macOS until somebody unlocks
+  it, and no runner starts before that. The documentation says so.
 - **RUN-33** A runner starts with a clean environment built by Fartlek: `HOME`, `USER`,
   `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, a `PATH`, and the runner's `env`. Nothing leaks in
   from the daemon's or the calling person's environment.
@@ -222,7 +226,9 @@ why.
   When that happens the runner goes on draining. A job that arrives in the very moment
   the runner stops can still be cancelled.
 - **RUN-53** Stopping asks the runner to stop and gives it 30 seconds before the service
-  manager kills it.
+  manager kills it. launchd kills only the service's own process, so Fartlek then kills
+  what is left of its process group. The stop has ended when the process is gone, which
+  is later than when launchd says that it has taken the request.
 - **RUN-54** `restart` is `stop` followed by `start`, with the same choice of waiting or
   not.
 
@@ -304,8 +310,9 @@ why.
 - **RUN-73** The runner's own diagnostic logs stay where the runner writes them. Fartlek
   does not parse them.
 - **RUN-74** A log's directory belongs to root. The runner's log files in it belong to
-  the runner's account, which writes them; `service.log` does not. A job can therefore put anything into the logs of its own account's
-  runners, and nothing into another account's.
+  the runner's account, which writes them. So does `service.log`, because launchd opens it
+  with no more rights than the account has. A job can therefore put anything into the logs
+  of its own account's runners, and nothing into another account's.
 - **RUN-75** `--since` goes by the time Fartlek received a line, not by a time printed in
   it.
 - **RUN-76** On a terminal and with `--json`, whatever could take over the terminal of
@@ -390,13 +397,14 @@ why.
 
 ## To be checked
 
-- Which launchd domain a runner's service belongs to, and which service keys it needs,
-  so that RUN-32 holds and jobs can use the tools they expect. Spike S-1.
+- Whether a job can run a Homebrew tool. Checkpoint C-1, which showed already that a
+  runner's service starts after a restart of the Mac without its user signing in, and that
+  a job can build with Xcode and pass a UI test in the iOS simulator.
+- Whether jobs need more open files than the 256 that launchd allows a service.
+  Checkpoint C-1.
 - Whether the shim must stay the parent, or may replace itself with the runner, for
   privacy permissions to attach to `fartlek`. Spike S-2.
 - GitHub's runner does not print an end line for every job. Until the next job or a
   restart such a runner looks busy, and a polite stop waits out its limit. Whether the
   shim can tell that the listener has no job running, as a second signal, is for F-016b
   to find out.
-- Whether the service manager can be made to end every program a runner's service
-  started, one in a session of its own included (RUN-31). Spike S-1.

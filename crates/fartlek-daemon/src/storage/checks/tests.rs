@@ -126,7 +126,7 @@ async fn sto_31_to_sto_35_a_system_that_does_not_answer_is_no_clean_bill() {
         machine.fake.recover(call);
     }
     let platform = fartlek_platform::native();
-    let said = answer(platform.volumes.free_space(std::path::Path::new("/"))).await;
+    let said = answer(platform.volumes.mounts_by_itself(std::path::Path::new("/"))).await;
     let said = said.unwrap_err();
     assert!(
         said.starts_with("Fartlek cannot find that out on"),
