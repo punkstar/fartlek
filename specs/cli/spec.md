@@ -128,7 +128,7 @@ terminal, it prints help.
 | Command | What it does |
 |---|---|
 | `fartlek setup` | First-run guide: installs the daemon, chooses storage, makes an account, checks sign-in, offers to add a runner. `--yes`, `--runner <target>`, `--no-runner` |
-| `fartlek add <target>` | Adds runners for a repository or organisation. `--name`, `--account`, `--labels`, `--count`, `--group`, `--env`, `--replace`, `--stopped` |
+| `fartlek add <target>` | Adds runners for a repository or organisation. `--name`, `--account`, `--labels`, `--count`, `--group`, `--env`, `--replace`, `--stopped`, `--gui` |
 | `fartlek ls` | Lists runners: state, name, target, account, current job, time in state |
 | `fartlek status [name…]` | One runner in detail, or a summary of the machine |
 | `fartlek start <name…>` | Starts runners |

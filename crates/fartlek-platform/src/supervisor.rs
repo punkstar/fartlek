@@ -96,6 +96,10 @@ pub struct ServiceSpec {
     pub name: ServiceName,
     /// The user to run as.
     pub user: String,
+    /// That user's id, if it runs in their session, where there is a desktop (GUI-10). It can be started
+    /// only while they are signed in, and is stopped when they sign out. `None` if it needs no desktop
+    /// and starts at boot.
+    pub session: Option<u32>,
     pub program: PathBuf,
     /// Visible to every user of the machine. Never a secret.
     pub args: Vec<OsString>,
@@ -104,7 +108,8 @@ pub struct ServiceSpec {
     pub env: Environment,
     pub working_dir: PathBuf,
     /// The file that everything the service itself prints is added to. A runner's service prints
-    /// only what keeps it from writing the runner's log, which it writes itself (RUN-70).
+    /// only what keeps it from writing the runner's log, which it writes itself (RUN-70). It is there
+    /// already and belongs to the user, because launchd opens it with no more rights than the user has.
     pub output: PathBuf,
 }
 

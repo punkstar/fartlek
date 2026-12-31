@@ -37,7 +37,8 @@ use crate::files::own_directory;
 use crate::hub::Hub;
 use looking::Reading;
 
-/// Everyone may look at the storage root and at the packages, and only the daemon may change them.
+/// Everyone may look at the storage root, at the names of the runners and at the packages, and only
+/// the daemon may change them.
 pub const DIR_MODE: u32 = 0o755;
 
 /// Accounts may pass through to what is theirs, and not see what there is of others.
@@ -199,7 +200,8 @@ fn make_inside(root: &StorageRoot) -> Result<(), Error> {
 /// The directories that belong to root, each after the one that it is in.
 fn inside(root: &StorageRoot) -> [(PathBuf, u32); 5] {
     [
-        (root.runners(), PASSAGE_MODE),
+        // GitHub's runner refuses to start unless it can list every directory above its own.
+        (root.runners(), DIR_MODE),
         (root.homes(), PASSAGE_MODE),
         (root.logs(), PASSAGE_MODE),
         (root.cache(), DIR_MODE),

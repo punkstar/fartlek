@@ -189,6 +189,9 @@ pub async fn plan(
         let file = file.with_targets(&named);
         plan = Plan::new(&file, &machine, prune, &unusable).map_err(no_plan)?;
     }
+    for warning in &plan.warnings {
+        output.warn(warning);
+    }
     Ok(Planned {
         path,
         plan,
@@ -302,7 +305,7 @@ fn known_runner(runner: &runners::Entry) -> Option<KnownRunner> {
         Run::from_name(&runner.run)?,
     );
     Some(KnownRunner {
-        identity: identity.ok()?,
+        identity: identity.ok()?.with_gui(runner.gui),
         settings: settings.ok()?,
         condition: match &runner.why {
             _ if runner.state == "removing" => Condition::Removing,
@@ -378,6 +381,8 @@ impl Shown {
             changes,
             impossible,
             left_alone,
+            // They were said already.
+            warnings: _,
         } = &planned.plan;
         let named = |thing: &Thing| (thing.word(), thing.name().into_owned());
         let impossible = impossible.iter().map(|Impossible { thing, why, next }| {

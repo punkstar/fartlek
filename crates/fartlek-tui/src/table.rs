@@ -65,10 +65,11 @@ impl Table {
             Order::Time => FOR,
         };
         for row in rows {
+            let account = row.account_shown();
             for (column, text) in [
                 (NAME, &row.name),
                 (TARGET, &row.target),
-                (ACCOUNT, &row.account),
+                (ACCOUNT, &account),
                 (JOB, &row.job),
             ] {
                 widths[column] = widths[column].max(text.width());
@@ -114,7 +115,7 @@ impl Table {
             (row.word(), style),
             (row.name.clone(), theme::STRONG),
             some(&row.target),
-            some(&row.account),
+            some(&row.account_shown()),
             some(&row.job),
             some(&time.unwrap_or_default()),
         ];

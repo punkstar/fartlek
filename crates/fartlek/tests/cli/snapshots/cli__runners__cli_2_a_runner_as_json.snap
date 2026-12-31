@@ -16,6 +16,7 @@ exit code 0
       "account_kind": "existing",
       "group": "Mac minis",
       "pool": "shared",
+      "gui": false,
       "labels": [
         "gpu",
         "xcode"

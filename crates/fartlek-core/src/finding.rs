@@ -1,8 +1,8 @@
 //! What is wrong with a machine, as `fartlek doctor` tells it (CLI-53).
 //!
 //! The daemon gathers facts, and the functions here judge them. Each part of Fartlek has its own: the
-//! ones about accounts are in [`accounts`], those about storage in [`storage`], and those about runners
-//! in [`runners`]. What a rule needs and nobody could find out is no reason
+//! ones about accounts are in [`accounts`], those about storage in [`storage`], those about runners in
+//! [`runners`], and what runners with a desktop need in [`desktops`]. What a rule needs and nobody could find out is no reason
 //! to say that all is well, so it is reported too, as [`Unchecked`].
 
 use std::path::PathBuf;
@@ -11,13 +11,14 @@ use crate::account::AccountName;
 use crate::runner::RunnerName;
 
 pub mod accounts;
+pub mod desktops;
 pub mod runners;
 pub mod storage;
 
 /// The rules that only the daemon can check, in the order in which it does.
-pub const BY_THE_DAEMON: [&str; 14] = [
+pub const BY_THE_DAEMON: [&str; 16] = [
     "ACC-28", "ACC-43", "ACC-44", "ACC-45", "ACC-46", "STO-30", "STO-31", "STO-32", "STO-33",
-    "STO-34", "STO-35", "RUN-5", "RUN-46", "RUN-82",
+    "STO-34", "STO-35", "RUN-5", "RUN-46", "RUN-82", "GUI-7", "GUI-8",
 ];
 
 /// Something that needs a person's attention. Nothing about it is stored: it is there for as long as
@@ -62,11 +63,24 @@ pub struct Unchecked {
     pub why: String,
 }
 
+/// Something that is good to know, and that nobody has to do anything about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// The rule that it comes from, such as `GUI-7`.
+    pub rule: &'static str,
+    /// What it is about, the most important first.
+    pub about: Vec<About>,
+    /// Whole sentences.
+    pub text: String,
+}
+
 /// What came of looking at a machine, or at a part of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
     pub findings: Vec<Finding>,
     pub unchecked: Vec<Unchecked>,
+    /// With nothing but these, all is well.
+    pub notes: Vec<Note>,
 }
 
 impl Report {
@@ -74,6 +88,7 @@ impl Report {
     /// same thing for the same reason is said once.
     pub fn add(&mut self, more: Self) {
         self.findings.extend(more.findings);
+        self.notes.extend(more.notes);
         for unchecked in more.unchecked {
             let mut known = self.unchecked.iter_mut();
             let same =

@@ -14,6 +14,7 @@ use fartlek_api::simulation::v1::simulation_service_server::{
     SimulationService, SimulationServiceServer,
 };
 use fartlek_core::account::UserName;
+use fartlek_core::finding::desktops::SignIn;
 use fartlek_core::pretend::{Order, github_call, github_slowness, runner_status, unknown_target};
 use fartlek_core::runner::{Runner, RunnerName};
 use fartlek_core::storage::{Access, StorageRoot, Volume};
@@ -186,6 +187,45 @@ impl SimulationService for Service {
         self.machine.remove_user(name.as_str());
         self.look().await;
         Ok(Response::new(api::RemovePretendUserResponse {}))
+    }
+
+    async fn set_pretend_session(
+        &self,
+        request: Request<api::SetPretendSessionRequest>,
+    ) -> Result<Response<api::SetPretendSessionResponse>, Status> {
+        let request = request.into_inner();
+        let name = user_name(&request.name, "sign a pretend user in or out")?;
+        let mut users = self.machine.users().into_iter();
+        let user = users.find(|user| user.name == name.as_str());
+        let user = user.ok_or_else(|| {
+            let invalid = Invalid {
+                field: "name",
+                why: format!("the pretend machine has no user {name}"),
+                next:
+                    "Give the name of a user that an account has. `fartlek account ls` lists them."
+                        .to_owned(),
+            };
+            Problem::from(invalid).status("sign a pretend user in or out")
+        })?;
+        self.machine.set_signed_in(user.uid, request.signed_in);
+        self.look().await;
+        Ok(Response::new(api::SetPretendSessionResponse {}))
+    }
+
+    async fn set_pretend_desktop_rules(
+        &self,
+        request: Request<api::SetPretendDesktopRulesRequest>,
+    ) -> Result<Response<api::SetPretendDesktopRulesResponse>, Status> {
+        let request = request.into_inner();
+        self.machine
+            .set_asks_before_ui_tests(request.asks_before_ui_tests);
+        self.machine
+            .set_after_a_restart(match request.automatic_login {
+                _ if request.file_vault => SignIn::RuledOutByFileVault,
+                nobody if nobody.is_empty() => SignIn::ByHand,
+                user => SignIn::Automatic(user),
+            });
+        Ok(Response::new(api::SetPretendDesktopRulesResponse {}))
     }
 
     async fn remove_pretend_service(

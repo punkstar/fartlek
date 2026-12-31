@@ -30,6 +30,7 @@ impl Machine {
         ServiceSpec {
             name: name.parse().unwrap(),
             user: "ci".to_owned(),
+            session: None,
             program: "/pretend/fartlek".into(),
             args: vec!["shim".into(), name.into()],
             env: Default::default(),
@@ -97,8 +98,9 @@ async fn run_40_the_cases_are_the_model_s() {
             }
             put_in(&daemon, state.clone()).await;
             daemon.look().await;
-            // Its storage is there, so that does not block it any more (STO-23).
-            let clears = state == State::Blocked(Blocked::StorageUnavailable);
+            // Its storage is there (STO-23), and it needs no desktop (GUI-2), so neither blocks it.
+            let clears = [Blocked::StorageUnavailable, Blocked::SessionRequired];
+            let clears = clears.map(State::Blocked).contains(&state);
             let blocked = matches!(state, State::Blocked(_)) && !clears;
             let starts = clears || state.rec() == Rec::Running && !blocked && !has_service;
             let expected = match state.rec() {
@@ -463,16 +465,13 @@ async fn run_40_when_nothing_is_wrong_it_only_looks() {
     }
 }
 
-/// The same with launchd, once there is a macOS platform. It makes services in the system's domain,
+/// The same with launchd. It makes services in the system's domain,
 /// so it has to be root, and the machine has to be one that is thrown away. The runner is a script
 /// that waits, and `nobody` is who it runs as.
-///
-/// Whoever writes the macOS half of `Supervisor` takes `ignore` away. Until then,
-/// `cargo test -p fartlek-daemon -- --ignored macos_track` finds it, and it fails.
 #[cfg(target_os = "macos")]
 #[tokio::test]
-#[ignore = "macOS track: services are not implemented on macOS yet"]
-async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
+#[ignore = "changes the machine"]
+async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
 
@@ -559,14 +558,18 @@ async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     fs::write(&plist, text).unwrap();
     assert!(launchctl(&["bootstrap", "system", plist.to_str().unwrap()]));
     let supervisor = platform.supervisor.clone();
+    let output = dir.path().join("ghost.log");
+    let given = platform.directories.give_file(&output, "nobody").await;
+    given.unwrap();
     let ghost = ServiceSpec {
         name: "ghost".parse().unwrap(),
         user: "nobody".to_owned(),
+        session: None,
         program: program.clone(),
         args: vec![],
         env: Default::default(),
         working_dir: "/".into(),
-        output: dir.path().join("ghost.log"),
+        output,
     };
     supervisor.create(ghost).await.unwrap();
 
@@ -580,8 +583,18 @@ async fn macos_track_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     for _ in 0..2 {
         services.look(&operations).await;
         assert_eq!(supervisor.list().await.unwrap(), [self::web()]);
-        let status = supervisor.inspect(&service).await.unwrap().unwrap();
-        assert_eq!(status.state, ServiceState::Running);
+        let given_up = tokio::time::Instant::now() + Duration::from_secs(20);
+        while supervisor.inspect(&service).await.unwrap().unwrap().state != ServiceState::Running {
+            let is_early = tokio::time::Instant::now() < given_up;
+            assert!(
+                is_early,
+                "{:?}",
+                Command::new("/bin/launchctl")
+                    .args(["print", &ours])
+                    .output()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         assert!(launchctl(&["print", &format!("system/{theirs}")]));
         assert!(launchctl(&["bootout", &ours]));
     }
