@@ -9,11 +9,7 @@ OPERATION  STATE      WHAT
 1          succeeded  add the runner app
 --- standard error
 Operation 1: add the runner app
-  … Download and unpack GitHub's runner
   ✓ Download and unpack GitHub's runner
-  … Register it with GitHub
   ✓ Register it with GitHub
-  … Check its registration
   ✓ Check its registration
-  … Start its service
   ✓ Start its service

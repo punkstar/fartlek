@@ -60,6 +60,11 @@ const LONGEST: Duration = Duration::from_secs(45);
 pub fn fartlek(args: &[&str]) -> Fartlek {
     let mut command = Command::new(PROGRAM);
     command.args(args).env_clear().stdin(Stdio::null());
+    // A Mac takes the keychain that is in the home directory. Without this it would be the one of whoever
+    // runs the tests, with their own token in it.
+    if cfg!(target_os = "macos") {
+        command.env("HOME", "/var/empty");
+    }
     Fartlek {
         line: format!("$ fartlek {}", args.join(" "))
             .trim_end()
@@ -500,6 +505,19 @@ impl Shown {
     /// sees that.
     pub fn without_starts(mut self) -> Self {
         let lines = self.stderr.lines().filter(|line| !line.starts_with("  … "));
+        self.stderr = lines.map(|line| format!("{line}\n")).collect();
+        self
+    }
+
+    /// Leaves out every step. When an operation fails, a step may be done and undone before the
+    /// command sees either, so which lines there are, and their order, depend on the machine.
+    pub fn without_steps(mut self) -> Self {
+        let is_step = |line: &&str| {
+            ["  … ", "  ✓ ", "  ✗ ", "  ↺ "]
+                .iter()
+                .any(|mark| line.starts_with(mark))
+        };
+        let lines = self.stderr.lines().filter(|line| !is_step(line));
         self.stderr = lines.map(|line| format!("{line}\n")).collect();
         self
     }

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::finding::storage::turn_ownership_on;
+use crate::name::quoted;
 use crate::package::MachineKind;
 
 /// The filesystems that keep neither whose a file is nor who may open it, by the names that macOS and
@@ -66,6 +66,20 @@ impl Volume {
         }
     }
 
+    /// What has it pay attention to whose a file is, in a whole sentence. On a Mac that lasts (spike S-2).
+    pub fn turn_ownership_on(&self, machine: MachineKind) -> String {
+        let mounted_at = quoted(&self.mounted_at.to_string_lossy());
+        match machine {
+            MachineKind::MacArm64 | MachineKind::MacX64 => {
+                format!("Turn ownership on with `sudo diskutil enableOwnership {mounted_at}`.")
+            }
+            MachineKind::LinuxArm64 | MachineKind::LinuxX64 => {
+                "Mount it without the options that give every file one owner, such as `uid=`."
+                    .to_owned()
+            }
+        }
+    }
+
     /// Refuses a volume on which nothing would keep one account from another's files (STO-12).
     /// `machine` is what the advice is for.
     pub fn check(&self, machine: MachineKind) -> Result<(), Unsuitable> {
@@ -105,7 +119,7 @@ impl Volume {
                 format!(
                     "{} Once that is so, run the command again. Or choose a directory on another \
                      volume.",
-                    turn_ownership_on(machine)
+                    self.turn_ownership_on(machine)
                 ),
             );
         }
@@ -177,16 +191,15 @@ mod tests {
     }
 
     #[test]
-    fn sto_12_a_volume_that_ignores_ownership_is_refused_and_no_untried_advice_is_given() {
+    fn sto_12_a_volume_that_ignores_ownership_is_refused_with_what_turns_it_on() {
         let volume = Volume {
             ignores_ownership: true,
             ..volume()
         };
         let on_a_mac = refused(&volume, MachineKind::MacArm64);
-        assert!(on_a_mac.next.contains("Fartlek cannot say yet"));
+        let command = "`sudo diskutil enableOwnership '/Volumes/My Data'`";
+        assert!(on_a_mac.next.contains(command), "{on_a_mac:?}");
         assert!(on_a_mac.next.contains("another volume"), "{on_a_mac:?}");
-        // Nobody has tried any command for it.
-        assert!(!on_a_mac.next.contains('`'), "{on_a_mac:?}");
         let on_linux = refused(&volume, MachineKind::LinuxArm64);
         assert!(on_linux.next.contains("`uid=`"), "{on_linux:?}");
     }

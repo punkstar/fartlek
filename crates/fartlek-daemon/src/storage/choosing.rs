@@ -12,7 +12,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use fartlek_core::Invalid;
-use fartlek_core::storage::{Marker, StorageId, StorageRecord, StorageRoot, Volume};
+use fartlek_core::package::MachineKind;
+use fartlek_core::storage::{
+    Marker, Rights, StorageId, StorageRecord, StorageRoot, Trusted, Unsuitable, Volume,
+};
 use fartlek_platform::{Platform, ProcessIds};
 use fartlek_store::{StorageChanged, Store};
 use rustix::fs::OFlags;
@@ -21,9 +24,12 @@ use super::{DIR_MODE, Storage, make_inside, new_id, read_marker, write_marker};
 use crate::Error;
 use crate::problem::Problem;
 
-/// Everybody may change what is in a directory, unless only the owners of what is in it may.
-const EVERYONE_WRITES: u32 = 0o002;
-const STICKY: u32 = 0o1000;
+/// Who may be able to replace the storage root, and what the advice is for.
+#[derive(Clone)]
+struct Keepers {
+    trusted: Trusted,
+    machine: MachineKind,
+}
 
 /// What comes of choosing a storage root.
 #[derive(Debug)]
@@ -56,7 +62,9 @@ impl Storage {
         let volume = volume_of(platform, &root).await?;
         let machine = platform.hardware.kind()?;
         volume.check(machine).map_err(Problem::UnsuitableVolume)?;
-        let there = blocking(&root, look_at).await??;
+        let keepers = keepers(platform, machine).await?;
+        let looking = keepers.clone();
+        let there = blocking(&root, move |root| look_at(root, &looking)).await??;
         let now = self.record();
         let id = there.clone();
         let choice = |id, previous| Choice {
@@ -72,7 +80,7 @@ impl Storage {
         if dry_run {
             return Ok(choice(id, Some(now)));
         }
-        let id = blocking(&root, take).await??;
+        let id = blocking(&root, move |root| take(root, &keepers)).await??;
         let record = StorageRecord {
             id: id.clone(),
             root: root.clone(),
@@ -82,6 +90,24 @@ impl Storage {
         self.set(record, volume.clone()).await;
         Ok(choice(Some(id), Some(now)))
     }
+}
+
+/// Root and the administrators, and the daemon itself, which is not root on a pretend machine.
+async fn keepers(platform: &Platform, machine: MachineKind) -> Result<Keepers, Problem> {
+    let me = ProcessIds::current();
+    let administrators = platform.accounts.administrators().await?;
+    let control = platform.accounts.control_group().await?;
+    let mut trusted = Trusted {
+        users: vec![0, me.uid],
+        groups: vec![0, me.gid],
+    };
+    trusted
+        .users
+        .extend(administrators.iter().map(|user| user.uid));
+    trusted
+        .groups
+        .extend(control.makes_administrators.then_some(control.gid));
+    Ok(Keepers { trusted, machine })
 }
 
 fn may_change(changed: StorageChanged) -> Result<(), Problem> {
@@ -142,7 +168,7 @@ fn failed(what: &str, root: &StorageRoot) -> impl FnOnce(io::Error) -> Problem {
 
 /// Makes sure that a directory can be the storage root (STO-10). Returns its id if it is one of
 /// Fartlek's already, and `None` if it is empty. It changes nothing.
-fn look_at(root: &StorageRoot) -> Result<Option<StorageId>, Problem> {
+fn look_at(root: &StorageRoot, keepers: &Keepers) -> Result<Option<StorageId>, Problem> {
     let path = root.path();
     let found = fs::symlink_metadata(path).map_err(failed("look at", root))?;
     if found.is_symlink() {
@@ -153,7 +179,7 @@ fn look_at(root: &StorageRoot) -> Result<Option<StorageId>, Problem> {
         let why = format!("{path:?} is not a directory");
         return Err(unusable(why, "Choose a directory."));
     }
-    require_kept(root)?;
+    require_kept(root, keepers)?;
     match read_marker(root) {
         Marker::Id(id) => return Ok(Some(id)),
         Marker::Wrong(why) => {
@@ -174,32 +200,34 @@ fn look_at(root: &StorageRoot) -> Result<Option<StorageId>, Problem> {
     ))
 }
 
-/// Refuses a directory that every user could put something else in the place of. A job is such a user,
-/// and root would follow the path.
-fn require_kept(root: &StorageRoot) -> Result<(), Problem> {
-    let path = fs::canonicalize(root.path()).map_err(failed("look at", root))?;
-    for above in path.ancestors().skip(1) {
-        let mode = fs::metadata(above).map_err(failed("look above", root))?;
-        let mode = mode.permissions().mode();
-        if mode & EVERYONE_WRITES != 0 && mode & STICKY == 0 {
-            return Err(unusable(
-                format!(
-                    "every user of this machine can change what is in {above:?}, and could put \
-                     something else in the place of {:?}",
-                    root.path()
-                ),
-                "Choose a directory that is somewhere else, or take that right away with `chmod o-w`.",
-            ));
+/// Refuses a directory that somebody who is no administrator could put something else in the place of. A
+/// job is such a user, and root would follow the path. That holds for the way that the path says, and for
+/// where it leads.
+fn require_kept(root: &StorageRoot, keepers: &Keepers) -> Result<(), Problem> {
+    let real = fs::canonicalize(root.path()).map_err(failed("look at", root))?;
+    let ways = [root.path(), &real];
+    for above in ways.iter().flat_map(|way| way.ancestors().skip(1)) {
+        let look = || Ok((fs::symlink_metadata(above)?, fs::metadata(above)?));
+        let (itself, leads_to) = look().map_err(failed("look above", root))?;
+        let rights = |found: &fs::Metadata| Rights {
+            uid: found.uid(),
+            gid: found.gid(),
+            mode: (!found.is_symlink()).then(|| found.mode()),
+        };
+        for found in [&itself, &leads_to] {
+            let Keepers { trusted, machine } = keepers;
+            let kept = trusted.check(above, rights(found), *machine);
+            kept.map_err(|Unsuitable { why, next }| unusable(why, &next))?;
         }
     }
     Ok(())
 }
 
 /// Makes this directory root's own and a storage root. Returns its id.
-fn take(root: &StorageRoot) -> Result<StorageId, Problem> {
+fn take(root: &StorageRoot, keepers: &Keepers) -> Result<StorageId, Problem> {
     let before = own(root.path()).map_err(failed("make root's own", root))?;
     // Nobody else can change it any more, so this is how it stays.
-    let there = match look_at(root) {
+    let there = match look_at(root, keepers) {
         Ok(there) => there,
         Err(problem) => {
             before.restore();
