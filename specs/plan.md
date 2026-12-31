@@ -1292,7 +1292,7 @@ MVP's stack.
 - **Depends on:** C-6's first release. **Verify:** anywhere.
 - **Done when:** the README installs Fartlek with Homebrew, upgrades and removes it, and says
   what an alpha is. Building from source moves to its end.
-- **PR:** #179
+- **PR:** #179, #193
 
 ### C-6 The first alpha
 - **Who:** Nick with Opus. **Verify:** Mac mini.

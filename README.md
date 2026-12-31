@@ -10,8 +10,8 @@ fartlek add <owner>/<repository> --account ci
 ```
 
 Fartlek downloads GitHub's own runner, checks it, registers it and keeps it running. You
-get a live dashboard, a command line that scripts can use too, and one file that can describe the
-whole machine.
+get a live dashboard, a command line that scripts can use too, and one file that can
+describe the whole machine.
 
 ```
  fartlek · a pretend machine     daemon ● running · storage ● 412 GB free · github ● pretend-person
@@ -79,6 +79,9 @@ A job that says `runs-on: [self-hosted, macOS]` now runs on this Mac. Watch it w
   before you create the account.
 - **To use a user that you already have**, run `fartlek account adopt ci --user <user>`
   instead of `account create`. It must not be an administrator.
+
+With FileVault on, a Mac that restarts waits for somebody to unlock it before macOS starts.
+`sudo fdesetup authrestart` restarts it without that, once.
 
 Only add repositories whose contributors you trust. A job can do whatever its user can.
 
@@ -236,9 +239,6 @@ no runners and no accounts that Fartlek created.
 
 When the disk is unplugged, its runners stop and show `blocked`, and the jobs they were
 running are lost. They start by themselves once it is back.
-
-With FileVault on, a Mac that restarts waits for somebody to unlock it before macOS starts.
-`sudo fdesetup authrestart` restarts it without that, once.
 
 ## Try it in simulation
 
