@@ -503,6 +503,19 @@ impl Shown {
         self.stderr = lines.map(|line| format!("{line}\n")).collect();
         self
     }
+
+    /// Leaves out every line about a step. When an operation fails, its first steps may be undone
+    /// before the command sees that they were done, so which lines there are depends on the machine.
+    pub fn without_steps(mut self) -> Self {
+        let is_step = |line: &&str| {
+            ["  … ", "  ✓ ", "  ✗ ", "  ↺ "]
+                .iter()
+                .any(|it| line.starts_with(it))
+        };
+        let lines = self.stderr.lines().filter(|line| !is_step(line));
+        self.stderr = lines.map(|line| format!("{line}\n")).collect();
+        self
+    }
 }
 
 /// Leaves out how long the steps of an operation took, which depends on the machine. The snapshot of

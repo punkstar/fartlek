@@ -14,8 +14,5 @@ exit code 1
 --- standard output: nothing
 --- standard error
 Operation 1: add the runner web
-  ✓ Download and unpack GitHub's runner
-  ✗ Register it with GitHub (failed, undone)
-  ↺ Download and unpack GitHub's runner (undone)
 error: Could not add the runner web, because pretend-org has no runner group called `Mac maxis`.
   Make that group on GitHub and run `fartlek repair web`. Or run `fartlek rm web` and add this runner again with a group that pretend-org has.
