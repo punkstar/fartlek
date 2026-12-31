@@ -17,7 +17,7 @@ use crate::dashboard::Dashboard;
 use crate::keys::Key;
 use crate::machine::Machine;
 use crate::orders::Orders;
-use crate::testing::{Screen, being, both, doing, in_state, named, start};
+use crate::testing::{Screen, being, both, doing, in_state, named, start, unsure};
 use crate::view::{Context, View};
 
 const fn minutes(minutes: u64) -> Duration {
@@ -106,6 +106,15 @@ fn current(screen: &Screen) -> String {
 #[test]
 fn tui_21_the_dashboard_shows_every_runner() {
     assert_snapshot!(both(|screen| screen.connect(machine())));
+}
+
+#[test]
+fn tui_30_run_99_a_runner_that_may_run_a_job_is_shown_by_its_state() {
+    assert_snapshot!(both(|screen| screen.connect(vec![
+        busy("api", "build / test", minutes(3)),
+        unsure("docs", RunnerState::Draining, minutes(4)),
+        unsure("web", RunnerState::Busy, minutes(5)),
+    ])));
 }
 
 #[test]

@@ -23,6 +23,9 @@ pub struct Row {
     /// The job it runs, or why it does not run. Empty if there is nothing to say.
     pub job: String,
     pub since: Option<SystemTime>,
+    /// Since when nobody has known whether it runs a job, because part of what it printed was missed
+    /// (RUN-99).
+    pub missed: Option<SystemTime>,
 }
 
 /// How lists show an account, and that a runner has its desktop (GUI-9).
@@ -47,7 +50,7 @@ impl Row {
             RunnerState::Failed => failed(status.failed_reason()).to_owned(),
             _ => status.job,
         };
-        let since = status.since;
+        let (since, missed) = (status.since, status.unsure_since);
         Self {
             name: identity.name,
             pool: identity.pool,
@@ -62,6 +65,7 @@ impl Row {
             state,
             job,
             since: since.and_then(|since| SystemTime::try_from(since).ok()),
+            missed: missed.and_then(|missed| SystemTime::try_from(missed).ok()),
         }
     }
 
@@ -104,8 +108,14 @@ impl Row {
         )
     }
 
+    /// Whether it runs a job, or may run one (RUN-99).
     pub fn has_a_job(&self) -> bool {
         matches!(self.state, RunnerState::Busy | RunnerState::Draining)
+    }
+
+    /// Whether nobody knows if it runs a job (RUN-99).
+    pub fn is_unsure(&self) -> bool {
+        self.has_a_job() && self.job.is_empty()
     }
 
     /// Whether it waits for a person to do something.
@@ -116,6 +126,17 @@ impl Row {
     /// Whether it runs a job, and which, as a sentence.
     pub fn what_it_runs(&self) -> String {
         let Self { name, job, .. } = self;
+        if self.is_unsure() {
+            return match self.is_in_progress() {
+                true => format!(
+                    "{name} stops once it says that it runs no job. Part of what it printed was missed, so it \
+                     may be running one."
+                ),
+                false => format!(
+                    "{name} may be running a job, because part of what it printed was missed."
+                ),
+            };
+        }
         match (self.has_a_job(), self.is_in_progress()) {
             (true, true) => format!("{name} stops when its job {job} has ended."),
             (true, false) => format!("{name} runs the job {job}."),

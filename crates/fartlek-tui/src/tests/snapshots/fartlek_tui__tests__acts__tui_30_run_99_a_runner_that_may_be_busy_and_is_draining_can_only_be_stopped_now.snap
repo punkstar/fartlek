@@ -1,0 +1,38 @@
+---
+source: crates/fartlek-tui/src/tests/acts.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Stop 2 runners?                                                               │
+│                                                                                │
+│  api stops once it says that it runs no job. Part of what it printed was       │
+│  missed, so it may be running one.                                             │
+│  web stops once it says that it runs no job. Part of what it printed was       │
+│  missed, so it may be running one.                                             │
+│                                                                                │
+│  N  Now                                                                        │
+│     Whatever they are doing is ended, which may be jobs.                       │
+│     `fartlek stop api web --now`                                               │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ N now · Esc leave it · j down · k up · ? help · q quit                         │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Stop 2 runners?›
+11  bold ‹N  ›
+13  bold ‹`fartlek stop api web --now`›
+22  dim ‹─…›
+24  bold ‹N›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

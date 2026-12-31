@@ -11,7 +11,7 @@ use insta::assert_snapshot;
 use ratatui::style::Modifier;
 
 use crate::Message;
-use crate::testing::{Screen, being, both, doing, in_state, named};
+use crate::testing::{Screen, being, both, doing, in_state, named, unsure};
 
 const HOUR: Duration = Duration::from_secs(3600);
 
@@ -117,6 +117,29 @@ fn tui_30_a_failed_runner_says_why_and_what_to_do_next() {
 #[test]
 fn tui_30_a_blocked_runner_says_why_and_what_to_do_next() {
     assert_snapshot!(both(|screen| open(screen, vec![blocked()])));
+}
+
+#[test]
+fn tui_30_run_99_a_runner_of_whose_output_a_part_was_missed_says_so_and_names_no_job() {
+    let web = |state| settled(unsure("web", state, HOUR));
+    assert_snapshot!(
+        "a_runner_that_may_be_busy",
+        both(|screen| open(screen, vec![web(RunnerState::Busy)]))
+    );
+    assert_snapshot!(
+        "a_runner_that_may_be_busy_and_is_draining",
+        both(|screen| open(screen, vec![web(RunnerState::Draining)]))
+    );
+    // It says something, and all is known again.
+    let mut screen = Screen::new(80, 24);
+    open(&mut screen, vec![web(RunnerState::Busy)]);
+    assert!(
+        screen
+            .text()
+            .contains("Output      part of it was missed, 30 minutes ago")
+    );
+    screen.hear(Said::Runner(named("web")));
+    assert!(!screen.text().contains("Output"), "{}", screen.text());
 }
 
 /// The state is a word and a symbol in every one (TUI-10).

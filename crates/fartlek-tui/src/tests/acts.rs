@@ -4,7 +4,7 @@ use fartlek_api::runners::v1::{Runner, RunnerState};
 use insta::assert_snapshot;
 
 use crate::testing::{
-    Screen, at_step, both, doing, failed, in_state, named, reached, simulated, succeeded,
+    Screen, at_step, both, doing, failed, in_state, named, reached, simulated, succeeded, unsure,
 };
 use crate::wishes::{Answer, Wish};
 use crate::{Deed, Message, Trouble};
@@ -128,6 +128,66 @@ fn tui_50_a_runner_that_waits_for_its_job_already_can_only_be_stopped_now() {
     assert_eq!(screen.errands(), []);
     screen.press("N");
     assert_eq!(screen.errands(), all(&["web"], STOP_NOW));
+}
+
+/// A question about a runner of whose output a part was missed names no job, and the answers do the same as
+/// for one that is known to run a job.
+#[test]
+fn tui_30_tui_50_run_99_stopping_a_runner_that_may_be_busy_names_no_job() {
+    let web = || unsure("web", RunnerState::Busy, HOUR);
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![web()]);
+        screen.press("s");
+    }));
+    for (keys, deed) in [("s a", STOP), ("s N", STOP_NOW)] {
+        let mut screen = with(vec![web()]);
+        screen.press(keys);
+        assert_eq!(screen.errands(), all(&["web"], deed), "{keys}");
+    }
+}
+
+#[test]
+fn tui_30_tui_50_run_99_restarting_a_runner_that_may_be_busy_names_no_job() {
+    // Together with one whose job is known.
+    assert_snapshot!(both(|screen| {
+        screen.connect(vec![busy("api"), unsure("web", RunnerState::Busy, HOUR)]);
+        screen.press("space space r");
+    }));
+    for (keys, deed) in [("r a", RESTART), ("r N", RESTART_NOW)] {
+        let mut screen = with(vec![unsure("web", RunnerState::Busy, HOUR)]);
+        screen.press(keys);
+        assert_eq!(screen.errands(), all(&["web"], deed), "{keys}");
+    }
+}
+
+#[test]
+fn tui_30_tui_50_run_99_removing_a_runner_that_may_be_busy_names_no_job() {
+    let ask = |screen: &mut Screen| {
+        screen.connect(vec![unsure("web", RunnerState::Busy, HOUR)]);
+        screen.press("enter d");
+        screen.answer(seen(&["web"]));
+    };
+    assert_snapshot!(both(ask));
+    for (key, deed) in [("a", STOP), ("N", REMOVE_NOW)] {
+        let mut screen = Screen::new(80, 24);
+        ask(&mut screen);
+        screen.press(key);
+        assert_eq!(screen.errands(), all(&["web"], deed), "{key}");
+    }
+}
+
+#[test]
+fn tui_30_run_99_a_runner_that_may_be_busy_and_is_draining_can_only_be_stopped_now() {
+    let mut screen = with(vec![
+        unsure("api", RunnerState::Draining, HOUR),
+        unsure("web", RunnerState::Draining, HOUR),
+    ]);
+    screen.press("space space s");
+    assert_snapshot!(screen.frame());
+    screen.press("a");
+    assert_eq!(screen.errands(), []);
+    screen.press("N");
+    assert_eq!(screen.errands(), all(&["api", "web"], STOP_NOW));
 }
 
 #[test]

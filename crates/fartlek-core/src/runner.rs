@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::account::AccountName;
 use crate::name::{plain_name, text};
-use crate::{Invalid, Target};
+use crate::{Invalid, Target, duration_in_words};
 
 mod adding;
 mod deaths;
@@ -45,6 +45,11 @@ pub use state::{Blocked, Failed, Rec, State, WayOut, Work};
 
 /// Far more than a real one has. It keeps a request that makes no sense out of the store.
 const LONGEST_GROUP: usize = 256;
+
+/// What is said about the output of a runner of which a part was missed this long ago (RUN-99).
+pub fn missed_in_words(ago: Duration) -> String {
+    format!("part of it was missed, {} ago", duration_in_words(ago))
+}
 
 /// The beginnings of names that belong to GitHub's runner (RUN-4).
 const RESERVED: [&str; 3] = ["ACTIONS_", "GITHUB_", "RUNNER_"];

@@ -7,6 +7,7 @@ use fartlek_api::accounts::v1::{Account, AccountKind, UserState};
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_api::runners::v1::{Run, Runner, RunnerState};
 use fartlek_core::account::{Rights, warn_of_rights};
+use fartlek_core::runner::missed_in_words;
 use fartlek_core::{Organisation, Repository, Target, short_duration};
 use ratatui::text::{Line, Span};
 
@@ -145,8 +146,14 @@ fn values(
     };
     let job = if row.has_a_job() { &row.job } else { "" };
 
+    let missed = row.missed.map(|missed| {
+        let ago = now.duration_since(missed).unwrap_or_default();
+        missed_in_words(ago)
+    });
+
     let plain = [
         ("Job", job.to_owned()),
+        ("Output", missed.unwrap_or_default()),
         ("Target", row.target.clone()),
         // `fartlek status` has the target link there. A terminal knows a link when it sees one.
         (
