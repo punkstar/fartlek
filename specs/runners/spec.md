@@ -18,13 +18,14 @@ Facts about GitHub's runner that this spec leans on are in [upstream.md](upstrea
 | `account` | The account it runs as ([accounts/spec.md](../accounts/spec.md)) |
 | `labels` | Extra labels, on top of the ones GitHub's runner adds by itself |
 | `group` | For an organisation: the runner group. Defaults to the organisation's default group |
+| `gui` | Whether it has a desktop ([gui/spec.md](../gui/spec.md)). No unless asked for |
 | `run` | Whether it should be running or stopped |
 | `env` | Extra environment variables for its jobs |
 | `pool` | The name it was expanded from, when it is one of several ([config/spec.md](../config/spec.md)) |
 
 - **RUN-1** A runner's name is also its name on GitHub. Two runners on one machine never
   share a name, whatever their targets.
-- **RUN-2** A runner's `name`, `target`, `account` and `group` never change after it is
+- **RUN-2** A runner's `name`, `target`, `account`, `group` and `gui` never change after it is
   created. Changing one means removing the runner and adding it again, and
   `fartlek apply` says so before it does it.
 - **RUN-3** `labels`, `env` and `run` can change at any time. A change to `env` takes
@@ -142,7 +143,8 @@ why.
 ## Running
 
 - **RUN-30** Each runner is one service of the operating system's service manager,
-  running as the runner's account (D-008). On macOS its label is
+  running as the runner's account (D-008). One with a desktop is in the user's session
+  instead (GUI-10). On macOS its label is
   `tech.nickjones.fartlek.runner.<name>`, and it is in launchd's system domain and names
   its user: a user who has never signed in can have a service nowhere else
   ([S-1](../spikes/S-1/findings.md)). A stopped runner has no service.

@@ -11,8 +11,8 @@ way.
 | **Direction** | Build Fartlek's MVP: a daemon, a CLI and a TUI that set up and run GitHub Actions runners on a Mac |
 | **Purpose** | Replace hand-configured runners on the Mac mini with something that sets them up by itself, keeps them under a separate account and on the external volume, and is a pleasure to use |
 | **Owner** | Nick |
-| **In scope** | macOS. Runners for personal repositories and for organisations. Several runners. Automatic set-up. Runners under a separate account. Runner data on an external volume. The CLI. The first version of the TUI |
-| **Not in scope** | Linux, GUI access, signed releases and Homebrew, scale sets, schedules, clean-up, notifications. Each has a place under "After the MVP" |
+| **In scope** | macOS. Runners for personal repositories and for organisations. Several runners. Automatic set-up. Runners under a separate account. Runner data on an external volume. The CLI. The first version of the TUI. Runners with a desktop, for UI tests of Mac apps |
+| **Not in scope** | Linux, signed releases and Homebrew, scale sets, schedules, clean-up, notifications. Each has a place under "After the MVP" |
 | **Finish** | The Mac mini's own CI runs on runners that Fartlek set up from one `fartlek.toml`, under an account that is not Nick's, with their data on the external volume. They come back after a restart with nobody signed in. They have run real jobs for 7 days without anyone touching them. `fartlek rm --all` then leaves nothing on the machine or on GitHub |
 | **Stop and ask** | A spike shows an MVP requirement cannot be met as specified. A work item fails review twice. Building something shows a decision in [decisions.md](decisions.md) is wrong |
 | **Human-only steps** | Listed under "What only Nick can do" |
@@ -203,6 +203,7 @@ Building the stack showed three things the macOS track has to do that no item ow
 | M3 | Storage | Runner data lives on the external volume, and its absence is handled |
 | M4 | Many runners, organisations, the file | One `fartlek.toml` describes the whole machine |
 | M5 | TUI | The live terminal interface |
+| M6 | Runners with a desktop | UI tests of Mac apps run on the mini while its screen is free for somebody else |
 | C-4 | The MVP in use | The charter's finish |
 
 The milestones are built in the stack's order. The spikes can run at any time while the
@@ -1130,6 +1131,52 @@ snapshot and each key it adds has a test.
 
 ---
 
+## M6 Runners with a desktop
+
+A UI test of a Mac app runs on the Mac mini in a runner that Fartlek set up. Nick needs
+this soon, so it comes before what is left of the macOS halves of M2 and M3: it needs only
+an existing account and the default storage root, and both work. The items are built one
+on top of the other, and are not part of the MVP's stack.
+
+### F-080 A runner that asks for a desktop
+- **Rules:** GUI-1 to GUI-3, GUI-5, GUI-6, GUI-9, RUN-2 for `gui`.
+- **Depends on:** [gui/spec.md](gui/spec.md) agreed. **Verify:** anywhere.
+- **Done when:** `add --gui` and `gui = true` make such a runner in simulation, each
+  refusal and warning has a test that shows its message, and a store from before this
+  item opens with every runner headless.
+
+### F-081 Signing in and out
+- **Rules:** GUI-4, GUI-11, GUI-14, GUI-16.
+- **Depends on:** F-080. **Verify:** anywhere.
+- **Done when:** the platform seam has `Sessions`, and in simulation a runner blocks when
+  its user signs out and comes back when they sign in, also across a restart of the
+  daemon and while it drains.
+
+### F-082 The service in the session
+- **Rules:** GUI-2, GUI-10, GUI-12, GUI-13, and GUI-4 on a real Mac.
+- **Depends on:** F-081, S-3. **Verify:** macOS.
+- **Done when:** on GitHub's Mac a test has the daemon start a service in the session of
+  the user who is signed in there, which opens a window and prints its environment. After
+  that user's job has removed the service, it comes back.
+
+### F-083 What the Mac needs, said
+- **Rules:** GUI-7, GUI-8, GUI-15.
+- **Depends on:** F-082. **Verify:** anywhere; once on macOS.
+- **Done when:** `doctor` and `add --gui` name the command while the Mac still asks for a
+  password, say nothing when it does not or when there is no runner with a desktop, and
+  the README has its section.
+
+### C-5 The first UI test of a Mac app
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Depends on:** F-083.
+- **Done when:** a workflow in the scratch repository passes a UI test of a Mac app: with
+  the login window on screen, with Nick at work on the screen, after a night in the
+  background, and after the runner's user has signed out and in. What happened is in
+  `specs/evidence/C-5.md`, and answers what [gui/spec.md](gui/spec.md) has under "To be
+  checked".
+
+---
+
 ## C-4 The MVP in use
 
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -1145,7 +1192,6 @@ Each becomes a milestone with its own specs and items when its turn comes.
 
 | | What | Waits on |
 |---|---|---|
-| M6 | GUI access: runners with a desktop session | S-3, and a full `gui` spec |
 | M7 | Release: signed and notarised builds, Homebrew, upgrades, complete removal | The `release` spec |
 | M8 | Linux: systemd, accounts, storage | Specs for the Linux half of the platform seam |
 | Later | Scale sets and one-job runners; signing in through the browser; clean-up of workspaces and caches; pausing on a schedule; notifications; job statistics; a machine view in the TUI; an MCP server; reporting into Takumi | Decisions of their own |
