@@ -157,7 +157,7 @@ class Fartlek < Formula
 
   def install
     bin.install "fartlek"
-    generate_completions_from_executable(bin/"fartlek", "completions", shells: [:bash, :zsh, :fish])
+    generate_completions_from_executable(bin/"fartlek", "completions")
   end
 
   def caveats
