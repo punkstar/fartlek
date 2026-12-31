@@ -1,0 +1,87 @@
+---
+source: crates/fartlek-tui/src/tests/header.rs
+expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]);\n    screen.hear(with_free(412_000_000_000));\n})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local               daemon ● · storage ● 412 GB free · github ● │
+│────────────────────────────────────────────────────────────────────────────────│
+│    STATE        NAME ↓  TARGET    ACCOUNT    JOB                        FOR    │
+│  ● idle         web     acme/web  ci         —                          1h     │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ 1 runner                                                                       │
+│ Enter open · l logs · a add · s start/stop · r restart · ? help · q quit       │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
+ 4  reversed ‹  ›  green+reversed ‹●›  reversed ‹ ›  green+reversed ‹idle›  reversed ‹         ›  bold+reversed ‹web›  reversed ‹     acme/web  ci         ›  dim+reversed ‹—›  reversed ‹                          1h     ›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local                                       daemon ● running · storage ● 412 GB free · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│    STATE        NAME ↓  TARGET    ACCOUNT    JOB                                                                FOR    │
+│  ● idle         web     acme/web  ci         —                                                                  1h     │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ 1 runner                Enter open · l logs · a add · s start/stop · r restart · d remove · L labels · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 3  bold ‹STATE›  bold ‹NAME ↓›  bold ‹TARGET›  bold ‹ACCOUNT›  bold ‹JOB›  bold ‹FOR›
+ 4  reversed ‹  ›  green+reversed ‹●›  reversed ‹ ›  green+reversed ‹idle›  reversed ‹         ›  bold+reversed ‹web›  reversed ‹     acme/web  ci         ›  dim+reversed ‹—›  reversed ‹                                                                  1h     ›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹d›  dim ‹ · ›  bold ‹L›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

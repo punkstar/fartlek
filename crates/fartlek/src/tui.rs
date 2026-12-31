@@ -13,7 +13,7 @@ use tonic::Status;
 
 use crate::commands::rm::{How, Remover};
 use crate::commands::running::{restart_one, start_one, stop_one};
-use crate::commands::{add, doctor, label};
+use crate::commands::{add, doctor, label, repair};
 use crate::daemon::{self, Client, Machine};
 use crate::failure::{Exit, Failure};
 use crate::github;
@@ -121,6 +121,7 @@ impl Outside for Program {
                     Err(failure) => Err(failure),
                 }
             }
+            Deed::Repair => repair::begin(&self.output, &client(daemon), &name).await,
             Deed::Add(new) => add::start_one(&self.output, &client(daemon), &name, new).await,
             Deed::Label(labels) => {
                 let client = client(daemon);
@@ -147,6 +148,20 @@ impl Outside for Program {
         for name in runners {
             let look = remover.look(name).await.map_err(trouble)?;
             steps.push(look.steps(how));
+        }
+        Ok(steps)
+    }
+
+    async fn look_at_repair(
+        &self,
+        daemon: &Reached,
+        runners: &[String],
+    ) -> Result<Vec<Vec<String>>, Trouble> {
+        let client = client(daemon);
+        let mut steps = vec![];
+        for name in runners {
+            let look = repair::look(&self.output, &client, name, runners.len() == 1).await;
+            steps.push(look.map_err(trouble)?.unwrap_or_default());
         }
         Ok(steps)
     }

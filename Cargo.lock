@@ -709,6 +709,7 @@ name = "fartlek-platform"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "core-foundation",
  "fartlek-core",
  "libc",
  "rustix",

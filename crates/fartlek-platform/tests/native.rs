@@ -30,6 +30,31 @@ fn run_93_this_machine_has_at_least_one_core() {
     assert!(native().hardware.cores().unwrap() > 0);
 }
 
+/// The same as `df` says. That a block is not taken for one of another size is what can go wrong, so it is
+/// enough that both are about the same: somebody may be writing meanwhile.
+#[tokio::test]
+async fn sto_34_the_free_space_is_what_the_system_says() {
+    let volumes = native().volumes;
+    let dir = tempfile::tempdir().unwrap();
+    let free = volumes.free_space(dir.path()).await.unwrap();
+    let mut df = std::process::Command::new("df");
+    let df = df.arg("-Pk").arg(dir.path()).output().unwrap();
+    let df = String::from_utf8(df.stdout).unwrap();
+    let line = df.lines().last().expect("a line");
+    let kilobytes: u64 = line.split_whitespace().nth(3).unwrap().parse().unwrap();
+    let expected = kilobytes * 1024;
+    let about = expected / 3 * 2..=expected / 2 * 3;
+    assert!(about.contains(&free), "{free} and not {expected}:\n{df}");
+
+    let absent = volumes.free_space(&dir.path().join("absent")).await;
+    assert!(matches!(absent, Err(Error::Failed { .. })), "{absent:?}");
+    let relative = volumes.free_space(Path::new("runners")).await;
+    assert!(
+        matches!(relative, Err(Error::NotAbsolute(_))),
+        "{relative:?}"
+    );
+}
+
 #[tokio::test]
 async fn the_other_calls_say_that_they_are_not_implemented() {
     let platform = native();
@@ -40,16 +65,18 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
         assert_not_implemented(platform.accounts.administrators().await);
         assert_not_implemented(platform.accounts.control_group().await);
     }
-    let ci = ManagedUser {
-        name: "_fartlek-ci".to_owned(),
-        mark: Mark::new(1),
-        home: "/nonexistent/ci".into(),
-        uid: None,
-    };
-    assert_not_implemented(platform.managed_users.ensure(&ci).await);
-    assert_not_implemented(platform.managed_users.find(&ci.name, &ci.mark).await);
-    assert_not_implemented(platform.managed_users.list().await);
-    assert_not_implemented(platform.managed_users.delete(&ci.name, &ci.mark).await);
+    if cfg!(target_os = "linux") {
+        let ci = ManagedUser {
+            name: "_fartlek-ci".to_owned(),
+            mark: Mark::new(1),
+            home: "/nonexistent/ci".into(),
+            uid: None,
+        };
+        assert_not_implemented(platform.managed_users.ensure(&ci).await);
+        assert_not_implemented(platform.managed_users.find(&ci.name, &ci.mark).await);
+        assert_not_implemented(platform.managed_users.list().await);
+        assert_not_implemented(platform.managed_users.delete(&ci.name, &ci.mark).await);
+    }
     if cfg!(target_os = "linux") {
         for user in [RunAs::User("ci".to_owned()), RunAs::Id(501)] {
             let command = Command {
@@ -84,7 +111,6 @@ async fn the_other_calls_say_that_they_are_not_implemented() {
     let root = Path::new("/");
     if cfg!(target_os = "linux") {
         assert_not_implemented(platform.volumes.holding(root).await);
-        assert_not_implemented(platform.volumes.free_space(root).await);
         assert_not_implemented(platform.volumes.changes().map(|_| ()));
     }
     assert_not_implemented(platform.volumes.mounts_by_itself(root).await);
@@ -181,14 +207,10 @@ fn gh_3_macos_does_not_save_a_token_yet() {
 /// A managed account's home on a volume of its own (ACC-23, STO-3), and telling that volume from the
 /// Mac's own disk (ACC-28). The volume is a disk image. This makes a user, so it has to be root, and the
 /// machine has to be one that is thrown away.
-///
-/// Whoever writes the last of `ManagedUsers`, `Directories`, `Exec` and `Volumes` for macOS takes
-/// `ignore` away. Until then, `cargo test -p fartlek-platform -- --ignored macos_track` finds it, and it
-/// fails. It has never run.
 #[cfg(target_os = "macos")]
 #[tokio::test]
-#[ignore = "macOS track: users and volumes are not implemented on macOS yet"]
-async fn macos_track_acc_23_acc_28_sto_3_a_home_on_another_volume_is_the_account_s_alone() {
+#[ignore = "changes the machine"]
+async fn destructive_acc_23_acc_28_sto_3_a_home_on_another_volume_is_the_account_s_alone() {
     use std::fs;
     use std::os::unix::fs::MetadataExt;
 
