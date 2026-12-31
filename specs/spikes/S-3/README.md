@@ -22,19 +22,26 @@ steps or about the mini.
 
 ## Steps
 
-Together they take about 40 minutes.
+**Three steps are enough: 2, 3 and 5, with 3 first. Then 10.** They take about 10 minutes. The others would not
+change how Fartlek is built:
+
+- 4, `locked`: Apple does not support UI tests of Mac apps on a locked screen, so Fartlek will ask for an
+  unlocked one whatever this shows.
+- 6, `shared`: only if 5 fails, or if nobody will ever sign in at the mini's own screen.
+- 7, `two`: passed on GitHub's Mac. Fartlek warns about it anyway (GUI-6).
+- 8, `watch`: is found out when the part that watches for a sign-in is built.
 
 | | Command | What it does |
 |---|---|---|
 | 1 | `./spike.sh look` | Reads what the Mac is like. Changes nothing |
 | 2 | `sudo ./spike.sh run runner unlocked` | From a service that root puts into the desktop session: a UI test of a Mac app and one in the iOS simulator (questions 1 and 4) |
-| 3 | `sudo ./spike.sh automation` | Only if macOS asked for a password in step 2, or the Mac test failed. Lets UI tests run without it. Then do step 2 again |
+| 3 | `sudo ./spike.sh automation` | Lets UI tests start without an administrator's password typed at the screen. Do it before every other step: 4 to 6 refuse to run without it. It holds for the whole Mac until step 9 |
 | 4 | `sudo ./spike.sh run runner locked` | The Mac test again. Lock the screen when it says so (question 2) |
 | 5 | `sudo ./spike.sh run runner switched` | Again. Switch to another user, without signing `runner` out, when it says so (question 2) |
 | 6 | `sudo ./spike.sh run runner shared` | Again, with `runner` signed in through screen sharing only. Leave this out if you will never do that (question 2) |
 | 7 | `sudo ./spike.sh two runner` | Two UI tests at the same time (question 7) |
 | 8 | `sudo ./spike.sh watch runner` | Writes down for 4 minutes when `runner` signs out and in (question 3) |
-| 9 | `sudo ./spike.sh automation-off` | Only if you did step 3, and do not want to keep it |
+| 9 | `sudo ./spike.sh automation-off` | Undoes step 3. A runner for UI tests needs it, so leave it on if the mini is to be one |
 | 10 | `sudo ./spike.sh cleanup runner` | Removes everything, and lists what is left, which should be nothing |
 
 `sudo ./spike.sh cleanup runner` can be run at any time, also after a step that failed.

@@ -35,6 +35,9 @@ need_user() {
   [ "$uid" -ge 501 ] || stop "$user is not somebody who can sign in."
 }
 
+# Whether UI tests may start without somebody typing an administrator's password at the screen.
+needs_no_password() { automationmodetool 2>/dev/null | grep -q 'DOES NOT REQUIRE'; }
+
 is_signed_in() { launchctl print "gui/$1" >/dev/null 2>&1; }
 
 look() {
@@ -92,9 +95,14 @@ run() {
     *) stop "say in which condition the desktop is: unlocked, locked, switched or shared." ;;
   esac
   is_signed_in "$uid" || stop "$user is not signed in at the screen. Sign in as $user, then run this again."
+  if [ "$condition" != unlocked ] && ! needs_no_password; then
+    stop "macOS wants a password before each UI test, and nobody can type one on a desktop that is $condition.
+Run this first: sudo $0 automation"
+  fi
   agree "This builds a small app and runs its UI test on the desktop of $user, which is $condition.
 Do not touch the mouse or the keyboard meanwhile. If macOS asks for something, write down what."
   prepare
+  record "$condition.txt" automationmodetool
   if [ $wait != 0 ]; then
     say "You have $wait seconds. Now make the desktop of $user be $condition, and leave it so for 5 minutes."
     sleep $wait
