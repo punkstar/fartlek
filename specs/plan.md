@@ -1418,6 +1418,7 @@ built one on top of the other.
   diagrams explain isolation, security, setup and observability at a glance. SITE-2 and
   SITE-13 to SITE-16, what [`brand/`](../brand/README.md) says about diagrams, and the item
   below.
+- **PR:** #252
 
 ### F-103 A front page that shows how it works
 - **Goal:** A developer who glances at the front page knows what happens to a job, what it
