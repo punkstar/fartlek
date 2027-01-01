@@ -148,6 +148,14 @@ pub async fn list_with_default_path(
     Ok((accounts, default_path))
 }
 
+/// The accounts that a new runner can be given. Nobody else's gets the one of a Linux runner (LNX-2).
+pub async fn to_choose_from(client: &Client) -> Result<Vec<Entry>, Failure> {
+    let mut accounts = list(client).await?;
+    let runners = runners::list(client).await?;
+    accounts.retain(|account| !runners.iter().any(|r| r.linux && r.account == account.name));
+    Ok(accounts)
+}
+
 /// Finds the accounts of these runners, and says at each which kind it is.
 pub async fn of_runners(
     client: &Client,

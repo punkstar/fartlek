@@ -20,12 +20,13 @@ use fartlek_core::finding::accounts::{AccountHome, Facts, UserFound, judge};
 use fartlek_core::finding::desktops::{self, Desktop};
 use fartlek_core::finding::storage::Answer;
 use fartlek_core::finding::{
-    About, Finding, Home, Mode, Note, Report, Unchecked, runners, storage,
+    About, Finding, Home, Mode, Note, Report, Unchecked, linux, runners, storage,
 };
 use fartlek_platform::Accounts;
 
 use crate::accounts::rights;
 use crate::hub::Hub;
+use crate::linux::Linux;
 use crate::storage::Checks;
 
 /// How long the system gets to say what a directory is. One that is on another machine may never
@@ -37,14 +38,16 @@ pub struct Findings {
     storage: Checks,
     users: Arc<dyn Accounts>,
     hub: Hub,
+    linux: Linux,
 }
 
 impl Findings {
-    pub fn new(users: Arc<dyn Accounts>, hub: Hub, storage: Checks) -> Self {
+    pub fn new(users: Arc<dyn Accounts>, hub: Hub, storage: Checks, linux: Linux) -> Self {
         Self {
             storage,
             users,
             hub,
+            linux,
         }
     }
 
@@ -54,6 +57,7 @@ impl Findings {
         report.add(self.storage().await);
         report.add(self.runners().await);
         report.add(self.desktops().await);
+        report.add(self.linux());
         report
     }
 
@@ -85,6 +89,21 @@ impl Findings {
             now: SystemTime::now(),
             root: &root,
             strangers,
+        })
+    }
+
+    /// LNX-45.
+    fn linux(&self) -> Report {
+        let Some(images) = self.linux.images() else {
+            return Report::default();
+        };
+        let runners = self.hub.runners();
+        let runners = runners.iter().filter(|runner| runner.identity().linux());
+        linux::judge(&linux::Facts {
+            runners: runners.map(|runner| runner.name()).collect(),
+            image: images.current(),
+            trouble: images.trouble(),
+            now: SystemTime::now(),
         })
     }
 

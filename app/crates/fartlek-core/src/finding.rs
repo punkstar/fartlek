@@ -2,7 +2,8 @@
 //!
 //! The daemon gathers facts, and the functions here judge them. Each part of Fartlek has its own: the
 //! ones about accounts are in [`accounts`], those about storage in [`storage`], those about runners in
-//! [`runners`], and what runners with a desktop need in [`desktops`]. What a rule needs and nobody could find out is no reason
+//! [`runners`], what runners with a desktop need in [`desktops`], and the one about Linux runners in
+//! [`linux`]. What a rule needs and nobody could find out is no reason
 //! to say that all is well, so it is reported too, as [`Unchecked`].
 
 use std::path::PathBuf;
@@ -12,13 +13,14 @@ use crate::runner::RunnerName;
 
 pub mod accounts;
 pub mod desktops;
+pub mod linux;
 pub mod runners;
 pub mod storage;
 
 /// The rules that only the daemon can check, in the order in which it does.
-pub const BY_THE_DAEMON: [&str; 16] = [
+pub const BY_THE_DAEMON: [&str; 17] = [
     "ACC-28", "ACC-43", "ACC-44", "ACC-45", "ACC-46", "STO-30", "STO-31", "STO-32", "STO-33",
-    "STO-34", "STO-35", "RUN-5", "RUN-46", "RUN-82", "GUI-7", "GUI-8",
+    "STO-34", "STO-35", "RUN-5", "RUN-46", "RUN-82", "GUI-7", "GUI-8", "LNX-45",
 ];
 
 /// Something that needs a person's attention. Nothing about it is stored: it is there for as long as

@@ -2,7 +2,7 @@
 //! desktop, its labels, and how many there are (TUI-41, TUI-44).
 
 use crossterm::event::KeyCode;
-use fartlek_api::accounts::v1::{Account, AccountKind, AccountState};
+use fartlek_api::accounts::v1::{Account, AccountKind};
 use fartlek_core::account::AccountName;
 use fartlek_core::finding::accounts::warn_of_sharing;
 use fartlek_core::runner::{
@@ -128,8 +128,7 @@ const KEYS: &[Binding<Action>] = &[
 
 /// The accounts that a runner can be given now.
 fn ready(cx: Context) -> Vec<String> {
-    let accounts = cx.machine.known.accounts.values();
-    let ready = accounts.filter(|account| account.state() == AccountState::Ready);
+    let ready = cx.machine.known.ready_accounts();
     ready.map(|account| account.name.clone()).collect()
 }
 

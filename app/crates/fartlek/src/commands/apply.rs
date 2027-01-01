@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use super::{account, add, env, label, repair, rm, running, storage};
 use crate::ask::{self, AskArgs, DryRunArgs, confirm_changes};
+use crate::commands::set;
 use crate::config::{self, FileArgs, Shown, ShownChange};
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
@@ -228,8 +229,13 @@ impl Applied {
 }
 
 fn needs_github(change: &Change) -> bool {
+    let is_linux = registers(change).is_some_and(|new| new.identity.linux());
     match change {
-        Change::ChangeRunner(change) => change.labels.is_some() || change.repair.is_some(),
+        // The machines of a Linux runner are registered with a key that is here.
+        Change::CreateRunner(_) if is_linux => false,
+        Change::ChangeRunner(change) => {
+            !change.linux && (change.labels.is_some() || change.repair.is_some())
+        }
         change => {
             matches!(change.thing(), Thing::Runner(_))
         }
@@ -331,6 +337,7 @@ impl Applying<'_> {
             .collect();
         self.together(removals, &mut failures).await?;
 
+        self.machines(&mut failures).await;
         for (index, change) in self.changes() {
             if let Change::ChangeRunner(change) = change {
                 let name = change.name.as_str();
@@ -395,6 +402,32 @@ impl Applying<'_> {
         }
     }
 
+    /// Sets what the machines of Linux runners may use. All of them share the Mac's memory (LNX-4), so one
+    /// that gets more may have to wait until another has less.
+    async fn machines(&self, failures: &mut [Vec<Failure>]) {
+        let wanted = self.changes().filter_map(|(index, change)| match change {
+            Change::ChangeRunner(change) => Some((index, change.name.as_str(), change.machine?)),
+            _ => None,
+        });
+        let mut wanted: Vec<_> = wanted.collect();
+        loop {
+            let before = wanted.len();
+            let mut refused = vec![];
+            for (index, name, machine) in wanted {
+                if let Err(failure) = set::set(self.client, name, machine, false).await {
+                    refused.push(((index, name, machine), failure));
+                }
+            }
+            if refused.is_empty() || refused.len() == before {
+                for ((index, ..), failure) in refused {
+                    failures[index].push(failure);
+                }
+                return;
+            }
+            wanted = refused.into_iter().map(|(wanted, _)| wanted).collect();
+        }
+    }
+
     fn changes(&self) -> impl Iterator<Item = (usize, &Change)> {
         self.plan.changes.iter().enumerate()
     }
@@ -424,12 +457,15 @@ impl Applying<'_> {
     /// Begins to create a runner. The token is asked for in here, once it is this one's turn (CFG-35).
     async fn create(&self, runner: &Runner) -> Result<u64, Failure> {
         let what = "register a runner";
+        let settings = runner.settings.clone();
+        if runner.identity.linux() {
+            return add::begin(self.client, None, &runner.identity, settings).await;
+        }
         let connection = match &self.connection {
             Some(connection) => connection,
             None => &github::connect(self.output, Some(self.client), what).await?,
         };
-        let settings = runner.settings.clone();
-        add::begin(self.client, connection, &runner.identity, settings).await
+        add::begin(self.client, Some(connection), &runner.identity, settings).await
     }
 
     async fn set_run(&self, name: &str, run: Run) -> Result<u64, Failure> {

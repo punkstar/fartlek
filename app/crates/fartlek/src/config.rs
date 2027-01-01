@@ -25,6 +25,7 @@ use crate::commands;
 use crate::daemon::Client;
 use crate::failure::{Exit, Failure};
 use crate::github::{self, Connection};
+use crate::machines;
 use crate::output::Output;
 use crate::runners;
 use crate::storage;
@@ -260,10 +261,16 @@ pub async fn machine(client: &Client, what: &str) -> Result<Machine, Failure> {
     let accounts = accounts::list(client).await?;
     let runners = runners::list(client).await?;
     let storage = storage::get(client).await?;
-    let accounts = accounts.iter().map(known_account);
+    let is_own = |account: &accounts::Entry| {
+        let mut linux = runners.iter().filter(|runner| runner.linux);
+        linux.any(|runner| runner.account == account.name)
+    };
+    let accounts = accounts.iter().filter(|account| !is_own(account));
+    let accounts = accounts.map(known_account);
     let runners = runners.iter().map(known_runner);
     Ok(Machine {
         storage_root: StorageRoot::parse(&storage.path).map_err(|_| unknown())?,
+        mac: machines::mac(client),
         accounts: accounts.collect::<Option<_>>().ok_or_else(unknown)?,
         runners: runners.collect::<Option<_>>().ok_or_else(unknown)?,
     })
@@ -292,13 +299,16 @@ fn known_account(account: &accounts::Entry) -> Option<KnownAccount> {
 fn known_runner(runner: &runners::Entry) -> Option<KnownRunner> {
     let group = runner.group.as_deref().map(GroupName::parse).transpose();
     let pool = runner.pool.as_deref().map(PoolName::parse).transpose();
-    let identity = Identity::new(
-        RunnerName::parse(&runner.name).ok()?,
-        Target::parse(&runner.target).ok()?,
-        AccountName::parse(&runner.account).ok()?,
-        group.ok()?,
-        pool.ok()?,
-    );
+    let name = RunnerName::parse(&runner.name).ok()?;
+    let target = Target::parse(&runner.target).ok()?;
+    let (group, pool) = (group.ok()?, pool.ok()?);
+    let identity = match runner.linux {
+        true => Identity::new_linux(name, target, group, pool),
+        false => {
+            let account = AccountName::parse(&runner.account).ok()?;
+            Identity::new(name, target, account, group, pool)
+        }
+    };
     let settings = Settings::new(
         runner.labels.iter().map(String::as_str),
         runner.env.iter().map(|(name, value)| (&**name, &**value)),
@@ -306,7 +316,13 @@ fn known_runner(runner: &runners::Entry) -> Option<KnownRunner> {
     );
     Some(KnownRunner {
         identity: identity.ok()?.with_gui(runner.gui),
-        settings: settings.ok()?,
+        settings: Settings {
+            machine: runner
+                .machine
+                .map(machines::Entry::machine)
+                .unwrap_or_default(),
+            ..settings.ok()?
+        },
         condition: match &runner.why {
             _ if runner.state == "removing" => Condition::Removing,
             why if runner.needs_repair() => {

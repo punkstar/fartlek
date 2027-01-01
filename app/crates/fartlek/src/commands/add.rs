@@ -389,10 +389,10 @@ async fn add_linux(
 }
 
 /// Begins to add one runner, with a token that is asked for right before (GH-23, CFG-35). Returns the
-/// operation's number.
+/// operation's number. A Linux runner needs no connection.
 pub async fn begin(
     client: &Client,
-    connection: &Connection,
+    connection: Option<&Connection>,
     identity: &runner::Identity,
     settings: Settings,
 ) -> Result<u64, Failure> {
@@ -400,8 +400,7 @@ pub async fn begin(
     let text = |text: Option<String>| text.unwrap_or_default();
     let adding = Adding {
         client,
-        // The key keeper registers a Linux runner's machines.
-        connection: (!identity.linux()).then_some(connection),
+        connection,
         target: identity.target(),
         identity: RunnerIdentity {
             name: String::new(),
@@ -599,10 +598,7 @@ async fn account(
     what: &str,
     args: &AddArgs,
 ) -> Result<String, Failure> {
-    let mut accounts = accounts::list(client).await?;
-    // Nobody else's runner gets the account of a Linux runner (LNX-2).
-    let runners = runners::list(client).await?;
-    accounts.retain(|account| !runners.iter().any(|r| r.linux && r.account == account.name));
+    let accounts = accounts::to_choose_from(client).await?;
     let name = choose(output, what, &accounts, args.account.as_deref())?;
     let chosen = accounts.iter().find(|account| account.name == name);
     if let (true, Some(chosen)) = (args.gui, chosen) {

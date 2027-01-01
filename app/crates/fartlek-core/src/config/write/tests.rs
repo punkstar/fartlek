@@ -1,6 +1,7 @@
 use super::*;
 use crate::account::SearchPath;
 use crate::config::{File, Plan, Runner};
+use crate::runner::{GIB, Mac};
 use crate::storage::StorageRoot;
 
 /// The machine that a file describes.
@@ -19,6 +20,10 @@ fn machine(text: &str) -> Machine {
     };
     let root = file.storage_root.clone();
     Machine {
+        mac: Mac {
+            cores: 12,
+            memory: 24 * GIB,
+        },
         storage_root: root.unwrap_or(StorageRoot::parse("/data").unwrap()),
         accounts: accounts.collect(),
         runners: file.runners.iter().map(known).collect(),
@@ -201,4 +206,18 @@ fn gui_9_a_desktop_is_exported_and_parts_a_runner_from_the_others() {
     let text = exported(&there);
     assert_eq!(text.matches("[[runners]]").count(), 2, "{text}");
     assert_eq!(text.matches("gui").count(), 1, "{text}");
+}
+
+#[test]
+fn lnx_1_lnx_3_linux_runners_come_back_with_what_was_asked_for() {
+    let text = exported(&machine(
+        "version = 1\n[[runners]]\nname = \"scan\"\nrepo = \"acme/web\"\nlinux = true\ncpus = 2\n\
+         memory = \"2GB\"\ndisk = \"100GB\"\ntime-limit = \"1h30m\"\ncount = 3\n",
+    ));
+    let (_, entry) = text.split_once("[[runners]]\n").unwrap();
+    assert_eq!(
+        entry,
+        "name = \"scan\"\nrepo = \"acme/web\"\nlinux = true\ncpus = 2\nmemory = \"2GB\"\n\
+         disk = \"100GB\"\ntime-limit = \"1h30m\"\ncount = 3\n"
+    );
 }

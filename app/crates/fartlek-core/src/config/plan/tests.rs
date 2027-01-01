@@ -1,6 +1,6 @@
 use super::*;
 use crate::account::UserName;
-use crate::runner::PoolName;
+use crate::runner::{GIB, Mac, PoolName};
 
 const FILE: &str = "version = 1\n[accounts.ci]\nkind = \"managed\"\n";
 
@@ -32,6 +32,10 @@ fn machine(file: &File) -> Machine {
         condition: Condition::Whole,
     });
     Machine {
+        mac: Mac {
+            cores: 12,
+            memory: 24 * GIB,
+        },
         storage_root: StorageRoot::parse("/data").unwrap(),
         accounts: accounts.collect(),
         runners: runners.collect(),
@@ -551,4 +555,67 @@ fn gui_6_a_plan_warns_of_a_second_runner_on_one_desktop() {
     let other = file(&format!("{DESKTOP}{}", on_desktop("app", "gui = true")));
     assert_eq!(plan(&other, &machine(&one)).warnings.len(), 1);
     assert_eq!(pruned(&other, &machine(&one)).warnings, [""; 0]);
+}
+
+/// A Linux runner in a file, with these lines too.
+fn linux(name: &str, lines: &str) -> String {
+    format!("[[runners]]\nname = \"{name}\"\nrepo = \"acme/web\"\nlinux = true\n{lines}\n")
+}
+
+#[test]
+fn lnx_1_lnx_3_a_linux_runner_is_created_changed_and_replaced() {
+    let none = machine(&file(""));
+    let wanted = file(&linux(
+        "scan",
+        "cpus = 2\nmemory = \"4GB\"\ntime-limit = \"6h\"",
+    ));
+    let plan = plan(&wanted, &none);
+    assert_eq!(
+        lines(&plan),
+        [
+            "create runner scan: for acme/web; each job in a new Linux machine; which has 2 cores, \
+          4GB of memory, 6h for a job"
+        ]
+    );
+    // GitHub is not asked about it, and it needs no account.
+    assert!(plan.targets().is_empty());
+
+    let there = machine(&wanted);
+    assert_eq!(self::plan(&wanted, &there), Plan::default());
+    let more = self::plan(&file(&linux("scan", "memory = \"8GB\"")), &there);
+    assert_eq!(
+        lines(&more),
+        [
+            "change runner scan: each machine with 8GB of memory instead of 2 cores, 4GB of memory, \
+          6h for a job"
+        ]
+    );
+    // It never turns into another kind.
+    let other = self::plan(&file(&runner("scan", "")), &there);
+    assert_eq!(
+        lines(&other),
+        ["replace runner scan: as the account `ci` instead of each job in a new Linux machine"]
+    );
+}
+
+#[test]
+fn lnx_4_together_they_get_half_of_the_memory() {
+    let memory = |name, size| linux(name, &format!("memory = \"{size}GB\""));
+    let both = |one, other| file(&(memory("one", one) + &memory("other", other)));
+    let there = machine(&both(4, 8));
+    // One gives what the other gets, in whichever order.
+    for (one, other) in [(8, 4), (2, 10), (10, 2)] {
+        let plan = plan(&both(one, other), &there);
+        assert_eq!((plan.changes.len(), impossible(&plan)), (2, vec![]));
+    }
+    let too_much = plan(&both(6, 8), &there);
+    let [(name, why)] = impossible(&too_much)[..] else {
+        panic!("{too_much:?}");
+    };
+    assert_eq!(name, "one");
+    assert!(why.contains("leaves 4GB for this one"), "{why}");
+    // One that goes gives back all it had.
+    let only = file(&memory("new", 12));
+    assert_eq!(impossible(&pruned(&only, &there)), []);
+    assert_eq!(impossible(&plan(&only, &there)).len(), 1);
 }

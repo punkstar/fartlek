@@ -10,10 +10,10 @@ use super::problem::{Problem, Refused, cover};
 use super::{Account, File, Runner, User, VERSION};
 use crate::account::{AccountName, SearchPath, UserName};
 use crate::runner::{
-    EnvName, GroupName, Identity, Label, Machine, Run, RunnerName, Settings, expand,
+    EnvName, GroupName, Identity, Label, Machine, Run, RunnerName, Settings, expand, parse_size,
 };
 use crate::storage::StorageRoot;
-use crate::{Invalid, Organisation, Repository, Target, looks_like_token};
+use crate::{Invalid, Organisation, Repository, Target, looks_like_token, parse_duration};
 
 type Span = Range<usize>;
 type Value<'a> = Spanned<DeValue<'a>>;
@@ -346,7 +346,21 @@ impl Reader {
         self.know(
             part,
             &[
-                "name", "repo", "org", "account", "group", "gui", "labels", "env", "run", "count",
+                "name",
+                "repo",
+                "org",
+                "account",
+                "group",
+                "gui",
+                "linux",
+                "cpus",
+                "memory",
+                "disk",
+                "time-limit",
+                "labels",
+                "env",
+                "run",
+                "count",
             ],
         );
         let expanded = self.names(part);
@@ -360,7 +374,13 @@ impl Reader {
             );
         }
         let target = self.target(part);
-        let account = self.account(part, only);
+        let linux = self.linux(part);
+        let account = match linux {
+            true => self.no_account(part),
+            false => self
+                .account(part, only)
+                .map(|(account, at)| (Some(account), at)),
+        };
         let group = self.text(part, "group").and_then(|(group, at)| {
             let group = self.checked(at.clone(), GroupName::parse(group))?;
             if let Some(target) = &target {
@@ -370,7 +390,7 @@ impl Reader {
         });
         let gui_at = self.gui(part);
         let settings = Settings {
-            machine: Machine::default(),
+            machine: self.machine(part, linux),
             labels: self.labels(part),
             env: self.env(part),
             run: self.run(part),
@@ -381,8 +401,11 @@ impl Reader {
             return vec![];
         };
         let runners = names.into_iter().filter_map(|name| {
-            let (target, account) = (target.clone(), account.clone());
-            let identity = Identity::new(name, target, account, group.clone(), pool.clone());
+            let (target, group, pool) = (target.clone(), group.clone(), pool.clone());
+            let identity = match account.clone() {
+                Some(account) => Identity::new(name, target, account, group, pool),
+                None => Identity::new_linux(name, target, group, pool),
+            };
             let identity = self.checked(at.clone(), identity)?;
             Some(Runner {
                 identity: identity.with_gui(gui_at.is_some()),
@@ -486,16 +509,103 @@ impl Reader {
 
     /// What says that the runner has a desktop, if anything does (GUI-1).
     fn gui(&mut self, part: &Part) -> Option<Span> {
-        let value = part.table.get("gui")?;
-        let gui = value.get_ref().as_bool();
-        if gui.is_none() {
-            self.problem(
-                value.span(),
-                format!("`gui` is {}, and not `true` or `false`", kind(value)),
-                "Write `gui = true` for a runner that needs a desktop, and leave it out for any other.",
-            );
+        const EXPECTED: &str =
+            "Write `gui = true` for a runner that needs a desktop, and leave it out for any other.";
+        self.is_true(part, "gui", EXPECTED)
+    }
+
+    /// Whether its jobs run in Linux machines (LNX-1).
+    fn linux(&mut self, part: &Part) -> bool {
+        const EXPECTED: &str = "Write `linux = true` for a runner whose jobs each get a Linux machine, and \
+                                leave it out for any other.";
+        self.is_true(part, "linux", EXPECTED).is_some()
+    }
+
+    /// Where it says `true` for this.
+    fn is_true(&mut self, part: &Part, key: &str, expected: &str) -> Option<Span> {
+        let value = part.table.get(key)?;
+        let is = value.get_ref().as_bool();
+        if is.is_none() {
+            let why = format!("`{key}` is {}, and not `true` or `false`", kind(value));
+            self.problem(value.span(), why, expected);
         }
-        gui?.then(|| value.span())
+        is?.then(|| value.span())
+    }
+
+    /// A Linux runner has neither an account to choose nor a desktop (LNX-2).
+    fn no_account(&mut self, part: &Part) -> Option<(Option<AccountName>, Span)> {
+        for (key, why) in [
+            (
+                "account",
+                "a Linux runner has an account of its own, which Fartlek makes for it",
+            ),
+            ("gui", "a Linux runner has no desktop"),
+        ] {
+            if let Some((key, value)) = part.table.get_key_value(key)
+                && value.get_ref().as_bool() != Some(false)
+            {
+                let expected = format!("Leave out `{key}` or `linux`.", key = key.get_ref());
+                self.problem(key.span(), why, expected);
+            }
+        }
+        Some((None, part.at.clone()))
+    }
+
+    /// What its machines may use (LNX-3).
+    fn machine(&mut self, part: &Part, linux: bool) -> Machine {
+        const KEYS: [&str; 4] = ["cpus", "memory", "disk", "time-limit"];
+        let mut machine = Machine::default();
+        for key in KEYS {
+            let Some((name, value)) = part.table.get_key_value(key) else {
+                continue;
+            };
+            if !linux {
+                let why = format!("`{key}` is for the machines of a Linux runner");
+                self.problem(
+                    name.span(),
+                    why,
+                    "Write `linux = true` too, or leave it out.",
+                );
+                continue;
+            }
+            let mut one = Machine::default();
+            if key == "cpus" {
+                let cpus = whole_number(value).and_then(|cpus| u32::try_from(cpus).ok());
+                if cpus.is_none() {
+                    let expected = "Write a whole number, such as `cpus = 4`.";
+                    self.problem(
+                        value.span(),
+                        "this is no number of processor cores",
+                        expected,
+                    );
+                }
+                one.cpus = cpus;
+            } else {
+                let Some((text, at)) = self.text(part, key) else {
+                    continue;
+                };
+                match key {
+                    "memory" => one.memory = self.checked(at, parse_size("memory", text)),
+                    "disk" => one.disk = self.checked(at, parse_size("disk", text)),
+                    _ => {
+                        one.time_limit = parse_duration(text);
+                        if one.time_limit.is_none() {
+                            let why = format!("{text:?} is not a length of time");
+                            self.problem(at, why, "Write it like `6h` or `90m`.");
+                        }
+                    }
+                }
+            }
+            if self.checked(value.span(), one.check()).is_some() {
+                machine = Machine {
+                    cpus: one.cpus.or(machine.cpus),
+                    memory: one.memory.or(machine.memory),
+                    disk: one.disk.or(machine.disk),
+                    time_limit: one.time_limit.or(machine.time_limit),
+                };
+            }
+        }
+        machine
     }
 
     fn labels(&mut self, part: &Part) -> BTreeSet<Label> {

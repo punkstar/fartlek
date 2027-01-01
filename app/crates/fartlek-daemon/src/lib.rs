@@ -412,7 +412,12 @@ impl Daemon {
             "The daemon is listening."
         );
 
-        let findings = Findings::new(accounts.users(), operations.hub().clone(), storage.checks());
+        let findings = Findings::new(
+            accounts.users(),
+            operations.hub().clone(),
+            storage.checks(),
+            linux.clone(),
+        );
         let (tell_server, told) = oneshot::channel::<()>();
         // The gate goes around everything: a service added here is behind it too.
         let server = Server::builder()

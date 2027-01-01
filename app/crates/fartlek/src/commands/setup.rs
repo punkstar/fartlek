@@ -395,7 +395,7 @@ impl Guide<'_> {
         let default = self.target.paths(WHAT).ok();
         let default = default.map(|paths| paths.default_storage_root());
         let is_default = self.named.is_some() || default.is_none_or(|path| path == Path::new(&now));
-        let accounts = accounts::list(&client).await?;
+        let accounts = accounts::to_choose_from(&client).await?;
         let in_use = !runners::list(&client).await?.is_empty()
             || accounts.iter().any(|account| account.kind == "managed");
         if !is_default || in_use || self.args.ask.is_yes() || self.dry_run() {
@@ -429,7 +429,7 @@ impl Guide<'_> {
     /// Also gives the name of the account that the runner gets.
     /// `None` if there are several to choose from.
     async fn account(&self) -> Result<(Look, Option<String>), Failure> {
-        let accounts = accounts::list(&self.client().await?).await?;
+        let accounts = accounts::to_choose_from(&self.client().await?).await?;
         let mut ready = accounts.iter().filter(|account| account.state == "ready");
         let found = match &self.args.account {
             Some(name) => ready.find(|account| account.name == *name),
@@ -593,7 +593,7 @@ impl Guide<'_> {
 
     /// With several accounts, nobody is guessed (ACC-4).
     async fn choose_account(&self) -> Result<String, Failure> {
-        let accounts = accounts::list(&self.client().await?).await?;
+        let accounts = accounts::to_choose_from(&self.client().await?).await?;
         let ready = accounts.iter().filter(|account| account.state == "ready");
         let names: Vec<_> = ready.map(|account| account.name.as_str()).collect();
         if !ask::is_terminal() || self.dry_run() {

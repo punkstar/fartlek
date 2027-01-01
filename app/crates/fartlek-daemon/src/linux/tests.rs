@@ -511,3 +511,15 @@ fn lnx_17_a_drain_waits_as_long_as_a_job_may_take() {
     assert_eq!(ends_in(Some(hour), Some(day)), hour);
     assert!(ends_in(None, None) < day);
 }
+
+#[tokio::test]
+async fn lnx_45_doctor_warns_of_an_old_image_while_a_linux_runner_is_there() {
+    let (machine, daemon) = with_scan().await;
+    assert_eq!(machine.rules(&daemon).await, [""; 0]);
+    let images = machine.dir.path().join("data/cache/linux");
+    fs::rename(images.join("7"), images.join("20200101000000")).unwrap();
+    fs::write(images.join("current"), "20200101000000\n").unwrap();
+    assert_eq!(machine.rules(&daemon).await, ["LNX-45"]);
+    daemon.remove_scan().await;
+    assert_eq!(machine.rules(&daemon).await, [""; 0]);
+}
