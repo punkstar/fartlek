@@ -1402,6 +1402,7 @@ After the MVP. Only the experiment is planned; the items come with the spec.
 
 ### P-26 Linux runners, outlined
 - **Goal:** D-020 and D-021, the [outline](linux/spec.md) and the spike below.
+- **PR:** #214
 
 ### S-4 Linux machines
 - [The spike](spikes/S-4-linux-machines.md). **Verify:** Mac mini.
