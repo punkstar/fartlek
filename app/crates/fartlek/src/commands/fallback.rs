@@ -7,10 +7,12 @@ use clap::{Args, Subcommand};
 use fartlek_core::{Organisation, Repository, Secret, Target, parse_token};
 use fartlek_github::fake::check_token_for;
 use fartlek_github::{CHECK_TOKEN_SECRET, EncryptionKey, Error};
+use fartlek_tui::TokenPage;
 use serde::Serialize;
 
 use super::auth::token_from_stdin;
 use crate::ask::{self, AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
+use crate::daemon::Client;
 use crate::failure::{Exit, Failure};
 use crate::output::{Output, ResultArgs};
 use crate::{browser, daemon, github};
@@ -133,20 +135,7 @@ async fn token(output: &Output, socket: Option<&Path>, args: &TokenArgs) -> Resu
         })?,
         false => pasted(output, &ready, args, simulated).await?,
     };
-    if !token.expose().starts_with(FINE_GRAINED) {
-        return Err(not_usable(
-            "it is not a fine-grained token. Any other kind that can list runners can also change your \
-             repositories, and whoever can change a workflow can use this secret",
-            args.org,
-        ));
-    }
-    let with_token = connection.github.with_token(&token);
-    let with_token = with_token.map_err(|error| github::failure(WHAT, &error))?;
-    for target in targets(&ready, args.org)? {
-        output.detail(&format!("Trying the token on the runners of {target}."));
-        let tried = with_token.can_list_runners(&target).await;
-        tried.map_err(|error| refused(&target, &error, args.org))?;
-    }
+    try_out(output, &connection, &ready, &token, args.org).await?;
     let count = ready.len();
     let (saved, failures) = save(&connection, &ready, &token).await;
     if !saved.is_empty() {
@@ -163,6 +152,109 @@ async fn token(output: &Output, socket: Option<&Path>, args: &TokenArgs) -> Resu
         output.outcome(&args.result, &saved, &text)?;
     }
     ended(output, count, failures)
+}
+
+/// What the terminal interface shows before it takes a token (TUI-73).
+pub async fn token_page(
+    output: &Output,
+    client: &Client,
+    repositories: &[String],
+    org: bool,
+) -> Result<TokenPage, Failure> {
+    let (_, ready) = ready_for(output, client, repositories).await?;
+    let simulated = client.info.simulated;
+    let names = |ready: &Ready| ready.repository.to_string();
+    let owner = ready.first().map(|first| first.repository.owner());
+    Ok(TokenPage {
+        repositories: ready.iter().map(names).collect(),
+        replaced: ready
+            .iter()
+            .filter(|ready| ready.has_one)
+            .map(names)
+            .collect(),
+        address: page(&ready, org),
+        can_open: !simulated && browser::is_here(),
+        permission: permission(org),
+        pretend: owner.filter(|_| simulated).map(check_token_for),
+    })
+}
+
+/// Tries the token that was pasted into the terminal interface, and saves it for all of them.
+pub async fn save_pasted(
+    output: &Output,
+    client: &Client,
+    repositories: &[String],
+    org: bool,
+    token: &Secret,
+) -> Result<(), Failure> {
+    let (connection, ready) = ready_for(output, client, repositories).await?;
+    try_out(output, &connection, &ready, token, org).await?;
+    let (saved, mut failures) = save(&connection, &ready, token).await;
+    if ready.len() == 1 {
+        return failures.pop().map_or(Ok(()), Err);
+    }
+    let Some(first) = failures.first() else {
+        return Ok(());
+    };
+    let saved = match &saved[..] {
+        [] => "It is saved for none of them.".to_owned(),
+        saved => {
+            let names: Vec<_> = saved.iter().map(|saved| &*saved.repository).collect();
+            format!("It is saved for {}.", names.join(", "))
+        }
+    };
+    Err(Failure {
+        exit: Exit::CommandFailed,
+        what: format!(
+            "save the token for {} of {} repositories",
+            failures.len(),
+            ready.len()
+        ),
+        why: first.why.clone(),
+        next: format!("{saved} {}", first.next),
+    })
+}
+
+async fn ready_for(
+    output: &Output,
+    client: &Client,
+    repositories: &[String],
+) -> Result<(github::Connection, Vec<Ready>), Failure> {
+    let repositories = repositories.iter().map(|name| Repository::parse(name));
+    let repositories: Vec<_> = repositories
+        .collect::<Result<_, _>>()
+        .map_err(|invalid| Failure::invalid(WHAT, invalid))?;
+    let connection = github::connect(output, Some(client), WHAT).await?;
+    let ready = ready(&connection, &repositories).await?;
+    // A repository may have moved to another owner.
+    one_owner(ready.iter().map(|ready| &ready.repository))?;
+    Ok((connection, ready))
+}
+
+/// Makes sure that the token does what the fallback action needs, and is of a kind that can do no more
+/// (GH-53).
+async fn try_out(
+    output: &Output,
+    connection: &github::Connection,
+    ready: &[Ready],
+    token: &Secret,
+    org: bool,
+) -> Result<(), Failure> {
+    if !token.expose().starts_with(FINE_GRAINED) {
+        return Err(not_usable(
+            "it is not a fine-grained token. Any other kind that can list runners can also change your \
+             repositories, and whoever can change a workflow can use this secret",
+            org,
+        ));
+    }
+    let with_token = connection.github.with_token(token);
+    let with_token = with_token.map_err(|error| github::failure(WHAT, &error))?;
+    for target in targets(ready, org)? {
+        output.detail(&format!("Trying the token on the runners of {target}."));
+        let tried = with_token.can_list_runners(&target).await;
+        tried.map_err(|error| refused(&target, &error, org))?;
+    }
+    Ok(())
 }
 
 /// A fine-grained token is for what one owner has.
@@ -327,8 +419,8 @@ fn not_usable(why: &str, org: bool) -> Failure {
         what: WHAT.to_owned(),
         why: why.to_owned(),
         next: format!(
-            "Nothing was saved. Run the command again and make a fine-grained token with {} on the page \
-             it names.",
+            "Nothing was saved. Make a fine-grained token with {} on GitHub's page, and try again with \
+             that one.",
             permission(org)
         ),
     }

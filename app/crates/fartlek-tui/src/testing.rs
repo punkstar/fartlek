@@ -168,9 +168,12 @@ impl Screen {
         let wish = match answer {
             Answer::LogBegins | Answer::Log(_) | Answer::LogEnds => log,
             Answer::Jobs(_) => jobs,
-            Answer::Removal(_) | Answer::Repair(_) | Answer::Targets(_) | Answer::Checked(_) => {
-                github
-            }
+            Answer::Removal(_)
+            | Answer::Repair(_)
+            | Answer::Targets(_)
+            | Answer::Checked(_)
+            | Answer::TokenPage(_)
+            | Answer::Opened(_) => github,
             Answer::Trouble(_) => github.or(jobs).or(log),
         };
         let wish = wish.expect("a wish");

@@ -105,6 +105,13 @@ impl Page {
         }
     }
 
+    /// Where a line of the page is in the window, if it is there.
+    pub fn row(&self, line: usize, cx: Context) -> Option<u16> {
+        let page = page_in(cx.body);
+        let below = line.checked_sub(self.scroll.above())?;
+        (page.top()..page.bottom()).nth(below)
+    }
+
     pub fn draw(&self, lines: Vec<Line>, cx: Context, frame: &mut Buffer) {
         let page = page_in(cx.body);
         if away::draw(cx, page, frame) {

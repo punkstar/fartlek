@@ -16,7 +16,7 @@ use tonic::Status;
 use tonic::transport::Channel;
 
 use crate::outside::{AGAIN, Outside, Reached};
-use crate::{Checked, Message, Targets, Trouble};
+use crate::{Checked, Message, Targets, TokenPage, Trouble};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wish {
@@ -48,6 +48,14 @@ pub enum Wish {
     Targets { turn: u64 },
     /// Whether the person can add runners for this, once.
     Target { target: String, turn: u64 },
+    /// What a token of the fallback action for these repositories takes, once.
+    TokenPage {
+        repositories: Vec<String>,
+        /// Whether their runners belong to the organisation.
+        org: bool,
+    },
+    /// That the browser opens this page, once.
+    Open { address: String, turn: u64 },
 }
 
 /// What a view wishes for, at most one of each kind: the jobs, the log, and something of GitHub. Asking for
@@ -71,6 +79,9 @@ pub enum Answer {
     Targets(Targets),
     /// The person can.
     Checked(Checked),
+    TokenPage(TokenPage),
+    /// Whether the browser opened the page.
+    Opened(bool),
     /// It did not work. It is tried again, unless GitHub was asked.
     Trouble(Trouble),
 }
@@ -135,6 +146,13 @@ async fn grant(outside: &dyn Outside, daemon: &Reached, wish: &Wish, tell: &Send
             Wish::Repair { runners } => {
                 let seen = outside.look_at_repair(daemon, runners).await;
                 return say(seen.map_or_else(Answer::Trouble, Answer::Repair)).await;
+            }
+            Wish::TokenPage { repositories, org } => {
+                let page = outside.token_page(daemon, repositories, *org).await;
+                return say(page.map_or_else(Answer::Trouble, Answer::TokenPage)).await;
+            }
+            Wish::Open { address, .. } => {
+                return say(Answer::Opened(outside.open(address).await)).await;
             }
             Wish::Jobs { runner, since, .. } => match jobs(channel, runner, *since).await {
                 Ok(jobs) => return say(Answer::Jobs(jobs)).await,

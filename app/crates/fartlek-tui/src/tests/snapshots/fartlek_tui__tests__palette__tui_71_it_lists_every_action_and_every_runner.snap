@@ -10,44 +10,44 @@ expression: "both(|screen|\n{\n    screen.connect([\"api\", \"docs\", \"web\"].m
 │  :                                                                             │
 │  What is done to a runner is done to api.                                      │
 │                                                                                │
-│    open        show everything about the runner                         Enter  │
-│    logs        show the runner's log                                        l  │
-│    add         add a runner                                                 a  │
-│    start/stop  stop the runner, or start it if it is stopped                s  │
-│    restart     stop the runner, and start it again                          r  │
-│    remove      remove the runner, here and from GitHub. It asks first       d  │
-│    labels      edit the runner's labels                                     L  │
-│    select      select the runner, or take it out, and go to the next    Space  │
-│    filter      show only runners with what you type. Esc shows all again    /  │
-│    order       order by name, state, target or time                         o  │
-│    doctor      show what is wrong with this machine, and what to do about…  D  │
-│    help        show every key, or hide them again                           ?  │
-│    quit        leave. The daemon and the runners go on               q Ctrl-C  │
-│    repair      install the runner anew, and register it again. It asks fir…    │
-│  ● api         idle · acme/api                                                 │
+│    open            show everything about the runner                     Enter  │
+│    logs            show the runner's log                                    l  │
+│    add             add a runner                                             a  │
+│    start/stop      stop the runner, or start it if it is stopped            s  │
+│    restart         stop the runner, and start it again                      r  │
+│    remove          remove the runner, here and from GitHub. It asks first   d  │
+│    labels          edit the runner's labels                                 L  │
+│    select          select the runner, or take it out, and go to the n…  Space  │
+│    filter          show only runners with what you type. Esc shows all ag…  /  │
+│    order           order by name, state, target or time                     o  │
+│    doctor          show what is wrong with this machine, and what to do a…  D  │
+│    help            show every key, or hide them again                       ?  │
+│    quit            leave. The daemon and the runners go on           q Ctrl-C  │
+│    repair          install the runner anew, and register it again. It asks…    │
+│    fallback token  save the token that the fallback action needs as a secr…    │
 │────────────────────────────────────────────────────────────────────────────────│
-│ 17 of 17                                                                       │
+│ 18 of 18                                                                       │
 │ Enter run · ↓ down · ↑ up · Esc close                                          │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  4  bold ‹:›  reversed ‹ ›
  5  dim ‹What is done to a runner is done to api.›
- 7  reversed ‹  open        ›  dim+reversed ‹show everything about the runner›  reversed ‹                         ›  bold+reversed ‹Enter›
+ 7  reversed ‹  open            ›  dim+reversed ‹show everything about the runner›  reversed ‹                     ›  bold+reversed ‹Enter›
  8  dim ‹show the runner's log›  bold ‹l›
  9  dim ‹add a runner›  bold ‹a›
 10  dim ‹stop the runner, or start it if it is stopped›  bold ‹s›
 11  dim ‹stop the runner, and start it again›  bold ‹r›
 12  dim ‹remove the runner, here and from GitHub. It asks first›  bold ‹d›
 13  dim ‹edit the runner's labels›  bold ‹L›
-14  dim ‹select the runner, or take it out, and go to the next›  bold ‹Space›
-15  dim ‹show only runners with what you type. Esc shows all again›  bold ‹/›
+14  dim ‹select the runner, or take it out, and go to the n…›  bold ‹Space›
+15  dim ‹show only runners with what you type. Esc shows all ag…›  bold ‹/›
 16  dim ‹order by name, state, target or time›  bold ‹o›
-17  dim ‹show what is wrong with this machine, and what to do about…›  bold ‹D›
+17  dim ‹show what is wrong with this machine, and what to do a…›  bold ‹D›
 18  dim ‹show every key, or hide them again›  bold ‹?›
 19  dim ‹leave. The daemon and the runners go on›  bold ‹q Ctrl-C›
-20  dim ‹install the runner anew, and register it again. It asks fir…›
-21  green ‹●›  dim ‹idle · acme/api›
+20  dim ‹install the runner anew, and register it again. It asks…›
+21  dim ‹save the token that the fallback action needs as a secr…›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹↓›  dim ‹ · ›  bold ‹↑›  dim ‹ · ›  bold ‹Esc›
 
@@ -59,24 +59,24 @@ expression: "both(|screen|\n{\n    screen.connect([\"api\", \"docs\", \"web\"].m
 │  :                                                                                                                     │
 │  What is done to a runner is done to api.                                                                              │
 │                                                                                                                        │
-│    open        show everything about the runner                                                                 Enter  │
-│    logs        show the runner's log                                                                                l  │
-│    add         add a runner                                                                                         a  │
-│    start/stop  stop the runner, or start it if it is stopped                                                        s  │
-│    restart     stop the runner, and start it again                                                                  r  │
-│    remove      remove the runner, here and from GitHub. It asks first                                               d  │
-│    labels      edit the runner's labels                                                                             L  │
-│    select      select the runner, or take it out, and go to the next                                            Space  │
-│    filter      show only runners with what you type. Esc shows all again                                            /  │
-│    order       order by name, state, target or time                                                                 o  │
-│    doctor      show what is wrong with this machine, and what to do about it                                        D  │
-│    help        show every key, or hide them again                                                                   ?  │
-│    quit        leave. The daemon and the runners go on                                                       q Ctrl-C  │
-│    repair      install the runner anew, and register it again. It asks first                                           │
-│  ● api         idle · acme/api                                                                                         │
-│  ● docs        idle · acme/docs                                                                                        │
-│  ● web         idle · acme/web                                                                                         │
-│                                                                                                                        │
+│    open            show everything about the runner                                                             Enter  │
+│    logs            show the runner's log                                                                            l  │
+│    add             add a runner                                                                                     a  │
+│    start/stop      stop the runner, or start it if it is stopped                                                    s  │
+│    restart         stop the runner, and start it again                                                              r  │
+│    remove          remove the runner, here and from GitHub. It asks first                                           d  │
+│    labels          edit the runner's labels                                                                         L  │
+│    select          select the runner, or take it out, and go to the next                                        Space  │
+│    filter          show only runners with what you type. Esc shows all again                                        /  │
+│    order           order by name, state, target or time                                                             o  │
+│    doctor          show what is wrong with this machine, and what to do about it                                    D  │
+│    help            show every key, or hide them again                                                               ?  │
+│    quit            leave. The daemon and the runners go on                                                   q Ctrl-C  │
+│    repair          install the runner anew, and register it again. It asks first                                       │
+│    fallback token  save the token that the fallback action needs as a secret of the repository                         │
+│  ● api             idle · acme/api                                                                                     │
+│  ● docs            idle · acme/docs                                                                                    │
+│  ● web             idle · acme/web                                                                                     │
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
@@ -92,13 +92,13 @@ expression: "both(|screen|\n{\n    screen.connect([\"api\", \"docs\", \"web\"].m
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ 17 of 17                                                                         Enter run · ↓ down · ↑ up · Esc close │
+│ 18 of 18                                                                         Enter run · ↓ down · ↑ up · Esc close │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  4  bold ‹:›  reversed ‹ ›
  5  dim ‹What is done to a runner is done to api.›
- 7  reversed ‹  open        ›  dim+reversed ‹show everything about the runner›  reversed ‹                                                                 ›  bold+reversed ‹Enter›
+ 7  reversed ‹  open            ›  dim+reversed ‹show everything about the runner›  reversed ‹                                                             ›  bold+reversed ‹Enter›
  8  dim ‹show the runner's log›  bold ‹l›
  9  dim ‹add a runner›  bold ‹a›
 10  dim ‹stop the runner, or start it if it is stopped›  bold ‹s›
@@ -112,8 +112,9 @@ expression: "both(|screen|\n{\n    screen.connect([\"api\", \"docs\", \"web\"].m
 18  dim ‹show every key, or hide them again›  bold ‹?›
 19  dim ‹leave. The daemon and the runners go on›  bold ‹q Ctrl-C›
 20  dim ‹install the runner anew, and register it again. It asks first›
-21  green ‹●›  dim ‹idle · acme/api›
-22  green ‹●›  dim ‹idle · acme/docs›
-23  green ‹●›  dim ‹idle · acme/web›
+21  dim ‹save the token that the fallback action needs as a secret of the repository›
+22  green ‹●›  dim ‹idle · acme/api›
+23  green ‹●›  dim ‹idle · acme/docs›
+24  green ‹●›  dim ‹idle · acme/web›
 39  dim ‹─…›
 40  bold ‹Enter›  dim ‹ · ›  bold ‹↓›  dim ‹ · ›  bold ‹↑›  dim ‹ · ›  bold ‹Esc›

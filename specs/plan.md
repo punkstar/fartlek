@@ -1577,6 +1577,7 @@ licence. It is no part of the MVP.
   repository.
 - **Done when:** each rule has a test; the real program saves a token from the palette in simulation;
   and no frame ever has the token in it.
+- **PR:** #248
 
 ---
 
