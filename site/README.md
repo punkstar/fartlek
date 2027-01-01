@@ -59,5 +59,10 @@ check there for each build, beside the ones from GitHub Actions. A commit that c
 or `brand/` and has no check from Cloudflare was not built: look under Settings, then Builds,
 whether the repository is connected and the settings are the ones above.
 
+When Cloudflare says that the project is disconnected from the Git account, look at
+[the apps installed on GitHub](https://github.com/settings/installations). "Cloudflare Workers
+and Pages" has to be there, with access to `punkstar/fartlek`. If it is, uninstall it there,
+and connect the repository again from the Worker's Settings, which installs it anew.
+
 To go back to an earlier version, revert the change on `main`. When that is too slow, choose
 the version under Deployments in the dashboard, and revert the change afterwards.
