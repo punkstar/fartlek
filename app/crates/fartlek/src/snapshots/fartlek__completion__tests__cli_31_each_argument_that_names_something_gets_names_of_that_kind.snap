@@ -36,6 +36,9 @@ jobs --since: nothing
 jobs names: Runners
 label --labels: nothing
 label names: Runners
+linux connect --app: nothing
+linux connect --dir: nothing
+linux disconnect --dir: nothing
 logs --lines: nothing
 logs --since: nothing
 logs names: Runners
