@@ -1,0 +1,79 @@
+name: Runner fallback
+
+# Checks the action in actions/runner-fallback (D-022). It has no token that can list runners
+# and needs none: the last job looks at what the action does when it cannot ask.
+on:
+  pull_request:
+    paths:
+      - "actions/runner-fallback/**"
+      - ".github/workflows/runner-fallback.yml"
+  push:
+    branches: [main]
+    paths:
+      - "actions/runner-fallback/**"
+      - ".github/workflows/runner-fallback.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Runner fallback
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: actions/runner-fallback
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # GitHub's machines come with Node.js.
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # What runs is dist/, and nobody can review it by reading. So it has to be what the
+      # source builds.
+      - run: npm run prepare
+      - run: |
+          changed="$(git status --porcelain -- dist)"
+          if [ -n "$changed" ]; then
+            echo "dist/ is not what the source builds. Run 'npm ci && npm run prepare' in actions/runner-fallback, and commit dist/."
+            echo "$changed"
+            exit 1
+          fi
+
+  choose:
+    name: Start the action
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.choose.outputs.use-runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: choose
+        uses: ./actions/runner-fallback
+        env:
+          # Nothing listens there, so the action cannot reach GitHub and has to fall back.
+          https_proxy: http://127.0.0.1:9
+        with:
+          primary-runner: a-runner-that-is-not-there
+          fallback-runner: ubuntu-latest
+          fallback-on-error: true
+          github-token: not-a-token
+
+  use:
+    name: Use the answer
+    needs: choose
+    runs-on: ${{ fromJson(needs.choose.outputs.runner) }}
+    timeout-minutes: 5
+    steps:
+      - env:
+          RUNNER_CHOSEN: ${{ needs.choose.outputs.runner }}
+        run: test "$RUNNER_CHOSEN" = '["ubuntu-latest"]'
