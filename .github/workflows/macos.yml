@@ -5,14 +5,14 @@ name: macOS
 on:
   pull_request:
     paths:
-      - "crates/fartlek-platform/**"
-      - "crates/fartlek/tests/cli/mac.rs"
+      - "app/crates/fartlek-platform/**"
+      - "app/crates/fartlek/tests/cli/mac.rs"
       - ".github/workflows/**"
   push:
     branches: [main]
     paths:
-      - "crates/fartlek-platform/**"
-      - "crates/fartlek/tests/cli/mac.rs"
+      - "app/crates/fartlek-platform/**"
+      - "app/crates/fartlek/tests/cli/mac.rs"
       - ".github/workflows/**"
   workflow_dispatch:
 
@@ -38,6 +38,10 @@ jobs:
     name: macOS
     runs-on: macos-latest
     timeout-minutes: 20
+    # The program is in app/, and so is what these commands read and write.
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,6 +55,7 @@ jobs:
           rustup override set "$version"
       - uses: Swatinem/rust-cache@v2
         with:
+          workspaces: app
           # A pull request can read a cache that main saved, and cannot read one that
           # another pull request saved. So only main saves one.
           save-if: ${{ github.ref == 'refs/heads/main' }}

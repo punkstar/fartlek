@@ -3,6 +3,10 @@
 Fartlek is a terminal-based manager for self-hosted GitHub Actions runners: a root
 daemon, a CLI and a TUI, in Rust, for macOS first and Linux second.
 
+The repository holds more than the program (D-018): `app/` is the program and the only place
+where `cargo` works, `site/` is the website, `brand/` is the logo and the design guide, and
+`specs/` is about all of them.
+
 It is built by intent-driven design. What a thing must do is written in `specs/` and
 agreed before it is built. **Fable plans, Opus implements, Nick merges.**
 
@@ -30,7 +34,7 @@ here, it is missing, and saying so is part of the job.
    the claim. Add the line `- **PR:** #<number>` under the item in the plan.
 6. Build what the item says, and only that. If you notice something else worth doing,
    write it in the pull request under "Noticed" and leave it alone.
-7. Run `cargo xtask check`. It must pass before you ask for review.
+7. Run `cargo xtask check` in `app/`. It must pass before you ask for review.
 8. Fill in the description (below), mark the pull request ready, and stop. You never
    merge.
 
@@ -150,7 +154,7 @@ the plan, a spike's `findings.md`, and a checkpoint's file in `specs/evidence/`.
 - Check a library's current documentation before using it. Do not rely on memory for an
   API. A new dependency is explained in the pull request and must be MIT- or
   Apache-compatible.
-- Generated code is committed. Run `cargo xtask gen` after changing `proto/`.
+- Generated code is committed. Run `cargo xtask gen` after changing `app/proto/`.
 - No `unwrap` or `expect` on anything that comes from outside the process.
 - A test never depends on how fast the machine is, what it is called, how many processors
   it has, or which of several things that run side by side is done first. A file that a
