@@ -1438,6 +1438,7 @@ in this order. F-117 comes after it.
 ### F-113 The key keeper
 - **Goal:** `fartlek linux connect` and `disconnect`, and the service that gets registrations.
 - **Rules:** LNX-6, LNX-10, LNX-30 to LNX-35.
+- **PR:** #218
 - **Depends on:** P-26. **Verify:** anywhere, against the fake GitHub; once with the real one.
 - **Done when:** each rule has a test, and one shows that a runner's user cannot read the key or
   get a registration for another runner.
