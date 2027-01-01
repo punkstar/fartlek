@@ -1,6 +1,6 @@
 //! `fartlek fallback token` (GH-50 to GH-56).
 
-use fartlek_github::fake::{Call, PRETEND_TOKEN, check_token_for};
+use fartlek_github::fake::{Call, check_token_for};
 use insta::assert_snapshot;
 
 use fartlek_api::simulation::v1::GithubFault;
@@ -132,6 +132,8 @@ fn gh_6_without_signing_in_it_says_how_to() {
 #[cfg(target_os = "linux")]
 #[test]
 fn gh_50_gh_53_at_github_com_it_needs_no_daemon() {
+    use fartlek_github::fake::PRETEND_TOKEN;
+
     let dot_com = crate::harness::DotCom::start();
     let args = [&TOKEN[..], &["--with-token", "--verbose"]].concat();
     let run = |given: &str| {
