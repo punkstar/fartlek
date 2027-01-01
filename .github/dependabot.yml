@@ -11,6 +11,14 @@ updates:
     directory: "/site"
     schedule:
       interval: "daily"
+  # An update here also needs dist/ built again, so they come together and not every day.
+  - package-ecosystem: "npm"
+    directory: "/actions/runner-fallback"
+    schedule:
+      interval: "monthly"
+    groups:
+      runner-fallback:
+        patterns: ["*"]
   # "/" makes Dependabot look in .github/workflows.
   - package-ecosystem: "github-actions"
     directory: "/"

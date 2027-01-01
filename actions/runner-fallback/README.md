@@ -1,14 +1,30 @@
 # Github Runner Fallback Action
 
-<p align="center">
-  <a href="https://github.com/mikehardy/runner-fallback-action/actions"><img alt="javscript-action status" src="https://github.com/mikehardy/runner-fallback-action/workflows/units-test/badge.svg"></a>
-</p>
+> **Where this comes from.** This is a copy of
+> [mikehardy/runner-fallback-action](https://github.com/mikehardy/runner-fallback-action),
+> version 1.1.0 (commit
+> [`dc7732f`](https://github.com/mikehardy/runner-fallback-action/commit/dc7732f9e532c451b2527b288ba8d58fd4b0a4ca)),
+> which was first written by [Jimmy Chen](https://github.com/jimmygchen/runner-fallback-action)
+> and is now looked after by [Mike Hardy](https://github.com/mikehardy). It is theirs and
+> their [contributors'](#credit), under the [MIT licence](LICENSE) it came with. Their commits
+> are in [the original's history](https://github.com/mikehardy/runner-fallback-action/commits/main).
+>
+> [Fartlek](../../README.md) keeps this copy and is not connected with the original. Report a
+> problem with the copy [here](https://github.com/punkstar/fartlek/issues), not to them.
+> [What was changed](#changes-in-this-copy) is listed below.
 
 Github action to determine the availability of self-hosted runners, and fallback to a GitHub runner if the primary runners are offline.
 
 This action uses [GitHub API](https://docs.github.com/en/rest/actions/self-hosted-runners?apiVersion=2022-11-28#list-self-hosted-runners-for-a-repository) to check the statuses of self hosted-runners that match specific labels, and outputs the runner label(s), or a fallback runner if the self-hosted runner(s) is unavailable.
 
-The API used requires an access token with org admin rights, for example a classic Personal Access Token with org:admin scope selected.
+The API needs a token that may list runners. The workflow's own `GITHUB_TOKEN` cannot. Make a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) that can do only this, and store it as a secret:
+
+| Your runners belong to | The token's permission |
+| ---------------------- | ---------------------- |
+| a repository           | that repository, with the repository permission **Administration: Read-only** |
+| an organization        | that organization, with the organization permission **Self-hosted runners: Read-only** |
+
+Pull requests from forks get no secrets. With `fallback-on-error: true` they run on the fallback runner.
 
 This output can then used on the `runs-on` property of subsequent jobs.
 
@@ -75,9 +91,11 @@ jobs:
         run: sleep 15
       - name: Use self-hosted runner if online and not busy, otherwise public runner
         id: set-runner
-        uses: mikehardy/runner-fallback-action@v1
+        # Better: a commit in place of `main`, so that the code changes only when you say so
+        uses: punkstar/fartlek/actions/runner-fallback@main
         with:
-          organization: "ankidroid"
+          # only for runners that belong to an organization
+          organization: "my-organization"
           # list of tags a runner must match to be considered a primary
           primary-runner: "macos-selfhosted"
           # a single tag that will select a runner to fallback to
@@ -86,9 +104,9 @@ jobs:
           primaries-required: 1
           # optional, fallback if token expires or github API fails
           fallback-on-error: true
-          # Must have org:admin permissions, github runner APIs require it
+          # Must be allowed to list runners, see above
           # Note that Actions secrets and Dependabot secrets are separate
-          github-token: ${{ secrets.MIKE_HARDY_ORG_ADMIN_KEY }}
+          github-token: ${{ secrets.RUNNER_CHECK_TOKEN }}
 
   another-job:
     needs: determine-runner
@@ -98,9 +116,9 @@ jobs:
         run: echo "Doing something on ${{ needs.determine-runner.outputs.runner }}"
 ```
 
-- Here is an example of the action in use directly: <https://github.com/ankidroid/Anki-Android-Backend/blob/main/.github/workflows/build-release.yml>
+- Here is an example of the original action in use directly: <https://github.com/ankidroid/Anki-Android-Backend/blob/main/.github/workflows/build-release.yml>
 
-- Here is an example where the runner is used in a second preparation step that builds a dynamic job matrix where the runner is used in javascript: <https://github.com/ankidroid/Anki-Android-Backend/blob/main/.github/workflows/build-quick.yml>
+- Here is an example, also with the original, where the runner is used in a second preparation step that builds a dynamic job matrix where the runner is used in javascript: <https://github.com/ankidroid/Anki-Android-Backend/blob/main/.github/workflows/build-quick.yml>
 
 ## Credit
 
@@ -108,4 +126,27 @@ jobs:
 
 - this action was originally developed by @jimmygchen - thanks Jimmy! [He has decided to archive his original action](https://github.com/jimmygchen/runner-fallback-action/pull/31#issuecomment-3454512133), and this fork is the successor
 
+- Mike Hardy ([@mikehardy](https://github.com/mikehardy)) added `primaries-required`, `fallback-on-error` and the summary of which runner was chosen, and looks after the original today
+
 - @O-Mutt contributed the organization-level and enterprise-level self-hosted runner feature, thanks Matt!
+
+- Vincent Esche ([@regexident](https://github.com/regexident)) moved it to Node 20, and Jinzhe Zeng ([@njzjz](https://github.com/njzjz)) corrected the documentation
+
+- it began as GitHub's [template for JavaScript actions](https://github.com/actions/javascript-action), which is why the licence names GitHub Actions
+
+- the licences of the packages built into `dist/` are in [`dist/licenses.txt`](dist/licenses.txt)
+
+## Changes in this copy
+
+- It runs on Node 24. GitHub [took Node 20 off its runners](https://github.blog/changelog/2026-09-23-node-20-is-no-longer-available-in-github-actions) in September 2026.
+- `@actions/core` and `@actions/http-client` are newer, because the versions built into the original have known vulnerabilities in what they depend on.
+- This README says where the copy comes from, which token is enough, and how to use the action from here.
+- The original's workflows, Dependabot settings and `CODEOWNERS` are gone, because GitHub reads them only at the top of a repository. Fartlek's own workflow checks the action.
+
+What the action does, `index.js`, is as it was.
+
+### Working on it
+
+You need Node.js. `npm ci`, then `npm run all` checks the source, builds `dist/` and runs the tests. Commit `dist/` with the change: it is what runs.
+
+To bring in a later version, compare the original with the commit named at the top, make the same changes here, and build `dist/` again. Then name the new commit at the top, and everybody new under [Credit](#credit).
