@@ -1425,6 +1425,7 @@ in this order. F-117 comes after it.
 - **Depends on:** F-110. **Verify:** anywhere for what is not Apple's; Mac mini for the machine.
 - **Done when:** the platform seam has a part for machines, which the fake has too; releases are signed with
   the entitlement; and on the mini the guest of S-4 reaches a public address and not the Mac.
+- **PR:** #216
 
 ### F-112 The image
 - **Goal:** The image, the workflow that builds and signs it, and the daemon fetching it.
