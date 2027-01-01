@@ -176,12 +176,18 @@ Opened with `a`. A short guided flow.
   anything is added. What GUI-8 asks of the Mac is among the doctor's findings, which the
   dashboard counts once the runner is there (TUI-60). If the window is too small for all
   that the form has to say, it says that there is more.
+- **TUI-45** The first line of step two is what the jobs run on: this Mac, or a new Linux machine for each
+  job, which is what `fartlek add --linux` gives (LNX-1). For a Linux runner the form has no account and no
+  desktop, and asks for cores, memory, disk and time limit instead (LNX-3). Each shows what the runner gets if
+  nothing is typed. If this Mac cannot have Linux runners for the target, because no GitHub App is connected
+  for its owner, the form says so and names the command, as soon as Linux is chosen. Linux runners need no
+  account, so on a machine without one Linux is chosen already, and choosing the Mac says what is missing.
 - **TUI-42** Progress is shown as the same live checklist the CLI shows, and the flow
   returns to the dashboard with the new runner selected. It returns as soon as all is
   well, and stays after a failure until that is dismissed. Selected means the current row.
   A filter on the dashboard is dropped, so that the row is not hidden.
 - **TUI-43** Anything that would stop the add (no sign-in, no permission on the target,
-  no account, storage unavailable) is said before the person fills in the form, not
+  storage unavailable, and no account for a runner that needs one) is said before the person fills in the form, not
   after. It is looked at all the time: the page goes on by itself once it is put right, and
   what was typed is still there.
 

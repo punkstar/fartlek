@@ -150,6 +150,9 @@ the plan, a spike's `findings.md`, and a checkpoint's file in `specs/evidence/`.
   name. A rule with no test is not implemented.
 - Anything that differs between operating systems goes behind the platform seam, and the
   fake platform implements it in the same pull request.
+- The TUI gets what the CLI gets. An item that lets a person do something new to runners in the CLI lets them
+  do it in the TUI too, or it is not done. If that makes the item too large, the TUI's part is an item of its
+  own in the plan, and both are in the same release.
 - Simulation mode keeps working. If a capability cannot be simulated, the item is not
   done.
 - Check a library's current documentation before using it. Do not rely on memory for an
