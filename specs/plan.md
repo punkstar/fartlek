@@ -1424,6 +1424,21 @@ built one on top of the other.
   and how it is connected to Cloudflare (H-11).
 - **PR:** #199
 
+### P-35 Diagrams on the website
+- **Goal:** Nick asked on 2027-01-01 for a new front page, for developers, on which moving
+  diagrams explain isolation, security, setup and observability at a glance. SITE-2 and
+  SITE-13 to SITE-16, what [`brand/`](../brand/README.md) says about diagrams, and the item
+  below.
+- **PR:** #252
+
+### F-103 A front page that shows how it works
+- **Goal:** A developer who glances at the front page knows what happens to a job, what it
+  can reach, and what setting Fartlek up takes.
+- **Rules:** SITE-1 to SITE-4, SITE-9 to SITE-16.
+- **Depends on:** P-35, F-101. **Verify:** anywhere.
+- **Done when:** each rule has a test; `npm run check` in `site/` passes; and the page was
+  looked at on a phone's width and a wide screen, in light and in dark, moving and still.
+
 ---
 
 ## M10 Linux runners on the Mac
