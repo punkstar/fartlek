@@ -116,10 +116,18 @@ that end at the same place:
 
 ```html
 <h1 class="ft-hero">
-  <span style="--width: 60%; --size: 1.58em">Many runners.</span>
-  <span style="--width: 150%">One Mac.</span>
+  <span class="narrow">Many runners.</span>
+  <span class="wide">One Mac.</span>
 </h1>
 ```
+
+```css
+.narrow { --width: 60%; --size: 1.58em; }
+.wide { --width: 150%; }
+```
+
+The two rules belong to the page, in its stylesheet: the site's security policy refuses
+`style="…"` in the markup.
 
 For other words, set the widths first and then change `--size` until the lines are equally
 long. The longer one may be up to 7.2 times as wide as `--text-hero`, or it leaves a phone's
