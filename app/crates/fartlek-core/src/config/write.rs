@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
 
-use super::{Condition, KnownAccount, KnownRunner, Machine, User, VERSION};
+use super::{Condition, KnownAccount, KnownRunner, Machine, Metrics, User, VERSION};
 use crate::config::AccountState;
 use crate::runner::size_in_words;
 use crate::runner::{EnvName, Identity, PoolName, Run};
@@ -21,6 +21,12 @@ impl Machine {
         let root = self.storage_root.path().to_string_lossy();
         storage.insert("root", value(&*root));
         file.insert("storage", Item::Table(storage));
+
+        if let Metrics::At(listen) = self.metrics {
+            let mut metrics = Table::new();
+            metrics.insert("listen", value(listen.to_string()));
+            file.insert("metrics", Item::Table(metrics));
+        }
 
         let mut accounts = Table::new();
         accounts.set_implicit(true);

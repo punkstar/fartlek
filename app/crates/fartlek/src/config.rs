@@ -269,6 +269,10 @@ pub async fn machine(client: &Client, what: &str) -> Result<Machine, Failure> {
     let accounts = accounts.map(known_account);
     let runners = runners.iter().map(known_runner);
     Ok(Machine {
+        simulated: client.info.simulated,
+        metrics: commands::metrics::known(client, what)
+            .await?
+            .ok_or_else(unknown)?,
         storage_root: StorageRoot::parse(&storage.path).map_err(|_| unknown())?,
         mac: machines::mac(client),
         accounts: accounts.collect::<Option<_>>().ok_or_else(unknown)?,
@@ -347,9 +351,9 @@ pub struct Shown {
 pub struct ShownChange {
     /// `create`, `change`, `replace` or `remove`.
     pub change: &'static str,
-    /// `storage`, `account` or `runner`.
+    /// `storage`, `metrics`, `account` or `runner`.
     pub kind: &'static str,
-    /// The path, for `storage`.
+    /// The path, for `storage`. The address or `off`, for `metrics`.
     pub name: String,
     pub details: Vec<String>,
 }

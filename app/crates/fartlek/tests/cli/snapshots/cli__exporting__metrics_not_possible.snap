@@ -1,0 +1,21 @@
+---
+source: crates/fartlek/tests/cli/exporting.rs
+expression: refused
+---
+$ fartlek apply
+exit code 5
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Not possible
+  metrics 0.0.0.0:10062, because a pretend machine is reached only from the machine it runs on. Use an address such as 127.0.0.1:10062.
+
+Failed
+  metrics 0.0.0.0:10062, not possible
+
+0 succeeded, 1 failed.
+--- standard error
+error: Could not make the metrics `0.0.0.0:10062` as the file says, because a pretend machine is reached only from the machine it runs on.
+  Use an address such as 127.0.0.1:10062.
+error: Could not make all of this machine as ./fartlek.toml says, because of what is said above.
+  Put that right, then run the command again. It goes on from how the machine is then.

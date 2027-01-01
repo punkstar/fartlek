@@ -1,4 +1,4 @@
-//! `fartlek metrics status`, `on` and `off`
+//! `fartlek metrics status`, `on`, `off` and `dashboard`
 
 use std::path::Path;
 use std::time::Duration;
@@ -7,10 +7,13 @@ use anstyle::{AnsiColor, Style};
 use clap::{Args, Subcommand};
 use fartlek_api::metrics::v1::metrics_service_client::MetricsServiceClient;
 use fartlek_api::metrics::v1::{
-    GetMetricsRequest, Metrics, TurnMetricsOffRequest, TurnMetricsOnRequest,
+    GetMetricsRequest, GetMetricsResponse, Metrics, TurnMetricsOffRequest, TurnMetricsOnRequest,
 };
+use fartlek_core::config::Metrics as Chosen;
+use fartlek_core::metrics::Listen;
 use serde::Serialize;
 use tonic::transport::Channel;
+use tonic::{Code, Response};
 
 use crate::accounts::answer_within;
 use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
@@ -23,6 +26,11 @@ use crate::terminal::Stream;
 /// How long the daemon gets. Stopping what it serves now can take a moment.
 const PATIENCE: Duration = Duration::from_secs(20);
 
+const TURN_ON: &str = "turn metrics on";
+
+/// What Grafana imports (MET-30). `cargo test` checks that it asks only for metrics that there are.
+const DASHBOARD: &str = include_str!("metrics/dashboard.json");
+
 #[derive(Subcommand)]
 pub enum MetricsCommand {
     /// Show whether metrics are served, and where.
@@ -31,6 +39,8 @@ pub enum MetricsCommand {
     On(OnArgs),
     /// Stop serving metrics.
     Off(OffArgs),
+    /// Print a dashboard for Grafana to import.
+    Dashboard(DashboardArgs),
 }
 
 #[derive(Args)]
@@ -64,6 +74,10 @@ pub struct OffArgs {
     #[command(flatten)]
     result: ResultArgs,
 }
+
+/// It prints a file, so there is no `--json`.
+#[derive(Args)]
+pub struct DashboardArgs {}
 
 /// Whether metrics are served. The fields are what `--json` prints, so they are only ever added to (CLI-2).
 #[derive(Serialize)]
@@ -133,11 +147,51 @@ pub async fn run(
     socket: Option<&Path>,
     command: &MetricsCommand,
 ) -> Result<(), Failure> {
-    let client = daemon::connect(output, socket).await?;
+    let client = || daemon::connect(output, socket);
     match command {
-        MetricsCommand::Status(args) => status(output, &client, args).await,
-        MetricsCommand::On(args) => on(output, &client, args).await,
-        MetricsCommand::Off(args) => off(output, &client, args).await,
+        MetricsCommand::Status(args) => status(output, &client().await?, args).await,
+        MetricsCommand::On(args) => on(output, &client().await?, args).await,
+        MetricsCommand::Off(args) => off(output, &client().await?, args).await,
+        MetricsCommand::Dashboard(DashboardArgs {}) => output.document(DASHBOARD),
+    }
+}
+
+/// Whether metrics are on, and where, as a file says it. `None` if only a newer Fartlek knows that address.
+pub async fn known(client: &Client, what: &str) -> Result<Option<Chosen>, Failure> {
+    let mut service = service(client);
+    let call = async {
+        match service.get_metrics(GetMetricsRequest {}).await {
+            // An older daemon serves none, and can still have a file applied (DMN-61).
+            Err(status) if status.code() == Code::Unimplemented => {
+                Ok(Response::new(GetMetricsResponse::default()))
+            }
+            answer => answer,
+        }
+    };
+    let found = answer_within(PATIENCE, what, call).await?;
+    let listen = found.metrics.unwrap_or_default().listen;
+    Ok(match &*listen {
+        "" => Some(Chosen::Off),
+        listen => Listen::parse_for_any(listen).ok().map(Chosen::At),
+    })
+}
+
+/// Makes it so. Whoever calls this has asked, if [`change`] has to be agreed to.
+pub async fn choose(client: &Client, metrics: Chosen) -> Result<(), Failure> {
+    match metrics {
+        Chosen::At(listen) => {
+            let listen = listen.to_string();
+            turn_on(client, TURN_ON, &listen, false).await.map(drop)
+        }
+        Chosen::Off => turn_off(client, false).await.map(drop),
+    }
+}
+
+/// What there is to agree to.
+pub fn change(metrics: Chosen) -> Change {
+    match metrics {
+        Chosen::At(listen) => serving(&listen.to_string(), listen.is_reachable_by_others()),
+        Chosen::Off => stopping(),
     }
 }
 
@@ -150,7 +204,7 @@ async fn status(output: &Output, client: &Client, args: &StatusArgs) -> Result<(
 }
 
 async fn on(output: &Output, client: &Client, args: &OnArgs) -> Result<(), Failure> {
-    let what = "turn metrics on";
+    let what = TURN_ON;
     let listen = args.listen.as_deref().unwrap_or_default();
     // Nobody is asked about something that cannot be done.
     let would = turn_on(client, what, listen, true).await?;
@@ -164,7 +218,8 @@ async fn on(output: &Output, client: &Client, args: &OnArgs) -> Result<(), Failu
         );
         return output.outcome(&args.result, &would, &text);
     }
-    let change = [change(&would.metrics)];
+    let listen_at = would.metrics.listen.as_deref().unwrap_or_default();
+    let change = [serving(listen_at, would.metrics.reachable_by_others)];
     if args.dry_run.dry_run {
         return show_changes(output, &args.result, &change);
     }
@@ -195,16 +250,9 @@ async fn turn_on(
 
 async fn off(output: &Output, client: &Client, args: &OffArgs) -> Result<(), Failure> {
     let dry_run = args.dry_run.dry_run;
-    let mut service = service(client);
-    let call = service.turn_metrics_off(TurnMetricsOffRequest { dry_run });
-    let changed = answer_within(PATIENCE, "turn metrics off", call)
-        .await?
-        .changed;
+    let changed = turn_off(client, dry_run).await?;
     if dry_run {
-        let change = changed.then(|| Change {
-            what: "stop serving metrics".to_owned(),
-            steps: vec![],
-        });
+        let change = changed.then(stopping);
         return show_changes(output, &args.result, change.as_slice());
     }
     let turned = Turned {
@@ -218,17 +266,30 @@ async fn off(output: &Output, client: &Client, args: &OffArgs) -> Result<(), Fai
     output.outcome(&args.result, &turned, text)
 }
 
+/// Returns whether they were on.
+async fn turn_off(client: &Client, dry_run: bool) -> Result<bool, Failure> {
+    let mut service = service(client);
+    let call = service.turn_metrics_off(TurnMetricsOffRequest { dry_run });
+    let answer = answer_within(PATIENCE, "turn metrics off", call).await?;
+    Ok(answer.changed)
+}
+
 /// Where metrics are, in a sentence. `are` is the verb.
 fn served(metrics: &Entry, are: &str) -> String {
     let url = metrics.url.as_deref().unwrap_or_default();
     format!("Metrics {are} at {url}.")
 }
 
-/// What there is to agree to.
-fn change(metrics: &Entry) -> Change {
-    let listen = metrics.listen.as_deref().unwrap_or_default();
+fn stopping() -> Change {
+    Change {
+        what: "stop serving metrics".to_owned(),
+        steps: vec![],
+    }
+}
+
+fn serving(listen: &str, reachable_by_others: bool) -> Change {
     let mut steps = vec![];
-    if metrics.reachable_by_others {
+    if reachable_by_others {
         steps.extend([
             "let everybody who can reach that address read them: the page has no password and is not \
              encrypted"

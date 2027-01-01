@@ -36,7 +36,9 @@ fn machine(file: &File) -> Machine {
             cores: 12,
             memory: 24 * GIB,
         },
+        simulated: false,
         storage_root: StorageRoot::parse("/data").unwrap(),
+        metrics: file.metrics.unwrap_or(Metrics::Off),
         accounts: accounts.collect(),
         runners: runners.collect(),
     }
@@ -64,6 +66,7 @@ fn lines(plan: &Plan) -> Vec<String> {
 /// No name in these tests needs anything but itself.
 fn name(thing: &Thing) -> &str {
     match thing {
+        Thing::Metrics(_) => "metrics",
         Thing::Storage(root) => root.path().to_str().unwrap(),
         Thing::Account(name) => name.as_str(),
         Thing::Runner(name) => name.as_str(),
@@ -367,6 +370,53 @@ fn cfg_22_cfg_31_cli_20_another_storage_root_is_chosen_first_while_nothing_is_in
                 .iter()
                 .all(|c| !matches!(c, Change::ChooseStorage { .. }))
         );
+    }
+}
+
+#[test]
+fn cfg_22_met_6_metrics_are_as_the_file_says_or_as_they_were() {
+    let listen = |listen: &str| file(&format!("[metrics]\nlisten = {listen:?}\n"));
+    let (here, everywhere) = (listen("127.0.0.1:10062"), listen("0.0.0.0:10062"));
+    let (off, silent) = (listen("off"), file(""));
+    for (wanted, there, change) in [
+        (&here, &off, "metrics 127.0.0.1:10062: instead of off"),
+        (&off, &here, "metrics off: instead of 127.0.0.1:10062"),
+        (
+            &everywhere,
+            &here,
+            "metrics 0.0.0.0:10062: instead of 127.0.0.1:10062; other machines can \
+             read them without a password",
+        ),
+    ] {
+        let plan = pruned(wanted, &machine(there));
+        assert_eq!(lines(&plan), [format!("change {change}")]);
+        // MET-3.
+        assert_eq!(plan.changes[0].asks(), wanted == &everywhere);
+    }
+    for (wanted, there) in [(&here, &here), (&off, &silent), (&silent, &here)] {
+        assert_eq!(pruned(wanted, &machine(there)), Plan::default());
+    }
+}
+
+/// Something that one machine cannot have is not in the way of the rest.
+#[test]
+fn met_6_met_40_an_address_that_is_for_another_kind_of_machine_is_not_possible() {
+    for (listen, simulated) in [("127.0.0.1:0", false), ("0.0.0.0:10062", true)] {
+        let runner = runner("web", "");
+        let wanted = file(&format!("[metrics]\nlisten = {listen:?}\n{runner}"));
+        let there = Machine {
+            simulated,
+            ..machine(&file(""))
+        };
+        let plan = plan(&wanted, &there);
+        assert_eq!(
+            lines(&plan),
+            ["create runner web: for acme/web; as the account `ci`"]
+        );
+        let [impossible] = &plan.impossible[..] else {
+            panic!("one thing: {plan:?}");
+        };
+        assert_eq!(impossible.thing.name(), listen);
     }
 }
 

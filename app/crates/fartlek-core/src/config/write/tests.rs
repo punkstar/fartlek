@@ -24,6 +24,8 @@ fn machine(text: &str) -> Machine {
             cores: 12,
             memory: 24 * GIB,
         },
+        simulated: false,
+        metrics: file.metrics.unwrap_or(Metrics::Off),
         storage_root: root.unwrap_or(StorageRoot::parse("/data").unwrap()),
         accounts: accounts.collect(),
         runners: file.runners.iter().map(known).collect(),
@@ -56,6 +58,14 @@ fn cfg_40_cfg_41_the_example_of_the_spec_comes_back_as_it_is() {
 fn cfg_40_a_machine_with_nothing_is_a_file_too() {
     let text = exported(&machine("version = 1"));
     assert_eq!(text, "version = 1\n\n[storage]\nroot = \"/data\"\n");
+}
+
+#[test]
+fn cfg_40_met_6_metrics_are_in_it_only_when_they_are_on() {
+    let on = exported(&machine("version = 1\nmetrics.listen = \"[::1]:10062\""));
+    assert!(on.contains("[metrics]\nlisten = \"[::1]:10062\"\n"), "{on}");
+    let off = exported(&machine("version = 1\nmetrics.listen = \"off\""));
+    assert!(!off.contains("metrics"), "{off}");
 }
 
 #[test]

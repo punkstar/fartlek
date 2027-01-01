@@ -1,0 +1,19 @@
+---
+source: crates/fartlek/tests/cli/exporting.rs
+expression: applied
+---
+$ fartlek apply
+exit code 0
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Change
+  metrics off: instead of 127.0.0.1:0
+
+1 to change.
+
+Succeeded
+  change metrics off
+
+1 succeeded.
+--- standard error: nothing

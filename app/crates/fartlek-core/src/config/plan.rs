@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
-use super::{Account, File, Problem, Refused, Runner, User};
+use super::{Account, File, Metrics, Problem, Refused, Runner, User};
 use crate::account::{AccountName, SearchPath};
 use crate::runner::{
     self, EnvName, Identity, Label, Mac, Run, RunnerName, Settings, check_desktop, size_in_words,
@@ -19,7 +19,10 @@ use crate::{Target, exact_duration};
 /// The machine as it is.
 #[derive(Clone, Debug)]
 pub struct Machine {
+    /// Whether it is a pretend one.
+    pub simulated: bool,
     pub storage_root: StorageRoot,
+    pub metrics: Metrics,
     /// What its Linux runners share.
     pub mac: Mac,
     /// Without the ones of Linux runners, which come and go with those (LNX-2).
@@ -76,6 +79,8 @@ pub struct Unusable {
 pub enum Thing {
     /// Where runners' files go. There is only one.
     Storage(StorageRoot),
+    /// Whether Prometheus can read metrics. There is only one.
+    Metrics(Metrics),
     Account(AccountName),
     Runner(RunnerName),
 }
@@ -96,6 +101,10 @@ pub enum Change {
     ChooseStorage {
         root: StorageRoot,
         instead_of: StorageRoot,
+    },
+    ServeMetrics {
+        metrics: Metrics,
+        instead_of: Metrics,
     },
     CreateAccount {
         account: Account,
@@ -159,8 +168,8 @@ pub struct LeftAlone {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
-    /// In an order that works: the storage root first, accounts before the runners that use them, and what goes before what
-    /// may take its name.
+    /// In an order that works: the storage root first, then metrics, accounts before the runners that use
+    /// them, and what goes before what may take its name.
     pub changes: Vec<Change>,
     pub impossible: Vec<Impossible>,
     pub left_alone: Vec<LeftAlone>,
@@ -186,15 +195,17 @@ impl Thing {
     pub fn word(&self) -> &'static str {
         match self {
             Self::Storage(_) => "storage",
+            Self::Metrics(_) => "metrics",
             Self::Account(_) => "account",
             Self::Runner(_) => "runner",
         }
     }
 
-    /// Its name, or the path of the storage root.
+    /// Its name, the path of the storage root, or where metrics are served.
     pub fn name(&self) -> Cow<'_, str> {
         match self {
             Self::Storage(root) => root.path().to_string_lossy(),
+            Self::Metrics(metrics) => metrics.to_string().into(),
             Self::Account(name) => name.as_str().into(),
             Self::Runner(name) => name.as_str().into(),
         }
@@ -218,9 +229,10 @@ impl Change {
     pub fn kind(&self) -> Kind {
         match self {
             Self::CreateAccount { .. } | Self::CreateRunner(_) => Kind::Create,
-            Self::ChooseStorage { .. } | Self::SetPath { .. } | Self::ChangeRunner(_) => {
-                Kind::Change
-            }
+            Self::ChooseStorage { .. }
+            | Self::ServeMetrics { .. }
+            | Self::SetPath { .. }
+            | Self::ChangeRunner(_) => Kind::Change,
             Self::ReplaceRunner { .. } => Kind::Replace,
             Self::RemoveRunner(_) | Self::RemoveAccount { .. } => Kind::Remove,
         }
@@ -229,6 +241,7 @@ impl Change {
     pub fn thing(&self) -> Thing {
         match self {
             Self::ChooseStorage { root, .. } => Thing::Storage(root.clone()),
+            Self::ServeMetrics { metrics, .. } => Thing::Metrics(*metrics),
             Self::CreateAccount { account, .. } => Thing::Account(account.name.clone()),
             Self::SetPath { account, .. } | Self::RemoveAccount { account, .. } => {
                 Thing::Account(account.clone())
@@ -248,6 +261,13 @@ impl Change {
                 "for runners' files, instead of {}",
                 instead_of.path().display()
             )],
+            Self::ServeMetrics { instead_of, .. } => {
+                let mut details = vec![format!("instead of {instead_of}")];
+                if self.asks() {
+                    details.push("other machines can read them without a password".to_owned());
+                }
+                details
+            }
             Self::CreateAccount { account, begun, .. } => {
                 let mut details = vec![match &account.user {
                     User::Managed => "managed, with a user of its own".to_owned(),
@@ -279,6 +299,10 @@ impl Change {
     pub fn asks(&self) -> bool {
         match self {
             Self::ChooseStorage { .. } => true,
+            // MET-3.
+            Self::ServeMetrics { metrics, .. } => {
+                matches!(metrics, Metrics::At(listen) if listen.is_reachable_by_others())
+            }
             Self::ChangeRunner(change) => change.repair.is_some(),
             _ => matches!(self.kind(), Kind::Replace | Kind::Remove),
         }
@@ -407,6 +431,7 @@ impl Plan {
 
         let mut plan = Self::default();
         plan.changes.extend(storage);
+        plan.metrics(file, machine);
         for account in &file.accounts {
             plan.account(account, machine.account(&account.name));
         }
@@ -480,6 +505,26 @@ impl Plan {
 
     fn leave(&mut self, thing: Thing, why: Option<String>) {
         self.left_alone.push(LeftAlone { thing, why });
+    }
+
+    /// Without a word about metrics in the file, they stay as they are, also with `--prune`.
+    fn metrics(&mut self, file: &File, machine: &Machine) {
+        let Some(metrics) = file.metrics.filter(|wanted| *wanted != machine.metrics) else {
+            return;
+        };
+        if let Metrics::At(listen) = metrics
+            && let Err(invalid) = listen.check(machine.simulated)
+        {
+            return self.impossible.push(Impossible {
+                thing: Thing::Metrics(metrics),
+                why: invalid.why,
+                next: invalid.next,
+            });
+        }
+        self.changes.push(Change::ServeMetrics {
+            metrics,
+            instead_of: machine.metrics,
+        });
     }
 
     fn account(&mut self, wanted: &Account, known: Option<&KnownAccount>) {
@@ -670,12 +715,13 @@ impl Plan {
 fn turn(change: &Change) -> u8 {
     match change {
         Change::ChooseStorage { .. } => 0,
-        Change::CreateAccount { .. } | Change::SetPath { .. } => 1,
-        Change::RemoveRunner(_) => 2,
-        Change::ReplaceRunner { .. } => 3,
-        Change::ChangeRunner(_) => 4,
-        Change::CreateRunner(_) => 5,
-        Change::RemoveAccount { .. } => 6,
+        Change::ServeMetrics { .. } => 1,
+        Change::CreateAccount { .. } | Change::SetPath { .. } => 2,
+        Change::RemoveRunner(_) => 3,
+        Change::ReplaceRunner { .. } => 4,
+        Change::ChangeRunner(_) => 5,
+        Change::CreateRunner(_) => 6,
+        Change::RemoveAccount { .. } => 7,
     }
 }
 
