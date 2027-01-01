@@ -147,6 +147,7 @@ terminal, it prints help.
 | `fartlek export` | Prints the machine's runners as `fartlek.toml` |
 | `fartlek account ls`, `create`, `adopt`, `rm`, `path` | Manages accounts. `create` and `adopt` take `--path`. `account path <name>` shows the `PATH` an account's runners start with, `account path <name> <path>` sets it, and `--default` goes back to the default. `rm` takes `--leave-data` when the storage root is lost (STO-26) |
 | `fartlek storage status`, `init` | Shows or chooses the storage root |
+| `fartlek metrics status`, `on`, `off`, `dashboard` | Manages the page that Prometheus reads (MET-1). `on` takes `--listen <address:port>`. `dashboard` prints the dashboard for Grafana |
 | `fartlek auth status`, `login`, `logout` | Manages GitHub sign-in |
 | `fartlek doctor` | Checks the daemon, storage, accounts, sign-in and every runner, and says how to fix what it finds. `--simulate`, `--dir` |
 | `fartlek daemon install`, `uninstall`, `status`, `restart`, `run` | Manages the daemon itself. `run` takes `--simulate`, `--dir` and `--empty` (DMN-8, DMN-9) |

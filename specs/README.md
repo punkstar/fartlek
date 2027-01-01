@@ -23,6 +23,7 @@ tested against.
 | [tui](tui/spec.md) | Draft for review |
 | [gui](gui/spec.md) | Draft for review |
 | [linux](linux/spec.md) | Draft for review |
+| [metrics](metrics/spec.md) | Draft for review |
 | [release](release/spec.md) | Draft for review; upgrades and complete removal are an outline |
 | [site](site/spec.md) | Draft for review |
 

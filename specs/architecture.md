@@ -40,6 +40,7 @@ and its CLI noun, so one search finds all of it.
 | `tui` | [tui/](tui/spec.md) | none | The terminal interface |
 | `gui` | [gui/](gui/spec.md) | part of `runners` | Jobs that need a desktop session (M6) |
 | `linux` | [linux/](linux/spec.md) | part of `runners` | Linux jobs in virtual machines on the Mac (M10) |
+| `metrics` | [metrics/](metrics/spec.md) | `fartlek.metrics.v1` | The page that Prometheus reads, and the dashboard for Grafana |
 | `release` | [release/](release/spec.md) | none | Building, signing, installing, upgrading |
 | `site` | [site/](site/spec.md) | none | The website. No part of the program |
 

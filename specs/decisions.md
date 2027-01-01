@@ -27,6 +27,7 @@ decision by merging the pull request that adds it.
 | D-019 | Cloudflare builds and publishes the website | Proposed 2026-12-31 |
 | D-020 | Linux runners may have a GitHub credential on the Mac | Accepted 2027-01-01 |
 | D-021 | A Linux job gets a virtual machine of its own | Proposed 2027-01-01 |
+| D-023 | Metrics are a page that Prometheus reads | Accepted 2027-01-01 |
 
 "Accepted" decisions were made by Nick in conversation. "Proposed" decisions are the
 planner's and become accepted when the pull request that adds them merges. D-006 to D-011
@@ -453,3 +454,26 @@ Consequences:
   the program's versions.
 - D-016 still holds: no workflow in this repository uses a self-hosted runner, so the action
   is tested here without one.
+
+## D-023 Metrics are a page that Prometheus reads
+
+Nick asked on 2027-01-01 for metrics in Grafana and Prometheus, and chose this way. When somebody turns it on,
+the daemon serves its metrics as a page over HTTP, in Prometheus's text format. It is off
+until then. See the [spec](metrics/spec.md).
+
+- Prometheus works by fetching such pages. Grafana shows what Prometheus holds. Grafana Cloud
+  gets the same page through Grafana's own agent, Alloy, which runs beside Fartlek.
+- Sending the metrics out was the alternative. Fartlek would then keep a credential for the
+  place they go to, and the daemon, which is root, would open connections to an address
+  somebody typed. Alloy does that work already, as a user of its own.
+- The page could have been served by a second, unprivileged service. That is one more service
+  to install, supervise and upgrade, and it would need a way to ask the daemon, which answers
+  only administrators (DMN-22). The page takes no input but the request for it, so the
+  daemon serves it itself.
+
+Consequences:
+
+- The daemon opens a network port, which DMN-20 ruled out. It does so only when told to, only
+  for this page, and on the Mac itself unless an address is given. gRPC stays on the socket.
+- The page has no password. Whoever can reach it can read it, jobs on the Mac among them. So
+  it holds no repository, no job's name and nothing a job printed.
