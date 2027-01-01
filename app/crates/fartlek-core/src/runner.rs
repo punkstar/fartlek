@@ -76,8 +76,19 @@ pub struct EnvName(String);
 
 text!(RunnerName, PoolName, GroupName, Label, EnvName);
 
+/// The name of the key keeper's service (LNX-30). It is beside the services of runners, so no runner
+/// can have this name.
+pub const KEEPER: &str = "linux-key-keeper";
+
 impl RunnerName {
     pub fn parse(text: &str) -> Result<Self, Invalid> {
+        if text == KEEPER {
+            return Err(Invalid {
+                field: "name",
+                why: format!("`{KEEPER}` is the name of a service of Fartlek's own"),
+                next: "Choose another name.".to_owned(),
+            });
+        }
         plain_name("name", "a runner's name", text).map(Self)
     }
 
@@ -621,7 +632,7 @@ mod tests {
         }
         let too_long = "a".repeat(64);
         for name in [
-            "", "Web", "-web", ".web", "..", "_web", "a/b", "a b", "a\n", "é", &too_long,
+            KEEPER, "", "Web", "-web", ".web", "..", "_web", "a/b", "a b", "a\n", "é", &too_long,
         ] {
             assert_eq!(
                 RunnerName::parse(name).unwrap_err().field,

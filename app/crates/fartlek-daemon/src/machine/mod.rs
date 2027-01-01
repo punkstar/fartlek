@@ -22,6 +22,7 @@ mod tests;
 mod turns;
 
 pub use one::run_one;
+pub use preparing::Keeper;
 pub use turns::run;
 
 /// Tells the service's process where its [`Plan`] is. Nobody can set a variable of this name for a

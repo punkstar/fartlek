@@ -31,6 +31,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 tonic-prost.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
