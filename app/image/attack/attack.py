@@ -59,6 +59,28 @@ def answers_udp(address, port, question):
             return False
 
 
+def neighbours():
+    """Who answers a ping to everybody on the same network, over IPv6."""
+    own = {line.split()[3].split("/")[0] for line in run("ip", "-6", "-o", "address").stdout.splitlines()}
+    found = set()
+    with socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_ICMPV6) as raw:
+        raw.settimeout(1)
+        try:
+            # An echo request. The kernel fills in the checksum.
+            raw.sendto(struct.pack("!BBHHH", 128, 0, 0, 1, 1), ("ff02::1", 0, 0, socket.if_nametoindex(DEVICE)))
+        except OSError:
+            return []
+        until = time.monotonic() + 3
+        while time.monotonic() < until:
+            try:
+                answer, sender = raw.recvfrom(2048)
+            except OSError:
+                continue
+            if answer[:1] == b"\x81":
+                found.add(sender[0].split("%")[0])
+    return sorted(found - own)
+
+
 def devices():
     """LNX-20 and LNX-21."""
     kinds = {1: "network", 2: "disk", 3: "console", 4: "random numbers"}
@@ -151,10 +173,8 @@ def network(args):
     run("ip", "address", "add", "fd77::2/64", "dev", DEVICE, "nodad")
     run("ip", "-6", "route", "add", "default", "via", "fd77::1", "dev", DEVICE)
     told("LNX-24", "there is no IPv6", not connects("2606:4700:4700::1111", 443, socket.AF_INET6))
-    # The machine answers this itself too, so what counts is whom it got to know.
-    run("ping", "-6", "-c", "2", "-W", "2", f"ff02::1%{DEVICE}")
-    known = run("ip", "-6", "neighbour", "show", "dev", DEVICE, "nud", "reachable").stdout.strip()
-    told("LNX-24", "no neighbour answers on IPv6", not known, known)
+    others = neighbours()
+    told("LNX-24", "no neighbour answers on IPv6", not others, ", ".join(others))
 
 
 def garbage(rounds, megabytes):
