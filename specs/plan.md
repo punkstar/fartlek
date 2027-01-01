@@ -1514,6 +1514,17 @@ in this order. F-117 comes after it.
 - **Done when:** any number of Linux runners can be added; while the jobs of some use the memory, the others
   lose their waiting machines and get them back; and a machine that GitHub has given a job stays.
 
+### P-31 Linux runners in the TUI
+- Nick asked for it on 2027-01-01: "We need to be able to create linux runners from the TUI too. This keeps
+  getting missed." TUI-45 is new, and `CLAUDE.md` says that the TUI gets what the CLI gets.
+
+### F-122 Linux runners in the TUI
+- **Rules:** TUI-45, TUI-41, TUI-43, LNX-1, LNX-3, LNX-7.
+- **Depends on:** P-31, F-121. **Verify:** anywhere.
+- **Done when:** in simulation a person adds a Linux runner from the TUI with the keys alone, also on a
+  machine without an account; each limit can be set, and a wrong one is refused in the form; a missing GitHub
+  App is said before anything is added; and the form has frame snapshots at both sizes.
+
 ### F-117 The sticky cache disk
 - **Goal:** `--cache`.
 - **Rules:** LNX-50 to LNX-54.

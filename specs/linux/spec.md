@@ -179,7 +179,6 @@ The documentation says all of this plainly.
 - Intel Linux programs. macOS can run them in a machine, but only through a directory that it
   shares with it.
 - Images of a person's own.
-- Adding a Linux runner in the TUI. It shows the ones there are.
 
 ## To be checked
 
