@@ -10,6 +10,11 @@ pub mod fartlek {
             include!("fartlek.daemon.v1.rs");
         }
     }
+    pub mod metrics {
+        pub mod v1 {
+            include!("fartlek.metrics.v1.rs");
+        }
+    }
     pub mod runners {
         pub mod v1 {
             include!("fartlek.runners.v1.rs");

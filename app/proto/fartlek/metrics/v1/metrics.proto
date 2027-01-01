@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package fartlek.metrics.v1;
+
+// The page that Prometheus reads, which is served over HTTP and not by this service. This turns it on and
+// off.
+service MetricsService {
+  // Whether the page is served, and where.
+  rpc GetMetrics(GetMetricsRequest) returns (GetMetricsResponse);
+
+  // Serves the page at an address from now on, also after a restart. When this returns, the daemon listens
+  // there. If it is served at another address, it moves.
+  //
+  // Fails with REASON_INVALID_FIELD if that is no address that will do, and with
+  // REASON_ADDRESS_UNAVAILABLE if the daemon cannot listen there. Then nothing has changed.
+  rpc TurnMetricsOn(TurnMetricsOnRequest) returns (TurnMetricsOnResponse);
+
+  // Stops serving the page, also after a restart. If it is not served, nothing happens.
+  rpc TurnMetricsOff(TurnMetricsOffRequest) returns (TurnMetricsOffResponse);
+}
+
+message Metrics {
+  // The address and the port that were chosen, such as "127.0.0.1:10062". Empty while metrics are off.
+  string listen = 1;
+
+  // Where the daemon listens now. It differs from what was chosen only if that left the port to the system.
+  // Empty while the daemon does not listen.
+  string listening = 2;
+
+  // Why the daemon does not listen although metrics are on. It completes "because …".
+  string why_not = 3;
+
+  // Whether other machines can reach the address that was chosen.
+  bool reachable_by_others = 4;
+}
+
+message GetMetricsRequest {}
+
+message GetMetricsResponse {
+  Metrics metrics = 1;
+}
+
+message TurnMetricsOnRequest {
+  // An IP address and a port, such as "127.0.0.1:10062" or "[::1]:10062". Empty for the usual one, which only
+  // this machine can reach.
+  string listen = 1;
+
+  // Changes nothing, and answers or fails as the same call without it would.
+  bool dry_run = 2;
+}
+
+message TurnMetricsOnResponse {
+  // How it is now. For a dry run, how it would be.
+  Metrics metrics = 1;
+
+  // Whether that is not how it was.
+  bool changed = 2;
+}
+
+message TurnMetricsOffRequest {
+  // Changes nothing, and answers as the same call without it would.
+  bool dry_run = 1;
+}
+
+message TurnMetricsOffResponse {
+  // Whether metrics were on.
+  bool changed = 1;
+}

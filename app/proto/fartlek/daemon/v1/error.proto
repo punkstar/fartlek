@@ -127,4 +127,7 @@ enum Reason {
 
   // Files were to be left behind because their volume is lost, and the storage root is there.
   REASON_STORAGE_AVAILABLE = 29;
+
+  // The daemon cannot listen at the address for metrics: something else does, or it is not this machine's.
+  REASON_ADDRESS_UNAVAILABLE = 30;
 }
