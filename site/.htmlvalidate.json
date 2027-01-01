@@ -1,6 +1,6 @@
 {
   "extends": ["html-validate:recommended"],
   "rules": {
-    "prefer-native-element": ["error", { "exclude": ["region"] }]
+    "prefer-native-element": ["error", { "exclude": ["region", "img"] }]
   }
 }

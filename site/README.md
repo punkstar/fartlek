@@ -7,6 +7,7 @@ files. [The spec](../specs/site/spec.md) says what it does, and
 | Path | What it holds |
 |---|---|
 | `pages/` | The pages, and where things go on them. Copied as they are |
+| `pages/diagrams.css`, `pages/diagrams.js` | The diagrams. Each is drawn complete in the stylesheet, and the script only starts and stops the movement |
 | `pages/_headers` | What Cloudflare tells browsers, such as to load nothing from anybody else |
 | `build.js` | Puts `pages/` and what they need of `brand/` into `dist/` |
 | `wrangler.jsonc` | The address, and how Cloudflare serves `dist/` |
