@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "fartlek-site",
+  "name": "fartlek",
   "compatibility_date": "2026-12-01",
   // No "main": the Worker is only the files in dist/, and no code runs for a visit (SITE-6).
   "assets": {
