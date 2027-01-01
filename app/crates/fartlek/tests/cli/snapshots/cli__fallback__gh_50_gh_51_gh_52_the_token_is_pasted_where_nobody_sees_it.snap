@@ -1,0 +1,14 @@
+---
+source: crates/fartlek/tests/cli/fallback.rs
+expression: shown
+---
+$ fartlek fallback token pretend-person/app
+exit code 0
+--- standard output
+The secret RUNNER_CHECK_TOKEN is saved for pretend-person/app. In a workflow, give it to the fallback action as `github-token: ${{ secrets.RUNNER_CHECK_TOKEN }}`.
+--- standard error
+Open this page in your browser:
+  https://github.com/settings/personal-access-tokens/new?name=runner-check-app&target_name=pretend-person&expires_in=366&administration=read
+Under “Repository access”, press “Only select repositories” and choose pretend-person/app. Its one permission is “Administration” (read-only). Press “Generate token”, then copy the token.
+This is a simulation, so you can paste `github_pat_pretend_for_pretend-person` instead.
+Paste it here, where it is not shown:

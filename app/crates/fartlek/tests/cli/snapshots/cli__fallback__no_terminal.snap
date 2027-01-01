@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/fallback.rs
+expression: daemon.run(&TOKEN)
+---
+$ fartlek fallback token pretend-person/app
+exit code 7
+--- standard output: nothing
+--- standard error
+error: Could not save the fallback action's token, because the token has to be pasted, and there is nobody at a terminal to do it.
+  Run it at a terminal, or pipe the token in with `--with-token`.

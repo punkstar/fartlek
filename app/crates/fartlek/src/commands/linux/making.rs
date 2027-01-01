@@ -19,6 +19,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::page::{Back, Page, Plan, Whose};
 use super::{CONNECT, Machine, failure};
+use crate::browser;
 use crate::failure::{Exit, Failure};
 use crate::github;
 use crate::output::Output;
@@ -140,10 +141,7 @@ pub async fn make(
 async fn show(output: &Output, page: &Page, permission: &str, open: bool) {
     let address = page.address();
     let ssh = std::env::var("SSH_CONNECTION").ok();
-    let opened = open && ssh.is_none() && cfg!(target_os = "macos") && {
-        let opened = run(Command::new("/usr/bin/open").arg(address)).await;
-        opened.is_ok_and(|status| status.success())
-    };
+    let opened = open && browser::open(address).await;
     let start = match opened {
         true => "GitHub opens in your browser.".to_owned(),
         false => format!("Open this page in your browser:\n  {address}"),

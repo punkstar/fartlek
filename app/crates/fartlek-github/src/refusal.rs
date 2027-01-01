@@ -152,10 +152,13 @@ fn permission(accepted: &str) -> Option<String> {
     if !words.chars().all(|c| c.is_ascii_lowercase() || c == ' ') {
         return None;
     }
-    // Listing runners needs only to read, but nobody lists them without managing them too. A
+    // Listing runners needs only to read, but nobody lists them without managing them too, and nobody
+    // looks for a secret without saving one. A
     // person told to allow reading would be back here at the next call.
     let level = match (name, level) {
-        ("administration" | "self_hosted_runners", _) | (_, "write") => "read and write",
+        ("administration" | "self_hosted_runners" | "secrets", _) | (_, "write") => {
+            "read and write"
+        }
         (_, "read") => "read-only",
         _ => return None,
     };

@@ -13,6 +13,7 @@ use fartlek_platform::native;
 
 mod accounts;
 mod ask;
+mod browser;
 mod checklist;
 mod commands;
 mod completion;
@@ -41,6 +42,7 @@ use commands::completions::{self, CompletionsArgs};
 use commands::doctor::{self, DoctorArgs};
 use commands::env::{self, EnvArgs};
 use commands::export::{self, ExportArgs};
+use commands::fallback::{self, FallbackCommand};
 use commands::follow::{self, FollowArgs};
 use commands::jobs::{self, JobsArgs};
 use commands::label::{self, LabelArgs};
@@ -155,6 +157,9 @@ enum Command {
     /// Manage what Linux runners need on this machine.
     #[command(subcommand)]
     Linux(LinuxCommand),
+    /// Set repositories up for the action that uses GitHub's runners when yours are busy or off.
+    #[command(subcommand)]
+    Fallback(FallbackCommand),
     /// Manage how you are signed in to GitHub.
     #[command(subcommand)]
     Auth(AuthCommand),
@@ -399,6 +404,11 @@ fn main() -> ExitCode {
             cli.global.socket.as_deref(),
             command,
             &words(&args),
+        )),
+        Some(Command::Fallback(command)) => wait_for(fallback::run(
+            &output,
+            cli.global.socket.as_deref(),
+            command,
         )),
         Some(Command::Auth(command)) => {
             wait_for(auth::run(&output, cli.global.socket.as_deref(), command))
