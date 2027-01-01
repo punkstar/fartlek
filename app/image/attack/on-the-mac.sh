@@ -21,12 +21,17 @@ told $? "a machine runs as $user"
 ! grep -qx root <<< "$machines"
 told $? "no machine runs as root"
 
+# Without this, that the user cannot do something would mean nothing.
+sudo -u "$user" /bin/ls / > /dev/null 2>&1
+told $? "$user can run a program at all, so that the rest means something"
+
 for directory in /var/db/fartlek/linux/runners /var/root "${SUDO_USER:+/Users/$SUDO_USER}" "$@"; do
   [ -d "$directory" ] || continue
   ! sudo -u "$user" /bin/ls "$directory" > /dev/null 2>&1
   told $? "$user cannot list $directory"
 done
-for file in /var/db/fartlek/linux/key.pem /var/db/fartlek/store.db; do
+# Each owner's GitHub App has its key in a file of its own.
+for file in /var/db/fartlek/linux/*.pem /var/db/fartlek/store.db; do
   [ -e "$file" ] || { echo "not checked: there is no $file"; continue; }
   ! sudo -u "$user" /bin/cat "$file" > /dev/null 2>&1
   told $? "$user cannot read $file"
