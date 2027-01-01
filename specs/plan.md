@@ -848,6 +848,15 @@ On the Mac mini, with an existing account and the default storage root:
   nothing of it; and on GitHub's Mac a service that launchd runs does the same.
 - **PR:** #191
 
+### P-23 The brand and the design guide
+- **Goal:** Nick asked for a brand and a design guide, for the site and for whatever else
+  people see of Fartlek.
+- **Depends on:** nothing.
+- **Result:** [`brand/`](../brand/README.md) is new: the guide, the logo, the fonts, and the
+  colours, type and spacing as CSS. No spec changes. The TUI keeps the terminal's own colours
+  (TUI-7), and the brand keeps clear of the colours that mean something (TUI-10, TUI-11).
+- **PR:** #197
+
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Done when:** with the storage root on the external volume: runners come up after a
@@ -1343,6 +1352,7 @@ built one on top of the other.
   has it in the old place; every workflow runs as before, and starts for the same changes;
   the archive of a release still holds the licence and the README; `CLAUDE.md` and the
   README say where commands are run.
+- **PR:** #198
 
 ### F-101 The website
 - **Goal:** A person who has never heard of Fartlek learns what it is and installs it.
@@ -1351,6 +1361,7 @@ built one on top of the other.
 - **Done when:** each rule has a test; `npm run check` in `site/` passes, and GitHub Actions
   runs it when `site/` or `brand/` changes; `site/README.md` says how to work on the site
   and how it is connected to Cloudflare (H-11).
+- **PR:** #199
 
 ---
 

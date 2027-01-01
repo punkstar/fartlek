@@ -1,0 +1,189 @@
+// Each test names the rules in specs/site/spec.md that it proves. They read what the build
+// made, so run `npm run build` first. `npm run check` does both.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { HtmlValidate, FileSystemConfigLoader } from "html-validate";
+
+const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
+const read = (relative) => readFileSync(path(relative), "utf8");
+const plain = (html) =>
+  html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+const front = read("../dist/index.html");
+const lost = read("../dist/404.html");
+const css = read("../dist/site.css");
+// The comments in it are allowed, and JSON has none.
+const config = JSON.parse(read("../wrangler.jsonc").replace(/^\s*\/\/.*$/gm, ""));
+const commands = [...front.matchAll(/<div class="ft-command">\s*<code>(.*?)<\/code>\s*(<button.*?<\/button>)/gs)];
+
+test("site_1 the first screen says what it is and how to install it, with a button that copies", () => {
+  const first = front.slice(front.indexOf("<header"), front.indexOf("<main"));
+  assert.match(first, /<h1/);
+  assert.match(first, /GitHub Actions runners on a Mac/);
+  assert.match(first, /<code>brew install punkstar\/tap\/fartlek<\/code>\s*<button type="button" hidden>Copy</);
+});
+
+test("site_2 the front page shows the terminal, goes to a first job and links to the README", () => {
+  assert.match(front, /<pre class="ft-terminal"/);
+  const steps = front.slice(front.indexOf('<ol class="steps">'), front.indexOf("</ol>"));
+  assert.deepEqual(
+    [...steps.matchAll(/<code>([^<]*)<\/code>\s*<button/g)].map((step) => plain(step[1]).split(" ").slice(0, 3).join(" ")),
+    ["brew install punkstar/tap/fartlek", "sudo fartlek daemon", "fartlek account create", "fartlek add <owner>/<repository>", "runs-on: [self-hosted, macOS]"],
+  );
+  assert.match(front, /href="https:\/\/github\.com\/punkstar\/fartlek#readme"/);
+});
+
+test("site_3 it says what it needs and that releases are alphas", () => {
+  assert.match(front, /Macs with Apple silicon/);
+  assert.match(front, /alphas for now/);
+});
+
+test("site_4 every command is in the README, word for word", () => {
+  const readme = read("../../README.md");
+  assert.ok(commands.length > 4);
+  for (const [, command] of commands) assert.ok(readme.includes(plain(command)), plain(command));
+});
+
+test("site_5 there is one address, and the pages name it", () => {
+  assert.deepEqual(config.routes, [{ pattern: "fartlek.nickjones.app", custom_domain: true }]);
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.match(front, /<link rel="canonical" href="https:\/\/fartlek\.nickjones\.app\/">/);
+});
+
+test("site_6 no code runs for a visit", () => {
+  assert.equal(config.main, undefined);
+});
+
+test("site_7 nothing in the repository publishes the site", () => {
+  const scripts = Object.values(JSON.parse(read("../package.json")).scripts);
+  const workflows = readdirSync(path("../../.github/workflows")).map((name) => read(`../../.github/workflows/${name}`));
+  for (const text of [...scripts, ...workflows]) {
+    assert.doesNotMatch(text, /wrangler (deploy(?! --dry-run)|publish|versions)/);
+  }
+});
+
+test("site_9 it loads nothing from anybody else", () => {
+  for (const page of [front, lost]) {
+    const loaded = [...page.matchAll(/<(?:script|img|link rel="(?:stylesheet|icon|apple-touch-icon)")[^>]*?(?:src|href)="([^"]+)"/g)];
+    assert.ok(loaded.length > 3);
+    for (const [, address] of loaded) {
+      assert.match(address, /^\/[^/]/);
+      assert.ok(existsSync(path(`../dist${address}`)), address);
+    }
+  }
+  for (const [, address] of (css + read("../dist/brand/tokens.css")).matchAll(/url\("?([^")]+)/g)) {
+    assert.ok(existsSync(path(`../dist/brand/${address}`)), address);
+  }
+});
+
+test("site_10 what needs JavaScript is not there without it", () => {
+  for (const [, , button] of commands) assert.match(button, /^<button type="button" hidden>/);
+  assert.equal([...front.matchAll(/<button/g)].length, commands.length);
+});
+
+test("site_11 the pages are valid, and a screen reader finds its way", async () => {
+  const validator = new HtmlValidate(new FileSystemConfigLoader());
+  for (const page of ["index.html", "404.html"]) {
+    const report = await validator.validateFile(path(`../dist/${page}`));
+    assert.deepEqual(report.results.flatMap((result) => result.messages.map((message) => message.message)), []);
+  }
+});
+
+// What the brand calls a theme, as the values of its tokens.
+function theme(name) {
+  const tokens = read("../dist/brand/tokens.css");
+  const start = tokens.indexOf(`[data-theme="${name}"] {`);
+  assert.notEqual(start, -1, name);
+  const block = tokens.slice(start, tokens.indexOf("}", start));
+  return Object.fromEntries([...block.matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map((token) => token.slice(1)));
+}
+
+function contrast(one, other) {
+  const [light, dark] = [one, other]
+    .map((colour) => {
+      const [r, g, b] = [1, 3, 5]
+        .map((at) => parseInt(colour.slice(at, at + 2), 16) / 255)
+        .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    })
+    .sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+test("site_11 text can be read in light, in dark and on pink", () => {
+  for (const name of ["light", "dark", "pink"]) {
+    const colours = theme(name);
+    const states = Object.keys(colours).filter((colour) => colour.startsWith("state-"));
+    for (const text of ["ink", "quiet", ...states]) {
+      for (const ground of ["ground", "raised"]) {
+        const found = contrast(colours[text], colours[ground]);
+        assert.ok(found >= 4.5, `${text} on ${ground} in ${name} is ${found.toFixed(2)}`);
+      }
+    }
+    assert.ok(contrast(colours["on-action"], colours.action) >= 4.5, name);
+  }
+});
+
+test("site_12 the site has no colours or fonts of its own", () => {
+  const ours = css.replace(/\/\*.*?\*\//gs, "");
+  assert.doesNotMatch(ours, /#[0-9a-f]{3,8}\b|\b(rgb|hsl|oklch|lab)a?\(|@font-face|gradient/i);
+  for (const [, family] of ours.matchAll(/font-family: ([^;]+)/g)) assert.match(family, /^var\(/);
+  assert.doesNotMatch(front + lost, /style="/);
+});
+
+// The rest is asked of Cloudflare's own server, running here.
+let server;
+let origin;
+
+before(async () => {
+  const port = await new Promise((resolve) => {
+    const free = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = free.address();
+      free.close(() => resolve(port));
+    });
+  });
+  origin = `http://127.0.0.1:${port}`;
+  const wrangler = path("../node_modules/wrangler/bin/wrangler.js");
+  const options = ["dev", "--ip", "127.0.0.1", "--port", String(port), "--show-interactive-dev-session=false"];
+  server = spawn(process.execPath, [wrangler, ...options], {
+    cwd: path(".."),
+    detached: true,
+    env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+  });
+  let printed = "";
+  await new Promise((resolve, reject) => {
+    const listen = (data) => {
+      printed += data;
+      if (printed.includes("Ready on")) resolve();
+    };
+    server.stdout.on("data", listen);
+    server.stderr.on("data", listen);
+    server.on("exit", () => reject(new Error(`wrangler dev ended by itself:\n${printed}`)));
+  });
+});
+
+// It starts programs of its own, so the whole group ends.
+after(() => server && process.kill(-server.pid));
+
+test("site_8 an address that does not exist gets a 404 and a way back", async () => {
+  const answer = await fetch(`${origin}/no/such/page`);
+  assert.equal(answer.status, 404);
+  const text = await answer.text();
+  assert.match(text, /There is no page at this address/);
+  assert.match(text, /href="\/"/);
+});
+
+test("site_9 the browser is told to refuse everybody else, and gets no cookie", async () => {
+  for (const address of ["/", "/site.css", "/no/such/page"]) {
+    const answer = await fetch(origin + address);
+    const policy = answer.headers.get("content-security-policy");
+    assert.match(policy, /^default-src 'none';/, address);
+    assert.doesNotMatch(policy, /https?:|\*|unsafe/, address);
+    assert.equal(answer.headers.get("set-cookie"), null);
+  }
+});

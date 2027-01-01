@@ -1,0 +1,16 @@
+{
+  "name": "fartlek-site",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.19.0" },
+  "scripts": {
+    "build": "node build.js",
+    "dev": "wrangler dev",
+    "test": "node --test test/*.test.js",
+    "check": "npm run build && npm test && wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "html-validate": "11.30.0",
+    "wrangler": "4.177.0"
+  }
+}

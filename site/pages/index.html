@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fartlek: GitHub Actions runners on your Mac</title>
+  <meta name="description" content="Fartlek sets up GitHub Actions runners on a Mac, keeps them running, and shows them in your terminal.">
+  <link rel="canonical" href="https://fartlek.nickjones.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://fartlek.nickjones.app/">
+  <meta property="og:title" content="Fartlek: many runners, one Mac">
+  <meta property="og:description" content="Sets up GitHub Actions runners on a Mac, keeps them running, and shows them in your terminal.">
+  <meta property="og:image" content="https://fartlek.nickjones.app/brand/logo/social.png">
+  <meta property="og:image:alt" content="Many runners. One Mac.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/brand/logo/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/brand/logo/apple-touch-icon.png">
+  <link rel="stylesheet" href="/brand/tokens.css">
+  <link rel="stylesheet" href="/brand/components.css">
+  <link rel="stylesheet" href="/site.css">
+  <script src="/copy.js" defer></script>
+</head>
+<body>
+  <a class="skip ft-link" href="#main">Skip to the text</a>
+
+  <div class="field" data-theme="pink">
+    <header class="page bar">
+      <a class="home" href="/"><img src="/brand/logo/lockup-on-pink.svg" alt="Fartlek" width="715" height="126"></a>
+      <nav aria-label="Main">
+        <a class="ft-link" href="#install">Install</a>
+        <a class="ft-link" href="https://github.com/punkstar/fartlek">Source</a>
+      </nav>
+    </header>
+    <div class="page opening">
+      <h1 class="ft-hero">
+        <span class="narrow">Many runners.</span>
+        <span class="wide">One Mac.</span>
+      </h1>
+      <div class="pitch">
+        <p class="lead">Fartlek sets up GitHub Actions runners on a Mac, keeps them running, and shows them in your terminal.</p>
+        <div>
+          <div class="ft-command">
+            <code>brew install punkstar/tap/fartlek</code>
+            <button type="button" hidden>Copy</button>
+          </div>
+          <p class="note">For Macs with Apple silicon. Free and open source. Releases are alphas for now.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main id="main">
+    <div class="page picture">
+      <h2 id="picture" class="unseen">What it looks like</h2>
+      <!-- What `fartlek` draws in simulation. The names are made up. -->
+      <pre class="ft-terminal" data-theme="dark" tabindex="0" role="region" aria-labelledby="picture"> fartlek · a pretend machine     daemon <span class="ft-idle">● running</span> · storage <span class="ft-idle">●</span> 412 GB free · github <span class="ft-idle">●</span> pretend-person
+<span class="ft-quiet">────────────────────────────────────────────────────────────────────────────────────────────────────
+    STATE        NAME ↓     TARGET              ACCOUNT        JOB                           FOR</span>
+  <span class="ft-failed">✗ failed</span>       api        acme/api            ci             lost its registration         3h
+  <span class="ft-blocked">▲ blocked</span>      mac-app    acme/mac-app        desktop (gui)  needs a desktop session       6m
+  <span class="ft-idle">● idle</span>         demo-1     pretend-person/app  ci             —                             5s
+  <span class="ft-idle">● idle</span>         demo-2     pretend-person/app  ci             —                             5s
+  <span class="ft-busy">◆ busy</span>         ios-app-1  acme/ios-app        ci             build-and-test / ios          12m
+  <span class="ft-idle">● idle</span>         ios-app-2  acme/ios-app        ci             —                             41m
+  <span class="ft-stopped">○ stopped</span>      shared     example-org (org)   ci             —                             1d
+  <span class="ft-idle">● idle</span>         web        acme/web            ci             —                             2h</pre>
+      <p class="note">Every runner on the Mac, and what it is doing now. The ones that need you are at the top.</p>
+    </div>
+
+    <section class="page" aria-labelledby="why">
+      <h2 id="why" class="ft-title">Set up once, then left alone</h2>
+      <dl class="reasons">
+        <div>
+          <dt>As many runners as you want</dt>
+          <dd><code>--count 4</code> adds four at once. They can work for different repositories and organisations, side by side.</dd>
+        </div>
+        <div>
+          <dt>Jobs don’t run as you</dt>
+          <dd>They run as a user of their own, which Fartlek creates: hidden, unable to sign in, and with no administrator’s rights.</dd>
+        </div>
+        <div>
+          <dt>They come back by themselves</dt>
+          <dd>Runners start with the Mac, before anybody signs in, and start again when they crash.</dd>
+        </div>
+        <div>
+          <dt>Builds can live on an external disk</dt>
+          <dd>Runners wait when it is unplugged, and carry on when it is back.</dd>
+        </div>
+        <div>
+          <dt>It tells you what is wrong</dt>
+          <dd><code>fartlek doctor</code> checks the whole machine, and says what to do about each thing it finds.</dd>
+        </div>
+        <div>
+          <dt>Your GitHub token stays with you</dt>
+          <dd>The part that runs as root never stores it. Your Mac’s keychain can.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="band" aria-labelledby="install">
+      <div class="page">
+        <h2 id="install" class="ft-title">From nothing to a first job</h2>
+        <ol class="steps">
+          <li>
+            <h3>Install it</h3>
+            <p>You need <a class="ft-link" href="https://brew.sh">Homebrew</a>. The program is signed, and notarised by Apple.</p>
+            <div class="ft-command">
+              <code>brew install punkstar/tap/fartlek</code>
+              <button type="button" hidden>Copy</button>
+            </div>
+          </li>
+          <li>
+            <h3>Start the daemon</h3>
+            <p>This asks for an administrator’s password. The daemon looks after the runners, and nothing after this needs <code>sudo</code>.</p>
+            <div class="ft-command">
+              <code>sudo fartlek daemon install</code>
+              <button type="button" hidden>Copy</button>
+            </div>
+          </li>
+          <li>
+            <h3>Make a user for the jobs</h3>
+            <div class="ft-command">
+              <code>fartlek account create ci</code>
+              <button type="button" hidden>Copy</button>
+            </div>
+          </li>
+          <li>
+            <h3>Add a runner</h3>
+            <p>If you are signed in to <code>gh</code>, Fartlek uses that. Only add repositories whose contributors you trust: a job can do whatever its user can.</p>
+            <div class="ft-command">
+              <code>fartlek add &lt;owner&gt;/&lt;repository&gt; --account ci --name first</code>
+              <button type="button" hidden>Copy</button>
+            </div>
+          </li>
+          <li>
+            <h3>Send it a job</h3>
+            <p>A workflow that says this runs on your Mac. Run <code>fartlek</code> and watch.</p>
+            <div class="ft-command">
+              <code>runs-on: [self-hosted, macOS]</code>
+              <button type="button" hidden>Copy</button>
+            </div>
+          </li>
+        </ol>
+        <p class="more"><a class="ft-link" href="https://github.com/punkstar/fartlek#readme">The README</a> has the rest: organisations, external disks, UI tests, a file that describes the whole machine, and how to take everything away again.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="page">
+    <p>Fartlek is Swedish for speed play.</p>
+    <ul>
+      <li><a class="ft-link" href="https://github.com/punkstar/fartlek">Source</a></li>
+      <li><a class="ft-link" href="https://github.com/punkstar/fartlek/releases">Releases</a></li>
+      <li><a class="ft-link" href="https://github.com/punkstar/fartlek/issues">Report a problem</a></li>
+      <li><a class="ft-link" href="https://github.com/punkstar/fartlek/blob/main/LICENSE">MIT licence</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
