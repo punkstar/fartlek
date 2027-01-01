@@ -61,6 +61,15 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # Beside the build, so that the release takes no longer. Nothing of it is released.
+  test:
+    name: Test on a Mac
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos.yml
+
   build:
     name: Build
     needs: version
@@ -148,7 +157,7 @@ jobs:
 
   draft:
     name: Draft the release
-    needs: try
+    needs: [test, try]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
