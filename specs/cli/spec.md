@@ -1,6 +1,6 @@
 # CLI
 
-**Status:** draft for review · **Capability:** `cli` · **API:** none
+**Status:** accepted · **Capability:** `cli` · **API:** none
 
 The command line is how scripts use Fartlek and how most people will first meet it. It
 has to be pleasant for a person and dependable for a script at the same time.

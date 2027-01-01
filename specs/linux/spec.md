@@ -1,6 +1,6 @@
 # Linux runners on a Mac
 
-**Status:** draft for review · **Capability:** `linux`, part of `runners` · **Milestone:** M10
+**Status:** accepted · **Capability:** `linux`, part of `runners` · **Milestone:** M10
 
 Some jobs need Linux, run for hours, or should not be trusted with the Mac: a deep security scan is
 all three. Fartlek runs each of them in a small Linux virtual machine of its own, which is deleted
@@ -183,7 +183,6 @@ The documentation says all of this plainly.
 ## To be checked
 
 - That a machine lasts for days. Seen so far: two and a half hours (S-4).
-- That a program signed with a Developer ID may use the framework (S-4, question 6).
 - What GitHub does with a job that arrives in the moment in which a machine is stopped because it waited
   for a day (LNX-14).
 

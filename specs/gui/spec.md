@@ -1,6 +1,6 @@
 # Runners with a desktop
 
-**Status:** draft for review · **Capability:** `gui`, part of `runners` · **Milestone:** M6
+**Status:** accepted · **Capability:** `gui`, part of `runners` · **Milestone:** M6
 
 Some jobs need a desktop: UI tests of Mac apps, browser tests that are not headless,
 anything that clicks through an app. A program has a desktop only inside the session of a

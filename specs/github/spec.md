@@ -1,6 +1,6 @@
 # GitHub
 
-**Status:** draft for review · **Capability:** `github` · **API:** none (client side)
+**Status:** accepted · **Capability:** `github` · **API:** none (client side)
 
 How Fartlek signs in to GitHub, which calls it makes, and how it explains GitHub's
 refusals. All of this happens in the CLI and the TUI, as the person using them. The
@@ -192,7 +192,6 @@ GitHub refuses with little detail. Fartlek turns a refusal into what the person 
   is reported with nothing deleted. The first real removal, in C-1, records what GitHub
   does.
 - The longest label GitHub accepts. The mark is 24 characters.
-- The exact scopes and fine-grained permissions each call needs, against GitHub's current
-  documentation, when GH-30 to GH-32 are written. At the time of planning: registration
-  tokens last one hour; organisation calls need an owner and, for fine-grained tokens,
-  the organisation permission "Self-hosted runners" with write access.
+- That the scopes and fine-grained permissions which GH-30 to GH-32 name are the ones that the
+  real GitHub asks for. They are built and tested against the fake GitHub. In C-1 the real one
+  was asked only for a repository, by somebody who administers it.

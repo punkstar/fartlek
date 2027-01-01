@@ -18,20 +18,23 @@ decision by merging the pull request that adds it.
 | D-010 | State in SQLite, configuration in TOML | Accepted 2026-12-29 |
 | D-011 | Simulation mode is a first-class part of the product | Accepted 2026-12-29 |
 | D-012 | The MVP is built as one stack, simulation first | Accepted 2026-12-29 |
-| D-013 | Only the client removes a registration | Proposed 2026-12-30 |
-| D-014 | The daemon runs an installed copy of the program | Proposed 2026-12-30 |
-| D-015 | Tracks are built side by side and joined into one order | Proposed 2026-12-30 |
+| D-013 | Only the client removes a registration | Accepted 2026-12-30 |
+| D-014 | The daemon runs an installed copy of the program | Accepted 2026-12-30 |
+| D-015 | Tracks are built side by side and joined into one order | Accepted 2026-12-30 |
 | D-016 | Fartlek is public, and alphas come out early and often | Accepted 2026-12-31 |
-| D-017 | Releases are made by a workflow of our own | Proposed 2026-12-31 |
+| D-017 | Releases are made by a workflow of our own | Accepted 2026-12-31 |
 | D-018 | One repository holds the program, the website and the brand | Accepted 2026-12-31 |
-| D-019 | Cloudflare builds and publishes the website | Proposed 2026-12-31 |
+| D-019 | Cloudflare builds and publishes the website | Accepted 2027-01-01 |
 | D-020 | Linux runners may have a GitHub credential on the Mac | Accepted 2027-01-01 |
-| D-021 | A Linux job gets a virtual machine of its own | Proposed 2027-01-01 |
+| D-021 | A Linux job gets a virtual machine of its own | Accepted 2027-01-01 |
+| D-022 | The action that falls back to GitHub's runners is kept here | Accepted 2027-01-01 |
 | D-023 | Metrics are a page that Prometheus reads | Accepted 2027-01-01 |
 
-"Accepted" decisions were made by Nick in conversation. "Proposed" decisions are the
-planner's and become accepted when the pull request that adds them merges. D-006 to D-011
-were accepted when the plan merged on 2026-12-29.
+A decision is accepted on the day that the pull request which adds it merges, or earlier if Nick
+made it in conversation. The pull request writes "Accepted" and the date, because nothing else
+can be true of it on `main`. One that a later decision replaces says "Superseded by" and that
+decision's number. D-013 to D-015, D-017, D-019 and D-021 were proposed by the planner, and Nick
+accepted them by merging. D-006 to D-011 were accepted when the plan merged on 2026-12-29.
 
 ## D-001 Rust, one binary
 

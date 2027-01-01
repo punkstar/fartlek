@@ -1,6 +1,6 @@
 # Accounts
 
-**Status:** draft for review · **Capability:** `accounts` · **API:** `fartlek.accounts.v1`
+**Status:** accepted · **Capability:** `accounts` · **API:** `fartlek.accounts.v1`
 
 An account is the operating-system user a runner's jobs run as. Running jobs under an
 account of their own is how Fartlek keeps a workflow away from the files, credentials and
@@ -164,13 +164,14 @@ plainly and points to GitHub's own advice on self-hosted runners and public repo
 ## To be checked
 
 - Whether a hidden user is kept out of the login window, and whether anything in macOS
-  objects to one over time. S-1 made and deleted such users with `dscl`, with ids from 450
-  to 499 and a primary group of their own, but the Mac was not restarted
-  ([findings](../spikes/S-1/findings.md)). F-030b.
-- Whether such a user's home can live on an external volume without trouble.
-- Whether the iOS simulator works for such a user. It does for an existing one: in C-1 a
-  UI test passed in it, from a runner's service. S-1 found that a hidden user's job can
-  make a keychain and sign with it, and that there is no login keychain. F-030b.
+  objects to one over time. Fartlek makes and deletes such users, but nobody has looked after
+  a restart ([S-1](../spikes/S-1/findings.md)). Checkpoint C-2.
+- Whether such a user's home on an external volume gives trouble when the volume is absent as
+  the Mac starts. On GitHub's Mac, with a disk image, creating the user and its home there
+  worked ([S-2](../spikes/S-2/findings.md)). Checkpoint C-3.
+- Whether a real workflow passes as such a user on the Mac mini. On GitHub's Mac a UI test in the
+  iOS simulator did ([C-2](../evidence/C-2.md)). There is no login keychain, but a job can make
+  a keychain and sign with it (S-1). Checkpoint C-2.
 - Whether a home on macOS can be read by other users through the group `staff`. ACC-43
   looks for homes that every user can read, and would miss that.
 - Whether a user id can be kept from ever being given out again, so that what an account

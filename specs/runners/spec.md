@@ -1,6 +1,6 @@
 # Runners
 
-**Status:** draft for review · **Capability:** `runners` · **API:** `fartlek.runners.v1`
+**Status:** accepted · **Capability:** `runners` · **API:** `fartlek.runners.v1`
 
 A runner is one copy of GitHub's runner, registered with one repository or organisation,
 running under one account, able to run one job at a time. This spec covers a runner's
@@ -409,5 +409,5 @@ why.
   Checkpoint C-1.
 - GitHub's runner does not print an end line for every job. Until the next job or a
   restart such a runner looks busy, and a polite stop waits out its limit. Whether the
-  shim can tell that the listener has no job running, as a second signal, is for F-016b
-  to find out.
+  shim can tell that the listener has no job running, as a second signal, is not known.
+  F-016b left it open, and no item has it now.
