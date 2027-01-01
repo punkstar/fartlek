@@ -1345,11 +1345,13 @@ MVP's stack.
 ### P-29 Every test before a draft
 - Nick asked on 2027-01-01 that the full tests on a Mac run by themselves for a release. Until then
   they ran only when platform code changed, and somebody had to start them by hand. REL-27 says it.
+- **PR:** #234
 
 ### F-120 Every test before a draft
 - **Rules:** REL-27.
 - **Depends on:** P-29. **Verify:** its pull request runs the Mac's tests; the rest with the next release.
 - **Done when:** a release whose tests fail on the Mac makes no draft.
+- **PR:** #235
 
 ### C-6 The first alpha
 - **Who:** Nick with Opus. **Verify:** Mac mini.
