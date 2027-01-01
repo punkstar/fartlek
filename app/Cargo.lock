@@ -670,7 +670,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fartlek"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "anstyle",
  "axum",
@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "fartlek-api"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "prost",
  "prost-types",
@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "fartlek-core"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "toml",
  "toml_edit",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "fartlek-daemon"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "fartlek-gateway"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "getrandom 0.4.4",
  "rustix",
@@ -765,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "fartlek-github"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -783,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "fartlek-platform"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "async-trait",
  "block2",
@@ -804,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "fartlek-store"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "fartlek-core",
  "rusqlite",
@@ -814,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "fartlek-tui"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "crossterm",
  "fartlek-api",
@@ -3545,7 +3545,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
  "protoc-bin-vendored",
  "semver",
