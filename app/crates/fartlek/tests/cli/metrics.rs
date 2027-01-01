@@ -1,6 +1,7 @@
 //! `fartlek metrics status`, `on` and `off`, and the page that Prometheus reads, on a simulated daemon in
 //! a process of its own.
 
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,10 @@ use rustix::process::Signal;
 use serde_json::Value;
 use tonic::{Request, Response, Status};
 
-use crate::harness::{ScriptedDaemon, Shown, SimulatedDaemon, fartlek, give_order};
+use crate::config::{directory, file};
+use crate::harness::{
+    ScriptedDaemon, Shown, SimulatedDaemon, UnsimulatedDaemon, fartlek, give_order,
+};
 use crate::running::{add_web, wait_until};
 
 const ANY_PORT: [&str; 4] = ["metrics", "on", "--listen", "127.0.0.1:0"];
@@ -296,4 +300,85 @@ fn met_3_cli_20_an_address_that_others_can_reach_is_asked_about_first() {
     let done = command(&["--yes"]).run();
     assert_eq!(done.code, 0, "{done}");
     assert_eq!(*metrics.0.lock().unwrap(), [true, true, true, false]);
+}
+
+/// The names of the metrics that a text asks for, without what a histogram adds to its own.
+fn asked_for(text: &str) -> BTreeSet<&str> {
+    let words = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+    let names = words.filter(|word| word.starts_with("fartlek_"));
+    names
+        .map(|name| name.strip_suffix("_bucket").unwrap_or(name))
+        .collect()
+}
+
+/// A metric that is called something else would leave a panel empty, and an alert silent.
+#[test]
+fn met_30_met_31_the_dashboard_and_the_alerts_ask_for_what_is_on_the_page() {
+    let daemon = SimulatedDaemon::start_with_runners();
+    assert_eq!(daemon.run(&ANY_PORT).code, 0);
+    let page = page(&daemon);
+    let there = |name: &str| page.contains(&format!("# TYPE {name} "));
+
+    // It needs no daemon.
+    let nowhere = tempfile::tempdir().unwrap();
+    let printed = fartlek(&["metrics", "dashboard"])
+        .socket(&nowhere.path().join("daemon.sock"))
+        .run();
+    assert_eq!((printed.code, &*printed.stderr), (0, ""), "{printed}");
+    let dashboard: Value = serde_json::from_str(&printed.stdout).expect("one JSON document");
+    assert_eq!(dashboard["__inputs"][0]["pluginId"], "prometheus");
+    let asked = asked_for(&printed.stdout);
+    assert_eq!(asked.len(), 6, "{asked:?}");
+    for name in asked {
+        assert!(there(name), "{name}: {page}");
+    }
+    // Each state and each result has its color there.
+    let words = page.lines().filter_map(|line| {
+        let (_, word) = line
+            .split_once(",state=\"")
+            .or(line.split_once(",result=\""))?;
+        word.split('"').next()
+    });
+    let words: BTreeSet<_> = words.collect();
+    // 10 states and 7 results, and a runner and a job can both have failed.
+    assert_eq!(words.len(), 16, "{words:?}");
+    for word in words {
+        let quoted = format!("\"{word}\"");
+        assert!(printed.stdout.contains(&quoted), "{word}");
+    }
+
+    let readme = include_str!("../../../../../README.md");
+    let (_, section) = readme
+        .split_once("## Watch runners in Grafana")
+        .expect("the section");
+    let section = section.split("\n## ").next().expect("its text");
+    let asked = asked_for(section);
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    for name in asked {
+        assert!(there(name), "{name}");
+    }
+    for needed in [
+        "alert: FartlekDoesNotAnswer",
+        "scrape_configs:",
+        "remote_write",
+    ] {
+        assert!(section.contains(needed), "{needed}");
+    }
+}
+
+/// A real machine can be reached by others, so a file that says so is asked about (MET-3).
+#[test]
+fn met_3_met_6_applying_a_file_asks_before_others_can_read() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let real = UnsimulatedDaemon::in_front_of(&daemon);
+    let text = file("[metrics]\nlisten = \"192.0.2.7:10062\"\n");
+    let dir = directory(&text);
+    let applied = fartlek(&["apply"])
+        .socket(&real.socket())
+        .in_dir(dir.path())
+        .typed("n\n")
+        .run();
+    assert_eq!(applied.code, 7, "{applied}");
+    assert_snapshot!("apply_asks", applied);
+    assert_eq!(status(&daemon)["on"], false);
 }

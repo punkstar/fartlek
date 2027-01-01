@@ -1,0 +1,19 @@
+---
+source: crates/fartlek/tests/cli/metrics.rs
+expression: applied
+---
+$ fartlek apply
+exit code 7
+--- standard output
+To make this machine as ./fartlek.toml says:
+
+Change
+  metrics 192.0.2.7:10062: instead of off; other machines can read them without a password
+
+1 to change.
+--- standard error
+This will serve metrics at http://192.0.2.7:10062/metrics:
+  - let everybody who can reach that address read them: the page has no password and is not encrypted
+  - show the names of this machine's runners and accounts there, and what the runners do
+Go ahead? [y/N] error: Could not apply the file, because the answer was not yes.
+  Nothing was changed. Run the command again if you change your mind.

@@ -543,7 +543,7 @@ mod tests {
     /// added here, and any other has to accept `--dry-run`.
     #[test]
     fn cli_22_every_command_that_changes_something_can_say_what_it_would_do() {
-        const CHANGE_NOTHING: [&str; 16] = [
+        const CHANGE_NOTHING: [&str; 17] = [
             "ls",
             "status",
             "logs",
@@ -556,6 +556,7 @@ mod tests {
             "doctor",
             "account ls",
             "storage status",
+            "metrics dashboard",
             "metrics status",
             "auth status",
             "daemon status",

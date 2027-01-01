@@ -1611,6 +1611,7 @@ items are built one on top of the other.
   runners on the imported dashboard with no panel empty, the README's configurations and
   alerts pass `promtool` and Alloy's own check, and applying an exported file changes nothing.
   Tests read the example in [config/spec.md](config/spec.md), so `[metrics]` is added to it here.
+- **PR:** #249
 
 ### C-8 The mini in Grafana
 - **Who:** Nick with Opus. **Verify:** Mac mini.

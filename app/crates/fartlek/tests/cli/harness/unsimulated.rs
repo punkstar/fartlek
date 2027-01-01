@@ -8,6 +8,7 @@ use fartlek_api::accounts::v1::accounts_service_server::AccountsServiceServer;
 use fartlek_api::daemon::v1::GetInfoRequest;
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::daemon_service_server::DaemonServiceServer;
+use fartlek_api::metrics::v1::metrics_service_server::MetricsServiceServer;
 use fartlek_api::runners::v1::runners_service_server::RunnersServiceServer;
 use fartlek_api::storage::v1::storage_service_server::StorageServiceServer;
 use tempfile::TempDir;
@@ -100,6 +101,7 @@ impl UnsimulatedDaemon {
             Server::builder()
                 .add_service(PassedOn::<DaemonServiceServer<()>>::new(&channel, &info))
                 .add_service(PassedOn::<AccountsServiceServer<()>>::new(&channel, &info))
+                .add_service(PassedOn::<MetricsServiceServer<()>>::new(&channel, &info))
                 .add_service(PassedOn::<RunnersServiceServer<()>>::new(&channel, &info))
                 .add_service(PassedOn::<StorageServiceServer<()>>::new(&channel, &info))
                 .serve_with_incoming(UnixListenerStream::new(listener)),
