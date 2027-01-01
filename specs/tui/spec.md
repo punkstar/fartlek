@@ -69,7 +69,7 @@ The home screen. A header with the machine's health, a table of runners, and a f
 keys.
 
 ```
- fartlek · mini.local                      daemon ● · storage ● 412 GB free · github ● octocat
+ fartlek 1.0.0 · mini.local                daemon ● · storage ● 412 GB free · github ● octocat
  ────────────────────────────────────────────────────────────────────────────────────────────────
    STATE      NAME        TARGET              ACCOUNT   JOB                          FOR
  ▲ blocked    mac-app     acme/mac-app        desktop   needs a desktop session      6m
@@ -91,6 +91,12 @@ keys.
   60 columns. Which words are there depends on the window's width alone; the machine's
   name gets what is left and is cut short. A simulated daemon's machine is called a
   pretend machine.
+- **TUI-26** The header shows the version of the program, beside its name, as in
+  `fartlek 1.0.0`. It is the version that `fartlek --version` prints. A daemon of another
+  version is said as in TUI-11. In a narrow window the version takes room from the
+  machine's name, of which 8 columns stay, and from nothing else: it goes before any word
+  about the daemon, storage or GitHub does, and before the words that say the machine is a
+  pretend one are cut. `?` shows the version at every width.
 - **TUI-21** Runners that need a person are at the top, also when that parts a pool: what
   needs somebody is what the dashboard is for. Below them runners are in the order of
   their names, counted as people count, `web-2` before `web-10`, which keeps a pool
