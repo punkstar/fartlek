@@ -79,8 +79,14 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &LabelArgs) -> Re
     for name in &names {
         record(&client, runners::named(&all, name)?, &wanted, true).await?;
     }
+    let all_linux = all
+        .iter()
+        .all(|runner| runner.linux || !names.contains(&runner.name));
     let labeller = Labeller {
-        connection: github::connect(output, Some(&client), &what).await?,
+        connection: match all_linux {
+            true => None,
+            false => Some(github::connect(output, Some(&client), &what).await?),
+        },
         output,
         client: &client,
         wanted,
@@ -148,6 +154,7 @@ pub async fn set_one(
     let (runner, listed) = set_wanted(output, client, name, wanted).await?;
     let target = &runner.target;
     let why = match listed {
+        _ if runner.linux => return Ok(()),
         Some(Listed::Own(_)) => return Ok(()),
         Some(Listed::Another) => format!(
             "the runner that GitHub lists as `{name}` for {target} was registered by something else"
@@ -173,7 +180,10 @@ async fn set_wanted(
     let runner = runners::named(&all, name)?;
     record(client, runner, &wanted, true).await?;
     let labeller = Labeller {
-        connection: github::connect(output, Some(client), &labelling(name)).await?,
+        connection: match runner.linux {
+            true => None,
+            false => Some(github::connect(output, Some(client), &labelling(name)).await?),
+        },
         output,
         client,
         wanted,
@@ -234,7 +244,9 @@ struct Look<'a> {
 struct Labeller<'a> {
     output: &'a Output,
     client: &'a Client,
-    connection: Connection,
+    /// `None` if they are all Linux runners, whose next machines are registered with the labels that are
+    /// recorded (LNX-5).
+    connection: Option<Connection>,
     wanted: Settings,
 }
 
@@ -242,7 +254,10 @@ impl Labeller<'_> {
     async fn look<'a>(&self, runner: &'a Entry) -> Result<Look<'a>, Failure> {
         let what = labelling(&runner.name);
         let registration = Registration::of(runner, &what)?;
-        let listed = registration.find(&self.connection, &what).await?;
+        let listed = match &self.connection {
+            Some(connection) if !runner.linux => registration.find(connection, &what).await?,
+            _ => None,
+        };
         Ok(Look {
             runner,
             registration,
@@ -259,11 +274,11 @@ impl Labeller<'_> {
             listed,
         } = look;
         let what = labelling(&runner.name);
-        if let Some(Listed::Own(id)) = listed {
+        if let (Some(Listed::Own(id)), Some(connection)) = (listed, &self.connection) {
             self.output
                 .detail(&format!("Giving `{}` its labels on GitHub.", runner.name));
             let labels = &self.wanted.labels;
-            let set = registration.set_labels(&self.connection, &what, *id, labels);
+            let set = registration.set_labels(connection, &what, *id, labels);
             set.await?;
         }
         let recorded = record(self.client, runner, &self.wanted, false).await;
@@ -286,6 +301,9 @@ impl Labeller<'_> {
             Some(Listed::Own(_)) => {
                 format!("give it {wanted} on GitHub, in place of the ones chosen before")
             }
+            _ if look.runner.linux => {
+                format!("give {wanted} to each of its machines, from the next one on")
+            }
             _ => format!("record {wanted}, which GitHub gets when the runner is registered again"),
         };
         Change {
@@ -297,6 +315,9 @@ impl Labeller<'_> {
     /// Says that GitHub heard nothing of the labels, if it has no registration of this runner.
     fn warn_if_not_on_github(&self, look: &Look<'_>) {
         let Entry { name, target, .. } = look.runner;
+        if look.runner.linux {
+            return;
+        }
         let why = match look.listed {
             Some(Listed::Own(_)) => return,
             Some(Listed::Another) => format!(

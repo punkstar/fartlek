@@ -83,22 +83,35 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> R
     let mut repairs = vec![];
     for name in &names {
         let runner = runners::named(&all, name)?;
-        let registration = Registration::of(runner, &repairing(name))?;
+        // GitHub knows nothing of a Linux runner that a repair would need (LNX-16).
+        let registration = match runner.linux {
+            true => None,
+            false => Some(Registration::of(runner, &repairing(name))?),
+        };
         repairs.push((runner, registration));
     }
+    let connection = match repairs.iter().any(|(runner, _)| !runner.linux) {
+        true => Some(github::connect(output, Some(&client), &what).await?),
+        false => None,
+    };
     let repairer = Repairer {
         output,
         client: &client,
-        connection: github::connect(output, Some(&client), &what).await?,
+        connection,
         replace: args.replace,
         now: args.now,
     };
     let mut changes = vec![];
     for (runner, registration) in &repairs {
-        let connection = &repairer.connection;
+        let Some((registration, connection)) =
+            registration.as_ref().zip(repairer.connection.as_ref())
+        else {
+            changes.push(change_linux(runner));
+            continue;
+        };
         let checked = connection.github.check(&registration.target).await;
         checked.map_err(|error| connection.failure(&repairing(&runner.name), &error))?;
-        let listed = repairer.look(runner, registration).await?;
+        let listed = repairer.look(connection, runner, registration).await?;
         changes.push(change(runner, listed));
     }
     if args.dry_run.dry_run {
@@ -108,7 +121,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &RepairArgs) -> R
 
     let starts = repairs
         .iter()
-        .map(|(runner, registration)| repairer.start(runner, registration));
+        .map(|(runner, registration)| repairer.start(runner, registration.as_ref()));
     let (wait, result) = (&args.wait, &args.result);
     let ended =
         operation::run_each_with_token(output, &client, wait, result, "repair", starts).await;
@@ -132,12 +145,15 @@ pub async fn look(
     let what = repairing(name);
     let all = runners::list(client).await?;
     let runner = runners::named(&all, name)?;
+    if runner.linux {
+        return Ok(Some(change_linux(runner).steps));
+    }
     let registration = Registration::of(runner, &what)?;
-    let repairer = Repairer::new(output, client, &what).await?;
-    let connection = &repairer.connection;
+    let connection = &github::connect(output, Some(client), &what).await?;
+    let repairer = Repairer::new(output, client);
     let checked = connection.github.check(&registration.target).await;
     checked.map_err(|error| connection.failure(&what, &error))?;
-    let listed = repairer.look(runner, &registration).await?;
+    let listed = repairer.look(connection, runner, &registration).await?;
     Ok(Some(change(runner, listed).steps))
 }
 
@@ -147,9 +163,13 @@ pub async fn begin(output: &Output, client: &Client, name: &str) -> Result<u64, 
     let what = repairing(name);
     let all = runners::list(client).await?;
     let runner = runners::named(&all, name)?;
+    let mut repairer = Repairer::new(output, client);
+    if runner.linux {
+        return repairer.start(runner, None).await;
+    }
     let registration = Registration::of(runner, &what)?;
-    let repairer = Repairer::new(output, client, &what).await?;
-    repairer.start(runner, &registration).await
+    repairer.connection = Some(github::connect(output, Some(client), &what).await?);
+    repairer.start(runner, Some(&registration)).await
 }
 
 fn repairing(name: &str) -> String {
@@ -193,7 +213,8 @@ async fn may_repair(
 struct Repairer<'a> {
     output: &'a Output,
     client: &'a Client,
-    connection: Connection,
+    /// `None` if only Linux runners are repaired.
+    connection: Option<Connection>,
     /// Whether the name may be taken from something else.
     replace: bool,
     /// Whether a job may be cancelled.
@@ -202,19 +223,21 @@ struct Repairer<'a> {
 
 impl<'a> Repairer<'a> {
     /// One that takes no name over and cancels no job.
-    async fn new(output: &'a Output, client: &'a Client, what: &str) -> Result<Self, Failure> {
-        Ok(Self {
+    fn new(output: &'a Output, client: &'a Client) -> Self {
+        Self {
             output,
             client,
-            connection: github::connect(output, Some(client), what).await?,
+            connection: None,
             replace: false,
             now: false,
-        })
+        }
     }
+
     /// Looks at what GitHub lists under the runner's name. Something else's stands in the way, unless
     /// its name may be taken (RUN-28).
     async fn look(
         &self,
+        connection: &Connection,
         runner: &Entry,
         registration: &Registration,
     ) -> Result<Option<Listed>, Failure> {
@@ -222,7 +245,7 @@ impl<'a> Repairer<'a> {
             name, target, mark, ..
         } = runner;
         let what = repairing(name);
-        let listed = registration.find(&self.connection, &what).await?;
+        let listed = registration.find(connection, &what).await?;
         if listed == Some(Listed::Another) && !self.replace {
             return Err(Failure {
                 exit: Exit::Refused,
@@ -243,22 +266,33 @@ impl<'a> Repairer<'a> {
 
     /// Removes the runner's earlier registration, gets a token, and starts the repair right after
     /// (GH-23).
-    async fn start(&self, runner: &Entry, registration: &Registration) -> Result<u64, Failure> {
+    async fn start(
+        &self,
+        runner: &Entry,
+        registration: Option<&Registration>,
+    ) -> Result<u64, Failure> {
         let name = &runner.name;
         let what = repairing(name);
         // It is all looked at again, because a person may have taken a while to answer. Somebody else
         // may have repaired it, and then its registration is not an earlier one.
         check(self.client, name, self.now).await?;
-        let listed = self.look(runner, registration).await?;
+        let Some((registration, connection)) = registration.zip(self.connection.as_ref()) else {
+            // The key keeper registers a Linux runner's machines.
+            let run_again = self.stop_job(name).await? && runner.should_run();
+            let started = self.start_with(name, None, run_again).await;
+            return started.map_err(|failure| after_stop(failure, name, run_again));
+        };
+        let listed = self.look(connection, runner, registration).await?;
         let Some(Listed::Own(id)) = listed else {
-            return self.start_anew(name, registration, false).await;
+            return self.start_anew(name, connection, registration, false).await;
         };
         let stopped = self.stop_job(name).await?;
         // Its record says by now that it is meant to be stopped.
         let run_again = stopped && runner.should_run();
-        let forgotten = registration.remove(&self.connection, &what, id).await;
+        let forgotten = registration.remove(connection, &what, id).await;
         forgotten.map_err(|failure| after_stop(failure, name, run_again))?;
-        let started = self.start_anew(name, registration, run_again).await;
+        let started = self.start_anew(name, connection, registration, run_again);
+        let started = started.await;
         started.map_err(|mut failure| {
             // Somebody else may have removed it meanwhile.
             if failure.exit == Exit::NoSuchThing {
@@ -291,18 +325,29 @@ impl<'a> Repairer<'a> {
     async fn start_anew(
         &self,
         name: &str,
+        connection: &Connection,
         registration: &Registration,
         run_again: bool,
     ) -> Result<u64, Failure> {
-        let what = repairing(name);
-        let github = &self.connection.github;
+        let github = &connection.github;
         let token = github.registration_token(&registration.target).await;
-        let token = token.map_err(|error| self.connection.failure(&what, &error))?;
+        let token = token.map_err(|error| connection.failure(&repairing(name), &error))?;
+        let token = Secret {
+            value: token.expose().to_owned(),
+        };
+        self.start_with(name, Some(token), run_again).await
+    }
+
+    async fn start_with(
+        &self,
+        name: &str,
+        registration_token: Option<Secret>,
+        run_again: bool,
+    ) -> Result<u64, Failure> {
+        let what = repairing(name);
         let request = RepairRunnerRequest {
             name: name.to_owned(),
-            registration_token: Some(Secret {
-                value: token.expose().to_owned(),
-            }),
+            registration_token,
             dry_run: false,
             replace: self.replace,
             now: self.now,
@@ -326,6 +371,23 @@ fn after_stop(mut failure: Failure, name: &str, run_again: bool) -> Failure {
         );
     }
     failure
+}
+
+/// The same for a Linux runner. Nothing that its jobs did is there: their machines are gone.
+fn change_linux(runner: &Entry) -> Change {
+    let name = &runner.name;
+    let mut steps: Vec<_> = runner.cancels().into_iter().collect();
+    steps.push(format!(
+        "make sure that the Linux machines of `{name}` have their user, their directory and their right \
+         to register"
+    ));
+    if runner.should_run() {
+        steps.push("start it".to_owned());
+    }
+    Change {
+        what: repairing(name),
+        steps,
+    }
 }
 
 /// What there is to agree to.

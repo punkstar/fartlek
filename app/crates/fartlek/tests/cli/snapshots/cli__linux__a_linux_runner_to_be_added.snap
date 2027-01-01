@@ -1,0 +1,14 @@
+---
+source: crates/fartlek/tests/cli/linux.rs
+expression: "succeeds(&daemon, &[&add[..], &[\"--dry-run\"]].concat())"
+---
+$ fartlek add pretend-person/app --linux --name=scan --labels=deep --memory=4GB --time-limit=6h --dry-run
+exit code 0
+--- standard output
+This would add the Linux runner `scan`:
+  - make a hidden user for the Linux machines of `scan` alone
+  - let them register with pretend-person/app
+  - give each job a new machine with 4 cores, 4GB of memory, a disk of 60GB and 6 hours for a job
+  - start it
+Nothing was changed.
+--- standard error: nothing

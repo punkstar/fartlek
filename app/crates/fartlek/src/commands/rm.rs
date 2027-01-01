@@ -207,7 +207,8 @@ impl<'a> Remover<'a> {
             listed: None,
             data: checked.data,
         };
-        if !self.how.local && look.on_github {
+        // A Linux runner's are looked for once it is stopped, because each machine has a new one.
+        if !self.how.local && look.on_github && !look.runner.linux {
             let listed = async {
                 let registration = look.registration()?;
                 registration.find(self.github(&what).await?, &what).await
@@ -243,6 +244,10 @@ impl<'a> Remover<'a> {
                 look = looked.map_err(|failure| or_again(failure, passed))?;
             }
             look_again = true;
+            if look.runner.linux && look.on_github && !self.how.local {
+                let forgotten = self.forget_machines(&look).await;
+                passed |= forgotten.map_err(|failure| or_again(failure, passed))?;
+            }
             if let Some(Listed::Own(id)) = look.listed {
                 let forgotten = self.forget(&look, id).await;
                 forgotten.map_err(|failure| or_again(failure, passed))?;
@@ -301,6 +306,42 @@ impl<'a> Remover<'a> {
                 failure.next += &format!(
                     " The runner was stopped, and its job cancelled. To start it again, run \
                      `fartlek start {name}`."
+                );
+            }
+            self.or_local(failure, name)
+        })
+    }
+
+    /// Has GitHub forget whatever the machines of a Linux runner have left there (LNX-16). The runner is
+    /// stopped first, or its next machine would be registered meanwhile. Returns whether there was any.
+    async fn forget_machines(&self, look: &Look) -> Result<bool, Failure> {
+        let name = &look.runner.name;
+        let what = removing(name);
+        // Before anything is stopped, because without GitHub nothing is removed.
+        let connection = self.github(&what).await;
+        let connection = connection.map_err(|failure| self.or_local(failure, name))?;
+        let registration = look.registration()?;
+        let found = registration.find_marked(connection, &what).await;
+        found.map_err(|failure| self.or_local(failure, name))?;
+        let stops = look.runner.may_register();
+        if stops {
+            runners::stop_now(self.output, self.client, &what, name).await?;
+        }
+        let forget = async {
+            let marked = registration.find_marked(connection, &what).await?;
+            if !marked.is_empty() {
+                let detail = "Removing what its machines left on GitHub.";
+                self.output.detail(detail);
+            }
+            for id in &marked {
+                registration.remove(connection, &what, *id).await?;
+            }
+            Ok(!marked.is_empty())
+        };
+        forget.await.map_err(|mut failure: Failure| {
+            if stops {
+                failure.next += &format!(
+                    " The runner was stopped. To start it again, run `fartlek start {name}`."
                 );
             }
             self.or_local(failure, name)
@@ -366,6 +407,9 @@ impl Look {
             _ if how.local => {
                 format!("leave it registered with {target} on GitHub, if it still is")
             }
+            None if self.runner.linux => {
+                format!("remove whatever its machines left registered with {target} from GitHub")
+            }
             None => format!("leave GitHub alone, which does not list it for {target} any more"),
             Some(Listed::Own(_)) => format!("remove its registration with {target} from GitHub"),
             Some(Listed::Another) => format!(
@@ -381,6 +425,9 @@ impl Look {
                 "delete its service, its log, and its directory with all that its jobs left there"
                     .to_owned(),
             );
+        }
+        if self.runner.linux {
+            steps.push("delete the user that Fartlek made for it".to_owned());
         }
         steps
     }

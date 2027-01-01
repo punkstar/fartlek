@@ -259,9 +259,11 @@ impl AddingLinux {
         let args = ["-xzf".into(), package.path().into()];
         let what = "unpacking the pretend runner";
         self.files.must(what, TAR, &args, LONGEST_WRITING).await?;
-        let args = LOCAL_REGISTRATION.map(Into::into);
-        let what = "registering the pretend runner";
-        self.files.must(what, TOUCH, &args, MOMENT).await
+        for file in LOCAL_REGISTRATION {
+            let what = "registering the pretend runner";
+            self.files.must(what, TOUCH, &[file.into()], MOMENT).await?;
+        }
+        Ok(())
     }
 }
 

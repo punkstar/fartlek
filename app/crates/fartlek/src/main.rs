@@ -21,6 +21,7 @@ mod daemon;
 mod failure;
 mod findings;
 mod github;
+mod machines;
 mod operation;
 mod output;
 mod registration;
@@ -54,6 +55,7 @@ use commands::repair::{self, RepairArgs};
 use commands::rm::{self, RmArgs};
 use commands::running::{self as start_stop, RestartArgs, StartArgs, StopArgs};
 use commands::service;
+use commands::set::{self, SetArgs};
 use commands::setup::{self, SetupArgs};
 use commands::status::{self, StatusArgs};
 use commands::storage::{self as storage_command, StorageCommand};
@@ -95,6 +97,8 @@ enum Command {
     Repair(RepairArgs),
     /// Set the labels of runners, here and on GitHub.
     Label(LabelArgs),
+    /// Set what the machines of Linux runners may use.
+    Set(SetArgs),
     /// Show or change the extra environment variables of runners' jobs.
     Env(EnvArgs),
     /// Print a runner's log.
@@ -349,6 +353,7 @@ fn main() -> ExitCode {
         Some(Command::Label(args)) => {
             wait_for(label::run(&output, cli.global.socket.as_deref(), args))
         }
+        Some(Command::Set(args)) => wait_for(set::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Env(args)) => wait_for(env::run(&output, cli.global.socket.as_deref(), args)),
         Some(Command::Logs(args)) => {
             wait_for(logs::run(&output, cli.global.socket.as_deref(), args))

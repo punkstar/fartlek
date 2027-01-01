@@ -228,6 +228,14 @@ impl GitHub {
         })
     }
 
+    /// The registrations that carry a runner's mark, under whatever names. Each machine of a Linux runner
+    /// has one of its own (LNX-16).
+    pub async fn marked(&self, target: &Target, mark: &Mark) -> Result<Vec<u64>> {
+        let runners = self.runners(target).await?;
+        let own = runners.iter().filter(|runner| runner.carries(mark));
+        Ok(own.map(|runner| runner.id).collect())
+    }
+
     /// Replaces the labels that people chose for a runner. Gives back all it has now.
     pub async fn set_labels(
         &self,
