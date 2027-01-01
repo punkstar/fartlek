@@ -380,8 +380,9 @@ How it is kept:
 
 - The App is the person's own, private, and installed only on the repositories or the
   organisation that use Linux runners.
-- A small process with an account of its own holds the key. It does one thing: it asks GitHub
-  for a registration for one job. It hands that to the daemon and never the key.
+- A small service with an account of its own holds the key, in a file that only that account can
+  read. It does one thing: it asks GitHub for a registration for one job, for the runner that
+  asks. Neither the daemon nor a runner is given the key.
 - No job can read the key. Whoever becomes root on the Mac can.
 
 Consequences:
@@ -398,7 +399,7 @@ Consequences:
 Nick asked for the best lightweight, isolated way to run Linux jobs on a Mac. Each job gets
 a small Linux virtual machine, made for it and deleted after it. Apple's Virtualization
 framework runs it, and Fartlek calls that framework itself. See the
-[outline](linux/spec.md).
+[spec](linux/spec.md).
 
 - Separate accounts keep files and rights apart and are no sandbox
   ([accounts/spec.md](accounts/spec.md)). A machine has its own kernel.

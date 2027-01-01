@@ -1396,17 +1396,74 @@ built one on top of the other.
 
 ---
 
-## Linux runners on the Mac
+## M10 Linux runners on the Mac
 
-After the MVP. Only the experiment is planned; the items come with the spec.
+Nick asked on 2027-01-01 for this to ship now. The first version is F-110 to F-116, built as one stack
+in this order. F-117 comes after it.
 
-### P-26 Linux runners, outlined
-- **Goal:** D-020 and D-021, the [outline](linux/spec.md) and the spike below.
+### P-26 Linux runners
+- **Goal:** D-020 and D-021, [linux/spec.md](linux/spec.md), the spike below, and these items.
 - **PR:** #214
 
 ### S-4 Linux machines
-- [The spike](spikes/S-4-linux-machines.md). **Verify:** Mac mini.
-- **Blocks:** everything in the outline. Its findings turn the outline into a spec and items.
+- [The spike](spikes/S-4-linux-machines.md), with its [findings](spikes/S-4/findings.md). **Verify:** Mac mini.
+- **Blocks:** nothing any more. Whether a machine lasts for days is seen in use.
+
+### F-110 The gateway
+- **Goal:** A guest's network, as a library that is given the guest's packets and opens the
+  connections that it may.
+- **Rules:** LNX-22 to LNX-25.
+- **Depends on:** P-26. **Verify:** anywhere.
+- **Done when:** a test plays the guest and gets a name, a TCP and a UDP answer through it; every kind
+  of address in LNX-23 is refused, also when a name leads there; and made-up packets never end it
+  or make it grow.
+
+### F-111 The machine
+- **Goal:** `fartlek machine`, which runs one machine from an image, with the gateway as its network.
+- **Rules:** LNX-11 to LNX-14, LNX-20 to LNX-22, LNX-26.
+- **Depends on:** F-110. **Verify:** anywhere for what is not Apple's; Mac mini for the machine.
+- **Done when:** the platform seam has a part for machines, which the fake has too; releases are signed with
+  the entitlement; and on the mini the guest of S-4 reaches a public address and not the Mac.
+
+### F-112 The image
+- **Goal:** The image, the workflow that builds and signs it, and the daemon fetching it.
+- **Rules:** LNX-40 to LNX-45.
+- **Depends on:** F-111. **Verify:** anywhere, in an emulator; then Mac mini.
+- **Done when:** the image starts in an emulator, takes its settings and runs Docker; a changed, an
+  unsigned and an older image are refused.
+
+### F-113 The key keeper
+- **Goal:** `fartlek linux connect` and `disconnect`, and the service that gets registrations.
+- **Rules:** LNX-6, LNX-10, LNX-30 to LNX-35.
+- **Depends on:** P-26. **Verify:** anywhere, against the fake GitHub; once with the real one.
+- **Done when:** each rule has a test, and one shows that a runner's user cannot read the key or
+  get a registration for another runner.
+
+### F-114 Linux runners in the daemon
+- **Goal:** Creating, running, draining and removing a Linux runner, also in simulation.
+- **Rules:** LNX-1 to LNX-4, LNX-7, LNX-15 to LNX-17, LNX-27.
+- **Depends on:** F-111 to F-113. **Verify:** anywhere.
+
+### F-115 Linux runners for a person
+- **Goal:** `add --linux`, `set`, `fartlek.toml`, `plan`, `apply`, `export`, what `ls`, `status`, the TUI and
+  `doctor` show, and the README, with what is not promised.
+- **Rules:** LNX-1 to LNX-5, LNX-7, LNX-45.
+- **Depends on:** F-114. **Verify:** anywhere.
+
+### F-116 The attack
+- **Goal:** A workflow that tries to break every promise from inside a job, and says what it could do.
+- **Rules:** LNX-11, LNX-20 to LNX-27.
+- **Depends on:** F-115. **Verify:** Mac mini.
+
+### C-7 The first Linux jobs
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Done when:** the attack of F-116 got nowhere, a real job with `docker run` passed, and the next job
+  found nothing of it. Evidence in `specs/evidence/C-7.md`. No real project uses a Linux runner before this.
+
+### F-117 The sticky cache disk
+- **Goal:** `--cache`.
+- **Rules:** LNX-50 to LNX-54.
+- **Depends on:** C-7. **Verify:** anywhere; then Mac mini.
 
 ---
 
@@ -1492,7 +1549,7 @@ Proven since this list was first written:
 | H-9 | Create the public repository `punkstar/homebrew-tap`, and give the `release` environment a key that can write to it | Before F-091 is merged |
 | H-10 | Publish each release | C-6, and after |
 | H-11 | Connect the repository to Cloudflare, so that it publishes the website. `site/README.md` has the settings | Once F-101 is merged |
-| H-12 | Create a private GitHub App, installed only on the repositories that use Linux runners (D-020) | Once S-4 has an answer and the spec says what it needs |
+| H-12 | Create a private GitHub App, installed only on the repositories that use Linux runners (D-020) | Before C-7 |
 
 ## Open for Nick
 
