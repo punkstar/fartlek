@@ -5,7 +5,7 @@ use std::time::Duration;
 use clap::Args;
 use fartlek_api::runners::v1 as api;
 use fartlek_core::runner::{Mac, Machine, MachineLimits, parse_size, size_in_words};
-use fartlek_core::{Invalid, duration_in_words, parse_duration};
+use fartlek_core::{Invalid, exact_duration, parse_duration};
 use serde::Serialize;
 
 use crate::daemon::Client;
@@ -121,6 +121,14 @@ pub fn for_daemon(machine: Machine) -> Option<api::Machine> {
     })
 }
 
+/// What the daemon's Mac has.
+pub fn mac(client: &Client) -> Mac {
+    Mac {
+        cores: client.info.processor_cores,
+        memory: client.info.memory,
+    }
+}
+
 /// What each machine gets on the daemon's Mac.
 pub fn in_words(machine: Machine, client: &Client) -> String {
     let MachineLimits {
@@ -128,15 +136,12 @@ pub fn in_words(machine: Machine, client: &Client) -> String {
         memory,
         disk,
         time_limit,
-    } = machine.limits(Mac {
-        cores: client.info.processor_cores,
-        memory: client.info.memory,
-    });
+    } = machine.limits(mac(client));
     let cores = if cpus == 1 { "core" } else { "cores" };
     format!(
         "{cpus} {cores}, {} of memory, a disk of {} and {} for a job",
         size_in_words(memory),
         size_in_words(disk),
-        duration_in_words(time_limit),
+        exact_duration(time_limit),
     )
 }

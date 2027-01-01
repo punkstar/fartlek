@@ -59,8 +59,7 @@ async fn lnx_1_lnx_2_a_linux_runner_is_added_used_and_removed() {
     })
     .await;
     let page = succeeds(&daemon, &["status", "scan"]).stdout;
-    let has =
-        "in a new Linux machine with 4 cores, 4GB of memory, a disk of 60GB and 6 hours for a job";
+    let has = "in a new Linux machine with 4 cores, 4GB of memory, a disk of 60GB and 6h for a job";
     assert!(page.contains(has), "{page}");
 
     succeeds(&daemon, &["restart", "scan"]);
@@ -179,4 +178,42 @@ async fn lnx_16_run_95_without_github_nothing_of_it_is_removed() {
     assert!(shown.stderr.contains("fartlek rm scan --local"), "{shown}");
     assert_eq!(status(&daemon, "scan")["run"], "running");
     succeeds(&daemon, &["rm", "scan", "--yes", "--local"]);
+}
+
+/// A file with Linux runners is applied without a sign-in, and what it says comes back.
+#[test]
+fn lnx_1_lnx_4_cfg_40_linux_runners_in_the_file() {
+    let daemon = SimulatedDaemon::start();
+    let file = daemon.dir().join("fartlek.toml");
+    let path = file.to_str().unwrap();
+    let apply = |one: &str, other: &str| {
+        let entry = |name: &str, lines: &str| {
+            format!("[[runners]]\nname = \"{name}\"\nrepo = \"{APP}\"\nlinux = true\n{lines}\n")
+        };
+        let text = entry("one", one) + &entry("other", other);
+        std::fs::write(&file, format!("version = 1\n{text}")).unwrap();
+        daemon.run(&["apply", "--file", path, "--yes"])
+    };
+    let applied = apply("memory = \"4GB\"", "memory = \"8GB\"\ntime-limit = \"90m\"");
+    assert_eq!(applied.code, 0, "{applied}");
+    let page = succeeds(&daemon, &["status", "other"]).stdout;
+    assert!(page.contains("and 1h30m for a job"), "{page}");
+    // The one that gets more waits for the other to have less.
+    let applied = apply("memory = \"9GB\"", "memory = \"3GB\"");
+    assert_eq!(applied.code, 0, "{applied}");
+    let again = apply("memory = \"9GB\"", "memory = \"3GB\"");
+    assert!(again.stdout.contains("nothing to change"), "{again}");
+    let too_much = apply("memory = \"9GB\"", "memory = \"4GB\"");
+    assert_ne!(too_much.code, 0);
+    assert!(
+        too_much.stderr.contains("leaves 3GB for this one"),
+        "{too_much}"
+    );
+
+    let exported = succeeds(&daemon, &["export"]).stdout;
+    assert_eq!(exported.matches("linux = true").count(), 2, "{exported}");
+    assert!(!exported.contains("account"), "{exported}");
+    std::fs::write(&file, exported).unwrap();
+    let plan = succeeds(&daemon, &["plan", "--file", path, "--prune"]);
+    assert!(plan.stdout.contains("nothing to change"), "{plan}");
 }

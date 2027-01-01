@@ -6,8 +6,9 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
 
 use super::{Condition, KnownAccount, KnownRunner, Machine, User, VERSION};
 use crate::config::AccountState;
-use crate::runner::{EnvName, PoolName, Run};
-use crate::{Target, looks_like_token};
+use crate::runner::size_in_words;
+use crate::runner::{EnvName, Identity, PoolName, Run};
+use crate::{Target, exact_duration, looks_like_token};
 
 impl Machine {
     /// The text of a file with which nothing has to be changed on this machine. What is being removed is
@@ -121,8 +122,9 @@ fn looks_like_secret(name: &EnvName, value: &str) -> bool {
 fn is_one_entry(pool: &PoolName, runners: &[&KnownRunner]) -> bool {
     let alike = |one: &KnownRunner, other: &KnownRunner| {
         let (a, b) = (&one.identity, &other.identity);
-        (a.target(), a.account(), a.group(), a.gui())
-            == (b.target(), b.account(), b.group(), b.gui())
+        // Each Linux runner has an account of its own.
+        let account = |one: &Identity| (!one.linux()).then(|| one.account().clone());
+        (a.target(), account(a), a.group(), a.gui()) == (b.target(), account(b), b.group(), b.gui())
             && one.settings == other.settings
     };
     let names: BTreeSet<_> = runners.iter().map(|r| r.identity.name().as_str()).collect();
@@ -166,7 +168,23 @@ fn entry(name: &str, count: Option<usize>, runner: &KnownRunner) -> Table {
         Target::Organisation(_) => "org",
     };
     table.insert(key, value(identity.target().to_string()));
-    table.insert("account", value(identity.account().as_str()));
+    if identity.linux() {
+        table.insert("linux", value(true));
+    } else {
+        table.insert("account", value(identity.account().as_str()));
+    }
+    let machine = &settings.machine;
+    if let Some(cpus) = machine.cpus {
+        table.insert("cpus", value(i64::from(cpus)));
+    }
+    for (key, size) in [("memory", machine.memory), ("disk", machine.disk)] {
+        if let Some(size) = size {
+            table.insert(key, value(size_in_words(size)));
+        }
+    }
+    if let Some(limit) = machine.time_limit {
+        table.insert("time-limit", value(exact_duration(limit)));
+    }
     if let Some(group) = identity.group() {
         table.insert("group", value(group.as_str()));
     }

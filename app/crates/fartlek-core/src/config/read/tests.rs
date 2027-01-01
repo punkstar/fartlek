@@ -401,3 +401,39 @@ fn cfg_6_no_text_makes_it_fail_otherwise() {
         let _ = File::read(&format!("{}\u{1b}é]{}", &text[..end], &text[end..]));
     }
 }
+
+#[test]
+fn lnx_1_lnx_2_lnx_3_a_linux_runner_says_what_its_machines_get_and_no_account() {
+    let linux = |lines: &str| {
+        format!(
+            "version = 1\n[[runners]]\nname = \"scan\"\norg = \"acme\"\nlinux = true\n{lines}\n"
+        )
+    };
+    let file = File::read(&linux("cpus = 2\nmemory = \"4GB\"\ncount = 2")).unwrap();
+    assert_eq!(names(&file), ["scan-1", "scan-2"]);
+    let first = &file.runners[0];
+    assert!(first.identity.linux());
+    assert_eq!(first.identity.account().as_str(), "linux-scan-1");
+    assert_eq!(first.settings.machine.memory, Some(4 << 30));
+    assert!(File::read(&linux("gui = false")).is_ok());
+
+    for (lines, about, says) in [
+        ("account = \"ci\"", "account", "an account of its own"),
+        ("gui = true", "gui", "no desktop"),
+        ("cpus = 0", "0", "cannot work without"),
+        ("cpus = \"2\"", "\"2\"", "no number of processor cores"),
+        ("memory = 4", "4", "not text"),
+        ("memory = \"1GB\"", "\"1GB\"", "too little"),
+        ("disk = \"big\"", "\"big\"", "not a size"),
+        ("time-limit = \"soon\"", "\"soon\"", "not a length of time"),
+        ("time-limit = \"9d\"", "\"9d\"", "cannot be given"),
+    ] {
+        assert_wrong(&linux(lines), about, says);
+    }
+    assert_wrong(
+        &with("cpus = 2"),
+        "cpus",
+        "for the machines of a Linux runner",
+    );
+    assert_wrong(&with("linux = 1"), "1", "not `true` or `false`");
+}

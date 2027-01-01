@@ -1454,7 +1454,7 @@ in this order. F-117 comes after it.
   `doctor` show, and the README, with what is not promised.
 - **Rules:** LNX-1 to LNX-5, LNX-7, LNX-45.
 - **Depends on:** F-114. **Verify:** anywhere.
-- **PR:** #220
+- **PR:** #220, NEXT
 
 ### F-116 The attack
 - **Goal:** A workflow that tries to break every promise from inside a job, and says what it could do.

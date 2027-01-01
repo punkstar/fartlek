@@ -9,7 +9,6 @@ mod target;
 
 use std::time::Duration;
 
-use fartlek_api::accounts::v1::AccountState;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
 use ratatui::text::{Line, Span};
@@ -64,8 +63,7 @@ fn in_the_way(machine: &Machine) -> Option<(String, String)> {
         let (why, next) = (&storage.unavailable_why, &storage.unavailable_next);
         return Some((why.clone(), next.clone()));
     }
-    let mut accounts = known.accounts.values();
-    if !accounts.any(|account| account.state() == AccountState::Ready) {
+    if known.ready_accounts().next().is_none() {
         return Some((
             "this machine has no account for its jobs to run as".to_owned(),
             "Create one with `fartlek account create <name>`.".to_owned(),

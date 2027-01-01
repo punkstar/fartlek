@@ -74,6 +74,11 @@ impl Linux {
         }))
     }
 
+    /// What machines start from. `None` on a pretend machine.
+    pub fn images(&self) -> Option<&Images> {
+        self.0.real.as_ref().map(|real| &real.images)
+    }
+
     /// Whether this is a pretend machine.
     pub fn is_pretend(&self) -> bool {
         self.0.real.is_none()

@@ -5,5 +5,5 @@ expression: set
 $ fartlek set scan --cpus=2 --disk=100GB
 exit code 0
 --- standard output
-Each machine of `scan` gets 2 cores, 6GB of memory, a disk of 100GB and 1 day for a job, from the next one on.
+Each machine of `scan` gets 2 cores, 6GB of memory, a disk of 100GB and 1d for a job, from the next one on.
 --- standard error: nothing

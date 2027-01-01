@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use fartlek_api::accounts::v1::Account;
+use fartlek_api::accounts::v1::{Account, AccountState};
 use fartlek_api::daemon::v1::watch_response::Event;
 use fartlek_api::daemon::v1::{GetInfoResponse, Operation, WatchResponse};
 use fartlek_api::runners::v1::Runner;
@@ -51,6 +51,18 @@ pub struct Known {
     pub accounts: BTreeMap<String, Account>,
     /// By their numbers, also the ones that ended in the last days.
     pub operations: BTreeMap<u64, Operation>,
+}
+
+impl Known {
+    /// The accounts that a runner can be given now. Nobody else gets the one of a Linux runner (LNX-2).
+    pub fn ready_accounts(&self) -> impl Iterator<Item = &Account> {
+        let identities = || self.runners.values().filter_map(|r| r.identity.as_ref());
+        let accounts = self.accounts.values();
+        accounts.filter(move |account| {
+            let mut linux = identities().filter(|identity| identity.linux);
+            account.state() == AccountState::Ready && !linux.any(|i| i.account == account.name)
+        })
+    }
 }
 
 pub struct Machine {

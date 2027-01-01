@@ -124,6 +124,7 @@ are the ones you will use most:
 | `fartlek logs <name> --follow` | Follow a runner's log |
 | `fartlek jobs` | Show the jobs that runners have run |
 | `fartlek repair <name>` | Register a runner again when GitHub has lost it |
+| `fartlek set <name>` | Change what the machines of a Linux runner get |
 | `fartlek rm <name>` | Remove a runner from the machine and from GitHub |
 | `fartlek doctor` | Check everything, and say how to fix what is wrong |
 
@@ -194,6 +195,74 @@ What it needs from you:
 Signing out ends the job that is running, and it is lost. Runners with a desktop under
 one account share one mouse, so give each an account of its own if their tests must run
 side by side. `fartlek doctor` says what is missing.
+
+## Run Linux jobs on a Mac
+
+`fartlek add --linux` makes a runner whose jobs run in Linux. Each job gets a small virtual
+machine of its own, made by macOS. When the job ends, the machine and its disk are deleted,
+and the next job starts from a clean one. Docker works in it, also for `container:` and
+`services:`. It is Ubuntu for Arm, so programs for Intel processors do not run.
+
+### Connect a GitHub App
+
+Each machine has to register with GitHub, so Fartlek needs something that can do that
+while you are away. It uses a GitHub App that only you have. You do this once:
+
+1. [Make a GitHub App](https://github.com/settings/apps/new) under your own account, or under
+   the organisation whose repositories it is for. Any name and homepage will do. Turn off
+   "Active" under "Webhook".
+2. Give it the repository permission "Administration" (read and write). For runners of an
+   organisation, give it the organisation permission "Self-hosted runners" (read and write)
+   instead.
+3. Install it on the repositories that should get Linux runners, and on no others.
+4. Generate a private key on the App's page. Bring the file to the Mac, and run this with the
+   App's client ID:
+
+   ```sh
+   sudo fartlek linux connect --app <client id> < <key file>
+   ```
+
+5. Delete the key file. Fartlek keeps its own copy, which only a small service of its own
+   can read.
+
+Somebody who becomes root on the Mac can read that key, and with it can change the settings
+of the repositories that the App is installed on. `sudo fartlek linux disconnect` deletes it.
+
+### Add a runner
+
+```sh
+fartlek add <owner>/<repository> --linux --name scan
+```
+
+The repository has to be private. In the workflow, use the labels:
+
+```yaml
+runs-on: [self-hosted, linux, arm64]
+```
+
+A machine gets half of the Mac's processor cores, a quarter of its memory, 60 GB of disk, and
+24 hours for a job. `--cpus`, `--memory`, `--disk` and `--time-limit` choose something else,
+and `fartlek set scan --memory 6GB` changes it later, from the next machine on. All Linux runners
+together get at most half of the Mac's memory.
+
+Two of GitHub's own limits matter for a long job. It ends after 6 hours unless the workflow sets
+`timeout-minutes`, and its `GITHUB_TOKEN` works for 24 hours at most.
+
+### What a job can and cannot do
+
+A job can be root in its machine. It has no directory of the Mac, and it can connect to public
+internet addresses only: not to the Mac, and not to your local network.
+
+Some things are not promised:
+
+- A job can send what it was given, its source code and secrets included, to any public
+  address.
+- If your router forwards ports and answers on its public address from inside, a job can reach
+  what is behind them.
+- A flaw in Apple's virtualization could let a job out of its machine. It would then be a
+  hidden user of the Mac that can read nobody's files. It could still use the network as any
+  program on the Mac can, and interfere with later jobs of the same runner.
+- Attacks through the processor, which the machines share with the Mac, are not ruled out.
 
 ## Keep runners' files on an external disk
 
@@ -307,7 +376,8 @@ already had stays as it is.
 - **A daemon runs as root and does the work.** The command line and the terminal
   interface run as you, and talk to it over a local socket.
 - **Your GitHub token stays with you.** The daemon never stores one. It is handed a
-  short-lived registration token when you add a runner.
+  short-lived registration token when you add a runner. Linux runners use a GitHub App instead,
+  whose key only a small service of its own can read.
 - **The operating system keeps runners running**, so they go on working while the daemon
   restarts.
 - **Each runner is GitHub's own**, the unmodified

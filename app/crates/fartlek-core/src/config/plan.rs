@@ -8,17 +8,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
 use super::{Account, File, Problem, Refused, Runner, User};
-use crate::Target;
 use crate::account::{AccountName, SearchPath};
 use crate::runner::{
-    EnvName, Identity, Label, Run, RunnerName, Settings, check_desktop, warn_of_one_desktop,
+    self, EnvName, Identity, Label, Mac, Run, RunnerName, Settings, check_desktop, size_in_words,
+    warn_of_one_desktop,
 };
 use crate::storage::{self, StorageRoot};
+use crate::{Target, exact_duration};
 
 /// The machine as it is.
 #[derive(Clone, Debug)]
 pub struct Machine {
     pub storage_root: StorageRoot,
+    /// What its Linux runners share.
+    pub mac: Mac,
+    /// Without the ones of Linux runners, which come and go with those (LNX-2).
     pub accounts: Vec<KnownAccount>,
     pub runners: Vec<KnownRunner>,
 }
@@ -123,9 +127,13 @@ pub enum Change {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunnerChange {
     pub name: RunnerName,
+    /// Whether it is a Linux runner, whose labels and repair need nothing of GitHub.
+    pub linux: bool,
     pub labels: Option<BTreeSet<Label>>,
     pub env: Option<BTreeMap<EnvName, String>>,
     pub run: Option<Run>,
+    /// What a Linux runner's machines may use.
+    pub machine: Option<runner::Machine>,
     /// Why it has to be repaired, if it does.
     pub repair: Option<String>,
     details: Vec<String>,
@@ -290,8 +298,14 @@ fn described(runner: &Runner) -> Vec<String> {
     } = runner;
     let mut details = vec![
         format!("for {}", identity.target()),
-        format!("as the account `{}`", identity.account()),
+        match identity.linux() {
+            true => LINUX.to_owned(),
+            false => format!("as the account `{}`", identity.account()),
+        },
     ];
+    if settings.machine != runner::Machine::default() {
+        details.push(format!("which has {}", machine_in_words(&settings.machine)));
+    }
     let group = identity.group();
     details.extend(group.map(|group| format!("in the group `{group}`")));
     details.extend(identity.gui().then(|| "with a desktop".to_owned()));
@@ -305,6 +319,32 @@ fn described(runner: &Runner) -> Vec<String> {
         details.push("stopped".to_owned());
     }
     details
+}
+
+const LINUX: &str = "each job in a new Linux machine";
+
+/// What was asked for. The rest follows from the Mac.
+fn machine_in_words(machine: &runner::Machine) -> String {
+    let parts = [
+        machine.cpus.map(|cpus| match cpus {
+            1 => "1 core".to_owned(),
+            cpus => format!("{cpus} cores"),
+        }),
+        machine
+            .memory
+            .map(|size| format!("{} of memory", size_in_words(size))),
+        machine
+            .disk
+            .map(|size| format!("a disk of {}", size_in_words(size))),
+        machine
+            .time_limit
+            .map(|limit| format!("{} for a job", exact_duration(limit))),
+    ];
+    let parts: Vec<_> = parts.into_iter().flatten().collect();
+    match parts.is_empty() {
+        true => "what follows from the Mac".to_owned(),
+        false => parts.join(", "),
+    }
 }
 
 fn listed(names: impl IntoIterator<Item = impl Display>) -> String {
@@ -328,6 +368,10 @@ impl File {
             let Some((_, new)) = named.iter().find(|(asked, _)| asked == old.target()) else {
                 continue;
             };
+            // Its key keeper asks for it, and not this.
+            if old.linux() {
+                continue;
+            }
             let identity = Identity::new(
                 old.name().clone(),
                 new.clone(),
@@ -384,6 +428,7 @@ impl Plan {
                 plan.leave(Thing::Runner(name.clone()), None);
             }
         }
+        plan.give_up_what_is_too_much(machine);
         plan.give_up_what_clashes(machine);
         plan.other_accounts(file, machine, prune);
         plan.changes.sort_by_key(turn);
@@ -422,7 +467,9 @@ impl Plan {
     /// knows.
     pub fn targets(&self) -> Vec<Target> {
         let mut targets: Vec<Target> = vec![];
-        for runner in self.changes.iter().filter_map(Change::registers) {
+        let registers = self.changes.iter().filter_map(Change::registers);
+        // The machines of a Linux runner are registered by the key keeper, with a key of its own.
+        for runner in registers.filter(|runner| !runner.identity.linux()) {
             let target = runner.identity.target();
             if !targets.contains(target) {
                 targets.push(target.clone());
@@ -503,6 +550,65 @@ impl Plan {
             });
         }
         self.changes.push(change);
+    }
+
+    /// Gives up each change that would let all Linux runners together have more of the Mac's memory than
+    /// they may (LNX-4).
+    fn give_up_what_is_too_much(&mut self, machine: &Machine) {
+        let mac = machine.mac;
+        let of = |wanted: &runner::Machine| wanted.limits(mac).memory;
+        let mut has: BTreeMap<RunnerName, u64> = BTreeMap::new();
+        for known in machine.runners.iter().filter(|r| r.identity.linux()) {
+            has.insert(known.identity.name().clone(), of(&known.settings.machine));
+        }
+        let wants = |change: &Change| match change {
+            Change::ChangeRunner(change) => Some((change.name.clone(), change.machine?)),
+            change => {
+                let runner = change.registers()?;
+                let name = runner.identity.name().clone();
+                let linux = runner.identity.linux();
+                linux.then_some((name, runner.settings.machine))
+            }
+        };
+        // What is given back is there for the others, wherever it is in the file.
+        for change in &self.changes {
+            match change {
+                Change::RemoveRunner(name) => drop(has.remove(name)),
+                Change::ReplaceRunner { runner, .. } => {
+                    has.remove(runner.identity.name());
+                }
+                change => {
+                    if let Some((name, wanted)) = wants(change)
+                        && let Some(had) = has.get_mut(&name)
+                    {
+                        *had = of(&wanted).min(*had);
+                    }
+                }
+            }
+        }
+        let mut given_up = vec![];
+        self.changes.retain(|change| {
+            let Some((name, wanted)) = wants(change) else {
+                return true;
+            };
+            let others = has.iter().filter(|(other, _)| **other != name);
+            let others = others.map(|(_, memory)| memory).sum();
+            match wanted.check_on(mac, others) {
+                Ok(()) => {
+                    has.insert(name, of(&wanted));
+                    true
+                }
+                Err(invalid) => {
+                    given_up.push(Impossible {
+                        thing: change.thing(),
+                        why: invalid.why,
+                        next: "Give it less in the file, or another Linux runner.".to_owned(),
+                    });
+                    false
+                }
+            }
+        });
+        self.impossible.extend(given_up);
     }
 
     /// Gives up each new runner whose name, or whose pool's name, stands for something that stays
@@ -654,6 +760,10 @@ fn storage(file: &File, machine: &Machine) -> Result<Option<Change>, NoPlan> {
 fn every_account_is_somewhere(file: &File, machine: &Machine) -> Result<(), NoPlan> {
     let mut problems = vec![];
     for runner in &file.runners {
+        // A Linux runner's is made with it.
+        if runner.identity.linux() {
+            continue;
+        }
         let account = runner.identity.account();
         let in_file = file.accounts.iter().any(|known| known.name == *account);
         if !in_file && machine.account(account).is_none() {
@@ -708,7 +818,12 @@ fn runner_change(wanted: &Runner, known: Option<&KnownRunner>) -> Option<Change>
     if !same_target(new.target(), old.target()) {
         because.push(format!("for {} instead of {}", new.target(), old.target()));
     }
-    if new.account() != old.account() {
+    if new.linux() != old.linux() {
+        because.push(match new.linux() {
+            true => format!("{LINUX} instead of as the account `{}`", old.account()),
+            false => format!("as the account `{}` instead of {LINUX}", new.account()),
+        });
+    } else if new.account() != old.account() {
         because.push(format!(
             "as the account `{}` instead of `{}`",
             new.account(),
@@ -763,6 +878,14 @@ fn in_place(wanted: &Runner, known: &KnownRunner) -> RunnerChange {
         }
         new.env.clone()
     });
+    let machine = (new.machine != old.machine).then(|| {
+        details.push(format!(
+            "each machine with {} instead of {}",
+            machine_in_words(&new.machine),
+            machine_in_words(&old.machine)
+        ));
+        new.machine
+    });
     let repair = match &known.condition {
         Condition::Broken(why) => {
             details.push(format!("repair it, because {why}"));
@@ -780,9 +903,11 @@ fn in_place(wanted: &Runner, known: &KnownRunner) -> RunnerChange {
     });
     RunnerChange {
         name: wanted.identity.name().clone(),
+        linux: wanted.identity.linux(),
         labels,
         env,
         run,
+        machine,
         repair,
         details,
     }

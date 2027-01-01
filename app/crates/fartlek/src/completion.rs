@@ -149,21 +149,25 @@ async fn ask_quickly(socket: &Path, names: Names) -> BTreeSet<String> {
 /// Whatever a shell would not take for one plain word is left out.
 async fn ask(socket: &Path, names: Names) -> Option<BTreeSet<String>> {
     let channel = fartlek_api::connect(socket).await.ok()?;
+    let mut daemon =
+        RunnersServiceClient::new(channel.clone()).max_decoding_message_size(usize::MAX);
+    let runners = daemon.list_runners(ListRunnersRequest {}).await.ok()?;
+    let runners = runners.into_inner().runners.into_iter();
+    let runners = runners.filter_map(|runner| runner.identity);
     if names == Names::Accounts {
+        // The account of a Linux runner is nobody's to choose or to remove (LNX-2).
+        let linux = runners.filter(|runner| runner.linux);
+        let own: BTreeSet<_> = linux.map(|runner| runner.account).collect();
         let mut daemon = AccountsServiceClient::new(channel).max_decoding_message_size(usize::MAX);
         let accounts = daemon.list_accounts(ListAccountsRequest {}).await.ok()?;
         let accounts = accounts.into_inner().accounts.into_iter();
         let accounts = accounts.map(|account| account.name);
         return Some(
             accounts
-                .filter(|name| AccountName::parse(name).is_ok())
+                .filter(|name| AccountName::parse(name).is_ok() && !own.contains(name))
                 .collect(),
         );
     }
-    let mut daemon = RunnersServiceClient::new(channel).max_decoding_message_size(usize::MAX);
-    let runners = daemon.list_runners(ListRunnersRequest {}).await.ok()?;
-    let runners = runners.into_inner().runners.into_iter();
-    let runners = runners.filter_map(|runner| runner.identity);
     Some(if names == Names::Targets {
         let targets = runners.filter_map(|runner| match runner.target?.kind? {
             Kind::Repository(target) | Kind::Organisation(target) => Some(target),
