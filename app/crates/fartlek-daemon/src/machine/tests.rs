@@ -71,15 +71,20 @@ impl Bench {
         Self { dir, registrations }
     }
 
-    /// Answers whoever wants to leave GitHub with `answers` in turn, and notes each time in `asked`.
+    /// Answers whoever wants to leave GitHub with `answers` in turn, and notes each time in `asked`. There is
+    /// room again as soon as one has left.
     fn may_leave(&self, answers: Vec<Keeper>) {
         let listener = UnixListener::bind(leaving(&self.path("keeper"))).expect("a socket");
         let asked = self.path("asked");
+        let no_room = no_room(&self.path("plan"));
         tokio::spawn(async move {
             for answer in answers {
                 let (mut caller, _) = listener.accept().await.expect("a caller");
                 let before = fs::read_to_string(&asked).unwrap_or_default();
                 fs::write(&asked, before + "asked\n").expect("a note");
+                if matches!(answer, Keeper::Left) {
+                    fs::remove_file(&no_room).expect("it was there");
+                }
                 let answer = serde_json::to_vec(&answer).expect("JSON");
                 caller.write_all(&answer).await.expect("a caller");
             }
@@ -323,11 +328,10 @@ async fn lnx_9_a_waiting_machine_makes_room_once_github_has_let_it_go() {
     bench.may_leave(vec![refused(), Keeper::Left]);
     let script = format!(
         "echo turn >>$all/turns\n[ $(wc -l <$all/turns) -gt 1 ] && exit 0\n\
-         touch $all/plan.no-room\n{LISTENING}\n\
-         while [ $(cat $all/asked 2>/dev/null | wc -l) -lt 2 ]; do sleep 0.01; done\n\
-         rm $all/plan.no-room\nexec sleep 60"
+         touch $all/plan.no-room\n{LISTENING}\nexec sleep 60"
     );
     assert_eq!(bench.run(LIMITS, &script).await, 1);
+    assert_eq!(bench.lines("asked").len(), 2);
     let log = bench.log();
     assert!(log.contains("stopped, because the jobs of other"), "{log}");
 }
