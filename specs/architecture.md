@@ -39,6 +39,7 @@ and its CLI noun, so one search finds all of it.
 | `cli` | [cli/](cli/spec.md) | none | Commands, output, exit codes |
 | `tui` | [tui/](tui/spec.md) | none | The terminal interface |
 | `gui` | [gui/](gui/spec.md) | part of `runners` | Jobs that need a desktop session (M6) |
+| `linux` | [linux/](linux/spec.md) | not settled | Linux jobs in virtual machines on the Mac. An outline |
 | `release` | [release/](release/spec.md) | none | Building, signing, installing, upgrading |
 | `site` | [site/](site/spec.md) | none | The website. No part of the program |
 

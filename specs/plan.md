@@ -1365,6 +1365,19 @@ built one on top of the other.
 
 ---
 
+## Linux runners on the Mac
+
+After the MVP. Only the experiment is planned; the items come with the spec.
+
+### P-26 Linux runners, outlined
+- **Goal:** D-020 and D-021, the [outline](linux/spec.md) and the spike below.
+
+### S-4 Linux machines
+- [The spike](spikes/S-4-linux-machines.md). **Verify:** Mac mini.
+- **Blocks:** everything in the outline. Its findings turn the outline into a spec and items.
+
+---
+
 ## C-4 The MVP in use
 
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -1424,6 +1437,7 @@ Proven since this list was first written:
 | H-9 | Create the public repository `punkstar/homebrew-tap`, and give the `release` environment a key that can write to it | Before F-091 is merged |
 | H-10 | Publish each release | C-6, and after |
 | H-11 | Connect the repository to Cloudflare, so that it publishes the website. `site/README.md` has the settings | Once F-101 is merged |
+| H-12 | Create a private GitHub App, installed only on the repositories that use Linux runners (D-020) | Once S-4 has an answer and the spec says what it needs |
 
 ## Open for Nick
 
