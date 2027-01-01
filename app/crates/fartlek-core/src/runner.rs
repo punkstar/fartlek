@@ -630,9 +630,10 @@ mod tests {
         for name in ["web", "7", "ios-app_2.0", "a..b", longest.as_str()] {
             assert_eq!(RunnerName::parse(name).unwrap().as_str(), name);
         }
+        assert_eq!(RunnerName::parse(KEEPER).unwrap_err().field, "name");
         let too_long = "a".repeat(64);
         for name in [
-            KEEPER, "", "Web", "-web", ".web", "..", "_web", "a/b", "a b", "a\n", "é", &too_long,
+            "", "Web", "-web", ".web", "..", "_web", "a/b", "a b", "a\n", "é", &too_long,
         ] {
             assert_eq!(
                 RunnerName::parse(name).unwrap_err().field,
