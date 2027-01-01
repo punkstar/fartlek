@@ -1501,7 +1501,7 @@ in this order. F-117 comes after it.
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Done when:** the attack of F-116 got nowhere, a real job with `docker run` passed, and the next job
   found nothing of it. Evidence in `specs/evidence/C-7.md`. No real project uses a Linux runner before this.
-- **PR:** #225, #{"message":"Validation
+- **PR:** #225, #240
 
 ### P-30 Linux runners share the memory while they work
 - Nick asked for it on 2027-01-01, when a third Linux runner was refused: "They're not all going to be
