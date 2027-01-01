@@ -1256,6 +1256,20 @@ on top of the other, and are not part of the MVP's stack.
   the README has its section.
 - **PR:** #167
 
+### P-24 A desktop from the TUI
+- **Goal:** Nick could not ask for a desktop when adding a runner in the TUI. M6 had given
+  that to the command line and the file only, and no rule said so.
+- **Depends on:** nothing.
+- **Result:** TUI-44 is new. TUI-41 and GUI-1 name it.
+- **PR:** #203
+
+### F-084 Adding a runner with a desktop in the TUI
+- **Rules:** TUI-44, TUI-41, GUI-1, GUI-3, GUI-6.
+- **Depends on:** F-065, F-080, P-24. **Verify:** anywhere.
+- **Done when:** in simulation a person adds a runner with a desktop from the TUI, with the
+  keys alone; the refusal and the warning each have a test that shows what is said; and the
+  form has frame snapshots with a desktop at both sizes.
+
 ### C-5 The first UI test of a Mac app
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Depends on:** F-083.
