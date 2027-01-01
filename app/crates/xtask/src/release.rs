@@ -344,9 +344,37 @@ mod tests {
     }
 
     /// A tag can be moved to other code. A commit cannot.
+    /// A job that needs another is skipped when that one fails.
+    #[test]
+    fn rel_27_no_draft_is_made_without_every_test_on_a_mac() {
+        let workflows = workflows();
+        let text = |wanted: &str| {
+            let mut found = workflows.iter().filter(|(name, _)| name == wanted);
+            &*found.next().expect("the workflow").1
+        };
+        let job = |name: &str| {
+            let (_, rest) = text("release.yml")
+                .split_once(&format!("\n  {name}:\n"))
+                .expect(name);
+            rest.split("\n\n  ").next().expect("the job")
+        };
+        assert!(job("test").contains("uses: ./.github/workflows/macos.yml"));
+        assert!(job("draft").contains("needs: [test, try]"));
+        // A condition of its own could let it run although a test failed.
+        assert!(!job("draft").contains("\n    if:"));
+        let tests = text("macos.yml");
+        assert!(tests.contains("\n  workflow_call:\n"));
+        assert!(tests.contains("FARTLEK_TEST_DESTRUCTIVE=1"));
+    }
+
     #[test]
     fn rel_22_what_has_credentials_names_every_action_by_commit() {
-        let trusted = ["release.yml", "linux-image-publish.yml", "linux-image.yml"];
+        let trusted = [
+            "release.yml",
+            "macos.yml",
+            "linux-image-publish.yml",
+            "linux-image.yml",
+        ];
         let workflows = workflows().into_iter();
         let text: String = workflows
             .filter(|(name, _)| trusted.contains(&&**name))
