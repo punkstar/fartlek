@@ -1088,6 +1088,22 @@ On the Mac mini, with an existing account and the default storage root:
   6; completion offers no name of a runner that is gone; `--json` has the same jobs.
 - **PR:** #185
 
+### P-25 The version in the TUI
+- **Goal:** Nick wants to see in the TUI which version is running.
+- **Depends on:** nothing.
+- **Result:** TUI-26 is new, and TUI-20's picture shows it. F-076 builds it.
+- **PR:** #206
+
+### F-076 The version in the header
+- **Goal:** A person who looks at the TUI sees which version of Fartlek it is.
+- **Rules:** TUI-26, TUI-20, TUI-70.
+- **Depends on:** F-061, P-25. **Verify:** anywhere.
+- **Done when:** the header and the help show the program's own version, each with a
+  snapshot at both sizes; a test at every width from 60 columns shows that the version
+  takes no word from the daemon, storage or GitHub; and a test of the real program finds
+  there what `fartlek --version` prints.
+- **PR:** #207
+
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
 - **Depends on:** F-015. **Verify:** anywhere.
@@ -1256,6 +1272,21 @@ on top of the other, and are not part of the MVP's stack.
   the README has its section.
 - **PR:** #167
 
+### P-24 A desktop from the TUI
+- **Goal:** Nick could not ask for a desktop when adding a runner in the TUI. M6 had given
+  that to the command line and the file only, and no rule said so.
+- **Depends on:** nothing.
+- **Result:** TUI-44 is new. TUI-41 and GUI-1 name it.
+- **PR:** #203
+
+### F-084 Adding a runner with a desktop in the TUI
+- **Rules:** TUI-44, TUI-41, GUI-1, GUI-3, GUI-6.
+- **Depends on:** F-065, F-080, P-24. **Verify:** anywhere.
+- **Done when:** in simulation a person adds a runner with a desktop from the TUI, with the
+  keys alone; the refusal and the warning each have a test that shows what is said; and the
+  form has frame snapshots with a desktop at both sizes.
+- **PR:** #205
+
 ### C-5 The first UI test of a Mac app
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Depends on:** F-083.
@@ -1301,7 +1332,7 @@ MVP's stack.
 - **Depends on:** C-6's first release. **Verify:** anywhere.
 - **Done when:** the README installs Fartlek with Homebrew, upgrades and removes it, and says
   what an alpha is. Building from source moves to its end.
-- **PR:** #179, #193
+- **PR:** #179, #193, #202
 
 ### C-6 The first alpha
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -1375,6 +1406,29 @@ After the MVP. Only the experiment is planned; the items come with the spec.
 ### S-4 Linux machines
 - [The spike](spikes/S-4-linux-machines.md). **Verify:** Mac mini.
 - **Blocks:** everything in the outline. Its findings turn the outline into a spec and items.
+
+---
+
+## The fallback action
+
+Nick asked on 2027-01-01 to bring this action into the repository, with full credit and its
+licence. It is no part of the MVP.
+
+### P-27 The fallback action
+- **Goal:** D-022, the new folder in [architecture.md](architecture.md) and `CLAUDE.md`, and
+  the item below.
+- **PR:** #208
+
+### F-102 An action that falls back to GitHub's runners
+- **Goal:** A workflow runs its job on a self-hosted runner when one is free, and on GitHub's
+  otherwise, with an action from this repository.
+- **Depends on:** P-27. **Verify:** anywhere; then once in a real workflow.
+- **Done when:** the action is in `actions/runner-fallback/` with the licence it had, and its
+  README credits the people who made it; it runs on Node 24, and nothing it ships has a known vulnerability;
+  GitHub Actions runs its tests, checks that `dist/` is what its source builds, and starts it
+  once, without a secret and without a self-hosted runner; its README says where it comes
+  from, what was changed, and how to use it from here with the least token that works.
+- **PR:** #210
 
 ---
 

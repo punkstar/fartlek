@@ -412,3 +412,36 @@ framework runs it, and Fartlek calls that framework itself. See the
 [Spike S-4](spikes/S-4/findings.md) saw the framework run a machine from a system service with
 nobody signed in, which was the condition for this. An Apple engineer calls it "not daemon safe"
 all the same, so a new version of macOS may break it. If one does, the fallback is libkrun.
+
+## D-022 The action that falls back to GitHub's runners is kept here
+
+`actions/runner-fallback/` is a copy of
+[runner-fallback-action](https://github.com/mikehardy/runner-fallback-action) by Jimmy Chen,
+Mike Hardy and others, which is MIT. A workflow uses it to run a job on a self-hosted runner
+when one is free, and on GitHub's otherwise. Nick asked for it on 2027-01-01, with full
+credit and its licence.
+
+- People with a Fartlek runner need this, and GitHub has nothing for it.
+- The newest version there, 1.1.0, asks for Node 20, which GitHub took off its runners in
+  September 2026. Here it can be kept working.
+- The action is handed a token that can read a repository's settings. Kept here, its code
+  changes only when Nick merges a change.
+
+How it is kept:
+
+- Its `LICENSE` stays as it is. Its README names the people who made it, and says which
+  commit the copy comes from and what was changed. `dist/licenses.txt` has the licences of
+  what is built into it.
+- The commits of the original are not in this repository's history. Nick wants the credit in
+  the README instead (2027-01-01).
+- It has no spec of its own. Its README says what it does, and its own tests prove it.
+- It is no part of the program: `app/` takes nothing from it, and releases do not hold it.
+
+Consequences:
+
+- Nothing arrives from the original by itself. A later version is copied in by hand, and the
+  README then names the new commit and whoever else worked on it.
+- Whoever uses it writes `punkstar/fartlek/actions/runner-fallback@<commit>`. Tags here are
+  the program's versions.
+- D-016 still holds: no workflow in this repository uses a self-hosted runner, so the action
+  is tested here without one.

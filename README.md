@@ -1,5 +1,7 @@
 # Fartlek
 
+![Many runners. One Mac. GitHub Actions runners on your own Mac, run from your terminal.](brand/logo/social.png)
+
 **Turn a Mac into a set of GitHub Actions runners with three commands, and watch them work
 from your terminal.**
 
@@ -12,6 +14,8 @@ fartlek add <owner>/<repository> --account ci
 Fartlek downloads GitHub's own runner, checks it, registers it and keeps it running. You
 get a live dashboard, a command line that scripts can use too, and one file that can
 describe the whole machine.
+
+Fartlek is Swedish for "speed play": easy, then fast, then easy again, the way CI runners work.
 
 ```
  fartlek · a pretend machine     daemon ● running · storage ● 412 GB free · github ● pretend-person
@@ -336,3 +340,7 @@ a change has to pass.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The action in [`actions/runner-fallback/`](actions/runner-fallback/README.md), which runs a
+job on GitHub's machines when no runner of yours is free, is the work of Jimmy Chen, Mike
+Hardy and others. It is MIT too, with a [licence of its own](actions/runner-fallback/LICENSE).

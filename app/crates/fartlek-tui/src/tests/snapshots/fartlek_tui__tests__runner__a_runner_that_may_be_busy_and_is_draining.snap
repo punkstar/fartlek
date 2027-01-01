@@ -45,7 +45,7 @@ expression: "both(|screen| open(screen, vec![web(RunnerState::Draining)]))"
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ web  ⠋ draining                                                                            1 Overview  2 Jobs  3 Logs  │
 │                                                                                                                        │

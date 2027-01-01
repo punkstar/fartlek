@@ -96,6 +96,8 @@ impl Message {
 }
 
 pub struct App {
+    /// The version of this program.
+    version: &'static str,
     /// The name of this machine.
     host: String,
     color: bool,
@@ -120,8 +122,15 @@ struct Layout {
 
 impl App {
     /// Without `color`, the frames have none (TUI-7).
-    pub fn new(host: String, color: bool, size: Size, now: SystemTime) -> Self {
+    pub fn new(
+        version: &'static str,
+        host: String,
+        color: bool,
+        size: Size,
+        now: SystemTime,
+    ) -> Self {
         Self {
+            version,
             host,
             color,
             size,
@@ -226,7 +235,7 @@ impl App {
             Next::NotMine if takes_text => {}
             Next::NotMine => match action(EVERYWHERE, key) {
                 Some(Everywhere::Help) => {
-                    let help = Help::about(self.view());
+                    let help = Help::about(self.view(), self.version);
                     self.views.push(Box::new(help));
                 }
                 // Whoever is asked something answers with its own keys.
@@ -415,7 +424,11 @@ impl App {
             too_small(self.size, frame);
         } else {
             let layout = self.layout();
-            header::draw(&self.host, &self.machine, self.now, layout.header, frame);
+            let about = header::About {
+                version: self.version,
+                host: &self.host,
+            };
+            header::draw(about, &self.machine, self.now, layout.header, frame);
             let orders = layout.orders;
             let above_orders = (orders.height > 0).then_some(orders.y);
             let edges = [layout.header.bottom(), layout.footer.y - 1];

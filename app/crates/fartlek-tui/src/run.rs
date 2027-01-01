@@ -17,6 +17,8 @@ use crate::{App, Errand, Message};
 const QUEUE: usize = 256;
 
 pub struct Options {
+    /// The version of this program (TUI-26).
+    pub version: &'static str,
     /// The name of this machine.
     pub host: String,
     /// Whether to use colour (TUI-7).
@@ -37,8 +39,13 @@ pub async fn run(options: Options, outside: &dyn Outside) -> io::Result<()> {
     let [terminate, hangup, interrupt] = &mut ends;
 
     let mut terminal = Terminal::take()?;
-    let Options { host, color } = options;
-    let mut app = App::new(host, color, terminal.size(), SystemTime::now());
+    let Options {
+        version,
+        host,
+        color,
+    } = options;
+    let (size, now) = (terminal.size(), SystemTime::now());
+    let mut app = App::new(version, host, color, size, now);
     // Before anybody is asked anything (TUI-2).
     draw(&mut app, &mut terminal)?;
 

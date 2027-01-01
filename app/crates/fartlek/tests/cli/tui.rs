@@ -30,6 +30,20 @@ fn tui_1_without_arguments_it_opens_and_shows_the_machine() {
     assert_eq!(left.emulator.screen().contents(), "");
 }
 
+/// The one that the program itself says it is.
+#[test]
+fn tui_26_it_shows_the_version_that_the_command_line_prints() {
+    let printed = fartlek(&["--version"]).run();
+    let version = printed.stdout.trim();
+    assert!(version.starts_with("fartlek "), "{printed}");
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.resize(120, 40);
+    window.wait_for(&format!("{version} · "));
+    window.type_in("q");
+    window.finish();
+}
+
 /// The whole way from the pretend machine to the screen.
 #[tokio::test]
 async fn tui_1_the_dashboard_shows_what_happens_while_it_is_open() {
@@ -505,7 +519,7 @@ async fn tui_41_tui_42_runners_are_added() {
     window.wait_for("4 of 4");
     window.type_in("person\r");
     window.wait_for("Add a runner for pretend-person/app");
-    window.type_in("\r\r\r\r");
+    window.type_in("\r\r\r\r\r");
     window.wait_for("● Added app.");
     window.wait_for("● idle");
     // Several, of which some have to wait.
@@ -513,7 +527,7 @@ async fn tui_41_tui_42_runners_are_added() {
     window.wait_for("4 of 4");
     window.type_in("person\r");
     window.wait_for("fartlek add pretend-person/app --name app-2 --account ci");
-    window.type_in("\t\tbig\t\x7f6\r");
+    window.type_in("\t\t\tbig\t\x7f6\r");
     window.wait_for("● Added 6 runners.");
     window.wait_for("7 runners");
     let shown = daemon.run(&["ls", "--json"]);
@@ -527,6 +541,30 @@ async fn tui_41_tui_42_runners_are_added() {
             .all(|runner| runner["labels"] == serde_json::json!(["big"]))
     );
     assert_eq!(on_github(&daemon).await.len(), 7);
+    window.type_in("q");
+    window.finish();
+}
+
+/// It waits for its account's user, as one from `fartlek add --gui` does.
+#[test]
+fn tui_44_gui_1_gui_4_a_runner_is_added_with_a_desktop() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("Add a runner for pretend-person/app");
+    window.type_in("\t\t\x1b[C");
+    window.wait_for("--name app --account ci --gui");
+    window.type_in("\t\t\r");
+    window.wait_for("● Added app.");
+    window.wait_for("needs a desktop session");
+    let list = daemon.run(&["ls"]);
+    assert!(list.stdout.contains("ci (gui)"), "{list}");
+    let shown = daemon.run(&["pretend-session", "in", "ci"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_for("● idle");
     window.type_in("q");
     window.finish();
 }

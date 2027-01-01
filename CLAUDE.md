@@ -4,8 +4,8 @@ Fartlek is a terminal-based manager for self-hosted GitHub Actions runners: a ro
 daemon, a CLI and a TUI, in Rust, for macOS first and Linux second.
 
 The repository holds more than the program (D-018): `app/` is the program and the only place
-where `cargo` works, `site/` is the website, `brand/` is the logo and the design guide, and
-`specs/` is about all of them.
+where `cargo` works, `site/` is the website, `brand/` is the logo and the design guide,
+`actions/` is for other people's workflows (D-022), and `specs/` is about all of them.
 
 It is built by intent-driven design. What a thing must do is written in `specs/` and
 agreed before it is built. **Fable plans, Opus implements, Nick merges.**

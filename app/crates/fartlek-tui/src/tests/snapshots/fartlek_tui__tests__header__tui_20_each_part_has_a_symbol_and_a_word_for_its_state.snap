@@ -3,29 +3,29 @@ source: crates/fartlek-tui/src/tests/header.rs
 expression: page
 ---
 all is well
- fartlek · mini.local                         daemon ● running · storage ● ready · github ● octocat
+ fartlek 1.0.0 · mini.local                   daemon ● running · storage ● ready · github ● octocat
 
 everything is asked
- fartlek · mini.local                     daemon ⠋ connecting · storage ? unknown · github ⠋ asking
+ fartlek 1.0.0 · mini.local               daemon ⠋ connecting · storage ? unknown · github ⠋ asking
 
 fell behind
- fartlek · mini.local                     daemon ⠋ catching up · storage ● ready · github ● octocat
+ fartlek 1.0.0 · mini.local               daemon ⠋ catching up · storage ● ready · github ● octocat
 
 the daemon went away
- fartlek · mini.local                    daemon ⠋ connecting · storage ? unknown · github ? unknown
+ fartlek 1.0.0 · mini.local              daemon ⠋ connecting · storage ? unknown · github ? unknown
 
 no daemon
- fartlek · mini.local                   daemon ▲ not reached · storage ? unknown · github ? unknown
+ fartlek 1.0.0 · mini.local             daemon ▲ not reached · storage ? unknown · github ? unknown
 
 another storage root
- fartlek · mini.local                     daemon ● running · storage ▲ not there · github ● octocat
+ fartlek 1.0.0 · mini.local               daemon ● running · storage ▲ not there · github ● octocat
  ▲ storage: Run `fartlek storage status` to see what is wrong with the storage root.
 
 GitHub does not answer
- fartlek · mini.local                       daemon ● running · storage ● ready · github ? no answer
+ fartlek 1.0.0 · mini.local                 daemon ● running · storage ● ready · github ? no answer
 
 all is well
- fartlek · mini.local       daemon ● · storage ● · github ●
+ fartlek 1.0.0 · mini.loc…  daemon ● · storage ● · github ●
 
 everything is asked
  fartlek  daemon ⠋ connecting · storage ? · github ⠋ asking
@@ -44,4 +44,4 @@ another storage root
  ▲ storage: Run `fartlek storage status` to see what is wr…
 
 GitHub does not answer
- fartlek · mini.local       daemon ● · storage ● · github ?
+ fartlek 1.0.0 · mini.loc…  daemon ● · storage ● · github ?

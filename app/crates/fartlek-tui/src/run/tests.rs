@@ -71,6 +71,7 @@ impl Outside for Panics {
 #[ignore = "it takes over the terminal; the test below runs it on one of its own"]
 async fn panics_on_its_terminal() {
     let options = Options {
+        version: "1.0.0",
         host: "mini.local".to_owned(),
         color: true,
     };

@@ -3,11 +3,12 @@ name: CI
 on:
   # No branch filter: pull requests in a stack target other branches, not only main.
   # The website has checks of its own, and nothing in the program reads it or the brand.
+  # The same goes for the action in actions/.
   pull_request:
-    paths-ignore: ["site/**", "brand/**"]
+    paths-ignore: ["site/**", "brand/**", "actions/**"]
   push:
     branches: [main]
-    paths-ignore: ["site/**", "brand/**"]
+    paths-ignore: ["site/**", "brand/**", "actions/**"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}

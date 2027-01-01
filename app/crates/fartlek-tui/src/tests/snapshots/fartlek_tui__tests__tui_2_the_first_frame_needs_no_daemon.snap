@@ -4,7 +4,7 @@ expression: "both(|_| {})"
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                daemon ⠋ connecting · storage ? · github ? │
+│ fartlek 1.0.0 · mini.local          daemon ⠋ connecting · storage ? · github ? │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │  ⠋ Connecting to the daemon…                                                   │
@@ -37,7 +37,7 @@ expression: "both(|_| {})"
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                        daemon ⠋ connecting · storage ? unknown · github ? unknown │
+│ fartlek 1.0.0 · mini.local                                  daemon ⠋ connecting · storage ? unknown · github ? unknown │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                                                                                        │
 │  ⠋ Connecting to the daemon…                                                                                           │

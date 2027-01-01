@@ -4,7 +4,7 @@ expression: pages
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                 daemon ● · storage ▲ not there · github ● │
+│ fartlek 1.0.0 · mini.local           daemon ● · storage ▲ not there · github ● │
 │ ▲ storage: Run `fartlek storage status` to see what is wrong with the storage… │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
@@ -72,7 +72,7 @@ expression: pages
 24  bold ‹?›  dim ‹ · ›  bold ‹q›
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local             daemon ● · storage ● · github ▲ not signed in │
+│ fartlek 1.0.0 · mini.local       daemon ● · storage ● · github ▲ not signed in │
 │ ▲ github: Sign in with `gh auth login`.                                        │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │

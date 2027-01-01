@@ -42,7 +42,7 @@ expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]); screen.
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │    STATE        NAME ↓  TARGET    ACCOUNT    JOB                                                                FOR    │
 │  ● idle         web     acme/web  ci         —                                                                  2h     │
