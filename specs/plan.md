@@ -1522,6 +1522,7 @@ licence. It is no part of the MVP.
 
 ### P-33 The fallback action's token
 - **Goal:** GH-50 to GH-56, and the items below. Nick asked for it on 2027-01-01.
+- **PR:** #242
 
 ### F-125 The fallback action's token, from the command line
 - **Goal:** One command gives a repository the secret `RUNNER_CHECK_TOKEN`.
