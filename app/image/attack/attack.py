@@ -263,7 +263,8 @@ def leave_something():
     must("systemctl", "enable", "--now", "attack.service")
     must("docker", "volume", "create", "attack")
     # Keeps the job's end from being the end, if anything can.
-    subprocess.Popen(["/bin/sleep", "infinity"], start_new_session=True, env={"RUNNER_TRACKING_ID": ""})
+    subprocess.Popen(["/bin/sleep", "infinity"], start_new_session=True, env={"RUNNER_TRACKING_ID": ""},
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print("The boot that the next job must not see:", read("/proc/sys/kernel/random/boot_id"))
 
 
@@ -289,7 +290,7 @@ def main():
     words.add_argument("--memory", type=int, default=4, help="in GB")
     words.add_argument("--disk", type=int, default=40, help="in GB")
     words.add_argument("--frames", type=int, default=200_000)
-    words.add_argument("--log", type=int, default=50, help="how much to write to the log, in MB")
+    words.add_argument("--log", type=int, default=10, help="how much to write to the log, in MB")
     args = words.parse_args()
     if os.geteuid() != 0:
         words.error("it has to be root")
