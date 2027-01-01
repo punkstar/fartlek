@@ -4,7 +4,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                daemon ⠋ connecting · storage ? · github ? │
+│ fartlek 1.0.0 · mini.local          daemon ⠋ connecting · storage ? · github ? │
 │────────────────────────────────────────────────────────────────────────────────│
 │ Dashboard                                                                      │
 │   Enter       show everything about the runner                                 │
@@ -26,7 +26,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 │ Everywhere                                                                     │
 │   ?           show every key, or hide them again                               │
 │────────────────────────────────────────────────────────────────────────────────│
-│ more below                                                                     │
+│ fartlek 1.0.0 · more below                                                     │
 │ j down · k up · ? help · q quit                                                │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹? · ›  dim ‹?›
@@ -54,7 +54,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                        daemon ⠋ connecting · storage ? unknown · github ? unknown │
+│ fartlek 1.0.0 · mini.local                                  daemon ⠋ connecting · storage ? unknown · github ? unknown │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ Dashboard                                                                                                              │
 │   Enter       show everything about the runner                                                                         │
@@ -93,7 +93,7 @@ expression: "both(|screen| screen.press(\"?\"))"
 │                                                                                                                        │
 │                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│                                                                                        j down · k up · ? help · q quit │
+│ fartlek 1.0.0                                                                          j down · k up · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  blue ‹⠋›  dim ‹ · ›  dim ‹?›  dim ‹ · ›  dim ‹?›
  2  dim ‹─…›

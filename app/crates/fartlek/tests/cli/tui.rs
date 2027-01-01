@@ -30,6 +30,20 @@ fn tui_1_without_arguments_it_opens_and_shows_the_machine() {
     assert_eq!(left.emulator.screen().contents(), "");
 }
 
+/// The one that the program itself says it is.
+#[test]
+fn tui_26_it_shows_the_version_that_the_command_line_prints() {
+    let printed = fartlek(&["--version"]).run();
+    let version = printed.stdout.trim();
+    assert!(version.starts_with("fartlek "), "{printed}");
+    let dir = tempfile::tempdir().unwrap();
+    let window = Window::open(fartlek(&[]).socket(&dir.path().join("none.sock")));
+    window.resize(120, 40);
+    window.wait_for(&format!("{version} · "));
+    window.type_in("q");
+    window.finish();
+}
+
 /// The whole way from the pretend machine to the screen.
 #[tokio::test]
 async fn tui_1_the_dashboard_shows_what_happens_while_it_is_open() {

@@ -4,7 +4,7 @@ expression: "both(|screen| { screen.tell(Message::Unreachable(not_installed()));
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local               daemon ▲ not reached · storage ? · github ? │
+│ fartlek 1.0.0 · mini.local         daemon ▲ not reached · storage ? · github ? │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │  ▲ Could not reach the daemon, because it is not installed.                    │
@@ -39,7 +39,7 @@ expression: "both(|screen| { screen.tell(Message::Unreachable(not_installed()));
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                       daemon ▲ not reached · storage ? unknown · github ? unknown │
+│ fartlek 1.0.0 · mini.local                                 daemon ▲ not reached · storage ? unknown · github ? unknown │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                                                                                        │
 │  ▲ Could not reach the daemon, because it is not installed.                                                            │

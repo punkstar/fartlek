@@ -41,7 +41,7 @@ expression: "both(|screen| { screen.connect(vec![busy(\"web\")]); screen.press(\
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                                                                                        │
 │  Stop web?                                                                                                             │

@@ -40,7 +40,7 @@ expression: "both(|screen|\nscreen.connect(vec![busy(\"api\", \"build / test\", 
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │    STATE        NAME ↓  TARGET     ACCOUNT    JOB                                                               FOR    │
 │  ◆ busy         api     acme/api   ci         build / test                                                      3m 0s  │

@@ -148,9 +148,22 @@ pub fn is_working(machine: &Machine) -> bool {
     parts.any(|part| matches!(part.health, Health::Working))
 }
 
-pub fn draw(host: &str, machine: &Machine, now: SystemTime, area: Rect, frame: &mut Buffer) {
+/// What does not change while the program runs.
+#[derive(Clone, Copy)]
+pub struct About<'a> {
+    /// The version of this program.
+    pub version: &'a str,
+    /// The name of this machine.
+    pub host: &'a str,
+}
+
+pub fn draw(about: About, machine: &Machine, now: SystemTime, area: Rect, frame: &mut Buffer) {
     let simulated = machine.info.as_ref().is_some_and(|info| info.simulated);
-    let host = if simulated { "a pretend machine" } else { host };
+    let host = if simulated {
+        "a pretend machine"
+    } else {
+        about.host
+    };
     let parts = parts(machine);
     let width = usize::from(area.width);
     let begin = " fartlek";
@@ -163,11 +176,24 @@ pub fn draw(host: &str, machine: &Machine, now: SystemTime, area: Rect, frame: &
             break;
         }
     }
-    let left = width.saturating_sub(begin.width() + right.width());
+    let mut left = width.saturating_sub(begin.width() + right.width());
+    let mut x = area.x + begin.width() as u16;
     frame.set_string(area.x, area.y, begin, theme::STRONG);
+    // It takes room from the machine's name alone (TUI-26). That the machine is a pretend one is
+    // never cut short for it.
+    let version = format!(" {}", about.version);
+    let least = if simulated {
+        host.width()
+    } else {
+        LEAST_BESIDE_VERSION
+    };
+    if left >= version.width() + BESIDE_NAME + least {
+        frame.set_string(x, area.y, &version, Style::new());
+        x += version.width() as u16;
+        left -= version.width();
+    }
     if left >= LEAST_FOR_NAME {
         let host = shorten(host, left - BESIDE_NAME);
-        let x = area.x + begin.width() as u16;
         frame.set_string(x, area.y, format!(" · {host}"), theme::QUIET);
     }
     let x = width.saturating_sub(right.width()) as u16;
@@ -187,6 +213,9 @@ const BESIDE_NAME: usize = 5;
 
 /// With less than this, a name would be too short to be recognised, and is left out.
 const LEAST_FOR_NAME: usize = BESIDE_NAME + 4;
+
+/// How much of the machine's name stays beside the version.
+const LEAST_BESIDE_VERSION: usize = 8;
 
 /// Which parts have a word beside their symbol, from the most to the fewest. What to do about one that
 /// needs a person is said below in any case. The last of these fits in the narrowest window there is.

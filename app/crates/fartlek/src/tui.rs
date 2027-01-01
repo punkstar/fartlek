@@ -28,6 +28,7 @@ pub fn screen(output: &Output) -> Option<bool> {
 
 pub async fn run(color: bool, socket: Option<&Path>) -> Result<(), Failure> {
     let options = Options {
+        version: daemon::CLIENT_VERSION,
         host: rustix::system::uname()
             .nodename()
             .to_string_lossy()

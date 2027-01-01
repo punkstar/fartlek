@@ -4,7 +4,7 @@ expression: screen.frame()
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local               daemon ▲ not reached · storage ? · github ? │
+│ fartlek 1.0.0 · mini.local         daemon ▲ not reached · storage ? · github ? │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │  ▲ Could not reach the daemon, because it is not running.                      │

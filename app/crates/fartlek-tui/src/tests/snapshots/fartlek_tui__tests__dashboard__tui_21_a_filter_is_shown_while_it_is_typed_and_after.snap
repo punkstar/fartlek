@@ -41,7 +41,7 @@ expression: "both(|screen|\n{\n    screen.connect(machine()); screen.press(\"/\"
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │    STATE        NAME ↓     TARGET        ACCOUNT        JOB                                                     FOR    │
 │  ▲ blocked      mac-app    acme/mac-app  desktop (gui)  needs a desktop session                                 6m     │

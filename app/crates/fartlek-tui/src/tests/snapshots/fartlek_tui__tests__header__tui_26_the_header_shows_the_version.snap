@@ -1,0 +1,24 @@
+---
+source: crates/fartlek-tui/src/tests/header.rs
+expression: page
+---
+120 columns
+ fartlek 1.0.0 · mini.local                                 daemon ● running · storage ● 412 GB free · github ● octocat
+120 columns
+ fartlek 1.0.0-alpha.4 · mini.local                         daemon ● running · storage ● 412 GB free · github ● octocat
+100 columns
+ fartlek 1.0.0 · mini.local             daemon ● running · storage ● 412 GB free · github ● octocat
+100 columns
+ fartlek 1.0.0-alpha.4 · mini.local     daemon ● running · storage ● 412 GB free · github ● octocat
+80 columns
+ fartlek 1.0.0 · mini.local         daemon ● · storage ● 412 GB free · github ●
+80 columns
+ fartlek 1.0.0-alpha.4 · mini.loc…  daemon ● · storage ● 412 GB free · github ●
+70 columns
+ fartlek · mini.local     daemon ● · storage ● 412 GB free · github ●
+70 columns
+ fartlek · mini.local     daemon ● · storage ● 412 GB free · github ●
+60 columns
+ fartlek 1.0.0 · mini.loc…  daemon ● · storage ● · github ●
+60 columns
+ fartlek · mini.local       daemon ● · storage ● · github ●

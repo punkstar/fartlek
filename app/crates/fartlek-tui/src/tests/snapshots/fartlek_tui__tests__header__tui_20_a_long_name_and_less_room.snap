@@ -4,31 +4,31 @@ expression: page
 ---
 130 columns
 all is well
- fartlek · build-machine-in-the-cupboard.example.org                        daemon ● running · storage ● ready · github ● octocat
+ fartlek 1.0.0 · build-machine-in-the-cupboard.example.org                  daemon ● running · storage ● ready · github ● octocat
 no daemon
- fartlek · build-machine-in-the-cupboard.example.org                  daemon ▲ not reached · storage ? unknown · github ? unknown
+ fartlek 1.0.0 · build-machine-in-the-cupboard.example.org            daemon ▲ not reached · storage ? unknown · github ? unknown
 everything needs someone
- fartlek · build-machine-in-the-cupboard.example.org        daemon ▲ other version · storage ▲ not there · github ▲ not signed in
+ fartlek 1.0.0 · build-machine-in-the-cupboard.example.org  daemon ▲ other version · storage ▲ not there · github ▲ not signed in
 
 100 columns
 all is well
- fartlek · build-machine-in-the-cupboard.ex…  daemon ● running · storage ● ready · github ● octocat
+ fartlek 1.0.0 · build-machine-in-the-cupbo…  daemon ● running · storage ● ready · github ● octocat
 no daemon
- fartlek · build-machine-in-the-cupbo…  daemon ▲ not reached · storage ? unknown · github ? unknown
+ fartlek 1.0.0 · build-machine-in-the…  daemon ▲ not reached · storage ? unknown · github ? unknown
 everything needs someone
- fartlek · build-machine-in…  daemon ▲ other version · storage ▲ not there · github ▲ not signed in
+ fartlek 1.0.0 · build-mach…  daemon ▲ other version · storage ▲ not there · github ▲ not signed in
 
 80 columns
 all is well
  fartlek · build-machin…  daemon ● running · storage ● ready · github ● octocat
 no daemon
- fartlek · build-machine-in-the-c…  daemon ▲ not reached · storage ? · github ?
+ fartlek 1.0.0 · build-machine-in…  daemon ▲ not reached · storage ? · github ?
 everything needs someone
  fartlek  daemon ▲ other version · storage ▲ not there · github ▲ not signed in
 
 70 columns
 all is well
- fartlek · build-machine-in-the-cup…  daemon ● · storage ● · github ●
+ fartlek 1.0.0 · build-machine-in-t…  daemon ● · storage ● · github ●
 no daemon
  fartlek · build-machin…  daemon ▲ not reached · storage ? · github ?
 everything needs someone
@@ -36,7 +36,7 @@ everything needs someone
 
 60 columns
 all is well
- fartlek · build-machine-…  daemon ● · storage ● · github ●
+ fartlek 1.0.0 · build-ma…  daemon ● · storage ● · github ●
 no daemon
  fartlek        daemon ▲ not reached · storage ? · github ?
 everything needs someone

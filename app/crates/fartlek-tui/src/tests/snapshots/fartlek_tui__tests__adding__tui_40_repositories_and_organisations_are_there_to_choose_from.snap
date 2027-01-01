@@ -39,7 +39,7 @@ expression: "both(|screen| { open(screen); screen.answer(targets()); })"
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                                                                                        │
 │  What should it run jobs for?                                                                                          │

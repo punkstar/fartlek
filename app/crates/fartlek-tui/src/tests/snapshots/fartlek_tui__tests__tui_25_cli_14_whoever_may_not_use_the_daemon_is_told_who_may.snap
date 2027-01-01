@@ -4,7 +4,7 @@ expression: "both(|screen|\n{\n    screen.tell(Message::Unreachable(Trouble\n   
 ---
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local               daemon ▲ not reached · storage ? · github ? │
+│ fartlek 1.0.0 · mini.local         daemon ▲ not reached · storage ? · github ? │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │  ▲ Could not reach the daemon, because it refused this user: only              │
@@ -38,7 +38,7 @@ expression: "both(|screen|\n{\n    screen.tell(Message::Unreachable(Trouble\n   
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                       daemon ▲ not reached · storage ? unknown · github ? unknown │
+│ fartlek 1.0.0 · mini.local                                 daemon ▲ not reached · storage ? unknown · github ? unknown │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                                                                                        │
 │  ▲ Could not reach the daemon, because it refused this user: only administrators of this Mac can use Fartlek.          │
