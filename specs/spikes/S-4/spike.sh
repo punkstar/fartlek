@@ -109,7 +109,7 @@ prepare() {
   record prepare.txt swiftc -O -swift-version 5 -o "$build/machine" "$here/machine.swift"
   record prepare.txt codesign --force --options runtime --sign - --entitlements "$here/machine.entitlements" "$build/machine"
   [ -x "$build/machine" ] || stop "the program was not built. $results/prepare.txt says why."
-  say "Next: sudo $0 setup, with the external volume after it, such as: sudo $0 setup /Volumes/Runners"
+  say "Next: sudo $0 setup"
 }
 
 setup() {
@@ -165,6 +165,7 @@ and services whose names start with $label. It runs Linux machines with 2 proces
   launchctl bootout system/$label.measure 2>/dev/null
 
   say "4 of 5. A machine that takes all it can, beside work of the Mac's own:"
+  work >/dev/null 2>&1 # The first time is slower, whatever else runs.
   record setup.txt work
   service load $root/plists $machine --kernel $kernel --initrd $initrd --do load
   wait_for load 'guest: ready' 60
@@ -184,7 +185,7 @@ and services whose names start with $label. It runs Linux machines with 2 proces
     record setup.txt cat $root/home/external.txt
     record setup.txt launchctl bootout system/$label.external
   else
-    echo "No volume was named." | tee -a "$results/setup.txt"
+    echo "Left out: no volume was named." | tee -a "$results/setup.txt"
   fi
 
   # Not started now. launchd finds it here when the Mac starts.
