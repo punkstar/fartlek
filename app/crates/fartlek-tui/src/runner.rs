@@ -159,6 +159,7 @@ fn blocked(reason: BlockedReason) -> &'static str {
         BlockedReason::RegistrationUnavailable => "cannot register a machine",
         BlockedReason::NoSpace => "needs more free space",
         BlockedReason::ImageMissing => "waits for the Linux image",
+        BlockedReason::NoMemory => "waits for other Linux jobs",
         BlockedReason::Unspecified => "",
     }
 }

@@ -19,8 +19,8 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::Instant;
 
 use super::one::Order;
-use super::preparing::{Waiting, clear, prepare, tell};
-use super::{ENV_IN, Limits, PLAN_IN, Plan};
+use super::preparing::{NO_MEMORY, Waiting, clear, leave, prepare, tell};
+use super::{ENV_IN, Limits, PLAN_IN, Plan, no_room};
 use crate::logs::{Writer, milliseconds};
 use crate::shim::NotStarted;
 
@@ -122,6 +122,11 @@ impl Turns {
                 self.plan = plan;
             }
             clear(&self.plan.work)?;
+            if no_room(&self.plan_in).exists() {
+                self.wait_for(&Waiting::NoMemory(NO_MEMORY.to_owned()), &mut told)?;
+                tokio::time::sleep(self.limits.to_look).await;
+                continue;
+            }
             let prepared = prepare(&*self.machines, &self.plan, &self.env, &self.limits);
             let order = match prepared.await {
                 Ok(order) => order,
@@ -191,6 +196,12 @@ impl Turns {
         let (mut console, mut words) = (child.stdout.take(), child.stderr.take());
         let (mut printed, mut said) = (vec![0; AT_ONCE], vec![0; AT_ONCE]);
         let mut guest = Guest::new(self.limits, Instant::now());
+        let has_left = has_left(
+            no_room(&self.plan_in),
+            self.plan.keeper.clone(),
+            self.limits,
+        );
+        tokio::pin!(has_left);
         loop {
             tokio::select! {
                 // The time comes first: a guest that never stops printing does not get more of it.
@@ -199,6 +210,11 @@ impl Turns {
                 () = tokio::time::sleep_until(guest.due) => {
                     let why = guest.overdue();
                     self.say(&format!("The Linux machine was stopped, because {why}."));
+                    break;
+                }
+                // GitHub gives a job to none that it has let go, so this one has none (LNX-9).
+                () = &mut has_left, if guest.stage == Stage::Waiting => {
+                    self.say(&format!("The Linux machine was stopped, because {NO_MEMORY}."));
                     break;
                 }
                 length = read(&mut words, &mut said) => if length > 0 {
@@ -220,6 +236,20 @@ impl Turns {
             self.say("The Linux machine ended before GitHub's runner in it was listening.");
         }
         Ok(guest.listened)
+    }
+}
+
+/// Returns once a waiting machine has to make room and GitHub has let it go.
+async fn has_left(no_room: PathBuf, keeper: PathBuf, limits: Limits) {
+    loop {
+        tokio::time::sleep(limits.to_look).await;
+        if no_room.exists() {
+            if leave(&keeper).await {
+                return;
+            }
+            // It has a job, and is about to say so. Or GitHub does not answer.
+            tokio::time::sleep(limits.to_ask_again).await;
+        }
     }
 }
 

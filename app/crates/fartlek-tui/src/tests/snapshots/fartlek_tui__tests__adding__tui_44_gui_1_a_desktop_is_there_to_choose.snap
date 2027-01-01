@@ -9,17 +9,17 @@ expression: "both(|screen|\n{\n    form(screen, &[]); screen.hear(account(\"othe
 │                                                                                │
 │  Add a runner for acme/api                                                     │
 │                                                                                │
-│  Name      api                                                                 │
-│  Account   other                                                               │
-│  Desktop   yes  ← → no                                                         │
+│  Runs on     this Mac                                                          │
+│  Name        api                                                               │
+│  Account     other                                                             │
+│  Desktop     yes  ← → no                                                       │
 │  Labels                                                                        │
-│  Count     1                                                                   │
+│  Count       1                                                                 │
 │                                                                                │
 │  `fartlek add acme/api --name api --account other --gui`                       │
 │                                                                                │
 │  It works only while the user `other` is signed in. Whether it has a desktop   │
 │  cannot be changed later.                                                      │
-│                                                                                │
 │                                                                                │
 │                                                                                │
 │                                                                                │
@@ -32,13 +32,14 @@ expression: "both(|screen|\n{\n    form(screen, &[]); screen.hear(account(\"othe
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
- 6  dim ‹Name›
- 7  dim ‹Account›
- 8  dim ‹Desktop›  reversed ‹yes›  dim ‹  ← → no›
- 9  dim ‹Labels›
-10  dim ‹Count›
-12  bold ‹`fartlek add acme/api --name api --account other --gui`›
-14  bold ‹`other`›
+ 6  dim ‹Runs on›
+ 7  dim ‹Name›
+ 8  dim ‹Account›
+ 9  dim ‹Desktop›  reversed ‹yes›  dim ‹  ← → no›
+10  dim ‹Labels›
+11  dim ‹Count›
+13  bold ‹`fartlek add acme/api --name api --account other --gui`›
+15  bold ‹`other`›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›
 
@@ -49,16 +50,16 @@ expression: "both(|screen|\n{\n    form(screen, &[]); screen.hear(account(\"othe
 │                                                                                                                        │
 │  Add a runner for acme/api                                                                                             │
 │                                                                                                                        │
-│  Name      api                                                                                                         │
-│  Account   other                                                                                                       │
-│  Desktop   yes  ← → no                                                                                                 │
+│  Runs on     this Mac                                                                                                  │
+│  Name        api                                                                                                       │
+│  Account     other                                                                                                     │
+│  Desktop     yes  ← → no                                                                                               │
 │  Labels                                                                                                                │
-│  Count     1                                                                                                           │
+│  Count       1                                                                                                         │
 │                                                                                                                        │
 │  `fartlek add acme/api --name api --account other --gui`                                                               │
 │                                                                                                                        │
 │  It works only while the user `other` is signed in. Whether it has a desktop cannot be changed later.                  │
-│                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
@@ -88,12 +89,13 @@ expression: "both(|screen|\n{\n    form(screen, &[]); screen.hear(account(\"othe
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
- 6  dim ‹Name›
- 7  dim ‹Account›
- 8  dim ‹Desktop›  reversed ‹yes›  dim ‹  ← → no›
- 9  dim ‹Labels›
-10  dim ‹Count›
-12  bold ‹`fartlek add acme/api --name api --account other --gui`›
-14  bold ‹`other`›
+ 6  dim ‹Runs on›
+ 7  dim ‹Name›
+ 8  dim ‹Account›
+ 9  dim ‹Desktop›  reversed ‹yes›  dim ‹  ← → no›
+10  dim ‹Labels›
+11  dim ‹Count›
+13  bold ‹`fartlek add acme/api --name api --account other --gui`›
+15  bold ‹`other`›
 39  dim ‹─…›
 40  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

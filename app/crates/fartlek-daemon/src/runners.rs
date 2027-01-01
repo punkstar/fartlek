@@ -539,8 +539,7 @@ impl Service {
         let (runners, linux) = (self.runners.clone(), self.linux.clone());
         to_the_end(async move {
             let _claim = claim;
-            let _sharing = linux.sharing().await;
-            linux.check_share(&name, &wanted)?;
+            linux.check_share(&wanted)?;
             let find = || runners.hub.runner(name.as_str());
             let runner = find().ok_or(Problem::NoSuchRunner)?;
             if dry_run {
@@ -1077,6 +1076,7 @@ fn status(runner: &Runner) -> api::RunnerStatus {
                 Blocked::RegistrationUnavailable => api::BlockedReason::RegistrationUnavailable,
                 Blocked::NoSpace => api::BlockedReason::NoSpace,
                 Blocked::ImageMissing => api::BlockedReason::ImageMissing,
+                Blocked::NoMemory => api::BlockedReason::NoMemory,
             };
             api::RunnerState::Blocked
         }

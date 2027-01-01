@@ -9,11 +9,12 @@ expression: screen.frame()
 │                                                                                │
 │  Add a runner for acme/api                                                     │
 │                                                                                │
-│  Name      api                                                                 │
-│  Account   ci                                                                  │
-│  Desktop   no                                                                  │
-│  Labels    big, gpu                                                            │
-│  Count     3                                                                   │
+│  Runs on     this Mac                                                          │
+│  Name        api                                                               │
+│  Account     ci                                                                │
+│  Desktop     no                                                                │
+│  Labels      big, gpu                                                          │
+│  Count       3                                                                 │
 │                                                                                │
 │  They are called api-1 to api-3, and `api` stands for all of them.             │
 │                                                                                │
@@ -24,7 +25,6 @@ expression: screen.frame()
 │    can read and change what belongs to another. To keep them apart, name an    │
 │    account for this target alone with `--account <name>`. `fartlek account     │
 │    create <name>` makes one.                                                   │
-│                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │ Enter next, and on the last line add · Tab next · Esc back                     │
@@ -32,15 +32,16 @@ expression: screen.frame()
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
- 6  dim ‹Name›
- 7  dim ‹Account›
- 8  dim ‹Desktop›
- 9  dim ‹Labels›
-10  dim ‹Count›  reversed ‹ ›
-12  bold ‹`api`›
-14  bold ‹`fartlek add acme/api --name api --account ci --labels big,gpu --count 3`›
-16  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
-19  bold ‹`--account <name>`›  bold ‹`fartlek account›
-20  bold ‹create <name>`›
+ 6  dim ‹Runs on›
+ 7  dim ‹Name›
+ 8  dim ‹Account›
+ 9  dim ‹Desktop›
+10  dim ‹Labels›
+11  dim ‹Count›  reversed ‹ ›
+13  bold ‹`api`›
+15  bold ‹`fartlek add acme/api --name api --account ci --labels big,gpu --count 3`›
+17  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
+20  bold ‹`--account <name>`›  bold ‹`fartlek account›
+21  bold ‹create <name>`›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

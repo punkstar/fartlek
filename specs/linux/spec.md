@@ -31,9 +31,15 @@ and does nothing but get those registrations (D-020).
 - **LNX-3** It can be given `cpus`, `memory`, `disk` and `time-limit`. Without them it gets half of the
   Mac's cores, a quarter of its memory, 60 GB and 24 hours. They can change at any time, and a
   change holds from the next machine on.
-- **LNX-4** The memory of all Linux runners together is at most half of the Mac's. `add`, `set` and
-  `plan` refuse more, and say how much is left. A machine gives no memory back before it ends, so
-  the limits are what counts and not what is in use.
+- **LNX-4** The Linux runners that run a job have at most half of the Mac's memory together. There can
+  be any number of others. `add`, `set` and `plan` only refuse a runner that wants more than that half for
+  itself. A machine gives no memory back before it ends, so its limit is what counts and not what is in use.
+- **LNX-8** While the jobs that run leave too little of that half for a runner's machine, the runner has none.
+  It is `blocked` with the reason `no-memory`, and its jobs wait on GitHub. It gets a machine again when
+  enough of those jobs have ended.
+- **LNX-9** A machine that waits for a job is taken away for LNX-8 only after GitHub has removed its
+  registration, which GitHub refuses for one that has a job. So no job is lost. A machine with a job is
+  never stopped for memory.
 - **LNX-5** GitHub lists it with the labels `self-hosted`, `linux` and `arm64`, the runner's mark
   (RUN-26) and the person's own labels.
 - **LNX-6** A public repository is refused, and so is an organisation whose runner group lets
@@ -101,7 +107,8 @@ to break it from inside ([C-7](../plan.md)).
 - **LNX-32** The key keeper answers on a local socket with one call: a registration for the runner
   whose user is asking. It knows the caller from the socket's peer credentials (DMN-22), and the
   runner's target and labels from a file that only root can write. Nothing in the call says what
-  to register for.
+  to register for. On a second socket it has the same runner's registrations removed (LNX-9), and nobody
+  else's.
 - **LNX-33** It gives one user at most one registration every 10 seconds.
 - **LNX-34** A token it makes is limited to the one repository, or the one organisation, and to the one
   permission that the registration needs.
@@ -172,15 +179,18 @@ The documentation says all of this plainly.
 - Intel Linux programs. macOS can run them in a machine, but only through a directory that it
   shares with it.
 - Images of a person's own.
-- Adding a Linux runner in the TUI. It shows the ones there are.
 
 ## To be checked
 
 - That a machine lasts for days. Seen so far: two and a half hours (S-4).
 - That a program signed with a Developer ID may use the framework (S-4, question 6).
-- What GitHub does with a job that arrives in the moment in which a waiting machine is stopped.
+- What GitHub does with a job that arrives in the moment in which a machine is stopped because it waited
+  for a day (LNX-14).
 
 ## Known limits
+
+Jobs of several Linux runners that begin within the same few seconds can have more than half of the Mac's
+memory together, because GitHub gives them out before Fartlek can take the other machines away. They all run.
 
 GitHub's token for a job can be refreshed for 24 hours at most, and a job can run for 5 days
 ([GitHub](https://docs.github.com/en/actions/concepts/security/github_token)). A job also ends after 6

@@ -214,12 +214,20 @@ impl Screen {
         self.answer(Answer::Checked(Checked {
             target: target.to_owned(),
             taken: vec![],
+            no_linux: None,
         }));
+        // From what it runs on to its name.
+        self.press("down");
     }
 
     /// Has the daemon answer, say that all is well, and list these runners.
     pub fn connect(&mut self, runners: Vec<Runner>) {
-        self.tell(reached(GetInfoResponse::default()));
+        self.connect_to(GetInfoResponse::default(), runners);
+    }
+
+    /// The same, with a daemon that says this of itself.
+    pub fn connect_to(&mut self, info: GetInfoResponse, runners: Vec<Runner>) {
+        self.tell(reached(info));
         self.tell(Message::SignIn(SignIn::As("octocat".to_owned())));
         self.hear(Said::Storage(storage()));
         self.list(runners);

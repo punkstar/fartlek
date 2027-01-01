@@ -16,7 +16,7 @@ use ratatui::widgets::{Paragraph, Widget};
 
 use crate::away;
 use crate::keys::{Key, Shown};
-use crate::machine::{Machine, SignIn};
+use crate::machine::{Machine, SignIn, Trouble};
 use crate::orders::About;
 use crate::prose::{marked, wrapped};
 use crate::theme;
@@ -50,6 +50,8 @@ pub struct Checked {
     pub target: String,
     /// The names that GitHub's runners of this target have.
     pub taken: Vec<String>,
+    /// Why this Mac cannot have Linux runners for it, if it cannot (LNX-7).
+    pub no_linux: Option<Trouble>,
 }
 
 /// What no runner can be added without: why not, and what to do about it.
@@ -62,12 +64,6 @@ fn in_the_way(machine: &Machine) -> Option<(String, String)> {
     {
         let (why, next) = (&storage.unavailable_why, &storage.unavailable_next);
         return Some((why.clone(), next.clone()));
-    }
-    if known.ready_accounts().next().is_none() {
-        return Some((
-            "this machine has no account for its jobs to run as".to_owned(),
-            "Create one with `fartlek account create <name>`.".to_owned(),
-        ));
     }
     match &machine.sign_in {
         Some(SignIn::Missing(trouble)) => Some((trouble.why.clone(), trouble.next.clone())),

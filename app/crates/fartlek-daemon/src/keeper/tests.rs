@@ -51,8 +51,11 @@ fn served() -> Served {
     let key = AppKey::from_pem(&pem()).expect("the key");
     let app = App::fake(&socket, "Iv1".to_owned(), key);
     let listener = listen(&place.socket()).expect("a socket");
+    let leaving = listen(&place.leaving()).expect("a socket");
     let apps = HashMap::from([("pretend-person".to_owned(), Ok(app))]);
-    tokio::spawn(Arc::new(Serving::new(apps, place.clone())).serve(listener));
+    let serving = Arc::new(Serving::new(apps, place.clone()));
+    tokio::spawn(serving.clone().serve(listener, Wish::Registration));
+    tokio::spawn(serving.serve(leaving, Wish::Leave));
     Served {
         _dir: dir,
         place,
@@ -62,7 +65,11 @@ fn served() -> Served {
 
 impl Served {
     async fn ask(&self) -> Answer {
-        let connection = UnixStream::connect(self.place.socket()).await;
+        self.ask_on(self.place.socket()).await
+    }
+
+    async fn ask_on(&self, socket: PathBuf) -> Answer {
+        let connection = UnixStream::connect(socket).await;
         let mut answer = vec![];
         let mut connection = connection.expect("it listens");
         connection
@@ -75,7 +82,7 @@ impl Served {
     async fn refused(&self) -> String {
         match self.ask().await {
             Answer::Refused(why) => why,
-            Answer::Registration(_) => panic!("it got one"),
+            _ => panic!("it got one"),
         }
     }
 }
@@ -102,6 +109,39 @@ async fn lnx_32_who_asks_decides_what_there_is() {
 
     served.place.forget(me()).expect("no file");
     served.refused().await;
+}
+
+/// A machine goes only if GitHub gave it no job, and nobody else's goes with it.
+#[tokio::test]
+async fn lnx_9_lnx_32_a_runner_leaves_github_unless_it_has_a_job() {
+    let served = served();
+    let target = Target::parse("pretend-person/app").expect("a target");
+    let leave = || served.ask_on(served.place.leaving());
+    assert!(matches!(leave().await, Answer::Refused(_)));
+
+    served.place.allow(me(), &runner()).expect("a file");
+    let other = ["fartlek-fedcba9876543210"];
+    served.github.add_runner(&target, "other", &other);
+    let own = [&*runner().mark];
+    served.github.add_runner(&target, "scan-1", &own);
+    served.github.give_jobs(&target, true);
+    assert!(matches!(leave().await, Answer::Works));
+    assert_eq!(served.github.runner_names(&target).len(), 2);
+}
+
+#[tokio::test]
+async fn lnx_9_only_its_own_registrations_go() {
+    let served = served();
+    let target = Target::parse("pretend-person/app").expect("a target");
+    served.place.allow(me(), &runner()).expect("a file");
+    let other = ["fartlek-fedcba9876543210"];
+    served.github.add_runner(&target, "other", &other);
+    served
+        .github
+        .add_runner(&target, "scan-1", &[&*runner().mark]);
+    let answer = served.ask_on(served.place.leaving()).await;
+    assert!(matches!(answer, Answer::Left));
+    assert_eq!(served.github.runner_names(&target), ["other"]);
 }
 
 #[tokio::test(start_paused = true)]

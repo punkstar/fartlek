@@ -1,7 +1,8 @@
 //! The key keeper: the one process that has the GitHub Apps' keys (LNX-30 to LNX-35, D-020).
 //!
-//! It runs as a hidden user of its own, as a service beside the runners'. It answers one thing on a
-//! local socket: a registration for one job, for the Linux runner whose user is asking. Who that is,
+//! It runs as a hidden user of its own, as a service beside the runners'. It does two things, each on a
+//! local socket of its own, for the Linux runner whose user is asking: it gives it a registration for one
+//! job, and it has GitHub forget the ones that the runner has, unless one has a job (LNX-9). Who asks,
 //! the operating system says. What it is registered for is in a file that only root can change. So
 //! nobody can say anything to it, and there is nothing to read from a connection.
 //!
@@ -12,7 +13,7 @@
 //! - `<owner>.pem`: the key of this owner's App. Only the keeper's user can open it.
 //! - `runners/<uid>.json`: what the Linux runner with this user is registered as. Root's, and the
 //!   keeper's group can read it.
-//! - `socket/keeper.sock`: in a directory of the keeper's own, because it makes the socket.
+//! - `socket/keeper.sock` and `socket/keeper.leaving`: in a directory of the keeper's own, because it makes the sockets.
 //! - `keeper.log`: what it prints.
 
 use std::collections::{BTreeMap, HashMap};
@@ -25,7 +26,7 @@ use std::time::Duration;
 
 use fartlek_core::runner::{GroupName, KEEPER, Label, Mark, RunnerName};
 use fartlek_core::{Host, Target};
-use fartlek_github::{App, AppKey, Wanted};
+use fartlek_github::{App, AppKey, NoRegistration, Wanted};
 use fartlek_platform::ProcessIds;
 use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
@@ -34,7 +35,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::log::{self, LogFormat};
-use crate::machine::Keeper as Answer;
+use crate::machine::{self, Keeper as Answer};
 use crate::shim::NotStarted;
 
 mod connecting;
@@ -103,6 +104,11 @@ impl Place {
     /// Where a Linux runner gets its registrations.
     pub fn socket(&self) -> PathBuf {
         self.socket_dir().join("keeper.sock")
+    }
+
+    /// Where it gets rid of them.
+    fn leaving(&self) -> PathBuf {
+        machine::leaving(&self.socket())
     }
 
     fn log(&self) -> PathBuf {
@@ -280,13 +286,24 @@ pub fn run() -> Result<u8, NotStarted> {
         .build()
         .and_then(|runtime| {
             runtime.block_on(async {
+                let leaving = listen(&place.leaving())?;
                 let listener = listen(&place.socket())?;
                 tracing::info!("The key keeper is listening.");
-                Arc::new(Serving::new(apps, place)).serve(listener).await
+                let serving = Arc::new(Serving::new(apps, place));
+                tokio::try_join!(
+                    serving.clone().serve(listener, Wish::Registration),
+                    serving.serve(leaving, Wish::Leave),
+                )
+                .map(drop)
             })
         })
         .map_err(|error| failed(format!("its socket failed: {error}")))?;
     Ok(1)
+}
+
+/// Completes "because …".
+fn said(refused: &NoRegistration) -> String {
+    refused.to_string().trim_end_matches('.').to_owned()
 }
 
 /// The directory is this process's own, and the service manager runs only one.
@@ -298,11 +315,18 @@ fn listen(socket: &Path) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
+/// What is asked for on a socket.
+#[derive(Clone, Copy)]
+enum Wish {
+    Registration,
+    Leave,
+}
+
 struct Serving {
     /// By owner, in small letters.
     apps: HashMap<String, Result<App, String>>,
     place: Place,
-    /// When each user may have the next registration.
+    /// When each user may ask GitHub for the next thing.
     next: Mutex<HashMap<u32, Instant>>,
 }
 
@@ -315,7 +339,7 @@ impl Serving {
         }
     }
 
-    async fn serve(self: Arc<Self>, listener: UnixListener) -> io::Result<()> {
+    async fn serve(self: Arc<Self>, listener: UnixListener, wish: Wish) -> io::Result<()> {
         loop {
             let connection = match listener.accept().await {
                 Ok((connection, _)) => connection,
@@ -326,19 +350,20 @@ impl Serving {
                 }
             };
             let this = self.clone();
-            tokio::spawn(async move { this.answer(connection).await });
+            tokio::spawn(async move { this.answer(connection, wish).await });
         }
     }
 
-    async fn answer(&self, mut connection: UnixStream) {
+    async fn answer(&self, mut connection: UnixStream, wish: Wish) {
         // Who was there when the connection was made, and not who has it now (LNX-32).
         let Ok(peer) = connection.peer_cred() else {
             return;
         };
-        let answer = match self.register(peer.uid()).await {
-            Ok(registration) => Answer::Registration(registration),
-            Err(why) => Answer::Refused(why),
+        let answer = match wish {
+            Wish::Registration => self.register(peer.uid()).await,
+            Wish::Leave => self.leave(peer.uid()).await,
         };
+        let answer = answer.unwrap_or_else(Answer::Refused);
         if let Ok(answer) = serde_json::to_vec(&answer) {
             // Whoever does not take it does without.
             let _ = timeout(TO_TAKE_IT, connection.write_all(&answer)).await;
@@ -346,12 +371,8 @@ impl Serving {
     }
 
     /// The error completes "because …".
-    async fn register(&self, uid: u32) -> Result<String, String> {
-        let path = self.place.runner(uid);
-        let runner: Registered = read(&path).map_err(|error| match error.kind() {
-            ErrorKind::NotFound => format!("no Linux runner has the user with the id {uid}"),
-            _ => format!("what it is registered as cannot be read: {error}"),
-        })?;
+    async fn register(&self, uid: u32) -> Result<Answer, String> {
+        let runner = self.runner(uid)?;
         self.turn(uid).await?;
         let registered = timeout(TO_REGISTER, self.ask_github(&runner)).await;
         let registered =
@@ -360,7 +381,44 @@ impl Serving {
             Ok(_) => tracing::info!(runner = runner.name, "Registered a machine for one job."),
             Err(why) => tracing::warn!(runner = runner.name, why, "There is no registration."),
         }
-        registered
+        registered.map(Answer::Registration)
+    }
+
+    /// The error completes "because …".
+    async fn leave(&self, uid: u32) -> Result<Answer, String> {
+        let runner = self.runner(uid)?;
+        self.turn(uid).await?;
+        let target = Target::parse(&runner.target).map_err(|invalid| invalid.why)?;
+        let mark = Mark::parse(&runner.mark).ok_or("its mark is damaged")?;
+        let left = timeout(TO_REGISTER, self.app(&target)?.leave(&target, &mark)).await;
+        let left = left.map_err(|_| "GitHub took too long to answer".to_owned())?;
+        match left {
+            Ok(true) => {
+                tracing::info!(runner = runner.name, "GitHub let a waiting machine go.");
+                Ok(Answer::Left)
+            }
+            Ok(false) => Ok(Answer::Works),
+            Err(refused) => {
+                let why = said(&refused);
+                tracing::warn!(runner = runner.name, why, "A waiting machine could not go.");
+                Err(why)
+            }
+        }
+    }
+
+    fn runner(&self, uid: u32) -> Result<Registered, String> {
+        read(&self.place.runner(uid)).map_err(|error| match error.kind() {
+            ErrorKind::NotFound => format!("no Linux runner has the user with the id {uid}"),
+            _ => format!("what it is registered as cannot be read: {error}"),
+        })
+    }
+
+    /// The one of this target's owner, and nobody else's (LNX-39).
+    fn app(&self, target: &Target) -> Result<&App, String> {
+        let owner = target.owner();
+        let app = self.apps.get(&key(owner));
+        let app = app.ok_or_else(|| format!("no GitHub App of {owner} is connected"))?;
+        app.as_ref().map_err(String::clone)
     }
 
     /// Waits until this user may have another one (LNX-33).
@@ -402,13 +460,8 @@ impl Serving {
             mark: &mark,
             labels: &runner.labels,
         };
-        // With nobody else's (LNX-39).
-        let owner = target.owner();
-        let app = self.apps.get(&key(owner));
-        let app = app.ok_or_else(|| format!("no GitHub App of {owner} is connected"))?;
-        let registration = app.as_ref().map_err(String::clone)?.register(&wanted).await;
-        let registration =
-            registration.map_err(|refused| refused.to_string().trim_end_matches('.').to_owned())?;
+        let registration = self.app(&target)?.register(&wanted).await;
+        let registration = registration.map_err(|refused| said(&refused))?;
         Ok(registration.expose().to_owned())
     }
 }

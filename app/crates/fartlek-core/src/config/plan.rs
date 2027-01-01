@@ -552,61 +552,28 @@ impl Plan {
         self.changes.push(change);
     }
 
-    /// Gives up each change that would let all Linux runners together have more of the Mac's memory than
-    /// they may (LNX-4).
+    /// Gives up each change that would let a Linux runner have more than it may (LNX-4).
     fn give_up_what_is_too_much(&mut self, machine: &Machine) {
-        let mac = machine.mac;
-        let of = |wanted: &runner::Machine| wanted.limits(mac).memory;
-        let mut has: BTreeMap<RunnerName, u64> = BTreeMap::new();
-        for known in machine.runners.iter().filter(|r| r.identity.linux()) {
-            has.insert(known.identity.name().clone(), of(&known.settings.machine));
-        }
-        let wants = |change: &Change| match change {
-            Change::ChangeRunner(change) => Some((change.name.clone(), change.machine?)),
-            change => {
-                let runner = change.registers()?;
-                let name = runner.identity.name().clone();
-                let linux = runner.identity.linux();
-                linux.then_some((name, runner.settings.machine))
-            }
-        };
-        // What is given back is there for the others, wherever it is in the file.
-        for change in &self.changes {
-            match change {
-                Change::RemoveRunner(name) => drop(has.remove(name)),
-                Change::ReplaceRunner { runner, .. } => {
-                    has.remove(runner.identity.name());
-                }
-                change => {
-                    if let Some((name, wanted)) = wants(change)
-                        && let Some(had) = has.get_mut(&name)
-                    {
-                        *had = of(&wanted).min(*had);
-                    }
-                }
-            }
-        }
         let mut given_up = vec![];
         self.changes.retain(|change| {
-            let Some((name, wanted)) = wants(change) else {
+            let wanted = match change {
+                Change::ChangeRunner(change) => change.machine,
+                change => {
+                    let runner = change.registers();
+                    let linux = runner.filter(|runner| runner.identity.linux());
+                    linux.map(|runner| runner.settings.machine)
+                }
+            };
+            let checked = wanted.map_or(Ok(()), |wanted| wanted.check_on(machine.mac));
+            let Err(invalid) = checked else {
                 return true;
             };
-            let others = has.iter().filter(|(other, _)| **other != name);
-            let others = others.map(|(_, memory)| memory).sum();
-            match wanted.check_on(mac, others) {
-                Ok(()) => {
-                    has.insert(name, of(&wanted));
-                    true
-                }
-                Err(invalid) => {
-                    given_up.push(Impossible {
-                        thing: change.thing(),
-                        why: invalid.why,
-                        next: "Give it less in the file, or another Linux runner.".to_owned(),
-                    });
-                    false
-                }
-            }
+            given_up.push(Impossible {
+                thing: change.thing(),
+                why: invalid.why,
+                next: invalid.next,
+            });
+            false
         });
         self.impossible.extend(given_up);
     }

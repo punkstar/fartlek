@@ -104,7 +104,7 @@ pub struct RunnerSettings {
 pub struct Machine {
     #[prost(uint32, tag = "1")]
     pub cpus: u32,
-    /// In bytes. All Linux runners together may have half of the Mac's.
+    /// In bytes. At most half of the Mac's, which is also what all that run a job have together.
     #[prost(uint64, tag = "2")]
     pub memory: u64,
     /// In bytes.
@@ -311,6 +311,8 @@ pub enum BlockedReason {
     NoSpace = 5,
     /// There is no image that a Linux runner's next machine could start from.
     ImageMissing = 6,
+    /// The jobs of other Linux runners use the memory that there is for them. Its own jobs wait on GitHub.
+    NoMemory = 7,
 }
 impl BlockedReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -326,6 +328,7 @@ impl BlockedReason {
             Self::RegistrationUnavailable => "BLOCKED_REASON_REGISTRATION_UNAVAILABLE",
             Self::NoSpace => "BLOCKED_REASON_NO_SPACE",
             Self::ImageMissing => "BLOCKED_REASON_IMAGE_MISSING",
+            Self::NoMemory => "BLOCKED_REASON_NO_MEMORY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -340,6 +343,7 @@ impl BlockedReason {
             }
             "BLOCKED_REASON_NO_SPACE" => Some(Self::NoSpace),
             "BLOCKED_REASON_IMAGE_MISSING" => Some(Self::ImageMissing),
+            "BLOCKED_REASON_NO_MEMORY" => Some(Self::NoMemory),
             _ => None,
         }
     }
@@ -1224,8 +1228,8 @@ pub mod runners_service_client {
         /// It holds from the next machine on.
         ///
         /// Fails with REASON_NO_SUCH_RUNNER if there is none, with REASON_OPERATION_IN_PROGRESS while something
-        /// else is changing it, and with REASON_INVALID_FIELD if the runner has no machines, or if all Linux
-        /// runners together would get more than half of the Mac's memory.
+        /// else is changing it, and with REASON_INVALID_FIELD if the runner has no machines, or if it
+        /// would get more than half of the Mac's memory.
         pub async fn set_runner_machine(
             &mut self,
             request: impl tonic::IntoRequest<super::SetRunnerMachineRequest>,
@@ -1582,8 +1586,8 @@ pub mod runners_service_server {
         /// It holds from the next machine on.
         ///
         /// Fails with REASON_NO_SUCH_RUNNER if there is none, with REASON_OPERATION_IN_PROGRESS while something
-        /// else is changing it, and with REASON_INVALID_FIELD if the runner has no machines, or if all Linux
-        /// runners together would get more than half of the Mac's memory.
+        /// else is changing it, and with REASON_INVALID_FIELD if the runner has no machines, or if it
+        /// would get more than half of the Mac's memory.
         async fn set_runner_machine(
             &self,
             request: tonic::Request<super::SetRunnerMachineRequest>,

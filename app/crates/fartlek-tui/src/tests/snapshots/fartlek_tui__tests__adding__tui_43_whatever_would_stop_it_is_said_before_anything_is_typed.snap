@@ -38,40 +38,6 @@ expression: pages
 24  bold ‹?›  dim ‹ · ›  bold ‹q›
 80×24
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
-│────────────────────────────────────────────────────────────────────────────────│
-│                                                                                │
-│  ▲ Could not add a runner, because this machine has no account for its jobs    │
-│    to run as.                                                                  │
-│                                                                                │
-│  Create one with `fartlek account create <name>`.                              │
-│                                                                                │
-│  This page goes on by itself once that is put right.                           │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│                                                                                │
-│────────────────────────────────────────────────────────────────────────────────│
-│                                                                                │
-│ ? help · q quit                                                                │
-└────────────────────────────────────────────────────────────────────────────────┘
- 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
- 2  dim ‹─…›
- 4  yellow ‹▲›
- 7  bold ‹`fartlek account create <name>`›
- 9  dim ‹This page goes on by itself once that is put right.›
-22  dim ‹─…›
-24  bold ‹?›  dim ‹ · ›  bold ‹q›
-80×24
-┌────────────────────────────────────────────────────────────────────────────────┐
 │ fartlek 1.0.0 · mini.local       daemon ● · storage ● · github ▲ not signed in │
 │ ▲ github: Sign in with `gh auth login`.                                        │
 │────────────────────────────────────────────────────────────────────────────────│

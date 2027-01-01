@@ -519,7 +519,7 @@ async fn tui_41_tui_42_runners_are_added() {
     window.wait_for("4 of 4");
     window.type_in("person\r");
     window.wait_for("Add a runner for pretend-person/app");
-    window.type_in("\r\r\r\r\r");
+    window.type_in("\r\r\r\r\r\r");
     window.wait_for("● Added app.");
     window.wait_for("● idle");
     // Several, of which some have to wait.
@@ -527,7 +527,7 @@ async fn tui_41_tui_42_runners_are_added() {
     window.wait_for("4 of 4");
     window.type_in("person\r");
     window.wait_for("fartlek add pretend-person/app --name app-2 --account ci");
-    window.type_in("\t\t\tbig\t\x7f6\r");
+    window.type_in("\t\t\t\tbig\t\x7f6\r");
     window.wait_for("● Added 6 runners.");
     window.wait_for("7 runners");
     let shown = daemon.run(&["ls", "--json"]);
@@ -555,7 +555,7 @@ fn tui_44_gui_1_gui_4_a_runner_is_added_with_a_desktop() {
     window.wait_for("4 of 4");
     window.type_in("person\r");
     window.wait_for("Add a runner for pretend-person/app");
-    window.type_in("\t\t\x1b[C");
+    window.type_in("\t\t\t\x1b[C");
     window.wait_for("--name app --account ci --gui");
     window.type_in("\t\t\r");
     window.wait_for("● Added app.");
@@ -569,17 +569,45 @@ fn tui_44_gui_1_gui_4_a_runner_is_added_with_a_desktop() {
     window.finish();
 }
 
-#[tokio::test]
-async fn tui_43_without_an_account_nothing_has_to_be_typed() {
+/// On a machine without an account, with the keys alone.
+#[test]
+fn tui_45_lnx_1_lnx_3_a_linux_runner_is_added() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
     let window = Window::open(daemon.command(&[]));
     window.wait_for("Press a to add the first runner.");
     window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("a new Linux machine for each job");
+    window.type_in("\t\t\t8GB");
+    window.wait_for("--linux --name app --memory 8GB");
+    window.type_in("\t\t\t\t\r");
+    window.wait_for("● Added app.");
+    window.wait_for("● idle");
+    let shown = daemon.run(&["status", "app", "--json"]);
+    let shown: serde_json::Value = serde_json::from_str(&shown.stdout).unwrap();
+    let shown = &shown["runners"][0];
+    assert_eq!(shown["linux"], true, "{shown}");
+    assert_eq!(shown["machine"]["memory"], 8_u64 << 30, "{shown}");
+    window.type_in("q");
+    window.finish();
+}
+
+#[test]
+fn tui_43_tui_45_a_missing_account_is_said_and_the_form_goes_on_by_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("a new Linux machine for each job");
+    window.type_in("\x1b[C");
     window.wait_for("this machine has no account");
-    // It goes on by itself.
     daemon.adopt_ci();
-    window.wait_for("pretend-person/app");
+    window.wait_for("--name app --account ci");
     window.type_in("\x03");
     window.finish();
 }

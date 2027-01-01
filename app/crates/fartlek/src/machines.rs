@@ -18,8 +18,8 @@ pub struct MachineArgs {
     #[arg(long, value_name = "NUMBER")]
     cpus: Option<u32>,
 
-    /// How much memory each machine gets, such as `8GB`. Without this, a quarter of the Mac's. All Linux
-    /// runners together get at most half of it.
+    /// How much memory each machine gets, such as `8GB`. Without this, a quarter of the Mac's. Those
+    /// that run a job get at most half of it together, and the jobs of others wait on GitHub.
     #[arg(long, value_name = "SIZE")]
     memory: Option<String>,
 

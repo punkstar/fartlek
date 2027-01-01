@@ -9,11 +9,12 @@ expression: "both(|screen| form(screen, &[]))"
 │                                                                                │
 │  Add a runner for acme/api                                                     │
 │                                                                                │
-│  Name      api                                                                 │
-│  Account   ci                                                                  │
-│  Desktop   no                                                                  │
+│  Runs on     this Mac                                                          │
+│  Name        api                                                               │
+│  Account     ci                                                                │
+│  Desktop     no                                                                │
 │  Labels                                                                        │
-│  Count     1                                                                   │
+│  Count       1                                                                 │
 │                                                                                │
 │  `fartlek add acme/api --name api --account ci`                                │
 │                                                                                │
@@ -24,7 +25,6 @@ expression: "both(|screen| form(screen, &[]))"
 │    create <name>` makes one.                                                   │
 │                                                                                │
 │                                                                                │
-│                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │ Enter next, and on the last line add · Tab next · Esc back                     │
@@ -32,15 +32,16 @@ expression: "both(|screen| form(screen, &[]))"
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
- 6  dim ‹Name›  reversed ‹ ›
- 7  dim ‹Account›
- 8  dim ‹Desktop›
- 9  dim ‹Labels›
-10  dim ‹Count›
-12  bold ‹`fartlek add acme/api --name api --account ci`›
-14  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
-17  bold ‹`--account <name>`›  bold ‹`fartlek account›
-18  bold ‹create <name>`›
+ 6  dim ‹Runs on›
+ 7  dim ‹Name›  reversed ‹ ›
+ 8  dim ‹Account›
+ 9  dim ‹Desktop›
+10  dim ‹Labels›
+11  dim ‹Count›
+13  bold ‹`fartlek add acme/api --name api --account ci`›
+15  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
+18  bold ‹`--account <name>`›  bold ‹`fartlek account›
+19  bold ‹create <name>`›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›
 
@@ -51,11 +52,12 @@ expression: "both(|screen| form(screen, &[]))"
 │                                                                                                                        │
 │  Add a runner for acme/api                                                                                             │
 │                                                                                                                        │
-│  Name      api                                                                                                         │
-│  Account   ci                                                                                                          │
-│  Desktop   no                                                                                                          │
+│  Runs on     this Mac                                                                                                  │
+│  Name        api                                                                                                       │
+│  Account     ci                                                                                                        │
+│  Desktop     no                                                                                                        │
 │  Labels                                                                                                                │
-│  Count     1                                                                                                           │
+│  Count       1                                                                                                         │
 │                                                                                                                        │
 │  `fartlek add acme/api --name api --account ci`                                                                        │
 │                                                                                                                        │
@@ -83,20 +85,20 @@ expression: "both(|screen| form(screen, &[]))"
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
-│                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                             Enter next, and on the last line add · Tab next · Esc back │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
- 6  dim ‹Name›  reversed ‹ ›
- 7  dim ‹Account›
- 8  dim ‹Desktop›
- 9  dim ‹Labels›
-10  dim ‹Count›
-12  bold ‹`fartlek add acme/api --name api --account ci`›
-14  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
-16  bold ‹`--account <name>`›  bold ‹`fartlek account create <name>`›
+ 6  dim ‹Runs on›
+ 7  dim ‹Name›  reversed ‹ ›
+ 8  dim ‹Account›
+ 9  dim ‹Desktop›
+10  dim ‹Labels›
+11  dim ‹Count›
+13  bold ‹`fartlek add acme/api --name api --account ci`›
+15  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
+17  bold ‹`--account <name>`›  bold ‹`fartlek account create <name>`›
 39  dim ‹─…›
 40  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

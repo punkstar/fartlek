@@ -198,6 +198,7 @@ impl Connection {
         }
         // Nobody can put anything there any more, now that the user is gone.
         gone(fs::remove_file(place.socket()))?;
+        gone(fs::remove_file(place.leaving()))?;
         directory_gone(fs::remove_dir(place.socket_dir()))?;
         directory_gone(fs::remove_dir(place.runners()))?;
         gone(fs::remove_file(place.log()))?;

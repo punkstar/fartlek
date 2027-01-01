@@ -189,8 +189,12 @@ impl Outside for Program {
             let target = connection.github.check(&target).await;
             let target = target.map_err(|error| connection.failure(&what, &error))?;
             let taken = add::names_on_github(&connection, &what, &target).await?;
-            let target = target.to_string();
-            Ok(Checked { target, taken })
+            let no_linux = add::check_linux(&client(daemon), &target).await;
+            Ok(Checked {
+                target: target.to_string(),
+                taken,
+                no_linux: no_linux.err().map(trouble),
+            })
         };
         checked.await.map_err(trouble)
     }

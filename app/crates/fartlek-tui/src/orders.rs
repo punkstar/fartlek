@@ -55,6 +55,8 @@ pub struct NewRunner {
     pub account: String,
     /// Whether it has the desktop of its account's user.
     pub gui: bool,
+    /// What its machines may use, if it is a Linux runner. It has no account then.
+    pub linux: Option<fartlek_core::runner::Machine>,
     pub labels: Vec<String>,
 }
 

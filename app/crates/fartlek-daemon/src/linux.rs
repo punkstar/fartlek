@@ -18,7 +18,7 @@ use rustix::fs::OFlags;
 use crate::hub::Hub;
 use crate::images::Images;
 use crate::keeper::{self, Registered};
-use crate::machine::{Plan, Waiting};
+use crate::machine::{Plan, Waiting, no_room};
 use crate::operations::Operations;
 use crate::problem::Problem;
 use crate::storage::Storage;
@@ -29,6 +29,8 @@ mod tests;
 /// How often it is looked whether an image is to be fetched. The images themselves know when they last
 /// were, and whether it is time again.
 const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+/// How often the memory is shared out. It costs next to nothing: what the runners do is known already.
+const SHARE_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Far more than a machine has to say, and little enough to read at every look.
 const MOST_SAID: u64 = 4096;
@@ -46,8 +48,6 @@ struct Inner {
     /// `None` on a pretend machine.
     real: Option<Real>,
     services: PathBuf,
-    /// Held from the moment that somebody asks how much memory is left until it is given out.
-    sharing: tokio::sync::Mutex<()>,
 }
 
 struct Real {
@@ -70,7 +70,6 @@ impl Linux {
             storage,
             real: real.map(|(keeper, images)| Real { keeper, images }),
             services,
-            sharing: tokio::sync::Mutex::default(),
         }))
     }
 
@@ -98,6 +97,42 @@ impl Linux {
                 }
             }
         });
+    }
+
+    /// Lets machines wait for a job only while there is memory for one, for as long as the daemon runs
+    /// (LNX-8).
+    pub fn keep_sharing(&self, operations: &Operations) {
+        let this = self.clone();
+        operations.now_and_every(SHARE_EVERY, move || {
+            let this = this.clone();
+            async move { this.share() }
+        });
+    }
+
+    fn share(&self) {
+        if self.is_pretend() {
+            return;
+        }
+        let Ok(mac) = self.mac() else { return };
+        let runners = self.0.hub.runners();
+        let linux = || runners.iter().filter(|runner| runner.identity().linux());
+        let memory = |runner: &Runner| runner.settings.machine.limits(mac).memory;
+        let working = linux().filter(|runner| runner.state().is_busy());
+        let working = working.map(|runner| memory(runner)).sum();
+        for runner in linux() {
+            // What runs a job keeps it, and one that is stopped has nothing to wait for.
+            let waits = runner.is_live() && !runner.state().is_busy();
+            let full = waits && !mac.has_room(working, memory(runner));
+            let file = no_room(&self.plan(runner.name()));
+            let told = match full {
+                _ if full == file.exists() => continue,
+                true => fs::write(&file, ""),
+                false => keeper::gone(fs::remove_file(&file)),
+            };
+            if let Err(error) = told {
+                tracing::error!(runner = %runner.name(), "{file:?} could not be changed: {error}");
+            }
+        }
     }
 
     /// Makes sure that a Linux runner for this target can be registered (LNX-7). Its image may come later.
@@ -131,22 +166,9 @@ impl Linux {
         Some(runner.settings.machine.limits(mac))
     }
 
-    /// Whoever gives out memory holds this from before the check until it is recorded.
-    pub async fn sharing(&self) -> tokio::sync::MutexGuard<'_, ()> {
-        self.0.sharing.lock().await
-    }
-
-    /// Makes sure that there is room for these machines beside those of the other Linux runners
-    /// (LNX-4).
-    pub fn check_share(&self, name: &RunnerName, machine: &Machine) -> Result<(), Problem> {
-        let mac = self.mac()?;
-        let runners = self.0.hub.runners();
-        let others = runners
-            .iter()
-            .filter(|runner| runner.identity().linux() && runner.name() != name);
-        let others = others.map(|runner| runner.settings.machine.limits(mac).memory);
-        machine.check_on(mac, others.sum())?;
-        Ok(())
+    /// Makes sure that a machine like this can run here (LNX-4).
+    pub fn check_share(&self, machine: &Machine) -> Result<(), Problem> {
+        Ok(machine.check_on(self.mac()?)?)
     }
 
     /// Lets a runner's user have registrations for it (LNX-32).
@@ -209,9 +231,10 @@ impl Linux {
         self.0.services.join(format!("{name}.waiting"))
     }
 
-    /// Deletes both of a runner that is being removed.
+    /// Deletes what is there of a runner that is being removed.
     pub fn remove_files(&self, name: &RunnerName) -> io::Result<()> {
         keeper::gone(fs::remove_file(self.plan(name)))?;
+        keeper::gone(fs::remove_file(no_room(&self.plan(name))))?;
         keeper::gone(fs::remove_file(self.waiting(name)))
     }
 
@@ -225,7 +248,7 @@ impl Linux {
     }
 }
 
-/// The runner's user wrote it, so nothing of it is believed but which of three reasons it is, and the
+/// The runner's user wrote it, so nothing of it is believed but which of the reasons it is, and the
 /// rest is only shown.
 fn read_waiting(path: &Path) -> io::Result<Option<(Blocked, String)>> {
     let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed();
@@ -243,6 +266,7 @@ fn read_waiting(path: &Path) -> io::Result<Option<(Blocked, String)>> {
         Waiting::RegistrationUnavailable(_) => Blocked::RegistrationUnavailable,
         Waiting::NoSpace(_) => Blocked::NoSpace,
         Waiting::ImageMissing(_) => Blocked::ImageMissing,
+        Waiting::NoMemory(_) => Blocked::NoMemory,
     };
     let why = waiting.why().chars().filter(|c| !c.is_control());
     Ok(Some((by, why.take(LONGEST_WHY).collect())))
