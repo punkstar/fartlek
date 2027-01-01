@@ -50,5 +50,13 @@ administer both the repository and the Cloudflare account that has the domain
 3. Deploy. It makes the DNS record and the certificate for `fartlek.nickjones.app` itself.
    If it says that the domain has a DNS record already, delete that record and deploy again.
 
+Connecting a Worker that is there already is under its Settings, then Builds. It publishes
+nothing until the next push to `main` that changes a watched path.
+
+**To see that a change was published**, look at its merge commit on GitHub. Cloudflare adds a
+check there for each build, beside the ones from GitHub Actions. A commit that changed `site/`
+or `brand/` and has no check from Cloudflare was not built: look under Settings, then Builds,
+whether the repository is connected and the settings are the ones above.
+
 To go back to an earlier version, revert the change on `main`. When that is too slow, choose
 the version under Deployments in the dashboard, and revert the change afterwards.
