@@ -379,11 +379,18 @@ only. D-007 holds for everything else, and the daemon is still given no credenti
 How it is kept:
 
 - The App is the person's own, private, and installed only on the repositories or the
-  organisation that use Linux runners.
+  organisation that use Linux runners. There is one for each account or organisation, not one for each
+  repository, because GitHub installs a private App only where it belongs.
+- There is no App of Fartlek's that everybody shares. Its one key would open the repositories of all who
+  installed it, and somebody would have to keep that key for them.
 - A small service with an account of its own holds the key, in a file that only that account can
   read. It does one thing: it asks GitHub for a registration for one job, for the runner that
   asks. Neither the daemon nor a runner is given the key.
 - No job can read the key. Whoever becomes root on the Mac can.
+- It is not in a keychain. A person's keychain opens only when they sign in, and Linux runners work after
+  a restart without that. The system's keychain opens by itself with a secret that root can read, so it
+  would keep the key from nobody that the file's owner and mode do not. The Secure Enclave, which a key
+  cannot leave, does not take the RSA keys that GitHub Apps have.
 
 Consequences:
 

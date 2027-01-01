@@ -76,12 +76,20 @@ the GitHub App, and the others a token that the third gave (LNX-34).
 
 | Purpose | Call |
 |---|---|
-| Does GitHub take the key | `GET /app` |
+| Does GitHub take the key, whose the App is, and is it installed anywhere | `GET /app` |
 | Where the App is installed | `GET /repos/{owner}/{repo}/installation`, `GET /orgs/{org}/installation` |
 | A token for one target and one permission | `POST /app/installations/{id}/access_tokens` |
 | Is the repository public | `GET /repos/{owner}/{repo}` |
 | The organisation's runner groups, and whether public repositories may use them | `GET /orgs/{org}/actions/runner-groups` |
 | A registration for one job | `POST /repos/{owner}/{repo}/actions/runners/generate-jitconfig` |
+
+`fartlek linux connect` makes these, without a token, to have an App made in the browser (LNX-36). It
+makes the first of the key keeper's calls too, to check the key.
+
+| Purpose | Call |
+|---|---|
+| Is the owner a person or an organisation | `GET /users/{owner}` |
+| The App that GitHub has just made, and its key | `POST /app-manifests/{code}/conversions` |
 
 - **GH-20** Every call sends the API version header and a `User-Agent` naming Fartlek
   and its version.
