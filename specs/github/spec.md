@@ -66,6 +66,8 @@ Fartlek makes these calls and no others. Paths are for repositories; organisatio
 | Replace a runner's custom labels | `PUT /repos/{owner}/{repo}/actions/runners/{id}/labels` |
 | Forget a runner | `DELETE /repos/{owner}/{repo}/actions/runners/{id}` |
 | Repositories and organisations to choose from | `GET /user/repos`, `GET /user/orgs` |
+| The key that a repository's secrets are encrypted with | `GET /repos/{owner}/{repo}/actions/secrets/public-key` |
+| Does the repository have the secret, and save it | `GET` and `PUT /repos/{owner}/{repo}/actions/secrets/RUNNER_CHECK_TOKEN` |
 | Newest runner release (no token; the daemon also makes this call) | `GET /repos/actions/runner/releases/latest` |
 | One runner release by its version, for a pinned runner (no token; the daemon makes this call) | `GET /repos/actions/runner/releases/tags/{tag}` |
 | The package itself (no token; the daemon makes this call) | `https://github.com/actions/runner/releases/download/{tag}/{asset}`, which the daemon builds itself ([upstream.md](../runners/upstream.md)). GitHub may send the caller on to another host, which is safe because RUN-11 checks what arrives |
@@ -107,6 +109,35 @@ makes the first of the key keeper's calls too, to check the key.
   that may not see the runner (GH-34). It counts as done once GitHub no longer lists the
   runner.
 
+## The token of the fallback action
+
+A workflow that uses the [fallback action](../../actions/runner-fallback/README.md) needs a token
+that may list a repository's runners, as the secret `RUNNER_CHECK_TOKEN`. GitHub lets nobody make
+such a token but a person in the browser. `fartlek fallback token` does all the rest.
+
+- **GH-50** `fartlek fallback token <owner/name>…` saves one token as the Actions secret
+  `RUNNER_CHECK_TOKEN` of each repository that is named. They all have the same owner, because a
+  fine-grained token has one. It needs no daemon, and no runner on this machine.
+- **GH-51** It opens GitHub's page for a new fine-grained token, with its name, its owner, the
+  longest time GitHub allows with an end (366 days) and its one permission filled in. It says what is
+  left to do there: choose the repositories, and press the button. The permission is
+  “Administration” (read-only) of a repository. With `--org`, for runners that belong to the
+  organisation, it is “Self-hosted runners” (read-only) of the organisation. With `--no-browser`,
+  over SSH, where no browser can be opened and in simulation, it prints the address.
+- **GH-52** The token is pasted at the terminal, which does not show it. With `--with-token` it is
+  read from standard input, and no page is opened. Without either, the command stops with exit code 7.
+- **GH-53** Before anything is saved, the token is tried: it has to list the runners of every
+  repository that is named, or with `--org` those of the organisation. A token that is not
+  fine-grained is refused: a classic one that may list runners may also change every repository of its
+  owner, and whoever can change a workflow can use the secret. Fartlek never offers the person's own
+  token.
+- **GH-54** The token is encrypted with the repository's own key, as GitHub asks, before it is sent.
+  It is kept nowhere on this machine.
+- **GH-55** What can be refused is found out before the browser opens: whether the person may
+  manage the repository's runners and its secrets, and whether it has the secret already. One that is
+  there is replaced only after asking (CLI-20).
+- **GH-56** When it is done it says for which repositories, and how a workflow uses the secret.
+
 ## Explaining refusals
 
 GitHub refuses with little detail. Fartlek turns a refusal into what the person must do.
@@ -142,8 +173,14 @@ GitHub refuses with little detail. Fartlek turns a refusal into what the person 
 - GitHub Apps, and anything that needs a credential at rest.
 - Enterprise-level runners.
 
+- Secrets for Dependabot, which are separate. Its workflows run on the fallback runner when the
+  action has `fallback-on-error: true`.
+- Making the token without the browser, which GitHub does not offer.
+
 ## To be checked
 
+- That GitHub's page takes what GH-51 fills in, and that the token then does what the action needs.
+  GitHub's documentation describes the page's address. The first real use will show.
 - What GitHub says to a member of an organisation who is not an owner, and the name it
   gives the missing permission in its answer's header. GH-31's message was built from
   memory of both. A real organisation (H-4) will show.

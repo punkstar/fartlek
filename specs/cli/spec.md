@@ -148,6 +148,7 @@ terminal, it prints help.
 | `fartlek account ls`, `create`, `adopt`, `rm`, `path` | Manages accounts. `create` and `adopt` take `--path`. `account path <name>` shows the `PATH` an account's runners start with, `account path <name> <path>` sets it, and `--default` goes back to the default. `rm` takes `--leave-data` when the storage root is lost (STO-26) |
 | `fartlek storage status`, `init` | Shows or chooses the storage root |
 | `fartlek auth status`, `login`, `logout` | Manages GitHub sign-in |
+| `fartlek fallback token <owner/name…>` | Saves the token that the fallback action needs as a secret of repositories (GH-50). `--org`, `--with-token`, `--no-browser`, `--yes` |
 | `fartlek doctor` | Checks the daemon, storage, accounts, sign-in and every runner, and says how to fix what it finds. `--simulate`, `--dir` |
 | `fartlek daemon install`, `uninstall`, `status`, `restart`, `run` | Manages the daemon itself. `run` takes `--simulate`, `--dir` and `--empty` (DMN-8, DMN-9) |
 | `fartlek completions <shell>` | Prints a completion script |
