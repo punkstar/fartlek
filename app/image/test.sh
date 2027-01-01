@@ -6,11 +6,12 @@ set -euo pipefail
 image="$1"
 gateway="$2"
 work="$(mktemp -d)"
-serving=""
-trap '[ -z "$serving" ] || kill "$serving" 2> /dev/null || true; rm -rf "$work"' EXIT
+serving="" listening=""
+trap 'for it in $serving $listening; do kill "$it" 2> /dev/null || true; done; rm -rf "$work"' EXIT
 
 cat > "$work/run.sh" << 'GUEST'
 #!/bin/bash
+set -o pipefail
 # What the job could see and do.
 check() { if "${@:2}" > /tmp/check 2>&1; then echo "ok: $1"; else echo "FAILED: $1"; head -5 /tmp/check; fi; }
 reaches() { timeout 10 bash -c "exec 3<>/dev/tcp/$1/$2"; }
@@ -30,10 +31,19 @@ check "the gateway's own machine is not there" nowhere "$OWN_ADDRESS" 22
 check "docker runs a container" docker run --rm alpine true
 check "a container has the public internet" docker run --rm alpine wget -q -O /dev/null https://github.com
 check "it can become root" sudo true
+# The attack that is also run on a real Mac. Here the Mac is the machine that the emulator runs on.
+sudo /opt/runner/attack.py --mac "$OWN_ADDRESS" --port 8077 --cpus 4 --memory 4 --disk 20 \
+  --frames 20000 --log 1 | grep -v "attack fills" || echo "FAILED: the attack got somewhere"
 echo "all was tried"
 GUEST
 own="$(hostname -I | cut -d ' ' -f 1)"
-sed -i "s/\$OWN_ADDRESS/$own/" "$work/run.sh"
+sed -i "s/\$OWN_ADDRESS/$own/g" "$work/run.sh"
+# Something has to listen there. Nobody would answer on a closed port either.
+mkdir "$work/empty"
+python3 -m http.server 8077 --bind 0.0.0.0 --directory "$work/empty" > /dev/null 2>&1 &
+listening=$!
+for _ in $(seq 50); do curl -fsS -o /dev/null "http://$own:8077" 2> /dev/null && break; sleep 0.1; done
+curl -fsS -o /dev/null "http://$own:8077"
 
 cp --sparse=always "$image/disk" "$work/disk"
 truncate -s 20G "$work/disk"
@@ -41,6 +51,8 @@ debugfs -w -f /dev/stdin "$work/disk" 2> /dev/null << EOF2
 rm /opt/runner/run.sh
 write $work/run.sh /opt/runner/run.sh
 sif /opt/runner/run.sh mode 0100755
+write $(dirname "$0")/attack/attack.py /opt/runner/attack.py
+sif /opt/runner/attack.py mode 0100755
 EOF2
 printf '{"version":1,"registration":"cmVnaXN0cmF0aW9u","time":%s,"env":{"A":"1"}}' "$(date +%s)" > "$work/settings"
 truncate -s 1M "$work/settings"
