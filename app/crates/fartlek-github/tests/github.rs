@@ -131,6 +131,8 @@ mod fake {
     #[tokio::test]
     async fn gh_40_every_call_it_names_has_a_route_and_needs_the_pretend_token() {
         let served = served();
+        let image = "actions-runner-osx-arm64-2.999.0.tar.gz";
+        served.fake.publish_linux_image(image, vec![]);
         for call in Call::ALL.into_iter().filter(|call| call.is_fartleks()) {
             let theirs = Some("ghp_somebodys_own");
             assert_eq!(served.status(call.name(), theirs).await, 401, "{call:?}");
@@ -313,6 +315,11 @@ mod calls {
         };
         let downloaded = releases.download(version(), &name, &limits, &mut file);
         downloaded.await.unwrap();
+        served
+            .fake
+            .publish_linux_image("image.json", b"{}".to_vec());
+        let image = releases.linux_image("image.json", &limits, &mut file);
+        image.await.unwrap();
 
         let asked = served.fake.asked();
         // The calls of an App are in `app.rs`.

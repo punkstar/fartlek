@@ -84,6 +84,11 @@ impl StorageRoot {
         self.cache().join("runner")
     }
 
+    /// The images that Linux machines start from, each in a directory that its version names.
+    pub fn images(&self) -> PathBuf {
+        self.cache().join("linux")
+    }
+
     pub fn logs(&self) -> PathBuf {
         self.0.join("logs")
     }
@@ -205,6 +210,7 @@ mod tests {
             shown(root.runner(&web), "web", "<runner>"),
             shown(root.home(&ci), "ci", "<account>"),
             shown(root.packages().join("2"), "2", "<version>"),
+            shown(root.images().join("2"), "2", "<version>"),
             shown(root.log(&web), "web", "<runner>"),
         ];
         paths.sort_unstable();

@@ -33,6 +33,7 @@ mod follow;
 mod given;
 mod history;
 mod hub;
+pub mod images;
 pub mod keeper;
 pub mod leaving;
 mod listening;
