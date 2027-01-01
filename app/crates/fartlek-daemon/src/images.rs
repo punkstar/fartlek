@@ -37,7 +37,8 @@ mod tests;
 
 /// The public half of the key that images are signed with, as `ssh-keygen` writes it. The other half is
 /// a secret of this repository's workflows, which only `main` can use.
-const SIGNED_WITH: &str = "";
+const SIGNED_WITH: &str =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPWOuANay5sZI9/WFh/PIFcUCGIElN2JWjkXytAv8Ezf";
 
 const WHAT: &str = "fartlek-linux-image";
 const NEWEST: &str = "image.json";

@@ -1430,7 +1430,7 @@ in this order. F-117 comes after it.
 ### F-112 The image
 - **Goal:** The image, the workflow that builds and signs it, and the daemon fetching it.
 - **Rules:** LNX-40 to LNX-45.
-- **PR:** #217
+- **PR:** #217, #224
 - **Depends on:** F-111. **Verify:** anywhere, in an emulator; then Mac mini.
 - **Done when:** the image starts in an emulator, takes its settings and runs Docker; a changed, an
   unsigned and an older image are refused.
