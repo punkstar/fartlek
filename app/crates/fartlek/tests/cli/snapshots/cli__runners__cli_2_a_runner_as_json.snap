@@ -17,6 +17,8 @@ exit code 0
       "group": "Mac minis",
       "pool": "shared",
       "gui": false,
+      "linux": false,
+      "machine": null,
       "labels": [
         "gpu",
         "xcode"

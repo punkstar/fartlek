@@ -16,6 +16,7 @@ use serde::Serialize;
 use crate::accounts;
 use crate::daemon::{self, Client};
 use crate::failure::Failure;
+use crate::machines;
 use crate::operation;
 use crate::output::Output;
 use crate::table::Cell;
@@ -56,6 +57,10 @@ pub struct Entry {
     pub pool: Option<String>,
     /// Whether it works in the desktop session of its account's user.
     pub gui: bool,
+    /// Whether each of its jobs runs in a Linux machine of its own.
+    pub linux: bool,
+    /// What was asked for those machines. `null` for any other runner.
+    pub machine: Option<machines::Entry>,
     pub labels: Vec<String>,
     pub env: BTreeMap<String, String>,
     /// Whether it should be `running` or `stopped`.
@@ -325,6 +330,10 @@ impl Entry {
             group: some(identity.group),
             pool: some(identity.pool),
             gui: identity.gui,
+            linux: identity.linux,
+            machine: identity
+                .linux
+                .then(|| machines::Entry::new(settings.machine.unwrap_or_default())),
             run: word(settings.run().as_str_name(), "RUN_"),
             labels: settings.labels,
             env: settings.env.into_iter().collect(),
@@ -379,6 +388,16 @@ impl Entry {
     /// Whether it waits for a person to do something.
     pub fn needs_someone(&self) -> bool {
         matches!(self.known_state, RunnerState::Blocked | RunnerState::Failed)
+    }
+
+    /// Whether its service may be there, which for a Linux runner means that the next machine may be
+    /// registered at any moment.
+    pub fn may_register(&self) -> bool {
+        self.linux
+            && !matches!(
+                self.known_state,
+                RunnerState::Stopped | RunnerState::Failed | RunnerState::Removing
+            )
     }
 
     /// Whether it has failed, so that nothing of it runs.

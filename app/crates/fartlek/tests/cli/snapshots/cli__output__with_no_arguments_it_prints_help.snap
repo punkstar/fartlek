@@ -20,6 +20,7 @@ Commands:
   rm           Remove runners from this machine and from GitHub
   repair       Register runners again whose registration was lost, or that never got one
   label        Set the labels of runners, here and on GitHub
+  set          Set what the machines of Linux runners may use
   env          Show or change the extra environment variables of runners' jobs
   logs         Print a runner's log
   jobs         Show the jobs that runners have run

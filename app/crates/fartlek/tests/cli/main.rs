@@ -21,6 +21,7 @@ mod following;
 mod homes;
 mod jobs;
 mod labels;
+mod linux;
 mod logs;
 mod mac;
 mod mac_xcode;

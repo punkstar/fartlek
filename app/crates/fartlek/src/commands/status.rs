@@ -8,9 +8,10 @@ use clap::Args;
 use serde::Serialize;
 
 use crate::accounts;
-use crate::daemon;
+use crate::daemon::{self, Client};
 use crate::failure::Failure;
 use crate::findings::{self, Findings};
+use crate::machines;
 use crate::output::{Output, ResultArgs};
 use crate::runners::{self, Entry, NO_RUNNERS};
 use crate::table::{Cell, Column, Table, printable};
@@ -53,7 +54,9 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &StatusArgs) -> R
     if details.runners.is_empty() {
         return output.outcome(&args.result, &details, NO_RUNNERS);
     }
-    output.page(&args.result, &details, |stream| details.page(stream))
+    output.page(&args.result, &details, |stream| {
+        details.page(&client, stream)
+    })
 }
 
 /// The runners that were asked for, in that order.
@@ -63,17 +66,17 @@ struct Details<'a> {
 }
 
 impl Details<'_> {
-    fn page(&self, stream: Stream) -> String {
+    fn page(&self, client: &Client, stream: Stream) -> String {
         let pages = self.runners.iter().map(|runner| {
             // Not in the table, because a terminal that is too narrow would cut it short.
             let sentences = printable(&runner.sentences());
-            format!("{}\n{sentences}\n", table(runner).render(stream))
+            format!("{}\n{sentences}\n", table(runner, client).render(stream))
         });
         pages.collect::<Vec<_>>().join("\n")
     }
 }
 
-fn table(runner: &Entry) -> Table<2> {
+fn table(runner: &Entry, client: &Client) -> Table<2> {
     let state = runner.state_in_words();
     let group = match runner.target_kind {
         "organisation" => Some(runner.group.as_deref().unwrap_or("the default one")),
@@ -88,6 +91,7 @@ fn table(runner: &Entry) -> Table<2> {
         None => runner.account.clone(),
     };
     let registered = match runner.registrations {
+        _ if runner.linux => "each machine anew, for one job".to_owned(),
         0 => "never".to_owned(),
         1 => "once".to_owned(),
         times => format!("{times} times"),
@@ -106,6 +110,13 @@ fn table(runner: &Entry) -> Table<2> {
         (
             "Desktop",
             runner.gui.then(|| Cell::new("that of its account's user")),
+        ),
+        (
+            "Each job",
+            runner.machine.map(|machine| {
+                let has = machines::in_words(machine.machine(), client);
+                Cell::new(format!("in a new Linux machine with {has}"))
+            }),
         ),
         ("Pool", runner.pool.as_ref().map(Cell::new)),
         ("Labels", labels.map(Cell::new)),

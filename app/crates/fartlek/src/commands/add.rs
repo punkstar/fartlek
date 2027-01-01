@@ -11,7 +11,7 @@ use fartlek_api::runners::v1::{
 use fartlek_core::account::AccountName;
 use fartlek_core::finding::accounts::warn_of_sharing;
 use fartlek_core::runner::{
-    self, GroupName, RunnerName, Settings, check_desktop, check_free, default_name,
+    self, GroupName, PoolName, RunnerName, Settings, check_desktop, check_free, default_name,
     default_pool_name, expand, warn_of_one_desktop,
 };
 use fartlek_core::{Organisation, Repository, Target, looks_like_token};
@@ -24,6 +24,7 @@ use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
 use crate::findings;
 use crate::github::{self, Connection};
+use crate::machines::{self, MachineArgs};
 use crate::operation::{self, WaitArgs};
 use crate::output::{Output, ResultArgs};
 use crate::runners;
@@ -75,6 +76,14 @@ pub struct AddArgs {
     /// user is signed in. It cannot be changed later.
     #[arg(long)]
     gui: bool,
+
+    /// Run each of its jobs in a new Linux virtual machine, which is deleted after the job. It cannot be
+    /// changed later. For a Mac, with a GitHub App that `fartlek linux connect` connected.
+    #[arg(long, conflicts_with_all = ["account", "gui", "replace"])]
+    linux: bool,
+
+    #[command(flatten)]
+    machine: MachineArgs,
 
     /// Take the name over if GitHub already has a runner that is called this. It asks first.
     #[arg(long)]
@@ -137,7 +146,20 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     };
     let named = name.as_ref().map(expanded).transpose()?;
 
+    if !args.linux && !args.machine.is_empty() {
+        return Err(Failure {
+            exit: Exit::WrongCommandLine,
+            what,
+            why: "`--cpus`, `--memory`, `--disk` and `--time-limit` are for a Linux runner's machines"
+                .to_owned(),
+            next: "Add `--linux`, or leave them out.".to_owned(),
+        });
+    }
+
     let client = daemon::connect(output, socket).await?;
+    if args.linux {
+        return add_linux(output, &client, &what, args, target, group, settings, named).await;
+    }
     let account = account(output, &client, &what, args).await?;
     let runners = runners::list(&client).await?;
     let mut taken: Vec<_> = runners.iter().map(|runner| runner.name.clone()).collect();
@@ -190,7 +212,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     }
     let adding = Adding {
         client: &client,
-        connection: &connection,
+        connection: Some(&connection),
         target: &target,
         identity: RunnerIdentity {
             name: String::new(),
@@ -270,6 +292,102 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     added.and(warned)
 }
 
+/// Adds Linux runners. Nobody has to be signed in to GitHub for that: the key keeper registers each
+/// machine, and refuses a target that it may not have (LNX-6, LNX-32).
+#[allow(clippy::too_many_arguments)]
+async fn add_linux(
+    output: &Output,
+    client: &Client,
+    what: &str,
+    args: &AddArgs,
+    target: Target,
+    group: Option<GroupName>,
+    settings: RunnerSettings,
+    named: Option<(Vec<RunnerName>, Option<PoolName>)>,
+) -> Result<(), Failure> {
+    let runners = runners::list(client).await?;
+    let (names, pool) = match named {
+        Some(named) => named,
+        None => {
+            // A pool's name stands for its runners, so no runner can have it.
+            let taken = runners
+                .iter()
+                .flat_map(|runner| [Some(&runner.name), runner.pool.as_ref()]);
+            let taken = taken.flatten().map(String::as_str);
+            let name = match args.count {
+                1 => default_name(&target, taken),
+                count => default_pool_name(&target, count, taken),
+            };
+            expand(&name, args.count).map_err(|invalid| Failure::invalid(what, invalid))?
+        }
+    };
+    let adding = Adding {
+        client,
+        connection: None,
+        target: &target,
+        identity: RunnerIdentity {
+            target: Some(api_target(&target)),
+            group: group.as_ref().map(ToString::to_string).unwrap_or_default(),
+            pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
+            linux: true,
+            ..Default::default()
+        },
+        settings,
+        replace: false,
+    };
+    if args.dry_run.dry_run {
+        for name in &names {
+            let mut service = RunnersServiceClient::new(client.channel.clone());
+            let request = CreateRunnerRequest {
+                dry_run: true,
+                ..adding.request(name)
+            };
+            accounts::answer(what, service.create_runner(request)).await?;
+        }
+        let machine = args.machine.wanted(runner::Machine::default());
+        let machine = machine.map_err(|invalid| Failure::invalid(what, invalid))?;
+        let change = |name: &RunnerName| {
+            let mut steps = vec![
+                format!("make a hidden user for the Linux machines of `{name}` alone"),
+                format!("let them register with {}", place(&target, group.as_ref())),
+                format!(
+                    "give each job a new machine with {}",
+                    machines::in_words(machine, client)
+                ),
+            ];
+            if !args.stopped {
+                steps.push("start it".to_owned());
+            }
+            Change {
+                what: format!("add the Linux runner `{name}`"),
+                steps,
+            }
+        };
+        let changes: Vec<_> = names.iter().map(change).collect();
+        return show_changes(output, &args.result, &changes);
+    }
+    let (wait, result) = (&args.wait, &args.result);
+    let added = match &names[..] {
+        [name] => {
+            let start = adding.start(adding.request(name));
+            operation::run(output, client, wait, result, what, start).await
+        }
+        names => {
+            let starts = names.iter().map(async |name| {
+                let what = format!("add the runner `{name}`");
+                operation::started(what, adding.start(adding.request(name))).await
+            });
+            operation::run_each(output, client, wait, result, "add", starts).await
+        }
+    };
+    if names.len() == 1 && added.is_err() {
+        return added;
+    }
+    let names: Vec<_> = names.iter().map(ToString::to_string).collect();
+    let warned = runners::warn_of_blocked(output, client, &names).await;
+    added.and(warned)
+}
+
 /// Begins to add one runner, with a token that is asked for right before (GH-23, CFG-35). Returns the
 /// operation's number.
 pub async fn begin(
@@ -282,7 +400,8 @@ pub async fn begin(
     let text = |text: Option<String>| text.unwrap_or_default();
     let adding = Adding {
         client,
-        connection,
+        // The key keeper registers a Linux runner's machines.
+        connection: (!identity.linux()).then_some(connection),
         target: identity.target(),
         identity: RunnerIdentity {
             name: String::new(),
@@ -320,15 +439,15 @@ fn api_settings(settings: Settings) -> RunnerSettings {
         labels: settings.labels.iter().map(ToString::to_string).collect(),
         env: env.map(|(name, value)| (name.to_string(), value)).collect(),
         run: run.into(),
-        // A Linux runner's (LNX-3).
-        machine: None,
+        machine: machines::for_daemon(settings.machine),
     }
 }
 
 /// What the runners that are being added have in common.
 struct Adding<'a> {
     client: &'a Client,
-    connection: &'a Connection,
+    /// `None` for Linux runners, which need no token.
+    connection: Option<&'a Connection>,
     target: &'a Target,
     /// All of it but the name.
     identity: RunnerIdentity,
@@ -350,14 +469,18 @@ impl Adding<'_> {
         }
     }
 
-    /// Asks GitHub for a token, which is for this runner alone and used right after (GH-23).
+    /// Asks GitHub for a token, which is for this runner alone and used right after (GH-23). A Linux
+    /// runner needs none.
     async fn request_with_token(
         &self,
         name: &RunnerName,
         what: &str,
     ) -> Result<CreateRunnerRequest, Failure> {
-        let token = self.connection.github.registration_token(self.target).await;
-        let token = token.map_err(|error| self.connection.failure(what, &error))?;
+        let Some(connection) = self.connection else {
+            return Ok(self.request(name));
+        };
+        let token = connection.github.registration_token(self.target).await;
+        let token = token.map_err(|error| connection.failure(what, &error))?;
         Ok(CreateRunnerRequest {
             registration_token: Some(Secret {
                 value: token.expose().to_owned(),
@@ -373,6 +496,15 @@ impl Adding<'_> {
     }
 }
 
+/// Where runners are registered, in words.
+fn place(target: &Target, group: Option<&GroupName>) -> String {
+    match (target, group) {
+        (_, Some(group)) => format!("{target}, in its runner group `{group}`"),
+        (Target::Organisation(_), None) => format!("{target}, in its default runner group"),
+        (Target::Repository(_), None) => target.to_string(),
+    }
+}
+
 /// What there is to agree to.
 fn change(
     name: &str,
@@ -381,11 +513,7 @@ fn change(
     taken: bool,
     args: &AddArgs,
 ) -> Change {
-    let with = match (target, group) {
-        (_, Some(group)) => format!("{target}, in its runner group `{group}`"),
-        (Target::Organisation(_), None) => format!("{target}, in its default runner group"),
-        (Target::Repository(_), None) => target.to_string(),
-    };
+    let with = place(target, group);
     let mut steps = vec!["install GitHub's runner on this machine".to_owned()];
     steps.push(match taken {
         true => format!(
@@ -424,7 +552,9 @@ fn settings(what: &str, args: &AddArgs) -> Result<RunnerSettings, Failure> {
         false => runner::Run::Running,
     };
     let settings = Settings::new(labels, env, run);
-    let settings = settings.map_err(|invalid| Failure::invalid(what, invalid))?;
+    let mut settings = settings.map_err(|invalid| Failure::invalid(what, invalid))?;
+    let machine = args.machine.wanted(runner::Machine::default());
+    settings.machine = machine.map_err(|invalid| Failure::invalid(what, invalid))?;
     Ok(api_settings(settings))
 }
 
@@ -445,7 +575,7 @@ pub async fn start_one(
     let connection = github::connect(output, Some(client), &what).await?;
     let adding = Adding {
         client,
-        connection: &connection,
+        connection: Some(&connection),
         target: &target,
         identity: RunnerIdentity {
             target: Some(api_target(&target)),
@@ -469,7 +599,10 @@ async fn account(
     what: &str,
     args: &AddArgs,
 ) -> Result<String, Failure> {
-    let accounts = accounts::list(client).await?;
+    let mut accounts = accounts::list(client).await?;
+    // Nobody else's runner gets the account of a Linux runner (LNX-2).
+    let runners = runners::list(client).await?;
+    accounts.retain(|account| !runners.iter().any(|r| r.linux && r.account == account.name));
     let name = choose(output, what, &accounts, args.account.as_deref())?;
     let chosen = accounts.iter().find(|account| account.name == name);
     if let (true, Some(chosen)) = (args.gui, chosen) {

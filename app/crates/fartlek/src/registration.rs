@@ -48,6 +48,16 @@ impl Registration {
             .map_err(|error| connection.failure(what, &error))
     }
 
+    /// Asks GitHub for all that a Linux runner's machines have left there (LNX-16).
+    pub async fn find_marked(
+        &self,
+        connection: &Connection,
+        what: &str,
+    ) -> Result<Vec<u64>, Failure> {
+        let marked = connection.github.marked(&self.target, &self.mark).await;
+        marked.map_err(|error| connection.failure(what, &error))
+    }
+
     /// Has GitHub forget it, by the number that [`find`](Self::find) gave.
     pub async fn remove(
         &self,
