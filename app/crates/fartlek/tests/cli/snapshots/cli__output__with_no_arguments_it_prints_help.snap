@@ -29,6 +29,7 @@ Commands:
   follow       Follow an operation until it has ended, and show its result
   account      Manage the accounts that runners run as
   storage      Show or choose where runners' files are
+  linux        Manage what Linux runners need on this machine
   auth         Manage how you are signed in to GitHub
   version      Show the versions of this program and of the daemon
   completions  Print a script that completes commands and flags in your shell
