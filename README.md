@@ -225,8 +225,9 @@ while you are away. It uses a GitHub App that only you have. You do this once:
 5. Delete the key file. Fartlek keeps its own copy, which only a small service of its own
    can read.
 
-Somebody who becomes root on the Mac can read that key, and with it can change the settings
-of the repositories that the App is installed on. `sudo fartlek linux disconnect` deletes it.
+Somebody who becomes root on the Mac can read that key. With "Administration" it can do anything
+to the settings of the repositories that the App is installed on, and delete them. The organisation's
+permission can only manage runners, so an organisation is the safer place for Linux runners. `sudo fartlek linux disconnect` deletes it.
 
 ### Add a runner
 

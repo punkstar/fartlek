@@ -384,6 +384,10 @@ How it is kept:
   read. It does one thing: it asks GitHub for a registration for one job, for the runner that
   asks. Neither the daemon nor a runner is given the key.
 - No job can read the key. Whoever becomes root on the Mac can.
+- It is not in a keychain. A person's keychain opens only when they sign in, and Linux runners work after
+  a restart without that. The system's keychain opens by itself with a secret that root can read, so it
+  would keep the key from nobody that the file's owner and mode do not. The Secure Enclave, which a key
+  cannot leave, does not take the RSA keys that GitHub Apps have.
 
 Consequences:
 
