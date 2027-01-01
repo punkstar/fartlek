@@ -1102,6 +1102,7 @@ On the Mac mini, with an existing account and the default storage root:
   snapshot at both sizes; a test at every width from 60 columns shows that the version
   takes no word from the daemon, storage or GitHub; and a test of the real program finds
   there what `fartlek --version` prints.
+- **PR:** #207
 
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
