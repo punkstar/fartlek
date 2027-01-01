@@ -315,7 +315,9 @@ mod calls {
         downloaded.await.unwrap();
 
         let asked = served.fake.asked();
-        for call in Call::ALL.into_iter().filter(|call| call.is_fartleks()) {
+        // The calls of an App are in `app.rs`.
+        let calls = Call::ALL.into_iter().filter(|call| call.is_fartleks());
+        for call in calls.filter(|call| !call.is_an_apps()) {
             assert!(asked.iter().any(|asked| asked.call == call), "{call:?}");
         }
         let program = format!("fartlek/{}", env!("CARGO_PKG_VERSION"));
@@ -393,8 +395,9 @@ mod calls {
         let first = github.registration_token(&app()).await.unwrap();
         let second = github.registration_token(&app()).await.unwrap();
         assert_ne!(first.expose(), second.expose());
-        // There is no other kind.
-        let calls = Call::ALL.into_iter().map(Call::name);
+        // There is no other kind, except for an App, which gets those for one job.
+        let calls = Call::ALL.into_iter().filter(|call| !call.is_an_apps());
+        let calls = calls.map(Call::name);
         let mut calls = calls.filter(|call| call.contains("token"));
         assert!(calls.all(|call| call.ends_with("/registration-token")));
     }

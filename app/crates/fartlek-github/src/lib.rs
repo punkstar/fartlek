@@ -1,5 +1,6 @@
 //! Signing in to GitHub, the GitHub client, and the fake GitHub that simulation mode and the tests use (GH-40).
 
+mod app;
 mod client;
 mod error;
 pub mod fake;
@@ -8,6 +9,7 @@ mod refusal;
 mod sign_in;
 mod wire;
 
+pub use app::{App, AppKey, LINUX_LABELS, NoRegistration, Wanted};
 pub use client::{
     FoundRepository, GitHub, Label, Listed, Release, ReleaseFile, Releases, Runner, User,
 };

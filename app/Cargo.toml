@@ -40,6 +40,8 @@ insta = { version = "1.49.0", default-features = false }
 libc = "0.2.192"
 # Points at a mistake in a file. Without what it would find out about the terminal by itself.
 miette = { version = "7.6.0", default-features = false, features = ["fancy-no-syscall"] }
+# What reqwest uses already.
+base64 = "0.23.1"
 # Apple's Virtualization framework, and what it takes: queues, blocks and the types of Foundation.
 block2 = "0.6.2"
 dispatch2 = { version = "0.3.1", default-features = false, features = ["alloc", "std"] }
