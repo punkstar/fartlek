@@ -82,12 +82,13 @@ pub enum Call {
     NewestRelease,
     Release,
     Download,
+    LinuxImage,
     /// Only GitHub's runner makes it. Here it is no HTTP call, but [`FakeGitHub::register`].
     RegisterRunner,
 }
 
 impl Call {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::WhoAmI,
         Self::Repositories,
         Self::Organisations,
@@ -104,6 +105,7 @@ impl Call {
         Self::NewestRelease,
         Self::Release,
         Self::Download,
+        Self::LinuxImage,
         Self::RegisterRunner,
     ];
 
@@ -130,6 +132,7 @@ impl Call {
             Self::NewestRelease => "GET /repos/actions/runner/releases/latest",
             Self::Release => "GET /repos/actions/runner/releases/tags/{tag}",
             Self::Download => "GET /actions/runner/releases/download/{tag}/{name}",
+            Self::LinuxImage => "GET /punkstar/fartlek/releases/download/linux-image/{name}",
             Self::RegisterRunner => "POST /actions/runner-registration",
         }
     }
@@ -152,7 +155,11 @@ impl Call {
 
     /// Whether only someone who is signed in may make it.
     pub const fn needs_token(self) -> bool {
-        self.is_fartleks() && !matches!(self, Self::NewestRelease | Self::Release | Self::Download)
+        self.is_fartleks()
+            && !matches!(
+                self,
+                Self::NewestRelease | Self::Release | Self::Download | Self::LinuxImage
+            )
     }
 
     /// What GitHub says that a fine-grained token needs for it.
@@ -170,7 +177,9 @@ impl Call {
             Self::OrganisationRegistrationToken
             | Self::OrganisationSetLabels
             | Self::OrganisationForgetRunner => "organization_self_hosted_runners=write",
-            Self::NewestRelease | Self::Release | Self::Download => "contents=read",
+            Self::NewestRelease | Self::Release | Self::Download | Self::LinuxImage => {
+                "contents=read"
+            }
             // It takes a registration token, which has no permissions.
             Self::RegisterRunner => "",
         }
@@ -253,6 +262,8 @@ struct World {
     releases: Vec<PretendRelease>,
     /// What each registration token is for.
     registration_tokens: HashMap<String, Target>,
+    /// What was published for Linux machines, by name.
+    linux_images: HashMap<String, Vec<u8>>,
     /// How many runners and tokens it has made. Each gets the next number.
     made: u64,
 }
@@ -404,6 +415,11 @@ impl FakeGitHub {
             administrator,
             runners: Vec::new(),
         });
+    }
+
+    /// Publishes a file for Linux machines, in place of one with this name.
+    pub fn publish_linux_image(&self, name: &str, content: Vec<u8>) {
+        self.world().linux_images.insert(name.to_owned(), content);
     }
 
     /// Gives a repository another name. The old one leads to the new one.
@@ -598,6 +614,10 @@ impl FakeGitHub {
             .route(
                 "/actions/runner/releases/download/{tag}/{name}",
                 on(Call::Download, get(download)),
+            )
+            .route(
+                "/punkstar/fartlek/releases/download/linux-image/{name}",
+                on(Call::LinuxImage, get(linux_image)),
             )
             .fallback(|| async { not_found() })
             .with_state(self.clone())
@@ -997,6 +1017,14 @@ async fn download(
     let mut packages = world.release(&tag)?.packages.iter();
     let package = packages.find(|package| package.name == name);
     Ok(package.ok_or_else(not_found)?.content.clone())
+}
+
+async fn linux_image(
+    State(fake): State<FakeGitHub>,
+    Path(name): Path<String>,
+) -> Result<Vec<u8>, Response> {
+    let world = fake.world();
+    Ok(world.linux_images.get(&name).ok_or_else(not_found)?.clone())
 }
 
 impl Known {

@@ -15,7 +15,7 @@ smoltcp.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt", "time"] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["io-util", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

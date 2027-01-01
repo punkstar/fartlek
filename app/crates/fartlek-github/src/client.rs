@@ -306,6 +306,19 @@ impl Releases {
         let path = format!("/actions/runner/releases/download/{tag}/{name}");
         self.wire.download(&path, limits, to).await
     }
+
+    /// Writes one of the files that Linux machines start from, or what says which is the newest, into
+    /// `to`. Fartlek's own workflow publishes them, always under the same tag. The same holds as for
+    /// [`download`](Self::download).
+    pub async fn linux_image(
+        &self,
+        name: &str,
+        limits: &Limits,
+        to: &mut File,
+    ) -> std::result::Result<(), DownloadError> {
+        let path = format!("/punkstar/fartlek/releases/download/linux-image/{name}");
+        self.wire.download(&path, limits, to).await
+    }
 }
 
 fn call(method: Method, path: String, about: About) -> Call {

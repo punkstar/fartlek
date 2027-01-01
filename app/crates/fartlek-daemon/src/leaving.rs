@@ -31,6 +31,7 @@ use rustix::io::Errno;
 
 use crate::Error;
 use crate::files::{LOCK, Lock, WRITABLE_BY_OTHERS};
+use crate::images;
 use crate::logs;
 use crate::packages;
 use crate::storage::{UNFINISHED_MARKER, read_marker_in};
@@ -262,6 +263,8 @@ enum Place {
     /// no accounts, nothing of Fartlek's is in it.
     OfOthers,
     Cache,
+    Images,
+    Image,
     Packages,
     Version(RunnerVersion),
 }
@@ -340,7 +343,14 @@ impl Walk<'_> {
                 }
             }
             Place::OfOthers => None,
+            Place::Cache if path == root.images() => Some(Own::Dir(Place::Images)),
             Place::Cache => (path == root.packages()).then_some(Own::Dir(Place::Packages)),
+            // It may be a file or a directory. The latter goes when a daemon looks next.
+            Place::Images if name == images::CURRENT || name.starts_with(images::UNPACKING) => {
+                Some(Own::File)
+            }
+            Place::Images => images::version(name).map(|_| Own::Dir(Place::Image)),
+            Place::Image => images::FILES.contains(&name).then_some(Own::File),
             Place::Packages if name.starts_with(packages::UNFINISHED) => Some(Own::File),
             Place::Packages => {
                 RunnerVersion::parse(name).map(|version| Own::Dir(Place::Version(version)))

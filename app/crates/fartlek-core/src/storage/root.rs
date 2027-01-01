@@ -84,6 +84,11 @@ impl StorageRoot {
         self.cache().join("runner")
     }
 
+    /// The images that Linux machines start from, each in a directory that its version names.
+    pub fn images(&self) -> PathBuf {
+        self.cache().join("linux")
+    }
+
     pub fn logs(&self) -> PathBuf {
         self.0.join("logs")
     }
@@ -209,6 +214,15 @@ mod tests {
         ];
         paths.sort_unstable();
         assert_eq!(paths, *names);
+    }
+
+    #[test]
+    fn lnx_43_the_images_are_where_the_spec_says() {
+        let spec = include_str!("../../../../../specs/linux/spec.md");
+        let root = StorageRoot::parse("/data").unwrap();
+        let images = root.images().join("<version>");
+        let images = images.strip_prefix("/data").unwrap().to_str().unwrap();
+        assert!(spec.contains(&format!("`{images}/`")), "{images}");
     }
 
     #[test]

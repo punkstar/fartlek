@@ -1,0 +1,25 @@
+[Unit]
+Description=GitHub's runner, for one job
+Requires=fartlek-settings.service
+After=fartlek-settings.service systemd-networkd.service docker.service
+Wants=docker.service
+# The machine ends with its job, whatever became of it (LNX-11).
+SuccessAction=poweroff-force
+FailureAction=poweroff-force
+
+[Service]
+User=runner
+WorkingDirectory=/opt/runner
+# Holds the registration. GitHub's runner takes it out of its environment before it runs a job.
+EnvironmentFile=/run/fartlek/registration
+ExecStart=/opt/runner/run.sh
+StandardInput=null
+StandardOutput=file:/dev/hvc0
+StandardError=file:/dev/hvc0
+# What a job may need is not taken from it: the machine is the limit.
+LimitNOFILE=1048576
+TasksMax=infinity
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target

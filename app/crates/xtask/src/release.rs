@@ -338,18 +338,26 @@ mod tests {
                 with_credentials.push(name);
             }
         }
-        assert_eq!(with_credentials, ["release.yml"]);
+        // The second signs the image of Linux machines, with a key of its own (LNX-41).
+        with_credentials.sort();
+        assert_eq!(with_credentials, ["linux-image-publish.yml", "release.yml"]);
     }
 
     /// A tag can be moved to other code. A commit cannot.
     #[test]
-    fn rel_22_the_release_names_every_action_by_commit() {
-        let (_, text) = workflows()
-            .into_iter()
-            .find(|(name, _)| name == "release.yml")
-            .unwrap();
+    fn rel_22_what_has_credentials_names_every_action_by_commit() {
+        let trusted = ["release.yml", "linux-image-publish.yml", "linux-image.yml"];
+        let workflows = workflows().into_iter();
+        let text: String = workflows
+            .filter(|(name, _)| trusted.contains(&&**name))
+            .map(|(_, text)| text)
+            .collect();
         let mut found = 0;
         for line in text.lines().filter_map(|line| line.split_once("uses: ")) {
+            // One of this repository's is of the same commit.
+            if line.1.starts_with("./") {
+                continue;
+            }
             let commit = line.1.split_once('@').unwrap().1.split(' ').next().unwrap();
             assert!(
                 commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()),

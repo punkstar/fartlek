@@ -365,7 +365,7 @@ fn log_failure(path: &Path, deleted: io::Result<()>) {
     }
 }
 
-async fn checksum_of(path: &Path) -> Result<Sha256, Error> {
+pub(crate) async fn checksum_of(path: &Path) -> Result<Sha256, Error> {
     let file = path.to_owned();
     let reading = tokio::task::spawn_blocking(move || {
         let mut file = fs::File::open(file)?;

@@ -1,0 +1,61 @@
+name: Linux image
+
+# The system that Linux machines start from (LNX-40), built and tried. A pull request that changes it
+# does that, and so does "Publish the Linux image", which then signs it. Nothing here has a credential.
+on:
+  pull_request:
+    paths:
+      - "app/image/**"
+      - "app/crates/fartlek-gateway/**"
+      - "app/crates/fartlek-daemon/src/images.rs"
+      - ".github/workflows/linux-image*.yml"
+  workflow_call:
+
+concurrency:
+  # By the workflow that began, so that a pull request never ends what main builds.
+  group: build-linux-image-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build and try it
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install an emulator
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu
+      - name: Build the image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sudo --preserve-env=GITHUB_TOKEN app/image/build.sh "$RUNNER_TEMP/image"
+      - name: Build the gateway
+        working-directory: app
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --no-self-update --profile minimal
+          rustup override set "$version"
+          cargo build --release --locked --package fartlek-gateway --example serve
+      - name: Start it
+        run: app/image/test.sh "$RUNNER_TEMP/image" app/target/release/examples/serve
+      - name: Pack it
+        run: app/image/pack.sh "$RUNNER_TEMP/image" "$RUNNER_TEMP/packed"
+      - name: Unpack it as a Mac does
+        working-directory: app
+        env:
+          FARTLEK_LINUX_IMAGE: ${{ runner.temp }}/image
+          FARTLEK_LINUX_IMAGE_PACKED: ${{ runner.temp }}/packed
+        run: cargo test --release --locked --package fartlek-daemon --lib -- --ignored --nocapture lnx_41_a_real_image
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: image
+          path: ${{ runner.temp }}/packed
+          retention-days: 3
+          compression-level: 0
