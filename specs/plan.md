@@ -1530,6 +1530,7 @@ items are built one on top of the other.
 ### P-32 Metrics
 - **Goal:** [metrics/spec.md](metrics/spec.md), D-023, DMN-25 in place of DMN-20, and the items
   below.
+- **PR:** #241
 
 ### F-130 The page
 - **Goal:** Prometheus can read how the runners are doing.
