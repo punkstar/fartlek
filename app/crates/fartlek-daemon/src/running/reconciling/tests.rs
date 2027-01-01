@@ -484,6 +484,7 @@ async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
     use fartlek_store::Store;
 
     use crate::hub::Hub;
+    use crate::linux::Linux;
     use crate::runners::Runners;
     use crate::storage::Storage;
 
