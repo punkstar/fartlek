@@ -176,7 +176,7 @@ No stock photographs, and no illustrations of clouds, rockets or servers.
 
 - **The track is the line.** Jobs run in lanes, as in the mark: spruce on pink, and
   `--raised` or `--line` elsewhere. Lanes lie side by side and bend together.
-- **A job is a bib**, a small flat block in `--action`. It is the same in every diagram.
+- **A job is a bib**, a small flat block. It is pink on a spruce lane, and `--action` elsewhere.
 - **A boundary is a thick line** in `--ink`. What cannot pass stops at it, with `✗` and a
   word. What can pass has a gap to go through.
 - **Places are boxes** with a thin `--edge` and their name inside, at the top. They are named
