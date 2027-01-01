@@ -1,4 +1,4 @@
-//! The key keeper: the one process that has the GitHub App's key (LNX-30 to LNX-35, D-020).
+//! The key keeper: the one process that has the GitHub Apps' keys (LNX-30 to LNX-35, D-020).
 //!
 //! It runs as a hidden user of its own, as a service beside the runners'. It answers one thing on a
 //! local socket: a registration for one job, for the Linux runner whose user is asking. Who that is,
@@ -7,14 +7,15 @@
 //!
 //! Everything of it is in one directory on the Mac's own disk:
 //!
-//! - `app.json`: which App it is, and the mark of the keeper's user. Root's.
-//! - `key.pem`: the key. Only the keeper's user can open it.
+//! - `apps.json`: which Apps there are, one for each owner (LNX-39), and the mark of the keeper's user.
+//!   Root's.
+//! - `<owner>.pem`: the key of this owner's App. Only the keeper's user can open it.
 //! - `runners/<uid>.json`: what the Linux runner with this user is registered as. Root's, and the
 //!   keeper's group can read it.
 //! - `socket/keeper.sock`: in a directory of the keeper's own, because it makes the socket.
 //! - `keeper.log`: what it prints.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, chown};
@@ -41,6 +42,7 @@ mod connecting;
 mod tests;
 
 pub use connecting::{Connection, NotConnected};
+pub use fartlek_github::FoundApp;
 
 /// Tells the key keeper's process where its directory is.
 pub const KEEPER_IN: &str = "FARTLEK_KEEPER";
@@ -70,17 +72,24 @@ impl Place {
         &self.0
     }
 
-    fn app(&self) -> PathBuf {
-        self.0.join("app.json")
+    fn apps(&self) -> PathBuf {
+        self.0.join("apps.json")
     }
 
-    /// Whether a GitHub App is connected.
+    /// Whether a GitHub App is connected, for anybody.
     pub fn is_connected(&self) -> bool {
-        self.app().exists()
+        read::<Recorded>(&self.apps()).is_ok_and(|recorded| !recorded.apps.is_empty())
     }
 
-    fn key(&self) -> PathBuf {
-        self.0.join("key.pem")
+    /// Whether the App of this owner is connected.
+    pub fn is_connected_for(&self, owner: &str) -> bool {
+        read::<Recorded>(&self.apps()).is_ok_and(|recorded| recorded.apps.contains_key(&key(owner)))
+    }
+
+    /// Where the key of this owner's App is. The owner is an account's name on GitHub, which has no
+    /// dot and no slash in it.
+    fn key(&self, owner: &str) -> PathBuf {
+        self.0.join(format!("{}.pem", key(owner)))
     }
 
     fn runners(&self) -> PathBuf {
@@ -114,8 +123,8 @@ impl Place {
         gone(fs::remove_file(self.runner(uid)))
     }
 
-    /// The Linux runners that there are.
-    fn allowed(&self) -> io::Result<Vec<String>> {
+    /// The Linux runners that there are, of everybody or of this owner.
+    fn allowed(&self, owner: Option<&str>) -> io::Result<Vec<String>> {
         let found = match fs::read_dir(self.runners()) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(vec![]),
             found => found?,
@@ -127,7 +136,16 @@ impl Place {
                 .extension()
                 .is_some_and(|extension| extension == "json")
             {
-                names.push(read::<Registered>(&path)?.name);
+                let runner: Registered = read(&path)?;
+                // One whose target says nothing may be anybody's.
+                let of = Target::parse(&runner.target).ok();
+                let is_theirs = |owner: &str| {
+                    of.as_ref()
+                        .is_none_or(|of| of.owner().eq_ignore_ascii_case(owner))
+                };
+                if owner.is_none_or(is_theirs) {
+                    names.push(runner.name);
+                }
             }
         }
         names.sort();
@@ -146,12 +164,27 @@ pub struct Registered {
     pub labels: Vec<String>,
 }
 
-/// Which App it is, and whose the keeper's process is.
+/// GitHub does not tell capital letters apart in an account's name.
+fn key(owner: &str) -> String {
+    owner.to_ascii_lowercase()
+}
+
+/// A GitHub App that is connected.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Connected {
+    /// The account or organisation that it belongs to, and that it registers runners for.
+    pub owner: String,
+    /// Its client id.
+    pub app: String,
+}
+
+/// Which Apps there are, and whose the keeper's process is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recorded {
-    /// The App's client id.
-    app: String,
+    /// By owner, in small letters.
+    apps: BTreeMap<String, Connected>,
     /// The mark on the keeper's user.
     mark: String,
     /// The fake GitHub's socket, on a pretend machine.
@@ -159,11 +192,26 @@ struct Recorded {
 }
 
 impl Recorded {
-    fn app(&self, key: AppKey) -> App {
-        match &self.pretend_github {
-            Some(socket) => App::fake(socket, self.app.clone(), key),
-            None => App::new(Host::GitHubCom, self.app.clone(), key),
-        }
+    /// Every App, by owner, or why it cannot be used, which completes "because …".
+    fn ready(&self, place: &Place) -> HashMap<String, Result<App, String>> {
+        let ready = |owner: &str, connected: &Connected| {
+            let key = read_text(&place.key(owner));
+            let key =
+                key.map_err(|error| format!("the key of its GitHub App cannot be read: {error}"))?;
+            let key = AppKey::from_pem(&key)
+                .map_err(|why| format!("the key of its GitHub App is no use: {why}"))?;
+            Ok(app(&connected.app, key, self.pretend_github.as_deref()))
+        };
+        let apps = self.apps.iter();
+        apps.map(|(owner, connected)| (owner.clone(), ready(owner, connected)))
+            .collect()
+    }
+}
+
+fn app(id: &str, key: AppKey, pretend_github: Option<&Path>) -> App {
+    match pretend_github {
+        Some(socket) => App::fake(socket, id.to_owned(), key),
+        None => App::new(Host::GitHubCom, id.to_owned(), key),
     }
 }
 
@@ -208,8 +256,7 @@ pub fn run() -> Result<u8, NotStarted> {
     log::start(LogFormat::Text);
     let failed = |why: String| NotStarted {
         why,
-        next: "Connect the GitHub App again with `sudo fartlek linux connect --app <client id>`."
-            .to_owned(),
+        next: "Connect the GitHub App again with `fartlek linux connect`.".to_owned(),
     };
     if ProcessIds::current().is_root() {
         return Err(NotStarted {
@@ -221,10 +268,13 @@ pub fn run() -> Result<u8, NotStarted> {
         .ok_or_else(|| failed("only its service can run it".to_owned()))?;
     let place = Place(dir.into());
     let recorded: Recorded =
-        read(&place.app()).map_err(|error| failed(format!("its App is not known: {error}")))?;
-    let key = read_text(&place.key())
-        .map_err(|error| failed(format!("the key cannot be read: {error}")))?;
-    let key = AppKey::from_pem(&key).map_err(|why| failed(format!("the key is no use: {why}")))?;
+        read(&place.apps()).map_err(|error| failed(format!("its Apps are not known: {error}")))?;
+    let apps = recorded.ready(&place);
+    for (owner, app) in &apps {
+        if let Err(why) = app {
+            tracing::error!(owner, why, "There will be no registrations.");
+        }
+    }
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -232,9 +282,7 @@ pub fn run() -> Result<u8, NotStarted> {
             runtime.block_on(async {
                 let listener = listen(&place.socket())?;
                 tracing::info!("The key keeper is listening.");
-                Arc::new(Serving::new(recorded.app(key), place))
-                    .serve(listener)
-                    .await
+                Arc::new(Serving::new(apps, place)).serve(listener).await
             })
         })
         .map_err(|error| failed(format!("its socket failed: {error}")))?;
@@ -251,16 +299,17 @@ fn listen(socket: &Path) -> io::Result<UnixListener> {
 }
 
 struct Serving {
-    app: App,
+    /// By owner, in small letters.
+    apps: HashMap<String, Result<App, String>>,
     place: Place,
     /// When each user may have the next registration.
     next: Mutex<HashMap<u32, Instant>>,
 }
 
 impl Serving {
-    fn new(app: App, place: Place) -> Self {
+    fn new(apps: HashMap<String, Result<App, String>>, place: Place) -> Self {
         Self {
-            app,
+            apps,
             place,
             next: Mutex::default(),
         }
@@ -353,7 +402,11 @@ impl Serving {
             mark: &mark,
             labels: &runner.labels,
         };
-        let registration = self.app.register(&wanted).await;
+        // With nobody else's (LNX-39).
+        let owner = target.owner();
+        let app = self.apps.get(&key(owner));
+        let app = app.ok_or_else(|| format!("no GitHub App of {owner} is connected"))?;
+        let registration = app.as_ref().map_err(String::clone)?.register(&wanted).await;
         let registration =
             registration.map_err(|refused| refused.to_string().trim_end_matches('.').to_owned())?;
         Ok(registration.expose().to_owned())

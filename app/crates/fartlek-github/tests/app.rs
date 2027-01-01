@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use fartlek_core::runner::Mark;
 use fartlek_core::{Organisation, Repository, Target};
-use fartlek_github::fake::{Call, FakeGitHub, Fault, PRETEND_APP};
+use fartlek_github::fake::{Call, FakeGitHub, Fault, PRETEND_APP, PRETEND_LOGIN};
 use fartlek_github::{App, AppKey, GitHub, NoRegistration, Wanted};
 use serde_json::json;
 use tempfile::TempDir;
@@ -55,7 +55,9 @@ async fn register(app: &App, target: &Target, group: &str) -> Result<String, NoR
 #[tokio::test]
 async fn lnx_10_a_registration_is_for_one_job() {
     let (_dir, fake, app) = served();
-    assert_eq!(app.check().await.as_deref(), Ok(PRETEND_APP));
+    let found = app.check().await.expect("what it is");
+    assert_eq!((&*found.name, &*found.owner), (PRETEND_APP, PRETEND_LOGIN));
+    assert!(found.installed);
     let registration = register(&app, &repository("pretend-person/app"), "").await;
     assert!(registration.expect("one").starts_with("cHJldGVuZA"));
     let calls: Vec<_> = fake.asked().iter().map(|asked| asked.call).collect();

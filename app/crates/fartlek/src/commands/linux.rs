@@ -1,12 +1,12 @@
-//! `fartlek linux connect` and `disconnect`: the GitHub App that Linux runners are registered with
-//! (LNX-30). Like `fartlek daemon install`, they change a service of this machine as root, and ask no
+//! `fartlek linux connect` and `disconnect`: the GitHub Apps that Linux runners are registered with,
+//! one for each owner (LNX-30, LNX-39). Like `fartlek daemon install`, they change a service of this machine as root, and ask no
 //! daemon.
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
-use fartlek_daemon::keeper::{Connection, NotConnected};
+use fartlek_daemon::keeper::{Connected, Connection, NotConnected};
 use serde::Serialize;
 
 use super::service::{MachineArgs, Target};
@@ -25,7 +25,8 @@ pub enum LinuxCommand {
     /// Connect the GitHub App that Linux runners are registered with. Its private key comes in on
     /// standard input.
     Connect(ConnectArgs),
-    /// Delete the GitHub App's key from this machine. Every Linux runner has to be removed first.
+    /// Delete a GitHub App's key from this machine. The Linux runners of its owner have to be removed
+    /// first.
     Disconnect(DisconnectArgs),
 }
 
@@ -47,6 +48,10 @@ pub struct ConnectArgs {
 
 #[derive(Args)]
 pub struct DisconnectArgs {
+    /// Whose App it is: a person's account or an organisation. It can be left out if only one is
+    /// connected.
+    owner: Option<String>,
+
     #[command(flatten)]
     machine: MachineArgs,
 
@@ -72,9 +77,11 @@ fn client_id(text: &str) -> Result<String, String> {
 
 /// What `connect` prints.
 #[derive(Serialize)]
-struct Connected<'a> {
+struct NowConnected<'a> {
     /// The App's name on GitHub.
     name: &'a str,
+    /// Whom it belongs to.
+    owner: &'a str,
     app: &'a str,
 }
 
@@ -126,15 +133,12 @@ async fn connect(
         }
     };
     let connection = connection(&target, CONNECT)?;
-    let before = connection.app().map_err(|why| failure(CONNECT, why))?;
     if args.dry_run.dry_run {
-        let what = match before {
-            None => format!("connect the GitHub App {}", args.app),
-            Some(before) => format!("connect the GitHub App {} instead of {before}", args.app),
-        };
+        let what = format!("connect the GitHub App {}", args.app);
         let steps = vec![
-            "check the key with GitHub".to_owned(),
+            "check the key with GitHub, which says whose App it is".to_owned(),
             "keep it in a file that only a new hidden user can read".to_owned(),
+            "take it in place of an App of the same owner that is connected".to_owned(),
             "start a service that registers Linux runners with it".to_owned(),
         ];
         return show_changes(output, &args.result, &[Change { what, steps }]);
@@ -142,16 +146,22 @@ async fn connect(
     let pem = read_key()?;
     let fake = pretend.then(|| paths.socket.with_file_name("github.sock"));
     let checked = Connection::check(&args.app, &pem, fake.as_deref()).await;
-    let name = checked.map_err(|why| failure(CONNECT, why))?;
+    let found = checked.map_err(|why| failure(CONNECT, why))?;
     output.detail("GitHub accepts the key. Starting the key keeper.");
-    let connected = connection.connect(&args.app, &pem, &program, fake).await;
+    let app = Connected {
+        owner: found.owner.clone(),
+        app: args.app.clone(),
+    };
+    let connected = connection.connect(&app, &pem, &program, fake).await;
     connected.map_err(|why| failure(CONNECT, why))?;
     let text = format!(
-        "The GitHub App “{name}” is connected. Its key is in a file that only the key keeper can read. \
-         You can delete the file that you downloaded."
+        "The GitHub App “{}” is connected, for Linux runners of {}. Its key is in a file that only the \
+         key keeper can read. You can delete the file that you downloaded.",
+        found.name, found.owner
     );
-    let connected = Connected {
-        name: &name,
+    let connected = NowConnected {
+        name: &found.name,
+        owner: &found.owner,
         app: &args.app,
     };
     output.outcome(&args.result, &connected, &text)
@@ -168,21 +178,37 @@ async fn disconnect(
         target.require_root(DISCONNECT, typed)?;
     }
     let connection = connection(&target, DISCONNECT)?;
-    let used = connection.used_by();
+    let apps = connection.apps().map_err(|why| failure(DISCONNECT, why))?;
+    let owner = args.owner.as_deref();
+    if owner.is_none() && apps.len() > 1 {
+        let owners: Vec<_> = apps.iter().map(|app| &*app.owner).collect();
+        return Err(Failure {
+            exit: Exit::WrongCommandLine,
+            what: DISCONNECT.to_owned(),
+            why: format!("there is more than one, of {}", owners.join(" and of ")),
+            next: "Say whose, as in `sudo fartlek linux disconnect <owner>`.".to_owned(),
+        });
+    }
+    let used = connection.used_by(owner);
     let used = used.map_err(|why| failure(DISCONNECT, why))?;
     if !used.is_empty() {
         return Err(failure(DISCONNECT, NotConnected::InUse(used)));
     }
-    let app = connection.app().map_err(|why| failure(DISCONNECT, why))?;
-    let changes: Vec<_> = app
+    let is_meant =
+        |app: &Connected| owner.is_none_or(|owner| app.owner.eq_ignore_ascii_case(owner));
+    let changes: Vec<_> = apps
+        .iter()
+        .filter(|app| is_meant(app))
         .map(|app| Change {
-            what: format!("disconnect the GitHub App {app}"),
+            what: format!("disconnect the GitHub App {} of {}", app.app, app.owner),
             steps: vec![
-                "stop the key keeper and delete its user".to_owned(),
                 "delete the App's key from this machine".to_owned(),
+                match apps.len() {
+                    1 => "stop the key keeper and delete its user".to_owned(),
+                    _ => "restart the key keeper, which has other Apps".to_owned(),
+                },
             ],
         })
-        .into_iter()
         .collect();
     if args.dry_run.dry_run {
         return show_changes(output, &args.result, &changes);
@@ -191,16 +217,20 @@ async fn disconnect(
         confirm_changes(output, &args.ask, DISCONNECT, &changes)?;
     }
     // Also if nothing seems to be there, so that it finishes what was interrupted.
-    let changed = connection.disconnect().await;
+    let changed = connection.disconnect(owner).await;
     let changed = changed.map_err(|why| failure(DISCONNECT, why))?;
     let text = match changed {
         true => {
             "The GitHub App is not connected any more, and its key was deleted from this machine. \
              GitHub still accepts the key until you delete it on the App's page there."
+                .to_owned()
         }
-        false => "No GitHub App was connected.",
+        false => match owner {
+            Some(owner) => format!("No GitHub App of {owner} was connected."),
+            None => "No GitHub App was connected.".to_owned(),
+        },
     };
-    output.outcome(&args.result, &Disconnected { changed }, text)
+    output.outcome(&args.result, &Disconnected { changed }, &text)
 }
 
 fn connection(target: &Target, what: &str) -> Result<Connection, Failure> {

@@ -9,7 +9,7 @@ mod refusal;
 mod sign_in;
 mod wire;
 
-pub use app::{App, AppKey, LINUX_LABELS, NoRegistration, Wanted};
+pub use app::{App, AppKey, Found as FoundApp, LINUX_LABELS, NoRegistration, Wanted};
 pub use client::{
     FoundRepository, GitHub, Label, Listed, Release, ReleaseFile, Releases, Runner, User,
 };

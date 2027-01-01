@@ -21,6 +21,8 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, delete, get, post, put};
 use axum::{Json, Router};
+use base64::Engine;
+use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use fartlek_core::package::{MachineKind, RunnerVersion, Sha256};
 use fartlek_core::{Organisation, Repository, Target};
 use serde::Deserialize;
@@ -321,6 +323,8 @@ struct World {
     app_tokens: Vec<(String, Value)>,
     /// What is open to everybody: repositories, and runner groups that take public ones.
     public: Vec<String>,
+    /// Whose each App is, by its client id. Any other one is [`PRETEND_LOGIN`]'s.
+    app_owners: HashMap<String, String>,
     /// What was published for Linux machines, by name.
     linux_images: HashMap<String, Vec<u8>>,
     /// How many runners and tokens it has made. Each gets the next number.
@@ -489,6 +493,12 @@ impl FakeGitHub {
             .iter()
             .map(|(_, asked)| asked.clone())
             .collect()
+    }
+
+    /// Gives an App to somebody else.
+    pub fn give_app(&self, id: &str, owner: &str) {
+        let mut world = self.world();
+        world.app_owners.insert(id.to_owned(), owner.to_owned());
     }
 
     /// Publishes a file for Linux machines, in place of one with this name.
@@ -1022,8 +1032,23 @@ async fn target(
     Ok(Json(answer))
 }
 
-async fn app() -> Json<Value> {
-    Json(json!({ "id": 1, "name": PRETEND_APP }))
+async fn app(State(fake): State<FakeGitHub>, headers: HeaderMap) -> Json<Value> {
+    let world = fake.world();
+    let owner = issuer(&headers).and_then(|app| world.app_owners.get(&app).cloned());
+    Json(json!({
+        "id": 1,
+        "name": PRETEND_APP,
+        "owner": { "login": owner.as_deref().unwrap_or(PRETEND_LOGIN) },
+        "installations_count": 1,
+    }))
+}
+
+/// The client id of the App that a proof is from.
+fn issuer(headers: &HeaderMap) -> Option<String> {
+    let proof = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    let claims = BASE64_URL_SAFE_NO_PAD.decode(proof.split('.').nth(1)?);
+    let claims: Value = serde_json::from_slice(&claims.ok()?).ok()?;
+    Some(claims["iss"].as_str()?.to_owned())
 }
 
 /// The pretend App is installed for everything that the pretend person administers.
