@@ -1,0 +1,74 @@
+name: Publish the Linux image
+
+# Builds the system that Linux machines start from, tries it, signs it and publishes it (LNX-40): each
+# week, and when it changes on main. Every Mac gets it within an hour or so.
+#
+# The key is in the environment "release", which only main and release tags can use. No pull request
+# starts this (REL-22). The job that has the key builds nothing and runs nothing of the image.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/image/**"
+      - "app/crates/fartlek-gateway/**"
+      - ".github/workflows/linux-image*.yml"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build and try it
+    permissions:
+      contents: read
+    uses: ./.github/workflows/linux-image.yml
+
+  publish:
+    name: Sign and publish it
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    # One after the other, so that the newest is the last.
+    concurrency: publish-linux-image
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/packed
+      - name: Install what signs it
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-cryptography
+      - name: Sign it
+        env:
+          LINUX_IMAGE_KEY: ${{ secrets.LINUX_IMAGE_KEY }}
+        run: |
+          if [ -z "$LINUX_IMAGE_KEY" ]; then
+            echo "::error::Could not sign the image, because the environment \"release\" has no secret called LINUX_IMAGE_KEY. Add it, then run the failed jobs again."
+            exit 1
+          fi
+          /usr/bin/python3 app/image/sign.py "$RUNNER_TEMP/packed/image.txt" "$RUNNER_TEMP/packed/image.json"
+      - name: Publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/packed"
+          version="$(jq .version image.txt)"
+          mv image.zst "linux-$version.zst"
+          gh release view linux-image -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create linux-image -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "The image of Linux machines" --notes "Fartlek gets this by itself, and checks its signature."
+          # In this order, so that image.json never names an image that is not there.
+          gh release upload linux-image -R "$GITHUB_REPOSITORY" "linux-$version.zst"
+          gh release upload linux-image -R "$GITHUB_REPOSITORY" --clobber image.json
+          # The one before stays, for whoever is downloading it.
+          gh release view linux-image -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            grep '^linux-' | sort | head -n -2 |
+            while read -r name; do gh release delete-asset linux-image "$name" -R "$GITHUB_REPOSITORY" --yes; done
