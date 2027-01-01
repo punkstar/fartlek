@@ -1088,6 +1088,20 @@ On the Mac mini, with an existing account and the default storage root:
   6; completion offers no name of a runner that is gone; `--json` has the same jobs.
 - **PR:** #185
 
+### P-25 The version in the TUI
+- **Goal:** Nick wants to see in the TUI which version is running.
+- **Depends on:** nothing.
+- **Result:** TUI-26 is new, and TUI-20's picture shows it. F-076 builds it.
+
+### F-076 The version in the header
+- **Goal:** A person who looks at the TUI sees which version of Fartlek it is.
+- **Rules:** TUI-26, TUI-20, TUI-70.
+- **Depends on:** F-061, P-25. **Verify:** anywhere.
+- **Done when:** the header and the help show the program's own version, each with a
+  snapshot at both sizes; a test at every width from 60 columns shows that the version
+  takes no word from the daemon, storage or GitHub; and a test of the real program finds
+  there what `fartlek --version` prints.
+
 ### F-050 Organisations
 - **Rules:** GH-10, GH-11, GH-31; the `group` field.
 - **Depends on:** F-015. **Verify:** anywhere.
