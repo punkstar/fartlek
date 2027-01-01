@@ -44,13 +44,15 @@ and its CLI noun, so one search finds all of it.
 
 ## Repository layout
 
-The repository holds the program, the website and the brand (D-018).
+The repository holds the program, the website, the brand (D-018) and an action for workflows
+(D-022).
 
 | Path | What it holds |
 |---|---|
 | `app/` | The program, a Rust workspace. `cargo` commands are run here |
 | `site/` | The website ([site/](site/spec.md)). A Cloudflare Worker |
 | `brand/` | The logo, the colours and type, and the guide to using them |
+| `actions/runner-fallback/` | An action that uses a self-hosted runner when one is free. Other people's work, kept here with its history and licence |
 | `specs/` | Decisions, the plan, and one folder per capability, written before its code |
 | `app/proto/fartlek/<capability>/v1/` | The API definitions |
 | `app/crates/fartlek/` | The executable: argument parsing, the CLI commands, wiring |
@@ -77,6 +79,7 @@ Rules that go with the layout:
    fails when it is stale.
 5. A change to `proto/` must stay compatible with `main`. A check blocks one that is not.
 6. `app/` and `site/` take nothing from each other. The site takes its look from `brand/`.
+   `actions/` takes nothing from any of them, and none of them takes anything from it.
 
 In these rules and in the other specs, a path that begins with `crates/` or `proto/` is
 inside `app/`.
