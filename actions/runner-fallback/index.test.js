@@ -1,16 +1,18 @@
-const { checkRunner } = require('./index');
+import { jest } from '@jest/globals';
+
 const mockGetJson = jest.fn();
 
-jest.mock('@actions/http-client', () => {
+jest.unstable_mockModule('@actions/http-client', () => {
   return {
     HttpClient: jest.fn().mockImplementation(() => {
       return {
         getJson: mockGetJson,
       };
     }),
-    BearerCredentialHandler: jest.fn(),
   };
 });
+
+const { checkRunner } = await import('./index.js');
 
 describe('checkRunner', () => {
   beforeEach(() => {
