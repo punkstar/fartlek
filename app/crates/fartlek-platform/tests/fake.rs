@@ -11,8 +11,8 @@ use fartlek_core::runner::Mark;
 use fartlek_core::storage::{Access, Volume};
 use fartlek_platform::fake::{Call, Condition, FakePlatform, When};
 use fartlek_platform::{
-    Command, Environment, Error, MOST_OUTPUT, ManagedUser, Output, ProcessIds, RESTART_DELAY,
-    Result, RunAs, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User,
+    Command, Environment, Error, MOST_OUTPUT, MachineSpec, ManagedUser, Output, ProcessIds,
+    RESTART_DELAY, Result, RunAs, ServiceName, ServiceSpec, ServiceState, ServiceStatus, User,
 };
 use tempfile::TempDir;
 
@@ -157,10 +157,42 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
         Call::StopDaemon => platform.daemon_service.stop().await,
         Call::RemoveDaemon => platform.daemon_service.remove().await,
         Call::InspectDaemon => platform.daemon_service.inspect().await.map(drop),
+        Call::RunMachine => {
+            let (mut console, guest) = std::io::pipe().expect("a pipe");
+            let (network, _gateway) = std::io::pipe().expect("a pipe");
+            platform
+                .machines
+                .run(MachineSpec {
+                    kernel: "/kernel".into(),
+                    initrd: "/initrd".into(),
+                    command_line: String::new(),
+                    cpus: 1,
+                    memory: 1 << 30,
+                    disk: "/disk".into(),
+                    settings: "/settings".into(),
+                    network: network.into(),
+                    network_address: [2; 6],
+                    console: guest.into(),
+                })
+                .await?;
+            let mut printed = String::new();
+            std::io::Read::read_to_string(&mut console, &mut printed).expect("its console");
+            assert!(printed.ends_with("Listening for Jobs\n"), "{printed}");
+            Ok(())
+        }
+        Call::CloneDisk => {
+            let image = dir.path().join("image");
+            fs::write(&image, "linux").expect("an image");
+            let disk = dir.path().join("disk");
+            let _ = fs::remove_file(&disk);
+            platform.machines.clone_disk(&image, &disk, 1024).await
+        }
     }
 }
 
-const EVERY_CALL: [Call; 33] = [
+const EVERY_CALL: [Call; 35] = [
+    Call::RunMachine,
+    Call::CloneDisk,
     Call::Paths,
     Call::MachineKind,
     Call::Cores,

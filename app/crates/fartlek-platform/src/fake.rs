@@ -965,24 +965,19 @@ impl Hardware for FakePlatform {
     }
 }
 
-/// A pretend machine has a guest that only waits for a job. It says so as GitHub's runner does.
+/// A pretend machine has a guest that says what GitHub's runner says when it waits for a job, and then
+/// ends.
 #[async_trait]
 impl Machines for FakePlatform {
     async fn run(&self, machine: MachineSpec) -> Result<()> {
         self.now(Call::RunMachine, |_| ())?;
-        let MachineSpec {
-            console, network, ..
-        } = machine;
         let failed = |error: std::io::Error| Error::Failed {
             what: "run a Linux machine".to_owned(),
             why: error.to_string(),
         };
-        let mut console = fs::File::from(console);
+        let mut console = fs::File::from(machine.console);
         std::io::Write::write_all(&mut console, b"2027-01-01 00:00:00Z: Listening for Jobs\n")
-            .map_err(failed)?;
-        std::future::pending::<()>().await;
-        drop(network);
-        Ok(())
+            .map_err(failed)
     }
 
     async fn clone_disk(&self, image: &Path, to: &Path, size: u64) -> Result<()> {
