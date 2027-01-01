@@ -1,0 +1,23 @@
+#!/usr/bin/python3 -I
+"""Reads the second disk: JSON, and then zeros. Fartlek writes it anew for each machine."""
+import json
+import os
+import time
+
+with open("/dev/vdb", "rb") as disk:
+    settings = json.loads(disk.read().rstrip(b"\0"))
+if settings["version"] != 1:
+    raise SystemExit("This image is too old for this Fartlek.")
+
+# The machine has no clock of its own (LNX-44).
+time.clock_settime(time.CLOCK_REALTIME, settings["time"])
+
+os.makedirs("/run/fartlek", mode=0o700, exist_ok=True)
+with open(os.open("/run/fartlek/registration", os.O_WRONLY | os.O_CREAT, 0o600), "w") as file:
+    file.write(f"ACTIONS_RUNNER_INPUT_JITCONFIG={settings['registration']}\n")
+
+# GitHub's runner gives its jobs what is in this file.
+env = {"RUNNER_TOOL_CACHE": "/opt/hostedtoolcache", "AGENT_TOOLSDIRECTORY": "/opt/hostedtoolcache"}
+env.update(settings["env"])
+with open("/opt/runner/.env", "w") as file:
+    file.writelines(f"{name}={value}\n" for name, value in env.items())

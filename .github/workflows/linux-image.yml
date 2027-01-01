@@ -1,0 +1,34 @@
+name: Linux image
+
+# The system that Linux machines start from (LNX-40).
+on:
+  pull_request:
+    paths: ["app/image/**", "app/crates/fartlek-gateway/**", ".github/workflows/linux-image.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and try it
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install an emulator
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu
+      - name: Build the image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sudo --preserve-env=GITHUB_TOKEN app/image/build.sh "$RUNNER_TEMP/image"
+      - name: Build the gateway
+        working-directory: app
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --no-self-update --profile minimal
+          rustup override set "$version"
+          cargo build --release --locked --package fartlek-gateway --example serve
+      - name: Start it
+        run: app/image/test.sh "$RUNNER_TEMP/image" app/target/release/examples/serve

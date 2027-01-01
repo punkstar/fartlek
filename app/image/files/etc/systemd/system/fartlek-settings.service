@@ -1,0 +1,16 @@
+[Unit]
+Description=Read this machine's settings from its second disk
+DefaultDependencies=no
+After=local-fs.target dev-vdb.device
+Requires=dev-vdb.device
+Before=sysinit.target time-sync.target docker.service fartlek-runner.service
+FailureAction=poweroff-force
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fartlek-settings
+StandardError=file:/dev/hvc0
+
+[Install]
+WantedBy=multi-user.target

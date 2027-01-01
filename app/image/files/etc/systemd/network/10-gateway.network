@@ -1,0 +1,10 @@
+# The one network device. Its other end is Fartlek's gateway (LNX-22), and these are the addresses that
+# it knows.
+[Match]
+MACAddress=02:66:6c:6b:00:02
+
+[Network]
+Address=10.77.0.2/24
+Gateway=10.77.0.1
+LinkLocalAddressing=no
+IPv6AcceptRA=no
