@@ -40,7 +40,7 @@ expression: "both(|screen|\n{\n    screen.connect(vec![with_job(\"web\", RunnerS
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │    STATE        NAME ↓  TARGET    ACCOUNT    JOB                                                                FOR    │
 │  ⠋ draining     web     acme/web  ci         build / test                                                       1h     │

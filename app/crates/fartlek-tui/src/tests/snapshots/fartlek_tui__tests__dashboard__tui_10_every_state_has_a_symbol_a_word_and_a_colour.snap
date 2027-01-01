@@ -56,7 +56,7 @@ expression: both(|screen| screen.connect(runners.clone()))
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                                             daemon ● running · storage ● ready · github ● octocat │
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │    STATE        NAME ↓       TARGET            ACCOUNT    JOB                                                   FOR    │
 │  ▲ blocked      b0           acme/b0           ci         —                                                     6m     │

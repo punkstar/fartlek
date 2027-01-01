@@ -251,3 +251,83 @@ fn tui_20_a_long_name_and_less_room() {
     }
     assert_snapshot!(page);
 }
+
+/// As long as versions get before 1.0.0 is out.
+const ALPHA: &str = "1.0.0-alpha.4";
+
+fn with_version(version: &'static str, width: u16) -> Screen {
+    let mut screen = Screen::of(version, "mini.local", width, 15, true);
+    screen.connect(vec![named("web")]);
+    screen.hear(with_free(412_000_000_000));
+    screen
+}
+
+#[test]
+fn tui_26_the_header_shows_the_version() {
+    let mut page = String::new();
+    for width in [120, 100, 80, 70, 60] {
+        for version in ["1.0.0", ALPHA] {
+            page += &format!("{width} columns\n{}\n", top(&with_version(version, width)));
+        }
+    }
+    assert_snapshot!(page);
+}
+
+/// It takes room from the machine's name, and from nothing else.
+#[test]
+fn tui_26_the_version_takes_no_word_from_the_daemon_storage_or_github() {
+    let right = |screen: &Screen| {
+        let top = top(screen);
+        top[top.find("daemon").unwrap()..].to_owned()
+    };
+    for width in 60..140 {
+        let mut screens = ["1", ALPHA].map(|version| with_version(version, width));
+        for happen in [
+            None,
+            Some(Message::SignIn(SignIn::Missing(trouble()))),
+            Some(Message::Lost),
+            Some(Message::Unreachable(trouble())),
+        ] {
+            for screen in &mut screens {
+                happen.iter().for_each(|happen| screen.tell(happen.clone()));
+            }
+            let [short, long] = &screens;
+            assert_eq!(right(long), right(short), "at {width}");
+            assert!(top(long).starts_with(" fartlek "), "at {width}");
+        }
+    }
+}
+
+#[test]
+fn tui_26_a_pretend_machine_is_called_that_whether_or_not_there_is_room_for_the_version() {
+    for width in 60..140 {
+        let [without, with] = [
+            "a-version-that-never-has-room-in-any-window-of-these",
+            ALPHA,
+        ]
+        .map(|version| {
+            let mut screen = Screen::of(version, "mini.local", width, 15, true);
+            screen.tell(reached(GetInfoResponse {
+                simulated: true,
+                ..Default::default()
+            }));
+            screen.list(vec![]);
+            top(&screen)
+        });
+        let whole = "a pretend machine";
+        assert_eq!(with.contains(whole), without.contains(whole), "{with}");
+    }
+}
+
+#[test]
+fn tui_26_the_help_shows_the_version_at_every_width() {
+    for width in 60..140 {
+        for height in [15, 50] {
+            let mut screen = Screen::of(ALPHA, "mini.local", width, height, true);
+            screen.press("?");
+            let text = screen.text();
+            let bottom = text.lines().rev().take(2).collect::<String>();
+            assert!(bottom.contains("fartlek 1.0.0-alpha.4"), "{width}:\n{text}");
+        }
+    }
+}

@@ -41,7 +41,7 @@ expression: "both(|screen|\n{\n    screen.connect(vec![named(\"web\")]);\n    sc
 
 120×40
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ fartlek · mini.local                             daemon ▲ other version · storage ▲ not there · github ▲ not signed in │
+│ fartlek 1.0.0 · mini.local                       daemon ▲ other version · storage ▲ not there · github ▲ not signed in │
 │ ▲ daemon: Run `sudo fartlek daemon install` to bring the daemon up to date.                                            │
 │ ▲ storage: Connect the volume with the runners' files. The runners then start by themselves.                           │
 │ ▲ github: Sign in with `gh auth login`, pipe a token into `fartlek auth login --with-token`, or put one in `FARTLEK_G… │

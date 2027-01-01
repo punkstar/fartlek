@@ -41,6 +41,9 @@ pub fn start() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000)
 }
 
+/// The version of the program in most tests.
+const VERSION: &str = "1.0.0";
+
 /// An application in a window that nobody sees.
 pub struct Screen {
     pub app: App,
@@ -77,9 +80,14 @@ impl Screen {
 
     /// On a machine with this name. No test shows the name of the one it runs on.
     pub fn on(host: &str, width: u16, height: u16, color: bool) -> Self {
+        Self::of(VERSION, host, width, height, color)
+    }
+
+    /// Of a program with this version. No test shows the version it is a test of.
+    pub fn of(version: &'static str, host: &str, width: u16, height: u16, color: bool) -> Self {
         let (size, now) = (Size::new(width, height), start());
         Self {
-            app: App::new(host.to_owned(), color, size, now),
+            app: App::new(version, host.to_owned(), color, size, now),
             size,
             now,
         }

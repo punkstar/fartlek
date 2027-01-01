@@ -12,6 +12,8 @@ pub struct Help {
     /// The screen it is about.
     title: &'static str,
     keys: Vec<Shown>,
+    /// Of this program (TUI-26).
+    version: &'static str,
     /// How many lines are above the window.
     above: usize,
 }
@@ -40,10 +42,11 @@ const KEYS: &[Binding<Action>] = &[
 ];
 
 impl Help {
-    pub fn about(view: &dyn View) -> Self {
+    pub fn about(view: &dyn View, version: &'static str) -> Self {
         Self {
             title: view.title(),
             keys: view.keys(),
+            version,
             above: 0,
         }
     }
@@ -107,9 +110,10 @@ impl View for Help {
 
     fn status(&self, cx: Context) -> Line<'static> {
         let below = self.lines().len().saturating_sub(self.above);
+        let version = format!("fartlek {}", self.version);
         match below > cx.body.height.into() {
-            true => Line::raw("more below"),
-            false => Line::default(),
+            true => Line::raw(format!("{version} · more below")),
+            false => Line::raw(version),
         }
     }
 
@@ -140,6 +144,7 @@ mod tests {
         let mut help = Help {
             title: "Many",
             keys: vec![key; 20],
+            version: "1.0.0",
             above: 0,
         };
         let machine = Machine::new();
@@ -162,10 +167,13 @@ mod tests {
         assert_eq!(press(Key::char('j')), 1);
         assert_eq!(press(Key::of(KeyCode::Down)), 2);
         assert_eq!(press(Key::of(KeyCode::Up)), 1);
-        assert_eq!(help.status(cx(10)).to_string(), "more below");
+        assert_eq!(
+            help.status(cx(10)).to_string(),
+            "fartlek 1.0.0 · more below"
+        );
         help.scroll(100, cx(10));
         assert_eq!(help.above, most);
-        assert_eq!(help.status(cx(10)).to_string(), "");
+        assert_eq!(help.status(cx(10)).to_string(), "fartlek 1.0.0");
         // In a window that grew there is nothing to scroll.
         help.refresh(cx(50));
         assert_eq!(help.above, 0);
