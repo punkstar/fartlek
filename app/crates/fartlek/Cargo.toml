@@ -20,8 +20,9 @@ fartlek-core = { path = "../fartlek-core" }
 fartlek-daemon = { path = "../fartlek-daemon" }
 fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
-miette.workspace = true
 fartlek-tui = { path = "../fartlek-tui" }
+getrandom.workspace = true
+miette.workspace = true
 prost-types.workspace = true
 rustix = { workspace = true, features = ["system", "termios"] }
 semver.workspace = true
@@ -30,7 +31,7 @@ serde_json.workspace = true
 strsim.workspace = true
 supports-hyperlinks.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "signal", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 tonic.workspace = true
 unicode-width.workspace = true
 

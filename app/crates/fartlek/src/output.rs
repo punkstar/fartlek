@@ -218,8 +218,8 @@ impl Output {
         }
     }
 
-    /// Asks something, even with `--quiet`, because the command waits for the answer. Only
-    /// `ask.rs` calls this.
+    /// Asks something, even with `--quiet`, because the command waits for the answer. Only `ask.rs`
+    /// calls this, and `linux/making.rs`, which waits for what a person does in the browser.
     pub fn question(&self, text: &str) {
         let lines: Vec<_> = text.split('\n').map(printable).collect();
         let _ = io::stderr().write_all(lines.join("\n").as_bytes());

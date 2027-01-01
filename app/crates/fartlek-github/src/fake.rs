@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use aws_lc_rs::digest::{SHA256, digest};
+use aws_lc_rs::encoding::AsDer;
+use aws_lc_rs::rsa::{KeyPair, KeySize};
 use axum::body::{Body, to_bytes};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::header::{AUTHORIZATION, HOST, LINK, LOCATION, RETRY_AFTER, USER_AGENT};
@@ -22,7 +24,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, delete, get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
-use base64::prelude::BASE64_URL_SAFE_NO_PAD;
+use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
 use fartlek_core::package::{MachineKind, RunnerVersion, Sha256};
 use fartlek_core::{Organisation, Repository, Target};
 use serde::Deserialize;
@@ -95,12 +97,14 @@ pub enum Call {
     JitConfig,
     OrganisationJitConfig,
     LinuxImage,
+    Account,
+    AppMade,
     /// Only GitHub's runner makes it. Here it is no HTTP call, but [`FakeGitHub::register`].
     RegisterRunner,
 }
 
 impl Call {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 27] = [
         Self::WhoAmI,
         Self::Repositories,
         Self::Organisations,
@@ -125,6 +129,8 @@ impl Call {
         Self::JitConfig,
         Self::OrganisationJitConfig,
         Self::LinuxImage,
+        Self::Account,
+        Self::AppMade,
         Self::RegisterRunner,
     ];
 
@@ -159,6 +165,8 @@ impl Call {
             Self::JitConfig => "POST /repos/{owner}/{repo}/actions/runners/generate-jitconfig",
             Self::OrganisationJitConfig => "POST /orgs/{org}/actions/runners/generate-jitconfig",
             Self::LinuxImage => "GET /punkstar/fartlek/releases/download/linux-image/{name}",
+            Self::Account => "GET /users/{owner}",
+            Self::AppMade => "POST /app-manifests/{code}/conversions",
             Self::RegisterRunner => "POST /actions/runner-registration",
         }
     }
@@ -187,7 +195,12 @@ impl Call {
         self.is_fartleks()
             && !matches!(
                 self,
-                Self::NewestRelease | Self::Release | Self::Download | Self::LinuxImage
+                Self::NewestRelease
+                    | Self::Release
+                    | Self::Download
+                    | Self::LinuxImage
+                    | Self::Account
+                    | Self::AppMade
             )
     }
 
@@ -237,6 +250,8 @@ impl Call {
             Self::NewestRelease | Self::Release | Self::Download | Self::LinuxImage => {
                 "contents=read"
             }
+            // Anybody may ask.
+            Self::Account | Self::AppMade => "",
             // It takes a registration token, which has no permissions.
             Self::RegisterRunner => "",
         }
@@ -686,6 +701,11 @@ impl FakeGitHub {
             .route("/repos/{owner}/{repo}", on(Call::Repository, get(target)))
             .route("/orgs/{org}", on(Call::Organisation, get(target)))
             .route("/app", on(Call::App, get(app)))
+            .route("/users/{owner}", on(Call::Account, get(account)))
+            .route(
+                "/app-manifests/{code}/conversions",
+                on(Call::AppMade, post(app_made)),
+            )
             .route(
                 "/app/installations/{id}/access_tokens",
                 on(Call::InstallationToken, post(app_token)),
@@ -1041,6 +1061,58 @@ async fn app(State(fake): State<FakeGitHub>, headers: HeaderMap) -> Json<Value> 
         "owner": { "login": owner.as_deref().unwrap_or(PRETEND_LOGIN) },
         "installations_count": 1,
     }))
+}
+
+/// A person or an organisation. Whoever has a repository and is no organisation is a person.
+async fn account(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+) -> Result<Json<Value>, Response> {
+    let world = fake.world();
+    let is_asked = |known: &&Known| known.target.owner().eq_ignore_ascii_case(&place.owner);
+    let found: Vec<_> = world.targets.iter().filter(is_asked).collect();
+    let first = found.first().ok_or_else(not_found)?;
+    let is_organisation = PRETEND_ORGANISATIONS
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case(&place.owner));
+    let kind = if is_organisation {
+        "Organization"
+    } else {
+        "User"
+    };
+    Ok(Json(json!({ "login": first.target.owner(), "type": kind })))
+}
+
+/// The code that the pretend GitHub gives for a new App of this owner.
+pub fn code_for(owner: &str) -> String {
+    format!("{CODE}{owner}")
+}
+
+const CODE: &str = "pretend-code-";
+
+/// Makes an App, with a key that nobody had before.
+async fn app_made(
+    State(fake): State<FakeGitHub>,
+    Path(code): Path<String>,
+) -> Result<impl IntoResponse, Response> {
+    let owner = code.strip_prefix(CODE).ok_or_else(not_found)?;
+    let key = KeyPair::generate(KeySize::Rsa2048).ok();
+    let key = key.and_then(|key| {
+        key.as_der()
+            .ok()
+            .map(|der| BASE64_STANDARD.encode(der.as_ref()))
+    });
+    let key = key.ok_or_else(|| refusal(StatusCode::SERVICE_UNAVAILABLE, "No key"))?;
+    let id = format!("Iv23pretend{}", fake.world().next_number());
+    fake.give_app(&id, owner);
+    let answer = json!({
+        "client_id": id,
+        "slug": PRETEND_APP,
+        "name": PRETEND_APP,
+        "owner": { "login": owner },
+        "pem": format!("-----BEGIN PRIVATE KEY-----\n{key}\n-----END PRIVATE KEY-----\n"),
+    });
+    Ok((StatusCode::CREATED, Json(answer)))
 }
 
 /// The client id of the App that a proof is from.

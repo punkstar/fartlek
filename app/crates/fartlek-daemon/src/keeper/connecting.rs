@@ -170,10 +170,15 @@ impl Connection {
             }
             if !recorded.apps.is_empty() {
                 let service = service()?;
-                platform.supervisor.stop(&service).await?;
+                let runs = platform.supervisor.inspect(&service).await?.is_some();
+                if runs {
+                    platform.supervisor.stop(&service).await?;
+                }
                 gone(fs::remove_file(place.key(owner)))?;
                 self.record(&recorded)?;
-                platform.supervisor.start(&service).await?;
+                if runs {
+                    platform.supervisor.start(&service).await?;
+                }
                 return Ok(true);
             }
         }

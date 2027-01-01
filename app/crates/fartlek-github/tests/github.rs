@@ -39,6 +39,8 @@ impl Served {
     /// Asks without the client, to say what the client never would.
     async fn status(&self, call: &str, token: Option<&str>) -> u16 {
         let call = call.replace("{tag}", "v2.999.0");
+        let call = call.replace("users/{owner}", "users/pretend-org");
+        let call = call.replace("{code}", "pretend-code-pretend-org");
         let call = call.replace("{name}", "actions-runner-osx-arm64-2.999.0.tar.gz");
         let (method, path) = call.split_once(' ').expect("a method and a path");
         let socket = self.dir.path().join("github.sock");
@@ -137,6 +139,7 @@ mod fake {
             let theirs = Some("ghp_somebodys_own");
             assert_eq!(served.status(call.name(), theirs).await, 401, "{call:?}");
             let without = if call.needs_token() { 401 } else { 200 };
+            let without = if call == Call::AppMade { 201 } else { without };
             assert_eq!(served.status(call.name(), None).await, without, "{call:?}");
         }
         assert_eq!(served.status("GET /nothing", None).await, 404);
@@ -324,7 +327,9 @@ mod calls {
         let asked = served.fake.asked();
         // The calls of an App are in `app.rs`.
         let calls = Call::ALL.into_iter().filter(|call| call.is_fartleks());
-        for call in calls.filter(|call| !call.is_an_apps()) {
+        let in_app =
+            |call: &Call| call.is_an_apps() || matches!(call, Call::Account | Call::AppMade);
+        for call in calls.filter(|call| !in_app(call)) {
             assert!(asked.iter().any(|asked| asked.call == call), "{call:?}");
         }
         let program = format!("fartlek/{}", env!("CARGO_PKG_VERSION"));

@@ -18,8 +18,9 @@ use fartlek_core::{Organisation, Repository, Target, looks_like_token};
 use fartlek_tui::NewRunner;
 use tonic::Status;
 
+use super::linux;
 use crate::accounts;
-use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
+use crate::ask::{self, AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::daemon::{self, Client};
 use crate::failure::{Exit, Failure};
 use crate::findings;
@@ -158,6 +159,11 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
 
     let client = daemon::connect(output, socket).await?;
     if args.linux {
+        // Only for the daemon of this machine, and only if somebody can answer (LNX-7).
+        let can_ask = ask::is_terminal() && !args.ask.is_yes() && !args.dry_run.dry_run;
+        if can_ask && socket.is_none() && !client.info.simulated {
+            linux::offer(output, &target).await?;
+        }
         return add_linux(output, &client, &what, args, target, group, settings, named).await;
     }
     let account = account(output, &client, &what, args).await?;

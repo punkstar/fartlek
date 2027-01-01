@@ -5,6 +5,7 @@ mod client;
 mod error;
 pub mod fake;
 mod gh;
+mod making;
 mod refusal;
 mod sign_in;
 mod wire;
@@ -14,5 +15,6 @@ pub use client::{
     FoundRepository, GitHub, Label, Listed, Release, ReleaseFile, Releases, Runner, User,
 };
 pub use error::{Error, Result};
+pub use making::{Anybody, Kind, Made, is_code};
 pub use sign_in::{FindError, Found, Source, TOKEN_VARIABLES, find_token, variable_in_use};
 pub use wire::{DownloadError, Limits};

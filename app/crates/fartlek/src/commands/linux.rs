@@ -9,10 +9,14 @@ use clap::{Args, Subcommand};
 use fartlek_daemon::keeper::{Connected, Connection, NotConnected};
 use serde::Serialize;
 
+use self::page::Plan;
 use super::service::{MachineArgs, Target};
-use crate::ask::{AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
+use crate::ask::{self, AskArgs, Change, DryRunArgs, confirm_changes, show_changes};
 use crate::failure::{Exit, Failure};
 use crate::output::{Output, ResultArgs};
+
+mod making;
+mod page;
 
 const CONNECT: &str = "connect the GitHub App";
 const DISCONNECT: &str = "disconnect the GitHub App";
@@ -22,8 +26,8 @@ const MOST_READ: u64 = 64 * 1024;
 
 #[derive(Subcommand)]
 pub enum LinuxCommand {
-    /// Connect the GitHub App that Linux runners are registered with. Its private key comes in on
-    /// standard input.
+    /// Connect a GitHub App, which Linux runners are registered with. It is made in your browser, where
+    /// you press "Create" and choose the repositories.
     Connect(ConnectArgs),
     /// Delete a GitHub App's key from this machine. The Linux runners of its owner have to be removed
     /// first.
@@ -32,9 +36,18 @@ pub enum LinuxCommand {
 
 #[derive(Args)]
 pub struct ConnectArgs {
-    /// The App's client id, which is on its page on GitHub.
-    #[arg(long, value_name = "CLIENT ID", value_parser = client_id)]
-    app: String,
+    /// Whose Linux runners it is for: a repository, written `owner/name`, or an organisation, written as
+    /// its name. Without this it is for the repositories of your own account.
+    target: Option<String>,
+
+    /// Connect this App, which is there already, in place of making one. Its private key comes in on
+    /// standard input. This needs root.
+    #[arg(long, value_name = "CLIENT ID", value_parser = client_id, conflicts_with = "target")]
+    app: Option<String>,
+
+    /// Open no browser, and only say which page to open.
+    #[arg(long, conflicts_with = "app")]
+    no_browser: bool,
 
     #[command(flatten)]
     machine: MachineArgs,
@@ -78,8 +91,11 @@ fn client_id(text: &str) -> Result<String, String> {
 /// What `connect` prints.
 #[derive(Serialize)]
 struct NowConnected<'a> {
-    /// The App's name on GitHub.
-    name: &'a str,
+    /// Whether there was none of this owner before.
+    changed: bool,
+    /// The App's name on GitHub. Left out if it was connected already.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
     /// Whom it belongs to.
     owner: &'a str,
     app: &'a str,
@@ -105,6 +121,48 @@ pub async fn run(
     }
 }
 
+/// The machine that an App is connected on.
+struct Machine<'a> {
+    target: &'a Target,
+    connection: Connection,
+    /// What the key keeper's service runs.
+    program: PathBuf,
+    /// The fake GitHub's socket, on a pretend machine.
+    fake: Option<PathBuf>,
+}
+
+impl<'a> Machine<'a> {
+    fn new(target: &'a Target, pretend: bool) -> Result<Self, Failure> {
+        let paths = target.paths(CONNECT)?;
+        let program = match paths.daemon_program.is_file() {
+            true => paths.daemon_program,
+            // Nobody else can change what a pretend daemon runs either.
+            false if pretend => own_program()?,
+            false => {
+                return Err(Failure {
+                    exit: Exit::CommandFailed,
+                    what: CONNECT.to_owned(),
+                    why: "the daemon is not installed, and the key keeper runs the same program"
+                        .to_owned(),
+                    next: "Install it with `sudo fartlek daemon install`, then run this again."
+                        .to_owned(),
+                });
+            }
+        };
+        Ok(Self {
+            target,
+            connection: connection(target, CONNECT)?,
+            program,
+            fake: pretend.then(|| paths.socket.with_file_name("github.sock")),
+        })
+    }
+
+    fn apps(&self) -> Result<Vec<Connected>, Failure> {
+        let apps = self.connection.apps();
+        apps.map_err(|why| failure(CONNECT, why))
+    }
+}
+
 async fn connect(
     output: &Output,
     socket: Option<&Path>,
@@ -112,59 +170,179 @@ async fn connect(
     typed: &[String],
 ) -> Result<(), Failure> {
     let target = Target::to_change(CONNECT, socket, &args.machine)?;
-    if !args.dry_run.dry_run {
-        target.require_root(CONNECT, typed)?;
-    }
-    let paths = target.paths(CONNECT)?;
     let pretend = args.machine.is_pretend();
-    let program = match paths.daemon_program.is_file() {
-        true => paths.daemon_program,
-        // Nobody else can change what a pretend daemon runs either.
-        false if pretend => own_program()?,
-        false => {
-            return Err(Failure {
-                exit: Exit::CommandFailed,
-                what: CONNECT.to_owned(),
-                why: "the daemon is not installed, and the key keeper runs the same program"
-                    .to_owned(),
-                next: "Install it with `sudo fartlek daemon install`, then run this again."
-                    .to_owned(),
-            });
+    if let Some(app) = &args.app {
+        if !args.dry_run.dry_run {
+            target.require_root(CONNECT, typed)?;
         }
-    };
-    let connection = connection(&target, CONNECT)?;
+        return with_key(output, &Machine::new(&target, pretend)?, args, app).await;
+    }
+    let machine = Machine::new(&target, pretend)?;
+    let wanted = args.target.as_deref().map(fartlek_core::Target::parse);
+    let wanted = wanted.transpose();
+    let wanted = wanted.map_err(|invalid| Failure::invalid(CONNECT, invalid))?;
+    let apps = machine.apps()?;
+    if let Some(there) = already(&apps, wanted.as_ref()) {
+        let text = format!(
+            "The GitHub App of {0} is connected already. It works for every repository that it is \
+             installed on. Change them at {1}. For another account or organisation, run `fartlek linux \
+             connect <owner>`. To replace it, first run `sudo fartlek linux disconnect {0}`.",
+            there.owner,
+            making::INSTALLATIONS
+        );
+        let now = NowConnected {
+            changed: false,
+            name: None,
+            owner: &there.owner,
+            app: &there.app,
+        };
+        return output.outcome(&args.result, &now, &text);
+    }
+    let plan = making::plan(&machine, wanted.as_ref()).await?;
     if args.dry_run.dry_run {
-        let what = format!("connect the GitHub App {}", args.app);
+        let change = Change {
+            what: "connect a new GitHub App".to_owned(),
+            steps: vec![
+                format!(
+                    "have you make it on GitHub, in your browser, with the permission “{}”",
+                    plan.permission()
+                ),
+                "keep its key in a file that only a hidden user can read".to_owned(),
+                "start a service that registers Linux runners with it".to_owned(),
+            ],
+        };
+        return show_changes(output, &args.result, &[change]);
+    }
+    make(
+        output,
+        &machine,
+        plan,
+        wanted.as_ref(),
+        !args.no_browser,
+        &args.result,
+    )
+    .await
+}
+
+async fn make(
+    output: &Output,
+    machine: &Machine<'_>,
+    plan: Plan,
+    wanted: Option<&fartlek_core::Target>,
+    open: bool,
+    result: &ResultArgs,
+) -> Result<(), Failure> {
+    if machine.fake.is_none() && machine.target.platform.daemon_service.caller_is_root() {
+        return Err(Failure {
+            exit: Exit::WrongCommandLine,
+            what: CONNECT.to_owned(),
+            why: "it opens your browser, which should not run as root".to_owned(),
+            next: "Run `fartlek linux connect` without `sudo`. It asks for your password itself."
+                .to_owned(),
+        });
+    }
+    let (app, found) = making::make(output, machine, plan, wanted, open).await?;
+    let text = format!(
+        "The GitHub App “{}” is connected, for Linux runners of {}.",
+        found.name, app.owner
+    );
+    let now = NowConnected {
+        changed: true,
+        name: Some(&found.name),
+        owner: &app.owner,
+        app: &app.app,
+    };
+    output.outcome(result, &now, &text)
+}
+
+/// The App that would do what is wanted. Without a name, any one that is there is pointed out first.
+fn already<'a>(
+    apps: &'a [Connected],
+    wanted: Option<&fartlek_core::Target>,
+) -> Option<&'a Connected> {
+    let is_wanted = |app: &&Connected| {
+        wanted.is_none_or(|wanted| wanted.owner().eq_ignore_ascii_case(&app.owner))
+    };
+    apps.iter().find(is_wanted)
+}
+
+/// Before a Linux runner is added on this machine: connects an App for its target if none is there and
+/// the person wants that (LNX-7). Otherwise the daemon says what is missing.
+pub async fn offer(output: &Output, wanted: &fartlek_core::Target) -> Result<(), Failure> {
+    let target = Target::new(CONNECT, &MachineArgs::default())?;
+    // If this cannot be found out, the daemon has more to say about it.
+    let Ok(machine) = Machine::new(&target, false) else {
+        return Ok(());
+    };
+    let Ok(apps) = machine.apps() else {
+        return Ok(());
+    };
+    if already(&apps, Some(wanted)).is_some() {
+        return Ok(());
+    }
+    let question = format!(
+        "Linux runners of {} need a GitHub App of yours, which registers them. It is made in your \
+         browser, in about a minute.\nMake it now? [Y/n] ",
+        wanted.owner()
+    );
+    let answer = ask::line(output, &question).unwrap_or_else(|| "n".to_owned());
+    if !["", "y", "yes"].contains(&&*answer.to_ascii_lowercase()) {
+        return Ok(());
+    }
+    let plan = making::plan(&machine, Some(wanted)).await?;
+    // Only the runner that is added is this command's result.
+    let output = output.without_results();
+    make(
+        &output,
+        &machine,
+        plan,
+        Some(wanted),
+        true,
+        &ResultArgs::default(),
+    )
+    .await
+}
+
+/// Connects an App that is there already, whose key comes in on standard input.
+async fn with_key(
+    output: &Output,
+    machine: &Machine<'_>,
+    args: &ConnectArgs,
+    app: &str,
+) -> Result<(), Failure> {
+    if args.dry_run.dry_run {
+        let what = format!("connect the GitHub App {app}");
         let steps = vec![
             "check the key with GitHub, which says whose App it is".to_owned(),
-            "keep it in a file that only a new hidden user can read".to_owned(),
+            "keep it in a file that only a hidden user can read".to_owned(),
             "take it in place of an App of the same owner that is connected".to_owned(),
             "start a service that registers Linux runners with it".to_owned(),
         ];
         return show_changes(output, &args.result, &[Change { what, steps }]);
     }
     let pem = read_key()?;
-    let fake = pretend.then(|| paths.socket.with_file_name("github.sock"));
-    let checked = Connection::check(&args.app, &pem, fake.as_deref()).await;
+    let checked = Connection::check(app, &pem, machine.fake.as_deref()).await;
     let found = checked.map_err(|why| failure(CONNECT, why))?;
     output.detail("GitHub accepts the key. Starting the key keeper.");
-    let app = Connected {
+    let connected = Connected {
         owner: found.owner.clone(),
-        app: args.app.clone(),
+        app: app.to_owned(),
     };
-    let connected = connection.connect(&app, &pem, &program, fake).await;
-    connected.map_err(|why| failure(CONNECT, why))?;
+    let (program, fake) = (&machine.program, machine.fake.clone());
+    let done = machine.connection.connect(&connected, &pem, program, fake);
+    done.await.map_err(|why| failure(CONNECT, why))?;
     let text = format!(
         "The GitHub App “{}” is connected, for Linux runners of {}. Its key is in a file that only the \
          key keeper can read. You can delete the file that you downloaded.",
         found.name, found.owner
     );
-    let connected = NowConnected {
-        name: &found.name,
+    let now = NowConnected {
+        changed: true,
+        name: Some(&found.name),
         owner: &found.owner,
-        app: &args.app,
+        app,
     };
-    output.outcome(&args.result, &connected, &text)
+    output.outcome(&args.result, &now, &text)
 }
 
 async fn disconnect(

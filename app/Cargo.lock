@@ -682,6 +682,7 @@ dependencies = [
  "fartlek-github",
  "fartlek-platform",
  "fartlek-tui",
+ "getrandom 0.4.4",
  "insta",
  "miette",
  "prost-types",
