@@ -210,11 +210,19 @@ mod tests {
             shown(root.runner(&web), "web", "<runner>"),
             shown(root.home(&ci), "ci", "<account>"),
             shown(root.packages().join("2"), "2", "<version>"),
-            shown(root.images().join("2"), "2", "<version>"),
             shown(root.log(&web), "web", "<runner>"),
         ];
         paths.sort_unstable();
         assert_eq!(paths, *names);
+    }
+
+    #[test]
+    fn lnx_43_the_images_are_where_the_spec_says() {
+        let spec = include_str!("../../../../../specs/linux/spec.md");
+        let root = StorageRoot::parse("/data").unwrap();
+        let images = root.images().join("<version>");
+        let images = images.strip_prefix("/data").unwrap().to_str().unwrap();
+        assert!(spec.contains(&format!("`{images}/`")), "{images}");
     }
 
     #[test]
