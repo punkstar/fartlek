@@ -97,7 +97,9 @@ fn names_for(command: &str, argument: &str) -> Option<Names> {
         ("add", "name") | ("account create" | "account adopt", _) => None,
         ("account path" | "account rm", "name") | (_, "account") => Some(Names::Accounts),
         (_, "names" | "name") => Some(Names::Runners),
-        ("setup", "runner") | (_, "target") => Some(Names::Targets),
+        ("setup", "runner") | ("fallback token", "repositories") | (_, "target") => {
+            Some(Names::Targets)
+        }
         _ => None,
     }
 }

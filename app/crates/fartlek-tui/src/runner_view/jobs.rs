@@ -186,6 +186,8 @@ impl Jobs {
             | Answer::Repair(_)
             | Answer::Targets(_)
             | Answer::Checked(_)
+            | Answer::TokenPage(_)
+            | Answer::Opened(_)
             | Answer::LogBegins
             | Answer::Log(_)
             | Answer::LogEnds => return,

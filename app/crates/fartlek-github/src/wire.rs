@@ -124,6 +124,18 @@ impl Wire {
         Self::build(http, base, base, token)
     }
 
+    /// The same GitHub, for another token.
+    pub fn with_token(&self, token: Secret) -> Result<Self> {
+        let wire = Self {
+            http: self.http.clone(),
+            base: self.base.clone(),
+            site: self.site.clone(),
+            token: Some(token),
+        };
+        wire.authorization()?;
+        Ok(wire)
+    }
+
     fn build(http: ClientBuilder, base: &str, site: &str, token: Option<Secret>) -> Result<Self> {
         // Redirects and retries are followed here, where the rules for them are.
         let http = http

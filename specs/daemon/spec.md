@@ -42,7 +42,7 @@ covers the process itself, its socket, the rules every API call follows, and the
   something to look at. `--empty` starts a new one with no runners and no accounts, and
   does nothing to a machine that is already there. The fake GitHub listens on a Unix
   socket beside the daemon's. A client learns where from the simulation-only API, and
-  asks only a daemon that says it is simulated, so DMN-20 holds unchanged for a real
+  asks only a daemon that says it is simulated, so DMN-25 holds unchanged for a real
   one.
 
 ## Where things live
@@ -93,8 +93,11 @@ covers the process itself, its socket, the rules every API call follows, and the
 
 ## The socket
 
-- **DMN-20** The daemon listens on a Unix domain socket and nowhere else. It opens no
-  network port.
+- ~~**DMN-20** The daemon listens on a Unix domain socket and nowhere else. It opens no
+  network port.~~ Replaced by DMN-25 (D-023).
+- **DMN-25** The daemon serves its API on a Unix domain socket and nowhere else. It opens no
+  network port, except the one for metrics when somebody has turned that on
+  ([metrics/spec.md](../metrics/spec.md), MET-1).
 - **DMN-21** The socket belongs to root and the control group, with mode `0660`. The
   control group is `admin` on macOS and `fartlek` on Linux.
 - **DMN-22** For every connection the daemon reads the caller's user id from the socket's

@@ -191,7 +191,9 @@ impl Log {
             | Answer::Removal(_)
             | Answer::Repair(_)
             | Answer::Targets(_)
-            | Answer::Checked(_) => {}
+            | Answer::Checked(_)
+            | Answer::TokenPage(_)
+            | Answer::Opened(_) => {}
             Answer::LogBegins => {
                 self.empty();
                 self.state = State::Open;

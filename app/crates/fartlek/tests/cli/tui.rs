@@ -672,6 +672,29 @@ async fn tui_71_run_42_a_runner_that_lost_its_registration_is_repaired_from_the_
     window.finish();
 }
 
+/// From the palette to the fake GitHub, with a slip before it.
+#[tokio::test]
+async fn tui_72_tui_73_tui_74_the_fallback_action_s_token_is_saved_from_the_palette() {
+    let daemon = with_web();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("● idle");
+    window.type_in(":fallback\r");
+    window.wait_for("This is a simulation");
+    window.type_in("ghp_not_a_real_token\r");
+    window.wait_for("because it is not a fine-grained");
+    let token = fartlek_github::fake::check_token_for("pretend-person");
+    window.type_in(&format!("{token}\r"));
+    window.wait_for("is saved. In a workflow");
+    let again = daemon.run(&["fallback", "token", "pretend-person/app", "--dry-run"]);
+    assert!(again.stdout.contains("replace the secret"), "{again}");
+    window.type_in("\x1b");
+    window.wait_for("● idle");
+    window.type_in(":fallback\r");
+    window.wait_for("Saving replaces it.");
+    window.type_in("\x03");
+    window.finish();
+}
+
 /// From the pretend machine to the header, when the volume fills up while the screen is open.
 #[tokio::test]
 async fn tui_20_sto_34_the_header_shows_how_much_room_there_is() {

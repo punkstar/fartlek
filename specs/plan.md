@@ -1479,7 +1479,7 @@ in this order. F-117 comes after it.
 - **Goal:** A workflow that tries to break every promise from inside a job, and says what it could do.
 - **Rules:** LNX-11, LNX-20 to LNX-27.
 - **Depends on:** F-115. **Verify:** Mac mini.
-- **PR:** #222
+- **PR:** #222, #246
 
 ### F-119 An App for each owner
 - **Goal:** one Mac serves a person's own repositories and those of organisations.
@@ -1556,6 +1556,71 @@ licence. It is no part of the MVP.
   once, without a secret and without a self-hosted runner; its README says where it comes
   from, what was changed, and how to use it from here with the least token that works.
 - **PR:** #210
+
+### P-33 The fallback action's token
+- **Goal:** GH-50 to GH-56, and the items below. Nick asked for it on 2027-01-01.
+- **PR:** #242
+
+### F-125 The fallback action's token, from the command line
+- **Goal:** One command gives a repository the secret `RUNNER_CHECK_TOKEN`.
+- **Rules:** GH-50 to GH-56.
+- **Depends on:** P-33, F-102. **Verify:** anywhere, against the fake GitHub; then once for a real
+  repository.
+- **Done when:** each rule has a test; the fake GitHub opens what was encrypted and finds the token;
+  no output ever has the token in it; and the action's README names the command.
+- **PR:** #243
+
+### P-34 The fallback action's token, in the TUI
+- **Goal:** TUI-72 to TUI-74, and the item below.
+- **PR:** #247
+
+### F-126 The fallback action's token, from the TUI
+- **Goal:** The palette offers the same for a runner's repository, so that the TUI is not left behind.
+- **Rules:** TUI-72 to TUI-74, and through them GH-50 to GH-56.
+- **Depends on:** F-125, P-34. **Verify:** anywhere, against the fake GitHub; then once for a real
+  repository.
+- **Done when:** each rule has a test; the real program saves a token from the palette in simulation;
+  and no frame ever has the token in it.
+- **PR:** #248
+
+---
+
+## Metrics
+
+Nick asked on 2027-01-01 for metrics in Grafana and Prometheus. It is no part of the MVP. The
+items are built one on top of the other.
+
+### P-32 Metrics
+- **Goal:** [metrics/spec.md](metrics/spec.md), D-023, DMN-25 in place of DMN-20, and the items
+  below.
+- **PR:** #241
+
+### F-130 The page
+- **Goal:** Prometheus can read how the runners are doing.
+- **Rules:** MET-1 to MET-5, MET-10 to MET-14, MET-20 to MET-25, MET-40, DMN-25.
+- **Depends on:** P-32. **Verify:** anywhere; the listening once on macOS.
+- **Done when:** in simulation, `fartlek metrics on` serves the page, and Prometheus's own
+  `promtool check metrics` finds nothing wrong with it; a job that runs and fails moves the
+  counters by one, also when the daemon was restarted while it ran; the setting survives a
+  restart; a taken port, an address that is not there and a request that never ends do what
+  the rules say; and a test with a secret-looking repository, label, variable and job name
+  finds none of them on the page.
+
+### F-131 The dashboard, the file and the README
+- **Goal:** From nothing to a dashboard with what the README says.
+- **Rules:** MET-6, MET-30, MET-31.
+- **Depends on:** F-130. **Verify:** anywhere.
+- **Done when:** a Prometheus and a Grafana started for the test show a simulated machine's
+  runners on the imported dashboard with no panel empty, the README's configurations and
+  alerts pass `promtool` and Alloy's own check, and applying an exported file changes nothing.
+  Tests read the example in [config/spec.md](config/spec.md), so `[metrics]` is added to it here.
+
+### C-8 The mini in Grafana
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Depends on:** F-131, in a published alpha.
+- **Done when:** the mini's runners are on Nick's dashboard, real jobs are counted as
+  `fartlek jobs` lists them, and what "To be checked" asks is answered in
+  `specs/evidence/C-8.md`.
 
 ---
 

@@ -57,6 +57,11 @@ pub trait View {
         false
     }
 
+    /// Whether `Esc` dismisses a failure that is shown below it, before the view gets the key.
+    fn dismisses(&self) -> bool {
+        !self.takes_text()
+    }
+
     fn press(&mut self, key: Key, cx: Context) -> Next;
 
     /// Text was pasted.

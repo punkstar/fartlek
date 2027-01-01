@@ -37,6 +37,8 @@ pub enum Choice {
     PressAtHome(Key),
     /// Asks whether to repair these runners.
     Repair(Vec<String>),
+    /// Saves the fallback action's token for what these runners are for.
+    FallbackToken(Vec<String>),
     /// Shows this runner.
     Runner(String),
 }
@@ -126,16 +128,22 @@ impl Palette {
         let here = here.iter().filter_map(|key| Action::of(key, Choice::Press));
         let at_home = at_home.iter();
         let at_home = at_home.filter_map(|key| Action::of(key, Choice::PressAtHome));
-        // The one action without a key.
+        // The actions without a key.
         let repair = (!runners.is_empty()).then(|| Action {
             name: "repair",
             key: "",
             help: "install the runner anew, and register it again. It asks first",
             choice: Choice::Repair(runners.clone()),
         });
+        let token = (!runners.is_empty()).then(|| Action {
+            name: "fallback token",
+            key: "",
+            help: "save the token that the fallback action needs as a secret of the repository",
+            choice: Choice::FallbackToken(runners.clone()),
+        });
         Self {
             typed: Field::default(),
-            actions: here.chain(at_home).chain(repair).collect(),
+            actions: here.chain(at_home).chain(repair).chain(token).collect(),
             runners,
             at: 0,
             above: 0,

@@ -113,6 +113,19 @@ impl Outside for Surroundings {
         Err(Trouble::default())
     }
 
+    async fn token_page(
+        &self,
+        _daemon: &Reached,
+        _repositories: &[String],
+        _org: bool,
+    ) -> Result<TokenPage, Trouble> {
+        Err(Trouble::default())
+    }
+
+    async fn open(&self, _address: &str) -> bool {
+        false
+    }
+
     async fn check_machine(&self, _daemon: &Reached) -> Result<Findings, Trouble> {
         Ok(Findings::default())
     }

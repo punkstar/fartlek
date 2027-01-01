@@ -41,7 +41,16 @@ impl Field {
     /// Draws it in one line. Of a text that is too long for it, the end is shown, where the next letter
     /// goes if it `is_typed` into.
     pub fn draw(&self, is_typed: bool, area: Rect, frame: &mut Buffer) {
-        let room = usize::from(area.width.saturating_sub(1));
+        let shown = self.end(area.width.saturating_sub(1).into());
+        frame.set_string(area.x, area.y, shown, Style::new());
+        if is_typed && area.width > 0 {
+            let x = area.x + shown.width() as u16;
+            frame.set_string(x, area.y, " ", Modifier::REVERSED);
+        }
+    }
+
+    /// As much of its end as so many columns have room for.
+    pub fn end(&self, room: usize) -> &str {
         let mut shown = self.text.as_str();
         while shown.width() > room {
             let first = shown.chars().next().map_or(0, char::len_utf8);
@@ -51,10 +60,6 @@ impl Field {
                 shown = &shown[shown.chars().next().map_or(0, char::len_utf8)..];
             }
         }
-        frame.set_string(area.x, area.y, shown, Style::new());
-        if is_typed && area.width > 0 {
-            let x = area.x + shown.width() as u16;
-            frame.set_string(x, area.y, " ", Modifier::REVERSED);
-        }
+        shown
     }
 }

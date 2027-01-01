@@ -1,0 +1,93 @@
+---
+source: crates/fartlek-tui/src/tests/fallback.rs
+expression: "both(|screen| ready(screen, page(&[\"acme/web\"])))"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Save the fallback action's token for acme/web                                 │
+│                                                                                │
+│  Token                                                                         │
+│                                                                                │
+│  1. Press `Enter` to open GitHub's page for a new token. It is filled in       │
+│     already.                                                                   │
+│  2. Under “Repository access”, press “Only select repositories” and choose     │
+│     acme/web.                                                                  │
+│  3. Its one permission is “Administration” (read-only). Press “Generate        │
+│     token”, then copy the token.                                               │
+│  4. Paste it here, and press `Enter`.                                          │
+│                                                                                │
+│  `fartlek fallback token acme/web`                                             │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Enter open the page · Esc back                                                 │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Save the fallback action's token for acme/web›
+ 6  dim ‹Token  ›  reversed ‹ ›
+ 8  bold ‹`Enter`›
+14  bold ‹`Enter`›
+16  bold ‹`fartlek fallback token acme/web`›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹Esc›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  Save the fallback action's token for acme/web                                                                         │
+│                                                                                                                        │
+│  Token                                                                                                                 │
+│                                                                                                                        │
+│  1. Press `Enter` to open GitHub's page for a new token. It is filled in already.                                      │
+│  2. Under “Repository access”, press “Only select repositories” and choose acme/web.                                   │
+│  3. Its one permission is “Administration” (read-only). Press “Generate token”, then copy the token.                   │
+│  4. Paste it here, and press `Enter`.                                                                                  │
+│                                                                                                                        │
+│  `fartlek fallback token acme/web`                                                                                     │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                         Enter open the page · Esc back │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Save the fallback action's token for acme/web›
+ 6  dim ‹Token  ›  reversed ‹ ›
+ 8  bold ‹`Enter`›
+11  bold ‹`Enter`›
+13  bold ‹`fartlek fallback token acme/web`›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹Esc›

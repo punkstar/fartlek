@@ -321,25 +321,32 @@ async fn login(output: &Output, args: &LoginArgs) -> Result<(), Failure> {
 }
 
 fn read_token() -> Result<Secret, Failure> {
+    token_from_stdin().map_err(|(exit, why)| Failure {
+        exit,
+        why,
+        ..no_token_given()
+    })
+}
+
+/// Reads a token that is piped in. If there is none, returns how the command ends, and why.
+pub(super) fn token_from_stdin() -> Result<Secret, (Exit, String)> {
+    const NOTHING: &str = "no token came in on standard input";
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
         // What is typed at a terminal can be seen.
-        return Err(Failure {
-            exit: Exit::WrongCommandLine,
-            ..no_token_given()
-        });
+        return Err((Exit::WrongCommandLine, NOTHING.to_owned()));
     }
     let mut text = Vec::new();
     let read = stdin.lock().take(MOST_READ).read_to_end(&mut text);
-    read.map_err(|error| Failure {
-        why: format!("standard input could not be read: {error}"),
-        ..no_token_given()
+    read.map_err(|error| {
+        let why = format!("standard input could not be read: {error}");
+        (Exit::SignIn, why)
     })?;
-    let token = parse_token(&text).map_err(|_| Failure {
-        why: "what came in on standard input is not a token".to_owned(),
-        ..no_token_given()
+    let token = parse_token(&text).map_err(|_| {
+        let why = "what came in on standard input is not a token";
+        (Exit::SignIn, why.to_owned())
     })?;
-    token.ok_or_else(no_token_given)
+    token.ok_or_else(|| (Exit::SignIn, NOTHING.to_owned()))
 }
 
 fn no_token_given() -> Failure {

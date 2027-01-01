@@ -1,0 +1,14 @@
+---
+source: crates/fartlek/tests/cli/fallback.rs
+expression: started.finish()
+---
+$ fartlek fallback token pretend-org/website --org
+exit code 0
+--- standard output
+The secret RUNNER_CHECK_TOKEN is saved for pretend-org/website. In a workflow, give it to the fallback action as `github-token: ${{ secrets.RUNNER_CHECK_TOKEN }}`.
+--- standard error
+Open this page in your browser:
+  https://github.com/settings/personal-access-tokens/new?name=runner-check-website&target_name=pretend-org&expires_in=366&organization_self_hosted_runners=read
+Its one permission is the organisation's “Self-hosted runners” (read-only). Press “Generate token”, then copy the token.
+This is a simulation, so you can paste `github_pat_pretend_for_pretend-org` instead.
+Paste it here, where it is not shown:

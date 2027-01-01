@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/fallback.rs
+expression: dry()
+---
+$ fartlek fallback token pretend-person/app --dry-run
+exit code 0
+--- standard output
+This would replace the secret RUNNER_CHECK_TOKEN of pretend-person/app.
+Nothing was changed.
+--- standard error: nothing

@@ -7,6 +7,7 @@ pub mod fake;
 mod gh;
 mod making;
 mod refusal;
+mod secrets;
 mod sign_in;
 mod wire;
 
@@ -16,5 +17,6 @@ pub use client::{
 };
 pub use error::{Error, Result};
 pub use making::{Anybody, Kind, Made, is_code};
+pub use secrets::{CHECK_TOKEN_SECRET, EncryptionKey};
 pub use sign_in::{FindError, Found, Source, TOKEN_VARIABLES, find_token, variable_in_use};
 pub use wire::{DownloadError, Limits};

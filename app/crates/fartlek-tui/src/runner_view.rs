@@ -296,7 +296,9 @@ impl View for RunnerView {
             Wish::Removal { .. }
             | Wish::Repair { .. }
             | Wish::Targets { .. }
-            | Wish::Target { .. } => {}
+            | Wish::Target { .. }
+            | Wish::TokenPage { .. }
+            | Wish::Open { .. } => {}
         }
     }
 
