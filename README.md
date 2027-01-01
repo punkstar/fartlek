@@ -336,3 +336,7 @@ a change has to pass.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The action in [`actions/runner-fallback/`](actions/runner-fallback/README.md), which runs a
+job on GitHub's machines when no runner of yours is free, is the work of Jimmy Chen, Mike
+Hardy and others. It is MIT too, with a [licence of its own](actions/runner-fallback/LICENSE).
