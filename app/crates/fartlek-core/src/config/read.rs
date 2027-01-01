@@ -7,8 +7,9 @@ use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
 use super::problem::{Problem, Refused, cover};
-use super::{Account, File, Runner, User, VERSION};
+use super::{Account, File, Metrics, OFF, Runner, User, VERSION};
 use crate::account::{AccountName, SearchPath, UserName};
+use crate::metrics::{Listen, USUAL};
 use crate::runner::{
     EnvName, GroupName, Identity, Label, Machine, Run, RunnerName, Settings, expand, parse_size,
 };
@@ -196,9 +197,14 @@ impl Reader {
             at: 0..0,
             what: "the file",
         };
-        self.know(&part, &["version", "storage", "accounts", "runners"]);
+        self.know(
+            &part,
+            &["version", "storage", "metrics", "accounts", "runners"],
+        );
         let storage = self.table(&part, "storage", "`[storage]`");
         let storage_root = storage.and_then(|part| self.storage(&part));
+        let metrics = self.table(&part, "metrics", "`[metrics]`");
+        let metrics = metrics.and_then(|part| self.metrics(&part));
         let accounts = self.table(&part, "accounts", "`[accounts]`");
         let (accounts, only) = accounts
             .map(|part| self.accounts(&part))
@@ -206,6 +212,7 @@ impl Reader {
         let runners = self.runners(&part, only.as_ref());
         File {
             storage_root,
+            metrics,
             accounts,
             runners,
             shown: String::new(),
@@ -225,6 +232,29 @@ impl Reader {
             return None;
         };
         self.checked(at, StorageRoot::parse(root))
+    }
+
+    fn metrics(&mut self, part: &Part) -> Option<Metrics> {
+        self.know(part, &["listen"]);
+        let Some((listen, at)) = self.text(part, "listen") else {
+            if !part.table.contains_key("listen") {
+                self.missing(
+                    part,
+                    "`[metrics]` does not say where metrics are served",
+                    format!(
+                        "Write `listen = \"{USUAL}\"` or `listen = \"{OFF}\"` in it, or leave \
+                         `[metrics]` out."
+                    ),
+                );
+            }
+            return None;
+        };
+        if listen == OFF {
+            return Some(Metrics::Off);
+        }
+        // Which machine the file is for is not known here.
+        self.checked(at, Listen::parse_for_any(listen))
+            .map(Metrics::At)
     }
 
     /// Also returns the name of the only account that the file defines, if it is one (CFG-4).

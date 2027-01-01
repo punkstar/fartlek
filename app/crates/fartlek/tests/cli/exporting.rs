@@ -139,3 +139,33 @@ async fn cfg_33_cfg_40_a_storage_root_that_was_chosen_is_exported() {
     assert_changes_nothing(&daemon, &exported);
     assert_changes_nothing(&daemon, &text);
 }
+
+/// Applying what was exported turns metrics on again, and off only if the file says so.
+#[test]
+fn cfg_40_met_6_metrics_are_exported_and_applied() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let off = succeeds(&daemon, &["export"]).stdout;
+    assert!(!off.contains("metrics"), "{off}");
+    succeeds(&daemon, &["metrics", "on", "--listen", "127.0.0.1:0"]);
+    let on = succeeds(&daemon, &["export"]).stdout;
+    assert!(on.contains("[metrics]\nlisten = \"127.0.0.1:0\"\n"), "{on}");
+    assert_changes_nothing(&daemon, &on);
+    // A file that says nothing of them leaves them alone, also with `--prune`.
+    assert_changes_nothing(&daemon, &off);
+
+    let is_on = || succeeds(&daemon, &["metrics", "status", "--json"]).stdout;
+    let say_off = on.replace("127.0.0.1:0", "off");
+    let applied = run(&daemon, &say_off, &["apply"]);
+    assert_eq!(applied.code, 0, "{applied}");
+    assert_snapshot!("metrics_turned_off", applied);
+    assert!(is_on().contains("\"on\": false"), "{}", is_on());
+    assert_changes_nothing(&daemon, &say_off);
+    let applied = run(&daemon, &on, &["apply"]);
+    assert_eq!(applied.code, 0, "{applied}");
+    assert!(is_on().contains("\"on\": true"), "{}", is_on());
+
+    let everywhere = on.replace("127.0.0.1:0", "0.0.0.0:10062");
+    let refused = run(&daemon, &everywhere, &["apply"]);
+    assert_eq!(refused.code, 5, "{refused}");
+    assert_snapshot!("metrics_not_possible", refused);
+}

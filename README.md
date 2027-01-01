@@ -317,6 +317,102 @@ no runners and no accounts that Fartlek created.
 When the disk is unplugged, its runners stop and show `blocked`, and the jobs they were
 running are lost. They start by themselves once it is back.
 
+## Watch runners in Grafana
+
+Fartlek can serve metrics on a page that [Prometheus](https://prometheus.io) reads: what each
+runner is doing, how its jobs end and how long they take, and how much space is left. It is off
+until you turn it on:
+
+```sh
+fartlek metrics on
+```
+
+The page is then at `http://127.0.0.1:10062/metrics`, where only programs on this machine can
+read it. Where it goes from there depends on your Grafana.
+
+**With Grafana Cloud,** let Grafana's own agent, [Alloy](https://grafana.com/docs/alloy/latest/),
+read the page on this Mac and send it on:
+
+```sh
+brew install grafana/grafana/alloy
+```
+
+Add this to `$(brew --prefix)/etc/alloy/config.alloy`. The address and the user's number are in
+the Grafana Cloud portal, under Details on the card of your stack's Prometheus:
+
+```alloy
+prometheus.scrape "fartlek" {
+  targets    = [{"__address__" = "127.0.0.1:10062", "instance" = constants.hostname}]
+  job_name   = "fartlek"
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = "https://prometheus-prod-00-example.grafana.net/api/prom/push"
+
+    basic_auth {
+      username = "123456"
+      password = sys.env("GRAFANA_CLOUD_TOKEN")
+    }
+  }
+}
+```
+
+Write `GRAFANA_CLOUD_TOKEN=` and an access policy token that may write metrics into
+`$(brew --prefix)/etc/alloy/config.env`, and start Alloy:
+
+```sh
+brew services restart grafana/grafana/alloy
+```
+
+**With a Prometheus of your own,** add this to its `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: fartlek
+    static_configs:
+      - targets: ["127.0.0.1:10062"]
+```
+
+If it runs on another machine, name an address of this one, here and in the configuration:
+`fartlek metrics on --listen 192.168.1.20:10062`. The page has no password and is not
+encrypted, so whoever reaches that address can read the names of your runners and what they do.
+
+**The dashboard.** Save it to a file, and in Grafana choose Dashboards, then New, then Import:
+
+```sh
+fartlek metrics dashboard > fartlek.json
+```
+
+**Alerts.** These are rules for Prometheus, for when a runner needs somebody, when the directory
+for runners' files is not there, and when the daemon does not answer. Save them to a file and
+name it under `rule_files` in `prometheus.yml`. Grafana Cloud can import the same file:
+
+```yaml
+groups:
+  - name: fartlek
+    rules:
+      - alert: FartlekRunnerNeedsSomebody
+        expr: fartlek_runner_state{state=~"failed|blocked"} == 1
+        for: 5m
+        annotations:
+          summary: "The runner {{ $labels.runner }} is {{ $labels.state }}. `fartlek doctor` says why."
+      - alert: FartlekStorageMissing
+        expr: fartlek_storage_available == 0
+        for: 5m
+        annotations:
+          summary: "The directory for runners' files is not there. `fartlek storage status` says why."
+      - alert: FartlekDoesNotAnswer
+        expr: up{job="fartlek"} == 0 or absent(up{job="fartlek"})
+        for: 5m
+        annotations:
+          summary: "Fartlek's daemon does not answer. `fartlek doctor` on that machine says why."
+```
+
+In `fartlek.toml`, the same setting is `listen = "127.0.0.1:10062"` under `[metrics]`, or
+`listen = "off"`. `fartlek metrics off` stops serving the page.
+
 ## Try it in simulation
 
 See the dashboard, add and remove runners, and break nothing. Simulation is a pretend

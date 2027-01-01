@@ -14,7 +14,7 @@ use fartlek_core::config::{Change, Plan, Runner, Thing};
 use fartlek_core::runner::{AT_ONCE, Run};
 use serde::Serialize;
 
-use super::{account, add, env, label, repair, rm, running, storage};
+use super::{account, add, env, label, metrics, repair, rm, running, storage};
 use crate::ask::{self, AskArgs, DryRunArgs, confirm_changes};
 use crate::commands::set;
 use crate::config::{self, FileArgs, Shown, ShownChange};
@@ -245,6 +245,9 @@ fn needs_github(change: &Change) -> bool {
 /// What there is to agree to, if something is lost by a change. The daemon says it for the storage root.
 fn loss(change: &Change) -> Option<ask::Change> {
     const FILES: &str = "delete its directory with all that its jobs left there";
+    if let Change::ServeMetrics { metrics, .. } = change {
+        return change.asks().then(|| metrics::change(*metrics));
+    }
     let steps = match change {
         Change::ChooseStorage { .. } => return None,
         _ if !change.asks() => return None,
@@ -301,6 +304,13 @@ impl Applying<'_> {
                 failures.iter_mut().for_each(|all| all.push(not_begun()));
                 failures[index] = vec![failure];
                 return Ok(failures);
+            }
+        }
+
+        for (index, change) in self.changes() {
+            if let Change::ServeMetrics { metrics, .. } = change {
+                let chosen = metrics::choose(self.client, *metrics).await;
+                failures[index].extend(chosen.err());
             }
         }
 

@@ -15,26 +15,40 @@ pub use plan::{
 };
 pub use problem::{Problem, Refused};
 
+use std::fmt;
 use std::ops::Range;
 
 use crate::account::{AccountName, SearchPath, UserName};
+use crate::metrics::Listen;
 use crate::runner::{Identity, Settings};
 use crate::storage::StorageRoot;
 
 /// The version of the file that this Fartlek reads (CFG-1).
 pub const VERSION: u32 = 1;
 
+/// What the file says instead of an address when metrics are off.
+const OFF: &str = "off";
+
 /// A `fartlek.toml` in which nothing is wrong. Each `count` in it has been taken apart (CFG-3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct File {
     /// `None` if it does not say where the storage root is.
     pub storage_root: Option<StorageRoot>,
+    /// `None` if it does not say whether metrics are served.
+    pub metrics: Option<Metrics>,
     /// Ordered by name.
     pub accounts: Vec<Account>,
     /// In the order of the file.
     pub runners: Vec<Runner>,
     /// Its text, safe to show.
     shown: String,
+}
+
+/// Whether Prometheus can read metrics, and where (MET-6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Metrics {
+    Off,
+    At(Listen),
 }
 
 /// An account that the machine should have.
@@ -65,4 +79,13 @@ pub struct Runner {
     account_at: Range<usize>,
     /// Where the file says that it has a desktop, if it does.
     gui_at: Option<Range<usize>>,
+}
+
+impl fmt::Display for Metrics {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Off => f.write_str(OFF),
+            Self::At(listen) => listen.fmt(f),
+        }
+    }
 }

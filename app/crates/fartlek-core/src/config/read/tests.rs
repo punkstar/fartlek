@@ -52,6 +52,10 @@ fn cfg_1_cfg_2_cfg_3_the_example_in_the_spec_is_read() {
     let file = File::read(example()).unwrap();
     let root = file.storage_root.as_ref().unwrap();
     assert_eq!(root.path().to_str(), Some("/Volumes/Data/fartlek"));
+    let Some(Metrics::At(listen)) = file.metrics else {
+        panic!("metrics are on: {file:?}");
+    };
+    assert_eq!(listen, USUAL);
     let accounts: Vec<_> = file
         .accounts
         .iter()
@@ -261,6 +265,19 @@ fn cfg_6_a_value_that_cannot_be_is_pointed_at() {
             "does not say where the storage root is",
         ),
         ("storage.root = \"data\"", "\"data\"", "is not a whole path"),
+        ("metrics = true", "metrics", "`[metrics]` is"),
+        ("metrics = {}", "metrics", "where metrics are served"),
+        ("metrics.listen = 10062", "10062", "a number, and not text"),
+        (
+            "metrics.listen = \"localhost:10062\"",
+            "\"localhost:10062\"",
+            "is not an IP address and a port",
+        ),
+        (
+            "metrics.listen = \"0.0.0.0:0\"",
+            "\"0.0.0.0:0\"",
+            "0 is not a port",
+        ),
         ("accounts = []", "accounts", "`[accounts]` is a list"),
         ("accounts.ci = 1", "ci", "an account is a number"),
         (

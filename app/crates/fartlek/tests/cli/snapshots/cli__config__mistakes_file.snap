@@ -55,7 +55,7 @@ runner = []
  3 │ runner
    · ──────
    ╰────
-  help: What can be here is `version`, `storage`, `accounts`, `runners`.
+  help: What can be here is `version`, `storage`, `metrics`, `accounts`, `runners`.
 
 error: Could not plan what to change, because there are 2 mistakes in ./fartlek.toml, which are shown above.
   Nothing was changed. Correct the file, then run the command again.

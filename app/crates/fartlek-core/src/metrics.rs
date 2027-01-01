@@ -32,14 +32,31 @@ impl Listen {
         Ok(Self(address))
     }
 
+    /// Reads one that is for a real or for a pretend machine. [`check`](Self::check) says whether it is for
+    /// this one.
+    pub fn parse_for_any(text: &str) -> Result<Self, Invalid> {
+        match address(text)? {
+            any_port if any_port.port() == 0 && is_this_machine(any_port.ip()) => {
+                Ok(Self(any_port))
+            }
+            _ => Self::parse(text),
+        }
+    }
+
     /// The same for a pretend machine, which keeps to the machine that it runs on, and may leave the port to
     /// the system (MET-40).
     pub fn parse_simulated(text: &str) -> Result<Self, Invalid> {
-        let listen = match address(text)? {
-            any_port if any_port.port() == 0 => Self(any_port),
-            _ => Self::parse(text)?,
-        };
-        if listen.is_reachable_by_others() {
+        let listen = Self::parse_for_any(text)?;
+        listen.check(true)?;
+        Ok(listen)
+    }
+
+    /// Whether a machine can have it, which may be a pretend one.
+    pub fn check(self, simulated: bool) -> Result<(), Invalid> {
+        if !simulated {
+            return Self::parse(&self.to_string()).map(drop);
+        }
+        if self.is_reachable_by_others() {
             return Err(Invalid {
                 next: format!("Use an address such as {USUAL}."),
                 ..invalid(
@@ -47,7 +64,7 @@ impl Listen {
                 )
             });
         }
-        Ok(listen)
+        Ok(())
     }
 
     pub fn address(self) -> SocketAddr {
@@ -175,6 +192,10 @@ mod tests {
         for bad in ["0.0.0.0:0", "0.0.0.0:10062", "127.0.0.1:80", "localhost:0"] {
             assert!(Listen::parse_simulated(bad).is_err(), "{bad}");
         }
+        let any_port = Listen::parse_for_any("127.0.0.1:0").unwrap();
+        assert!(any_port.check(true).is_ok() && any_port.check(false).is_err());
+        let everywhere = Listen::parse_for_any("0.0.0.0:10062").unwrap();
+        assert!(everywhere.check(true).is_err() && everywhere.check(false).is_ok());
     }
 
     #[test]
