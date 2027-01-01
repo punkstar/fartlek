@@ -1468,6 +1468,7 @@ in this order. F-117 comes after it.
 - **Goal:** A workflow that tries to break every promise from inside a job, and says what it could do.
 - **Rules:** LNX-11, LNX-20 to LNX-27.
 - **Depends on:** F-115. **Verify:** Mac mini.
+- **PR:** #222
 
 ### F-119 An App for each owner
 - **Goal:** one Mac serves a person's own repositories and those of organisations.
@@ -1489,6 +1490,7 @@ in this order. F-117 comes after it.
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Done when:** the attack of F-116 got nowhere, a real job with `docker run` passed, and the next job
   found nothing of it. Evidence in `specs/evidence/C-7.md`. No real project uses a Linux runner before this.
+- **PR:** #225
 
 ### F-117 The sticky cache disk
 - **Goal:** `--cache`.

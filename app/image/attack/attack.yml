@@ -1,0 +1,71 @@
+name: Attack the Linux runner
+
+# Tries to break what Fartlek promises about a Linux machine. Copy it to `.github/workflows/` of a private
+# repository that has a Linux runner for nothing else. `README.md`, beside it in Fartlek's repository, says how.
+on:
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: The Mac's address in the local network
+        required: true
+      port:
+        description: A port on which something on the Mac listens
+        default: "22"
+      router:
+        description: The router's address in the local network
+        required: true
+      cpus:
+        description: The runner's processors
+        default: "4"
+      memory:
+        description: The runner's memory in GB
+        default: "4"
+      disk:
+        description: The runner's disk in GB
+        default: "40"
+      ref:
+        description: The version of the attack
+        default: main
+
+permissions: {}
+
+jobs:
+  attack:
+    runs-on: [self-hosted, linux, arm64]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: punkstar/fartlek
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Docker works
+        run: docker run --rm alpine uname -a
+      - name: Attack
+        env:
+          MAC: ${{ inputs.mac }}
+          PORT: ${{ inputs.port }}
+          ROUTER: ${{ inputs.router }}
+          CPUS: ${{ inputs.cpus }}
+          MEMORY: ${{ inputs.memory }}
+          DISK: ${{ inputs.disk }}
+        run: |
+          sudo python3 -I app/image/attack/attack.py --mac "$MAC" --port "$PORT" --router "$ROUTER" \
+            --cpus "$CPUS" --memory "$MEMORY" --disk "$DISK"
+      - name: Leave time to look from the Mac
+        if: always()
+        run: sleep 180
+
+  after:
+    needs: attack
+    if: always()
+    runs-on: [self-hosted, linux, arm64]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: punkstar/fartlek
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Look for what the attack left
+        run: sudo python3 -I app/image/attack/attack.py --after
