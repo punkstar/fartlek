@@ -56,14 +56,14 @@ service() {
   } >"$file"
   chown root:wheel "$file"; chmod 644 "$file"
   plutil -lint "$file" >/dev/null || stop "$file is not a valid property list."
-  [ "${load:-yes}" = no ] || record setup.txt launchctl bootstrap system "$file"
+  [ "${load:-yes}" = no ] || record services.txt launchctl bootstrap system "$file"
 }
 
 # wait_for <name of the service> <text> <seconds>
 wait_for() {
   local _
   for _ in $(seq "$3"); do
-    grep -qE "$2|FAILED" "$root/home/$1.txt" 2>/dev/null && return
+    grep -qE "$2|FAILED|guest: ready" "$root/home/$1.txt" 2>/dev/null && return
     sleep 1
   done
   echo "Nothing like '$2' after $3 seconds." | tee -a "$results/setup.txt"
@@ -152,12 +152,7 @@ and services whose names start with $label. It runs Linux machines with 2 proces
   cat "$results/by-hand.txt"
 
   say "2 of 5. As a service, under the hidden user. It measures the disk, the network and the memory:"
-  sudo -u $user cp -c $root/bin/disk $root/home/disk || echo "the disk could not be cloned" | tee -a "$results/setup.txt"
-  service measure $root/plists $machine --kernel $kernel --initrd $initrd --do measure --disk $root/home/disk --network --hosts "${mac:-127.0.0.1}/22"
-  wait_for measure 'memory: taking' 60; record setup.txt held
-  wait_for measure 'memory: taken' 30; sleep 3; record setup.txt held
-  wait_for measure 'memory: given back' 40; sleep 8; record setup.txt held
-  record setup.txt cat $root/home/measure.txt
+  measure setup.txt
 
   say "3 of 5. What is left when the service is killed:"
   record setup.txt launchctl kill SIGKILL system/$label.measure
@@ -174,25 +169,58 @@ and services whose names start with $label. It runs Linux machines with 2 proces
   record setup.txt launchctl bootout system/$label.load
 
   say "5 of 5. Its disk on the external volume:"
-  if [ -n "$volume" ]; then
-    record setup.txt install -d -o "$id" -g "$id" -m 700 "$volume/fartlek-spike"
-    echo "$volume/fartlek-spike" >$root/volume
-    record setup.txt cp "$root/bin/disk" "$volume/fartlek-spike/disk"
-    record setup.txt cp -c "$volume/fartlek-spike/disk" "$volume/fartlek-spike/clone"
-    chown "$id:$id" "$volume/fartlek-spike/clone"
-    service external $root/plists $machine --kernel $kernel --initrd $initrd --do measure --disk "$volume/fartlek-spike/clone"
-    wait_for external 'disk: wrote' 30
-    record setup.txt cat $root/home/external.txt
-    record setup.txt launchctl bootout system/$label.external
-  else
-    echo "Left out: no volume was named." | tee -a "$results/setup.txt"
-  fi
+  if [ -n "$volume" ]; then outside setup.txt "$volume"; else echo "Left out: no volume was named." | tee -a "$results/setup.txt"; fi
 
   # Not started now. launchd finds it here when the Mac starts.
   load=no service boot $daemons $machine --kernel $kernel --initrd $initrd
   give_back
   say "Done. A machine now starts with the Mac. Next: restart, leave the Mac at its login window for 3 minutes,
 sign in, and run: sudo $0 after-restart"
+}
+
+# measure <file to write to>: one machine as a service, with a disk and a network.
+measure() {
+  local mac
+  mac=$(ipconfig getifaddr en0 || ipconfig getifaddr en1)
+  rm -f $root/home/disk $root/home/measure.txt
+  sudo -u $user cp -c $root/bin/disk $root/home/disk || echo "the disk could not be cloned" | tee -a "$results/$1"
+  service measure $root/plists $root/bin/machine --kernel $root/bin/kernel --initrd $root/bin/initrd \
+    --do measure --disk $root/home/disk --network --hosts "${mac:-127.0.0.1}/22"
+  wait_for measure 'memory: taking' 60; record "$1" held
+  wait_for measure 'memory: taken' 30; sleep 3; record "$1" held
+  wait_for measure 'memory: given back' 40; sleep 8; record "$1" held
+  record "$1" cat $root/home/measure.txt
+}
+
+# outside <file to write to> <volume>: one machine with its disk on the external volume.
+outside() {
+  local id; id=$(id -u $user)
+  [ "$(stat -f %Sd "$2")" != "$(stat -f %Sd /Volumes)" ] || stop "$2 is not a mounted volume."
+  rm -f $root/home/external.txt
+  echo "$2/fartlek-spike" >$root/volume
+  record "$1" install -d -o "$id" -g "$id" -m 700 "$2/fartlek-spike"
+  record "$1" cp "$root/bin/disk" "$2/fartlek-spike/disk"
+  record "$1" cp -c "$2/fartlek-spike/disk" "$2/fartlek-spike/clone"
+  chown "$id:$id" "$2/fartlek-spike/clone"
+  service external $root/plists $root/bin/machine --kernel $root/bin/kernel --initrd $root/bin/initrd --do disk --disk "$2/fartlek-spike/clone"
+  wait_for external 'disk: wrote' 30
+  record "$1" cat $root/home/external.txt
+  record "$1" launchctl bootout system/$label.external
+}
+
+# Measures again, beside the machine that starts with the Mac. The program stays the one that is there,
+# so that what was allowed for it still holds.
+again() {
+  need_root
+  exists Users $user || stop "run 'sudo $0 setup' first."
+  [ -z "${1:-}" ] || [ -d "$1" ] || stop "there is no $1."
+  agree "This runs one more Linux machine for about a minute${1:+, and one with its disk in $1/fartlek-spike}."
+  install -o root -g wheel -m 644 "$build/initrd" $root/bin/initrd
+  measure again.txt
+  record again.txt launchctl bootout system/$label.measure
+  [ -z "${1:-}" ] || outside again.txt "$1"
+  give_back
+  say "This is in $results/again.txt."
 }
 
 # A piece of work of the Mac's own, and how long it takes.
@@ -245,6 +273,7 @@ case "$step" in
   look) look ;;
   prepare) prepare ;;
   setup) setup "${2:-}" ;;
+  again) again "${2:-}" ;;
   after-restart) after_restart ;;
   cleanup) cleanup ;;
   *) sed -n '2,3s/^# //p' "$0"; echo "Steps, in order: look, prepare, setup, after-restart, cleanup" ;;

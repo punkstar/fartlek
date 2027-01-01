@@ -4,20 +4,23 @@
 export PATH=/usr/sbin:/usr/bin
 mount -t devtmpfs dev /dev; mount -t proc proc /proc; mount -t sysfs sys /sys
 exec >/dev/hvc0 2>&1 </dev/null
+# The guest may begin with its clock at 0, and bash takes a number with a 0 in front for octal.
+ms() { echo $((10#$(date +%s%N) / 1000000)); }
 say() { echo "guest: $*"; }
 mb() { awk -v k="$1:" '$1 == k { print int($2 / 1024) " MB" }' /proc/meminfo; }
 
 read -r up _ </proc/uptime
 say "started, $up seconds after its kernel"
 say "kernel $(uname -r), $(nproc) processors, $(mb MemTotal) of memory, $(mb MemAvailable) available"
+say "its clock says $(date -u)"
 say "network devices: $(ls /sys/class/net | tr '\n' ' ')"
 say "shared directories: $(grep -c virtiofs /proc/mounts)"
 
 disk() {
   [ -b /dev/vda ] || { say "disk: none"; return; }
   say "disk: it began with: $(head -c 12 /dev/vda | tr -d '\0')"
-  local from; from=$(date +%s%N)
-  dd if=/dev/zero of=/dev/vda bs=1M seek=1 count=512 conv=fsync status=none && say "disk: wrote 512 MB in $((($(date +%s%N) - from) / 1000000)) ms"
+  local from; from=$(ms)
+  dd if=/dev/zero of=/dev/vda bs=1M seek=1 count=512 conv=fsync status=none && say "disk: wrote 512 MB in $(($(ms) - from)) ms"
   printf 'guest-wrote' >/dev/vda; sync
 }
 
@@ -39,9 +42,9 @@ network() {
   for to in 192.168.77.1/22 1.1.1.1/443 $(arg hosts | tr , ' '); do
     if timeout 3 bash -c "exec 3<>/dev/tcp/$to" 2>/dev/null; then say "network: REACHED $to"; else say "network: did not reach $to"; fi
   done
-  local from; from=$(date +%s%N)
+  local from; from=$(ms)
   if dd if=/dev/zero bs=1400 count=300000 status=none >/dev/udp/192.168.77.1/9; then
-    say "network: sent 420 MB in $((($(date +%s%N) - from) / 1000000)) ms"
+    say "network: sent 420 MB in $(($(ms) - from)) ms"
   fi
 }
 
@@ -56,6 +59,7 @@ arg() { tr ' ' '\n' </proc/cmdline | sed -n "s/^spike\.$1=//p"; }
 
 case "$(arg do)" in
   measure) disk; network; memory ;;
+  disk) disk ;;
   load)
     say "load: every processor busy, and most of the memory in use"
     for _ in $(seq "$(nproc)"); do while :; do :; done & done

@@ -42,11 +42,17 @@ and `cleanup` left nothing. The guest ran in an emulator.
 ## What they do not answer
 
 - **A program signed as the releases are (6).** This one is signed for this Mac only.
-- **The machine's disk on the external volume (3).** macOS refuses every program there that was not
-  allowed Full Disk Access ([S-2](../S-2/findings.md)), and this one was not. To try it, allow
-  `/private/var/fartlek-spike/bin/machine` and name the volume: `setup` is run with
-  `/Volumes/<name>` after it, but it makes the program anew each time, so this needs a way to allow
-  it in between. It is left for a second run, once question 1 has an answer.
+
+## Measuring again
+
+The first run, on 1 January 2027, left the network and the memory open. [findings.md](findings.md) has
+what it showed. With the machine that starts with the Mac still there, `./spike.sh prepare` and then
+`sudo ./spike.sh again` ask the rest. No restart is needed.
+
+With a volume after it, such as `sudo ./spike.sh again /Volumes/Runners`, a second machine has its disk
+there (question 3). macOS refuses that until `/private/var/fartlek-spike/bin/machine` is allowed under
+System Settings, Privacy & Security, Full Disk Access ([S-2](../S-2/findings.md)). Take it out of that
+list after `cleanup`. The directory `fartlek-spike` is made on the volume, and nothing else there is touched.
 
 ## Afterwards
 
