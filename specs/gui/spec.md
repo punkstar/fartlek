@@ -13,8 +13,8 @@ UI tests in the iOS simulator do not need any of this. They pass in an ordinary 
 ## Asking for a desktop
 
 - **GUI-1** A runner is headless unless it was made with a desktop: `fartlek add --gui`,
-  or `gui = true` in `fartlek.toml`. It never changes afterwards, like the account
-  (RUN-2).
+  `gui = true` in `fartlek.toml`, or `yes` in the TUI's form (TUI-44). It never changes
+  afterwards, like the account (RUN-2).
 - **GUI-2** A headless runner stays as it is: it starts at boot with nobody signed in
   (RUN-32), and has no desktop, also while its account's user is signed in.
 - **GUI-3** A runner with a desktop needs an `existing` account, because only a user who
