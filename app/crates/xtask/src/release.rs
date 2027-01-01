@@ -445,6 +445,13 @@ mod tests {
         assert!(
             signed.contains("--identifier tech.nickjones.fartlek --options runtime --timestamp")
         );
+        let (_, entitlements) = signed.split_once("--entitlements ").unwrap();
+        let entitlements = entitlements.split(' ').next().unwrap();
+        let entitlements = fs::read_to_string(entitlements).unwrap();
+        assert!(
+            entitlements.contains("com.apple.security.virtualization"),
+            "{entitlements}"
+        );
         assert!(calls.contains("xcrun notarytool submit"), "{calls}");
         assert!(
             calls.trim_end().contains("security delete-keychain"),

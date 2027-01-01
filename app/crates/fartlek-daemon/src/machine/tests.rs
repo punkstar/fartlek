@@ -1,0 +1,287 @@
+//! The service's process with small programs in the place of machines.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+use tempfile::TempDir;
+use tokio::io::AsyncWriteExt;
+use tokio::net::UnixListener;
+
+use super::preparing::{CURRENT, Keeper, WAITING, Waiting};
+use super::turns::Turns;
+use super::*;
+use crate::logs::Writer;
+
+const LISTENING: &str = "printf '2027-01-01 10:00:00Z: Listening for Jobs\\r\\n'";
+const WORKING: &str = "printf '2027-01-01 10:00:01Z: Running job: scan\\r\\n'";
+const ENDED: &str =
+    "printf '2027-01-01 10:00:02Z: Job scan completed with result: Succeeded\\r\\n'";
+
+const LONG: Duration = Duration::from_secs(60);
+const SHORT: Duration = Duration::from_millis(300);
+
+const LIMITS: Limits = Limits {
+    to_listen: LONG,
+    to_wait: LONG,
+    to_work: LONG,
+    to_end: LONG,
+    to_retry: (Duration::from_millis(5), Duration::from_millis(20)),
+    spare: 0,
+};
+
+struct Bench {
+    dir: TempDir,
+    registrations: Arc<AtomicUsize>,
+}
+
+impl Bench {
+    /// Everything a machine needs. The key keeper answers with `answers` in turn, and with the last one
+    /// from then on.
+    fn new(answers: Vec<Keeper>) -> Self {
+        let dir = tempfile::tempdir().expect("a directory");
+        for name in ["work", "log", "images/one"] {
+            fs::create_dir_all(dir.path().join(name)).expect("a directory");
+        }
+        fs::write(dir.path().join("images/one/disk"), "image").expect("an image");
+        fs::write(dir.path().join("images").join(CURRENT), "one\n").expect("its name");
+        for name in fartlek_core::runner::log::file_names() {
+            fs::write(dir.path().join("log").join(name), "").expect("a log");
+        }
+        let registrations = Arc::new(AtomicUsize::new(0));
+        let listener = UnixListener::bind(dir.path().join("keeper")).expect("a socket");
+        let given = registrations.clone();
+        let answers: Vec<_> = answers
+            .iter()
+            .map(|answer| serde_json::to_vec(answer).expect("JSON"))
+            .collect();
+        tokio::spawn(async move {
+            while let Ok((mut caller, _)) = listener.accept().await {
+                let turn = given.fetch_add(1, Ordering::SeqCst);
+                let answer = &answers[turn.min(answers.len() - 1)];
+                caller.write_all(answer).await.expect("a caller");
+            }
+        });
+        Self { dir, registrations }
+    }
+
+    fn path(&self, name: &str) -> std::path::PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// Runs machines that are this shell script, until one does not get to listen. In the script `$work`
+    /// is the directory for the disks and `$all` one where it can leave things.
+    async fn run(&self, limits: Limits, script: &str) -> u8 {
+        let program = self.path("machine");
+        let text = format!(
+            "#!/bin/sh\nPATH=/usr/bin:/bin\nwork='{}'\nall='{}'\nread -r order\n{script}\n",
+            self.path("work").display(),
+            self.dir.path().display()
+        );
+        fs::write(&program, text).expect("a script");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).expect("its mode");
+        let mut turns = Turns {
+            plan: Plan {
+                cpus: 2,
+                memory: 1 << 30,
+                disk: 1 << 20,
+                time_limit: 60,
+                env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
+                images: self.path("images"),
+                keeper: self.path("keeper"),
+                work: self.path("work"),
+            },
+            limits,
+            log: Writer::open(&self.path("log")).expect("a log"),
+            machines: fartlek_platform::native().machines,
+            child: vec!["/bin/sh".into(), program.into()],
+        };
+        let code = tokio::time::timeout(LONG, turns.machines())
+            .await
+            .expect("an end in time")
+            .expect("no trouble");
+        turns.log.finish(SystemTime::now());
+        code
+    }
+
+    fn log(&self) -> String {
+        fartlek_core::runner::log::file_names()
+            .map(|name| fs::read_to_string(self.path("log").join(name)).expect("a log"))
+            .collect()
+    }
+
+    fn lines(&self, name: &str) -> Vec<String> {
+        let text = fs::read_to_string(self.path(name)).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    }
+}
+
+fn registration() -> Keeper {
+    Keeper::Registration("c2VjcmV0".to_owned())
+}
+
+/// Two machines that do as `script` says, and a third that ends at once, which ends the test.
+fn twice(script: &str) -> String {
+    format!("echo turn >>$all/turns\n[ $(wc -l <$all/turns) -gt 2 ] && exit 0\n{script}")
+}
+
+#[tokio::test]
+async fn lnx_11_each_job_gets_a_machine_that_nothing_was_done_to() {
+    let bench = Bench::new(vec![registration()]);
+    fs::write(bench.path("work/disk"), "left by a crash").expect("a leftover");
+    fs::write(bench.path("work/settings"), "left by a crash").expect("a leftover");
+    let script = format!(
+        "head -c 5 $work/disk >>$all/seen; echo >>$all/seen\n\
+         tr -d '\\0' <$work/settings >>$all/settings; echo >>$all/settings\n\
+         printf 'dirty' >$work/disk\n{LISTENING}\n{WORKING}\n{ENDED}"
+    );
+    assert_eq!(bench.run(LIMITS, &twice(&script)).await, 1);
+    assert_eq!(bench.lines("seen"), ["image", "image"]);
+    let settings = bench.lines("settings");
+    assert!(settings[0].contains("\"registration\":\"c2VjcmV0\""));
+    assert!(settings[0].contains("\"env\":{\"A\":\"1\"}"));
+    assert_eq!(bench.registrations.load(Ordering::SeqCst), 3);
+    let log = bench.log();
+    assert_eq!(log.matches("Running job: scan\n").count(), 2, "{log}");
+    assert!(!log.contains("c2VjcmV0"), "{log}");
+}
+
+#[tokio::test]
+async fn lnx_13_a_job_is_stopped_at_the_time_limit() {
+    let bench = Bench::new(vec![registration()]);
+    let limits = Limits {
+        to_work: SHORT,
+        ..LIMITS
+    };
+    // The first never stops printing. The second says again and again that it begins.
+    let script = format!(
+        "{LISTENING}\n{WORKING}\n\
+         [ $(wc -l <$all/turns) = 1 ] && exec yes\n\
+         while sleep 0.05; do {LISTENING}; {WORKING}; done"
+    );
+    assert_eq!(bench.run(limits, &twice(&script)).await, 1);
+    let log = bench.log();
+    assert!(
+        log.contains("longer than this runner's time limit"),
+        "{log}"
+    );
+}
+
+#[tokio::test]
+async fn lnx_14_one_that_waited_too_long_is_replaced() {
+    let bench = Bench::new(vec![registration()]);
+    let limits = Limits {
+        to_wait: SHORT,
+        ..LIMITS
+    };
+    let script = twice(&format!("{LISTENING}\nexec sleep 60"));
+    assert_eq!(bench.run(limits, &script).await, 1);
+    assert_eq!(
+        bench.log().matches("a fresh one takes its place").count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn lnx_11_one_that_does_not_end_after_its_job_is_stopped() {
+    let bench = Bench::new(vec![registration()]);
+    let limits = Limits {
+        to_end: SHORT,
+        ..LIMITS
+    };
+    let script = twice(&format!("{LISTENING}\n{WORKING}\n{ENDED}\nexec sleep 60"));
+    assert_eq!(bench.run(limits, &script).await, 1);
+    assert_eq!(bench.log().matches("did not end by itself").count(), 2);
+}
+
+#[tokio::test]
+async fn lnx_15_one_that_never_listens_is_a_death() {
+    let bench = Bench::new(vec![registration()]);
+    let script = "echo 'the disk cannot be used' >&2\nexit 1";
+    assert_eq!(bench.run(LIMITS, script).await, 1);
+    assert!(bench.log().contains("the disk cannot be used"));
+    let limits = Limits {
+        to_listen: SHORT,
+        ..LIMITS
+    };
+    let bench = Bench::new(vec![registration()]);
+    assert_eq!(bench.run(limits, "exec sleep 60").await, 1);
+    assert!(bench.log().contains("did not start in time"));
+}
+
+#[tokio::test]
+async fn lnx_35_it_waits_for_a_registration_and_says_why() {
+    let refused = || Keeper::Refused("GitHub did not answer".to_owned());
+    let bench = Bench::new(vec![refused(), refused(), refused(), registration()]);
+    let script = "cp $work/waiting $all/ 2>/dev/null; exit 1";
+    assert_eq!(bench.run(LIMITS, script).await, 1);
+    assert_eq!(bench.registrations.load(Ordering::SeqCst), 4);
+    let log = bench.log();
+    assert_eq!(log.matches("GitHub did not answer").count(), 1, "{log}");
+    assert!(
+        !bench.path("waiting").exists(),
+        "it is gone once there is a machine"
+    );
+}
+
+/// What the daemon would read while there is no machine.
+async fn waits(bench: &Bench, limits: Limits) -> Waiting {
+    let seen = Arc::new(Mutex::new(None));
+    let look = async {
+        loop {
+            if let Ok(text) = fs::read(bench.path("work").join(WAITING)) {
+                *seen.lock().expect("a place") = serde_json::from_slice(&text).ok();
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        () = look => {}
+        _ = bench.run(limits, "touch $all/ran") => {}
+    }
+    assert!(!bench.path("ran").exists());
+    seen.lock().expect("a place").clone().expect("a reason")
+}
+
+#[tokio::test]
+async fn lnx_26_it_waits_for_room_for_its_whole_disk() {
+    let bench = Bench::new(vec![registration()]);
+    let limits = Limits {
+        spare: u64::MAX,
+        ..LIMITS
+    };
+    assert!(matches!(waits(&bench, limits).await, Waiting::NoSpace(_)));
+    assert_eq!(bench.registrations.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn lnx_7_it_waits_for_an_image() {
+    for name in ["", "two", "../one", ".", ".."] {
+        let bench = Bench::new(vec![registration()]);
+        fs::write(bench.path("images").join(CURRENT), name).expect("its name");
+        let waiting = waits(&bench, LIMITS).await;
+        assert!(
+            matches!(waiting, Waiting::ImageMissing(_)),
+            "{name}: {waiting:?}"
+        );
+    }
+}
+
+#[test]
+fn lnx_3_what_a_person_sets_is_in_the_plan() {
+    let limits = Limits::of(&Plan {
+        cpus: 1,
+        memory: 1,
+        disk: 1,
+        time_limit: 7200,
+        env: BTreeMap::new(),
+        images: Path::new("/i").into(),
+        keeper: Path::new("/k").into(),
+        work: Path::new("/w").into(),
+    });
+    assert_eq!(limits.to_work, Duration::from_secs(7200));
+}

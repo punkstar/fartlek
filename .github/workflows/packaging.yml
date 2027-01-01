@@ -54,7 +54,7 @@ jobs:
         run: cargo build --release --locked --package fartlek
       - name: Sign without a certificate
         run: |
-          codesign --force --sign - --identifier tech.nickjones.fartlek --options runtime target/release/fartlek
+          codesign --force --sign - --identifier tech.nickjones.fartlek --options runtime --entitlements ../.github/release/fartlek.entitlements target/release/fartlek
           codesign --verify --strict --verbose=2 target/release/fartlek
       - name: Make the archive and the formula
         run: |

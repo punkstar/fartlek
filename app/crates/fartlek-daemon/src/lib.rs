@@ -38,6 +38,7 @@ mod listening;
 mod log;
 mod log_files;
 mod logs;
+mod machine;
 mod managed;
 mod operations;
 pub mod packages;
@@ -58,6 +59,7 @@ pub mod storage;
 pub use access::Caller;
 pub use error::Error;
 pub use log::LogFormat;
+pub use machine::{run as run_machines, run_one as run_one_machine};
 pub use pretend_run::run as run_pretend_runner;
 pub use shim::{NotStarted, run as run_shim};
 

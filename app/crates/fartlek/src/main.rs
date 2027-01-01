@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use fartlek_core::looks_like_token;
 use fartlek_daemon::{LogFormat, NotStarted};
+use fartlek_platform::native;
 
 mod accounts;
 mod ask;
@@ -122,6 +123,15 @@ enum Command {
         /// The runner's name.
         name: String,
     },
+    /// Run Linux machines, one after another. Only a Linux runner's service does this.
+    #[command(hide = true)]
+    Machine {
+        /// The runner's name.
+        name: String,
+    },
+    /// Run one Linux machine. Only `fartlek machine` does this.
+    #[command(hide = true)]
+    OneMachine,
     /// Pretend to be GitHub's runner. Only the shim does this, on a pretend machine.
     #[command(hide = true)]
     PretendRunner {
@@ -286,6 +296,10 @@ fn main() -> ExitCode {
             &args,
         )),
         Some(Command::Shim { name }) => return shim(&output, name),
+        Some(Command::Machine { name }) => {
+            return serve(&output, name, fartlek_daemon::run_machines(name, &native()));
+        }
+        Some(Command::OneMachine) => return fartlek_daemon::run_one_machine(&native()).into(),
         Some(Command::PretendRunner { script }) => {
             return fartlek_daemon::run_pretend_runner(script);
         }
@@ -409,7 +423,11 @@ async fn manage(
 
 /// Runs a runner to its end. The service manager keeps what this prints, beside the runner's log.
 fn shim(output: &Output, name: &str) -> ExitCode {
-    match fartlek_daemon::run_shim(name) {
+    serve(output, name, fartlek_daemon::run_shim(name))
+}
+
+fn serve(output: &Output, name: &str, ended: Result<u8, NotStarted>) -> ExitCode {
+    match ended {
         Ok(code) => code.into(),
         Err(NotStarted { why, next }) => output
             .fail(&Failure {

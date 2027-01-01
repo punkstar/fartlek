@@ -36,10 +36,10 @@ use crate::error::require_absolute;
 use crate::installed_copy::InstalledCopy;
 use crate::{
     Accounts, Command, DAEMON_SERVICE, DaemonService, DaemonServiceStatus, Directories,
-    Environment, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT, ManagedUser,
-    ManagedUsers, OperatingSystem, Output, Paths, Platform, ProcessIds, RESTART_DELAY, Result,
-    RunAs, STOP_GRACE, ServiceName, ServiceSpec, ServiceState, ServiceStatus, Sessions, Supervisor,
-    User, token_file::TokenFile,
+    Environment, Error, Exec, Group, Hardware, Keychain, Layout, MOST_OUTPUT, MachineSpec,
+    Machines, ManagedUser, ManagedUsers, OperatingSystem, Output, Paths, Platform, ProcessIds,
+    RESTART_DELAY, Result, RunAs, STOP_GRACE, ServiceName, ServiceSpec, ServiceState,
+    ServiceStatus, Sessions, Supervisor, User, token_file::TokenFile,
 };
 
 mod daemon_service;
@@ -294,6 +294,8 @@ pub enum Call {
     Paths,
     MachineKind,
     Cores,
+    RunMachine,
+    CloneDisk,
     SignedIn,
     AsksBeforeUiTests,
     AfterARestart,
@@ -960,6 +962,33 @@ impl Hardware for FakePlatform {
 
     fn cores(&self) -> Result<u32> {
         self.now(Call::Cores, |machine| machine.cores)
+    }
+}
+
+/// A pretend machine has a guest that only waits for a job. It says so as GitHub's runner does.
+#[async_trait]
+impl Machines for FakePlatform {
+    async fn run(&self, machine: MachineSpec) -> Result<()> {
+        self.now(Call::RunMachine, |_| ())?;
+        let MachineSpec {
+            console, network, ..
+        } = machine;
+        let failed = |error: std::io::Error| Error::Failed {
+            what: "run a Linux machine".to_owned(),
+            why: error.to_string(),
+        };
+        let mut console = fs::File::from(console);
+        std::io::Write::write_all(&mut console, b"2027-01-01 00:00:00Z: Listening for Jobs\n")
+            .map_err(failed)?;
+        std::future::pending::<()>().await;
+        drop(network);
+        Ok(())
+    }
+
+    async fn clone_disk(&self, image: &Path, to: &Path, size: u64) -> Result<()> {
+        self.now(Call::CloneDisk, |_| ())?;
+        crate::machines::copy_disk(image, to, size)
+            .map_err(|error| crate::machines::not_cloned(to, &error))
     }
 }
 
