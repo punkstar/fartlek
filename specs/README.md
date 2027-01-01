@@ -22,7 +22,7 @@ tested against.
 | [cli](cli/spec.md) | Draft for review |
 | [tui](tui/spec.md) | Draft for review |
 | [gui](gui/spec.md) | Draft for review |
-| [linux](linux/spec.md) | Outline; waits on S-4 |
+| [linux](linux/spec.md) | Outline; the rest of S-4 comes first |
 | [release](release/spec.md) | Draft for review; upgrades and complete removal are an outline |
 | [site](site/spec.md) | Draft for review |
 

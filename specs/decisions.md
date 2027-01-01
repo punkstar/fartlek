@@ -409,6 +409,6 @@ framework runs it, and Fartlek calls that framework itself. See the
   reach each other. Fartlek would depend on a second program and then have to restrict it.
 - Docker Desktop and similar programs put all containers in one machine.
 
-This is proposed and depends on [spike S-4](spikes/S-4-linux-machines.md): whether the
-framework works from a system service with nobody signed in. If it does not, the fallback is
-libkrun, and this decision is superseded.
+[Spike S-4](spikes/S-4/findings.md) saw the framework run a machine from a system service with
+nobody signed in, which was the condition for this. An Apple engineer calls it "not daemon safe"
+all the same, so a new version of macOS may break it. If one does, the fallback is libkrun.

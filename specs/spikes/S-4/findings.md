@@ -21,9 +21,9 @@ stays up for a day.
 
 **2. Time and memory.** *Observed in part.* From the program's start to the guest's first line took 437
 to 697 ms. That guest is Ubuntu's kernel and base files in memory, without systemd or Docker, so a real
-image will take longer. A waiting machine of 2 GB held 390 MB, about 200 MB of which is this guest's
-files, kept in memory twice. One that filled its memory held 1,856 MB, so its limit held. Whether freed
-memory comes back is *unknown*.
+image will take longer. A waiting machine of 2 GB held 390 MB. This guest keeps its 100 MB of files in
+memory, which a real image would not. One that filled its memory held 1,856 MB, so its limit held.
+Whether freed memory comes back is *unknown*.
 
 **3. A disk.** *Observed on the Mac's own disk:* the guest found what was in a copy-on-write clone, and
 wrote 512 MB in about half a second. *Unknown* for the external volume. It matters: the Mac's own disk had
