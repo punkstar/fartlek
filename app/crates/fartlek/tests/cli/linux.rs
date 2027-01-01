@@ -5,7 +5,7 @@ use fartlek_core::Target;
 use insta::assert_snapshot;
 use serde_json::{Value, json};
 
-use crate::harness::{Shown, SimulatedDaemon};
+use crate::harness::{Shown, SimulatedDaemon, fartlek};
 use crate::running::wait_until;
 
 const APP: &str = "pretend-person/app";
@@ -216,4 +216,131 @@ fn lnx_1_lnx_4_cfg_40_linux_runners_in_the_file() {
     std::fs::write(&file, exported).unwrap();
     let plan = succeeds(&daemon, &["plan", "--file", path, "--prune"]);
     assert!(plan.stdout.contains("nothing to change"), "{plan}");
+}
+
+/// Asks the page that the command serves, as a browser would, and follows where it leads. Returns every
+/// answer.
+fn browse(address: &str) -> Vec<String> {
+    use std::io::{Read, Write};
+    let (mut method, mut address) = ("GET", address.to_owned());
+    let mut answers = vec![];
+    loop {
+        let rest = address
+            .strip_prefix("http://")
+            .expect("this machine's own address");
+        let (host, path) = rest.split_once('/').expect("a path");
+        assert!(host.starts_with("127.0.0.1:"), "{host}");
+        let mut connection = std::net::TcpStream::connect(host).expect("it listens");
+        let asked = format!("{method} /{path} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        connection.write_all(asked.as_bytes()).expect("it is there");
+        connection
+            .shutdown(std::net::Shutdown::Write)
+            .expect("it is there");
+        let mut answer = String::new();
+        connection.read_to_string(&mut answer).expect("it is there");
+        let after = |before: &str, end: char| {
+            let (_, rest) = answer.split_once(before)?;
+            Some(rest.split_once(end)?.0.to_owned())
+        };
+        let next = after("action=\"", '"').map(|address| ("POST", address));
+        let next = next.or_else(|| after("Location: ", '\r').map(|address| ("GET", address)));
+        answers.push(answer);
+        match next {
+            Some(next) => (method, address) = next,
+            None => return answers,
+        }
+    }
+}
+
+/// Runs `linux connect` on the daemon's pretend machine, and does in the browser what a person would.
+fn connect(daemon: &SimulatedDaemon, more: &[&str]) -> Shown {
+    let dir = daemon.dir().to_str().expect("it is there");
+    let args = [
+        "linux",
+        "connect",
+        "--simulate",
+        "--dir",
+        dir,
+        "--no-browser",
+    ];
+    let started = fartlek(&[&args[..], more].concat()).start();
+    started.wait_for_note("Press “Create GitHub App”");
+    let said = started.stderr_so_far();
+    let mut lines = said.lines().map(str::trim);
+    let address = lines
+        .find(|line| line.starts_with("http://"))
+        .expect("it is there");
+    let answers = browse(address);
+    assert!(
+        answers
+            .last()
+            .expect("it is there")
+            .contains("<h1>Done</h1>"),
+        "{answers:?}"
+    );
+    started.finish()
+}
+
+/// Nobody handles a key, and it is said nowhere.
+#[test]
+fn lnx_36_lnx_37_an_app_is_made_in_the_browser() {
+    let daemon = SimulatedDaemon::start();
+    let dir = daemon.dir().to_str().unwrap();
+    let on = |args: &[&str]| fartlek(&[args, &["--simulate", "--dir", dir]].concat()).run();
+    let plan = on(&["linux", "connect", "pretend-org", "--dry-run"]);
+    let says = "in your browser, with the permission “Self-hosted runners”";
+    assert!(plan.stdout.contains(says), "{plan}");
+    let shown = connect(&daemon, &[]);
+    assert_eq!(shown.code, 0, "{shown}");
+    assert!(
+        shown.stdout.contains("for Linux runners of pretend-person"),
+        "{shown}"
+    );
+    assert!(
+        shown.stderr.contains("the permission “Administration”"),
+        "{shown}"
+    );
+    assert!(!shown.stderr.contains("PRIVATE") && !shown.stdout.contains("PRIVATE"));
+
+    // The organisation has one of its own, and nobody makes a second one by accident.
+    let again = on(&["linux", "connect", "pretend-person/app"]);
+    assert!(again.stdout.contains("is connected already"), "{again}");
+    let shown = connect(&daemon, &["pretend-org", "--json"]);
+    let json: Value = serde_json::from_str(&shown.stdout).expect("one JSON document");
+    assert_eq!(
+        (&json["owner"], &json["changed"]),
+        (&json!("pretend-org"), &json!(true))
+    );
+    assert!(
+        shown
+            .stderr
+            .contains("the permission “Self-hosted runners”"),
+        "{shown}"
+    );
+
+    let which = on(&["linux", "disconnect", "--yes"]);
+    assert!(
+        which
+            .stderr
+            .contains("of pretend-org and of pretend-person"),
+        "{which}"
+    );
+    for owner in ["pretend-org", "pretend-person"] {
+        let gone = on(&["linux", "disconnect", owner, "--yes"]);
+        assert_eq!(gone.code, 0, "{gone}");
+    }
+    let gone = on(&["linux", "disconnect", "--yes"]);
+    assert!(
+        gone.stdout.contains("No GitHub App was connected"),
+        "{gone}"
+    );
+}
+
+#[test]
+fn lnx_36_nothing_is_made_for_who_is_not_there_or_when_github_says_no() {
+    let daemon = SimulatedDaemon::start();
+    let dir = daemon.dir().to_str().unwrap();
+    let args = ["linux", "connect", "nobody", "--simulate", "--dir", dir];
+    let shown = fartlek(&args).run();
+    assert!(shown.stderr.contains("no account called nobody"), "{shown}");
 }

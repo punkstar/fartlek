@@ -6,8 +6,8 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use fartlek_core::runner::Mark;
 use fartlek_core::{Organisation, Repository, Target};
-use fartlek_github::fake::{Call, FakeGitHub, Fault, PRETEND_APP, PRETEND_LOGIN};
-use fartlek_github::{App, AppKey, GitHub, NoRegistration, Wanted};
+use fartlek_github::fake::{Call, FakeGitHub, Fault, PRETEND_APP, PRETEND_LOGIN, code_for};
+use fartlek_github::{Anybody, App, AppKey, Error, GitHub, Kind, NoRegistration, Wanted, is_code};
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::net::UnixListener;
@@ -171,4 +171,49 @@ async fn lnx_35_it_says_what_is_in_the_way() {
     fake.fault_next(Call::Installation, Fault::BadToken);
     let refused = register(&app, &target, "").await.expect_err("no key");
     assert!(refused.to_string().contains("key"), "{refused}");
+}
+
+#[tokio::test]
+async fn lnx_36_github_makes_an_app_for_a_code() {
+    let (dir, fake, _app) = served();
+    let socket = dir.path().join("github.sock");
+    let anybody = Anybody::fake(&socket).expect("a client");
+    assert_eq!(
+        anybody.kind("pretend-org").await,
+        Ok(Some(Kind::Organisation))
+    );
+    assert_eq!(anybody.kind("Pretend-Person").await, Ok(Some(Kind::Person)));
+    assert_eq!(anybody.kind("nobody").await, Ok(None));
+
+    let made = anybody
+        .made(&code_for("pretend-org"))
+        .await
+        .expect("an App");
+    assert_eq!(made.owner, "pretend-org");
+    assert!(!format!("{made:?}").contains("KEY"), "{made:?}");
+    let key = AppKey::from_pem(made.pem.expose()).expect("its key");
+    let app = App::fake(&socket, made.id, key);
+    assert_eq!(app.check().await.expect("the App").owner, "pretend-org");
+    assert!(anybody.made("another").await.is_err());
+    let asked = fake.asked();
+    for call in [Call::Account, Call::AppMade] {
+        let asked: Vec<_> = asked.iter().filter(|asked| asked.call == call).collect();
+        assert!(!asked.is_empty());
+        assert!(
+            asked
+                .iter()
+                .all(|asked| !asked.with_token && asked.api_version.is_some())
+        );
+    }
+}
+
+#[tokio::test]
+async fn lnx_38_what_cannot_be_a_code_is_never_sent() {
+    let (dir, fake, _app) = served();
+    let anybody = Anybody::fake(&dir.path().join("github.sock")).expect("a client");
+    for code in ["", "a/b", "a?b", "a%2fb", "..", &"a".repeat(201)] {
+        assert!(!is_code(code), "{code}");
+        assert!(matches!(anybody.made(code).await, Err(Error::Failed(_))));
+    }
+    assert!(fake.asked().is_empty());
 }

@@ -203,30 +203,33 @@ machine of its own, made by macOS. When the job ends, the machine and its disk a
 and the next job starts from a clean one. Docker works in it, also for `container:` and
 `services:`. It is Ubuntu for Arm, so programs for Intel processors do not run.
 
-### Connect a GitHub App
+### Connect GitHub
 
-Each machine has to register with GitHub, so Fartlek needs something that can do that
-while you are away. It uses a GitHub App that only you have. You do this once:
+Each machine has to register with GitHub, so Fartlek needs something that can do that while
+you are away. It uses a GitHub App that only you have. One command makes it:
 
-1. [Make a GitHub App](https://github.com/settings/apps/new) under your own account, or under
-   the organisation whose repositories it is for. Any name and homepage will do. Turn off
-   "Active" under "Webhook".
-2. Give it the repository permission "Administration" (read and write). For runners of an
-   organisation, give it the organisation permission "Self-hosted runners" (read and write)
-   instead.
-3. Install it on the repositories that should get Linux runners, and on no others.
-4. Generate a private key on the App's page. Bring the file to the Mac, and run this with the
-   App's client ID:
+```sh
+fartlek linux connect
+```
 
-   ```sh
-   sudo fartlek linux connect --app <client id> < <key file>
-   ```
+Your browser opens on GitHub. Press "Create GitHub App", and then choose the repositories that
+get Linux runners. Fartlek fetches the App's key itself and asks for your password once, to
+install it. If you skip this step, `fartlek add --linux` offers it.
 
-5. Delete the key file. Fartlek keeps its own copy, which only a small service of its own
-   can read.
+One App serves all the repositories of your account that you choose, and you can change them
+[on GitHub](https://github.com/settings/installations) later. An organisation needs an App of its
+own: run `fartlek linux connect <organisation>` too.
 
-Somebody who becomes root on the Mac can read that key, and with it can change the settings
-of the repositories that the App is installed on. `sudo fartlek linux disconnect` deletes it.
+The key stays on the Mac, where only a small service of Fartlek's can read it. Somebody who becomes
+root on the Mac can read it too. What they could do with it depends on whom the App is for:
+
+- **Your own account:** GitHub has no permission for runners alone there. The App gets
+  "Administration", which can change the settings of the chosen repositories, give people access to
+  them, and delete them. So choose only the repositories that need Linux runners.
+- **An organisation:** the App can only manage runners, so an organisation is the safer place.
+
+`sudo fartlek linux disconnect` deletes the key. To use an App that you already have, run
+`sudo fartlek linux connect --app <client id> < <key file>`.
 
 ### Add a runner
 

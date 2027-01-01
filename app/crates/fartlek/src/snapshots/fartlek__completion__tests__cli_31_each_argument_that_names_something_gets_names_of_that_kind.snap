@@ -42,6 +42,7 @@ label --labels: nothing
 label names: Runners
 linux connect --app: nothing
 linux connect --dir: nothing
+linux connect target: Targets
 linux disconnect --dir: nothing
 linux disconnect owner: nothing
 logs --lines: nothing

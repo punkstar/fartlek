@@ -256,6 +256,11 @@ impl Started {
         self.running.stdout.so_far()
     }
 
+    /// What is on standard error by now.
+    pub fn stderr_so_far(&self) -> String {
+        self.running.stderr.so_far()
+    }
+
     /// Waits until this text is on standard error.
     pub fn wait_for_note(&self, text: &str) {
         self.running.stderr.wait_for(text);
