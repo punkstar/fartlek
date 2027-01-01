@@ -14,7 +14,7 @@ at once.
 
 So the brand has one idea, **changing pace**, and shows it in three places:
 
-- **The letters** change width. In the wordmark the middle of the word sprints.
+- **The headline** changes width, from one line to the next.
 - **The mark** is an *f* made of three lanes of a running track, crossed by a finish line.
   Several runners go round it side by side, which is what the program is for.
 - **The pages** alternate. A loud pink field, then calm ground where a person can read.
@@ -26,8 +26,10 @@ people, and no robots either.
 
 - In a sentence it is **Fartlek**, with a capital. The command is `fartlek`, in code type.
 - The wordmark is in small letters, and is a drawing. Never type it out in a font.
+- The wordmark's letters come from the terminal: JetBrains Mono, as heavy as it gets, where
+  every letter has the same room. Its letters are never stretched or squeezed.
 - Never break the word or colour part of it. English readers will see the first four letters
-  by themselves soon enough, so the wordmark goes fast at *rtl* and gives them no help.
+  by themselves soon enough, and need no help.
 - When a page says what the word means, once is enough: "Swedish for speed play".
 
 ## The logo

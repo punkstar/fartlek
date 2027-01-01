@@ -857,6 +857,13 @@ On the Mac mini, with an existing account and the default storage root:
   (TUI-7), and the brand keeps clear of the colours that mean something (TUI-10, TUI-11).
 - **PR:** #197
 
+### P-28 Even letters in the logo
+- **Goal:** Nick did not like the stretched and squeezed letters of the wordmark, and chose
+  the terminal's typeface in their place.
+- **Depends on:** P-23.
+- **Result:** the wordmark and the lockup are drawn from JetBrains Mono, and the link preview
+  and the guide follow. The mark is as it was. No spec changes.
+
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Done when:** with the storage root on the external volume: runners come up after a
