@@ -1501,22 +1501,25 @@ in this order. F-117 comes after it.
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Done when:** the attack of F-116 got nowhere, a real job with `docker run` passed, and the next job
   found nothing of it. Evidence in `specs/evidence/C-7.md`. No real project uses a Linux runner before this.
-- **PR:** #225
+- **PR:** #225, #{"message":"Validation
 
 ### P-30 Linux runners share the memory while they work
 - Nick asked for it on 2027-01-01, when a third Linux runner was refused: "They're not all going to be
   running at the same time though." LNX-4 counted runners that do nothing. It counts jobs now, and LNX-8 and
   LNX-9 say what becomes of the machines that wait.
+- **PR:** #236
 
 ### F-121 Linux runners share the memory while they work
 - **Rules:** LNX-4, LNX-8, LNX-9.
 - **Depends on:** P-30, F-115. **Verify:** anywhere; on the mini with C-7.
 - **Done when:** any number of Linux runners can be added; while the jobs of some use the memory, the others
   lose their waiting machines and get them back; and a machine that GitHub has given a job stays.
+- **PR:** #237
 
 ### P-31 Linux runners in the TUI
 - Nick asked for it on 2027-01-01: "We need to be able to create linux runners from the TUI too. This keeps
   getting missed." TUI-45 is new, and `CLAUDE.md` says that the TUI gets what the CLI gets.
+- **PR:** #238
 
 ### F-122 Linux runners in the TUI
 - **Rules:** TUI-45, TUI-41, TUI-43, LNX-1, LNX-3, LNX-7.
@@ -1524,6 +1527,7 @@ in this order. F-117 comes after it.
 - **Done when:** in simulation a person adds a Linux runner from the TUI with the keys alone, also on a
   machine without an account; each limit can be set, and a wrong one is refused in the form; a missing GitHub
   App is said before anything is added; and the form has frame snapshots at both sizes.
+- **PR:** #239
 
 ### F-117 The sticky cache disk
 - **Goal:** `--cache`.
