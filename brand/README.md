@@ -135,6 +135,10 @@ For other words, set the widths first and then change `--size` until the lines a
 long. The longer one may be up to 7.2 times as wide as `--text-hero`, or it leaves a phone's
 screen. Only the hero does this, once on a page.
 
+**Beside a diagram the headline is even.** Where a picture of the track opens the page, as on
+the site, the picture changes pace and the headline stands still: one width, 115%, as in
+`ft-title`.
+
 The fonts are in [`fonts/`](fonts) and are served from there, not from Google. The first three
 are under the SIL Open Font License, which is beside each. `fartlek-symbols.woff2` is ours. It
 holds the symbols of the states, the tick and the spinner, because JetBrains Mono as Google
@@ -156,6 +160,10 @@ Only work in progress moves, as in the terminal (TUI-12). A spinner may turn and
 count. Pages do not slide, fade or bounce into place. Everything stands still for someone who
 asked for less motion.
 
+In a diagram, work is what moves: a job on its way, a credential handed over, a machine that
+is made and deleted. What it moves through stands still. Anything that goes on for more than
+five seconds can be stopped with a button.
+
 ## Pictures
 
 The product is the picture. Show the terminal as text that can be selected, not as a
@@ -163,6 +171,20 @@ screenshot, with names that are plainly made up, such as `acme/ios-app`. It is a
 any page. Show runners that need somebody too: a screen where all is well sells nothing.
 
 No stock photographs, and no illustrations of clouds, rockets or servers.
+
+### Diagrams
+
+- **The track is the line.** Jobs run in lanes, as in the mark: spruce on pink, and
+  `--raised` or `--line` elsewhere. Lanes lie side by side and bend together.
+- **A job is a bib**, a small flat block in `--action`. It is the same in every diagram.
+- **A boundary is a thick line** in `--ink`. What cannot pass stops at it, with `✗` and a
+  word. What can pass has a gap to go through.
+- **Places are boxes** with a thin `--edge` and their name inside, at the top. They are named
+  as the README names them: the Mac, the daemon, `ci`.
+- **States** keep their symbol, word and colour. Amber still means that a person is needed.
+- **One thing each.** A diagram that needs a legend is two diagrams. Its words are text, never
+  smaller than `--text-small`, also on a phone.
+- **Drawn to stand still first.** The movement is added to a picture that is complete.
 
 ## Voice
 
