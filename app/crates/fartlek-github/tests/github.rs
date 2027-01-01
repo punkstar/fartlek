@@ -306,6 +306,11 @@ mod calls {
             github.set_labels(&target, runner, &[]).await.unwrap();
             github.forget_runner(&target, runner).await.unwrap();
         }
+        let app = repository("pretend-person/app");
+        let key = github.encryption_key(&app).await.unwrap();
+        github.has_check_token(&app).await.unwrap();
+        let token = fartlek_core::Secret::new("github_pat_new".to_owned()).unwrap();
+        github.save_check_token(&app, &key, &token).await.unwrap();
         let releases = served.releases();
         releases.newest().await.unwrap();
         releases.of(version()).await.unwrap();
@@ -571,6 +576,44 @@ mod calls {
 }
 
 /// The messages a person reads. Each ends with what to do.
+mod secrets {
+    use super::*;
+    use fartlek_core::Secret;
+    use fartlek_github::fake::check_token_for;
+
+    #[tokio::test]
+    async fn gh_54_github_can_open_what_was_encrypted_and_it_is_the_token() {
+        let Served { fake, github, .. } = &served();
+        let app = repository("pretend-person/app");
+        let key = github.encryption_key(&app).await.unwrap();
+        assert!(!github.has_check_token(&app).await.unwrap());
+        for value in ["github_pat_first", "github_pat_second"] {
+            let token = Secret::new(value.to_owned()).unwrap();
+            github.save_check_token(&app, &key, &token).await.unwrap();
+            assert!(github.has_check_token(&app).await.unwrap());
+            assert_eq!(fake.check_token_of(&app).as_deref(), Some(value));
+        }
+    }
+
+    #[tokio::test]
+    async fn gh_53_a_token_is_tried_on_the_runners_and_may_do_nothing_else() {
+        let Served { github, .. } = &served();
+        let token = Secret::new(check_token_for("pretend-org")).unwrap();
+        let theirs = github.with_token(&token).unwrap();
+        for its in ["pretend-org/website", "pretend-org"] {
+            theirs.can_list_runners(&target(its)).await.unwrap();
+        }
+        let refused = theirs.can_list_runners(&app()).await;
+        assert!(matches!(refused, Err(Error::LacksPermission { .. })));
+        assert!(
+            theirs
+                .registration_token(&target("pretend-org"))
+                .await
+                .is_err()
+        );
+    }
+}
+
 mod refusals {
     use super::*;
 

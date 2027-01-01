@@ -24,6 +24,14 @@ The API needs a token that may list runners. The workflow's own `GITHUB_TOKEN` c
 | a repository           | that repository, with the repository permission **Administration: Read-only** |
 | an organization        | that organization, with the organization permission **Self-hosted runners: Read-only** |
 
+With [Fartlek](../../README.md), one command does it. It opens the page with the permission filled in, tries the token you paste, and saves it as the secret `RUNNER_CHECK_TOKEN`, which the example below uses:
+
+```
+fartlek fallback token my-name/my-repository
+```
+
+Add `--org` if the runners belong to the organization.
+
 Pull requests from forks get no secrets. With `fallback-on-error: true` they run on the fallback runner.
 
 This output can then used on the `runs-on` property of subsequent jobs.
@@ -142,7 +150,7 @@ jobs:
 - Every package it uses is newer. The versions built into the original have known vulnerabilities in what they depend on. The newer ones can only be loaded as ES modules, so the source is made of those now, and what starts the action is in `main.js`.
 - `packageManager` is gone from `package.json`. It named yarn, while the lock file is npm's, so Dependabot updated one and not the other.
 - Two files that nothing used are gone: `wait.js` and `.eslintrc.json`.
-- This README says where the copy comes from, which token is enough, and how to use the action from here.
+- This README says where the copy comes from, which token is enough, how Fartlek saves it, and how to use the action from here.
 - The original's workflows, Dependabot settings and `CODEOWNERS` are gone, because GitHub reads them only at the top of a repository. Fartlek's own workflow checks the action.
 
 How the action chooses a runner is as it was.

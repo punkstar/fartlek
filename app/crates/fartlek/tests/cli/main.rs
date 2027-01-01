@@ -16,6 +16,7 @@ mod doctor;
 mod environment;
 mod errors;
 mod exporting;
+mod fallback;
 mod findings;
 mod following;
 mod homes;

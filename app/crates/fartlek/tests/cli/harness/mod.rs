@@ -30,7 +30,7 @@ use fartlek_core::runner::log::{HEADER, Piece, file_names, read_header};
 use rustix::fs::{Mode, OFlags};
 use rustix::process::{Pid, Signal, kill_process};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-use rustix::termios::{Winsize, tcsetwinsize};
+use rustix::termios::{LocalModes, Winsize, tcgetattr, tcsetwinsize};
 
 mod between;
 #[cfg(target_os = "linux")]
@@ -73,6 +73,7 @@ pub fn fartlek(args: &[&str]) -> Fartlek {
         named: Vec::new(),
         input: None,
         keyboard: None,
+        terminal: None,
         stdout: Kind::Pipe,
         stderr: Kind::Pipe,
     }
@@ -92,6 +93,8 @@ pub struct Fartlek {
     input: Option<String>,
     /// The other side of its terminal, which has to stay open.
     keyboard: Option<OwnedFd>,
+    /// Its own side, which outlives it here, so that a test can see how it leaves the terminal.
+    terminal: Option<OwnedFd>,
     stdout: Kind,
     stderr: Kind,
 }
@@ -132,8 +135,10 @@ impl Fartlek {
     /// Gives it a terminal that nobody types at.
     pub fn stdin_on_terminal(mut self) -> Self {
         let (ours, theirs) = terminal(80);
-        self.command.stdin(theirs);
+        self.command
+            .stdin(theirs.try_clone().expect("the terminal again"));
         self.keyboard = Some(ours);
+        self.terminal = Some(theirs);
         self
     }
 
@@ -233,6 +238,7 @@ impl Fartlek {
         Running {
             process: KilledOnDrop(process),
             keyboard: self.keyboard,
+            terminal: self.terminal,
             stdout,
             stderr,
         }
@@ -272,6 +278,13 @@ impl Started {
         rustix::io::write(keyboard, text.as_bytes()).expect("typing");
     }
 
+    /// Whether its terminal shows what is typed.
+    pub fn shows_typing(&self) -> bool {
+        let terminal = self.running.terminal.as_ref().expect("a terminal");
+        let modes = tcgetattr(terminal).expect("its modes").local_modes;
+        modes.contains(LocalModes::ECHO)
+    }
+
     /// Waits for its end.
     pub fn finish(self) -> Shown {
         let (status, stdout, stderr) = self.running.wait();
@@ -290,6 +303,7 @@ struct Running {
     process: KilledOnDrop,
     /// It has to stay open for as long as the command runs.
     keyboard: Option<OwnedFd>,
+    terminal: Option<OwnedFd>,
     stdout: Capture,
     stderr: Capture,
 }

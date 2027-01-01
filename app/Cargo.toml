@@ -30,6 +30,8 @@ clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
 core-foundation = "0.10.1"
 # The Mac's keychain. The TLS library uses it already on a Mac.
 security-framework = { version = "3.7.0", default-features = false }
+# What GitHub asks a secret to be encrypted with: libsodium's sealed box.
+crypto_box = { version = "0.9.1", features = ["seal"] }
 crossterm = { version = "0.29.0", default-features = false }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 # Asks the operating system, and opens nothing. tempfile uses it already.

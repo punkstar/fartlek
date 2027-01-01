@@ -4,9 +4,12 @@
 //! A command says what it is about to do as [`Change`]s. [`confirm_changes`] and [`show_changes`]
 //! show the same ones, so what a person agrees to is what `--dry-run` said.
 
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Read};
 
 use clap::Args;
+use rustix::termios::{
+    LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
+};
 use serde::Serialize;
 
 use crate::failure::{Exit, Failure};
@@ -98,6 +101,61 @@ pub fn line(output: &Output, question: &str) -> Option<String> {
     let mut answer = String::new();
     let read = io::stdin().read_line(&mut answer).ok()?;
     (read > 0).then(|| answer.trim().to_owned())
+}
+
+/// More than anything that is pasted here has.
+const LONGEST_HIDDEN: usize = 64 * 1024;
+
+/// Asks for one line that must not be seen, such as a token, and does not show what is typed. `None` if
+/// Ctrl-C was pressed, or if nobody answers any more. Only for somebody at a terminal.
+pub fn hidden_line(output: &Output, question: &str) -> io::Result<Option<Vec<u8>>> {
+    let hidden = Hidden::start()?;
+    // Whoever sees the question can already type without being seen.
+    output.question(question);
+    let mut line = vec![];
+    let mut stdin = io::stdin().lock();
+    let mut byte = [0];
+    let answer = loop {
+        if stdin.read(&mut byte)? == 0 {
+            break None;
+        }
+        match byte[0] {
+            b'\r' | b'\n' => break Some(line),
+            // Ctrl-C and Ctrl-D, which the terminal does not act on now.
+            3 | 4 => break None,
+            // Backspace, as the one kind of terminal sends it and as the other does.
+            8 | 127 => _ = line.pop(),
+            byte if line.len() < LONGEST_HIDDEN => line.push(byte),
+            _ => {}
+        }
+    };
+    drop(hidden);
+    output.question("\n");
+    Ok(answer)
+}
+
+/// The terminal shows nothing that is typed until this is dropped. Ctrl-C does not end the program
+/// meanwhile, because the terminal would stay like this.
+struct Hidden(Termios);
+
+impl Hidden {
+    fn start() -> io::Result<Self> {
+        let before = tcgetattr(io::stdin())?;
+        let mut hidden = before.clone();
+        hidden.local_modes -= LocalModes::ECHO | LocalModes::ICANON | LocalModes::ISIG;
+        // A read waits for one byte, however long that takes.
+        hidden.special_codes[SpecialCodeIndex::VMIN] = 1;
+        hidden.special_codes[SpecialCodeIndex::VTIME] = 0;
+        tcsetattr(io::stdin(), OptionalActions::Now, &hidden)?;
+        Ok(Self(before))
+    }
+}
+
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        // There is nobody left to tell if this fails.
+        let _ = tcsetattr(io::stdin(), OptionalActions::Now, &self.0);
+    }
 }
 
 /// Like [`confirm`], for changes. Returns whether a person was asked, which takes a while, so that

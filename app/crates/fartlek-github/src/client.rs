@@ -15,7 +15,7 @@ use crate::{Error, Result};
 
 /// GitHub, as one person sees it.
 pub struct GitHub {
-    wire: Wire,
+    pub(crate) wire: Wire,
 }
 
 /// GitHub's releases of its runner, which anyone may see. It never has a token, so the daemon

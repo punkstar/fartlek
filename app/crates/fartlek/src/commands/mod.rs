@@ -9,6 +9,7 @@ pub mod completions;
 pub mod doctor;
 pub mod env;
 pub mod export;
+pub mod fallback;
 pub mod follow;
 pub mod jobs;
 pub mod label;

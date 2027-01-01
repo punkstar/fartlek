@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/fallback.rs
+expression: "run(&[\"pretend-person/app\", \"pretend-org/website\"])"
+---
+$ fartlek fallback token pretend-person/app pretend-org/website
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not save the fallback action's token, because pretend-person/app and pretend-org/website have different owners, and a token is for only one.
+  Run the command once for each owner.

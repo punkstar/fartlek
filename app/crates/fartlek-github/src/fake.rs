@@ -25,12 +25,14 @@ use axum::routing::{MethodRouter, delete, get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
+use crypto_box::SecretKey;
 use fartlek_core::package::{MachineKind, RunnerVersion, Sha256};
 use fartlek_core::{Organisation, Repository, Target};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
 
+use crate::CHECK_TOKEN_SECRET;
 use crate::refusal::{ACCEPTED_PERMISSIONS, SINGLE_SIGN_ON, TOKEN_SCOPES};
 
 /// The only token the fake accepts. It is no secret: it opens nothing.
@@ -99,12 +101,15 @@ pub enum Call {
     LinuxImage,
     Account,
     AppMade,
+    SecretsKey,
+    CheckToken,
+    SaveCheckToken,
     /// Only GitHub's runner makes it. Here it is no HTTP call, but [`FakeGitHub::register`].
     RegisterRunner,
 }
 
 impl Call {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 30] = [
         Self::WhoAmI,
         Self::Repositories,
         Self::Organisations,
@@ -131,6 +136,9 @@ impl Call {
         Self::LinuxImage,
         Self::Account,
         Self::AppMade,
+        Self::SecretsKey,
+        Self::CheckToken,
+        Self::SaveCheckToken,
         Self::RegisterRunner,
     ];
 
@@ -167,6 +175,9 @@ impl Call {
             Self::LinuxImage => "GET /punkstar/fartlek/releases/download/linux-image/{name}",
             Self::Account => "GET /users/{owner}",
             Self::AppMade => "POST /app-manifests/{code}/conversions",
+            Self::SecretsKey => "GET /repos/{owner}/{repo}/actions/secrets/public-key",
+            Self::CheckToken => "GET /repos/{owner}/{repo}/actions/secrets/RUNNER_CHECK_TOKEN",
+            Self::SaveCheckToken => "PUT /repos/{owner}/{repo}/actions/secrets/RUNNER_CHECK_TOKEN",
             Self::RegisterRunner => "POST /actions/runner-registration",
         }
     }
@@ -250,6 +261,8 @@ impl Call {
             Self::NewestRelease | Self::Release | Self::Download | Self::LinuxImage => {
                 "contents=read"
             }
+            Self::SecretsKey | Self::CheckToken => "secrets=read",
+            Self::SaveCheckToken => "secrets=write",
             // Anybody may ask.
             Self::Account | Self::AppMade => "",
             // It takes a registration token, which has no permissions.
@@ -340,6 +353,8 @@ struct World {
     public: Vec<String>,
     /// Whose each App is, by its client id. Any other one is [`PRETEND_LOGIN`]'s.
     app_owners: HashMap<String, String>,
+    /// What each repository's secret for the fallback action is, once it was decrypted.
+    check_tokens: HashMap<String, String>,
     /// What was published for Linux machines, by name.
     linux_images: HashMap<String, Vec<u8>>,
     /// How many runners and tokens it has made. Each gets the next number.
@@ -515,6 +530,12 @@ impl FakeGitHub {
     pub fn give_app(&self, id: &str, owner: &str) {
         let mut world = self.world();
         world.app_owners.insert(id.to_owned(), owner.to_owned());
+    }
+
+    /// The fallback action's token that a repository has as a secret, as GitHub gives it to a workflow.
+    pub fn check_token_of(&self, repository: &Repository) -> Option<String> {
+        let world = self.world();
+        world.check_tokens.get(&repository.to_string()).cloned()
     }
 
     /// Publishes a file for Linux machines, in place of one with this name.
@@ -712,6 +733,15 @@ impl FakeGitHub {
             .route("/user/orgs", on(Call::Organisations, get(organisations)))
             .route("/repos/{owner}/{repo}", on(Call::Repository, get(target)))
             .route("/orgs/{org}", on(Call::Organisation, get(target)))
+            .route(
+                "/repos/{owner}/{repo}/actions/secrets/public-key",
+                on(Call::SecretsKey, get(secrets_key)),
+            )
+            .route(
+                "/repos/{owner}/{repo}/actions/secrets/RUNNER_CHECK_TOKEN",
+                on(Call::CheckToken, get(check_token))
+                    .merge(on(Call::SaveCheckToken, put(save_check_token))),
+            )
             .route("/app", on(Call::App, get(app)))
             .route("/users/{owner}", on(Call::Account, get(account)))
             .route(
@@ -894,6 +924,17 @@ async fn before(
             other => return faulty(call, other),
         }
     }
+    if let Some(owner) = check_token_owner(request.headers()) {
+        let path = request.uri().path();
+        let mut parts = path.split('/').skip(2);
+        let is_its = parts
+            .next()
+            .is_some_and(|of| of.eq_ignore_ascii_case(&owner));
+        return match call {
+            Call::Runners | Call::OrganisationRunners if is_its => next.run(request).await,
+            _ => faulty(call, Fault::Refuse),
+        };
+    }
     let token = request.headers().get(AUTHORIZATION);
     let signed_in = token.is_some_and(|value| {
         let token = value.to_str().ok();
@@ -908,6 +949,80 @@ async fn before(
         return refusal(StatusCode::UNAUTHORIZED, "Bad credentials");
     }
     next.run(request).await
+}
+
+/// A fine-grained token that may list the runners of what this owner has, and do nothing else. It is no
+/// secret: only the pretend GitHub knows it.
+pub fn check_token_for(owner: &str) -> String {
+    format!("{CHECK_TOKEN}{owner}")
+}
+
+const CHECK_TOKEN: &str = "github_pat_pretend_for_";
+
+fn check_token_owner(headers: &HeaderMap) -> Option<String> {
+    let token = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    let token = token.strip_prefix("Bearer ")?;
+    Some(token.strip_prefix(CHECK_TOKEN)?.to_owned())
+}
+
+/// Opens the secrets that are saved here. It is always the same one, and no secret itself.
+fn secrets_opener() -> SecretKey {
+    SecretKey::from([7; 32])
+}
+
+const SECRETS_KEY_ID: &str = "pretend-key";
+
+async fn secrets_key(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+) -> Result<Json<Value>, Response> {
+    let key = BASE64_STANDARD.encode(secrets_opener().public_key().as_bytes());
+    fake.administer(&place, &uri, |_, _| {
+        Json(json!({ "key_id": SECRETS_KEY_ID, "key": key }))
+    })
+}
+
+async fn check_token(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+) -> Result<Json<Value>, Response> {
+    let has = fake.administer(&place, &uri, |world, index| {
+        let repository = world.targets[index].target.to_string();
+        world.check_tokens.contains_key(&repository)
+    })?;
+    match has {
+        true => Ok(Json(json!({ "name": CHECK_TOKEN_SECRET }))),
+        false => Err(not_found()),
+    }
+}
+
+#[derive(Deserialize)]
+struct Encrypted {
+    encrypted_value: String,
+    key_id: String,
+}
+
+/// Like GitHub, it takes only what its own key opens.
+async fn save_check_token(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+    Json(asked): Json<Encrypted>,
+) -> Result<StatusCode, Response> {
+    let sealed = BASE64_STANDARD.decode(&asked.encrypted_value).ok();
+    let sealed = sealed.filter(|_| asked.key_id == SECRETS_KEY_ID);
+    let opened = sealed.and_then(|sealed| secrets_opener().unseal(&sealed).ok());
+    let opened = opened.and_then(|opened| String::from_utf8(opened).ok());
+    let opened = opened.ok_or_else(|| faulty(Call::SaveCheckToken, Fault::Unprocessable))?;
+    fake.administer(&place, &uri, |world, index| {
+        let repository = world.targets[index].target.to_string();
+        match world.check_tokens.insert(repository, opened) {
+            Some(_) => StatusCode::NO_CONTENT,
+            None => StatusCode::CREATED,
+        }
+    })
 }
 
 /// Sends the first half of an answer and then hangs up.

@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/fallback.rs
+expression: shown
+---
+$ fartlek fallback token pretend-person/app --with-token
+exit code 4
+--- standard output: nothing
+--- standard error
+error: Could not save the fallback action's token, because it is not a fine-grained token. Any other kind that can list runners can also change your repositories, and whoever can change a workflow can use this secret.
+  Nothing was saved. Run the command again and make a fine-grained token with “Administration” (read-only) on the page it names.

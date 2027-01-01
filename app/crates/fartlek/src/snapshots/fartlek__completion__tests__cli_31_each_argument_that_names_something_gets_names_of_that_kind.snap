@@ -34,6 +34,7 @@ daemon uninstall --dir: nothing
 doctor --dir: nothing
 env --unset: nothing
 env names: Runners
+fallback token repositories: Targets
 follow operation: nothing
 jobs --result: nothing
 jobs --since: nothing
