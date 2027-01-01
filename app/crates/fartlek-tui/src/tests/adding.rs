@@ -313,6 +313,7 @@ fn add(name: &str, pool: Option<&str>, account: &str, labels: &[&str]) -> (Strin
         target: "acme/api".to_owned(),
         pool: pool.map(str::to_owned),
         account: account.to_owned(),
+        gui: false,
         labels: labels.iter().map(|label| (*label).to_owned()).collect(),
     };
     (name.to_owned(), Deed::Add(new))
@@ -355,7 +356,7 @@ fn adding(id: u64, failed: bool) -> Said {
 fn tui_41_the_form_is_filled_in_already() {
     assert_snapshot!(both(|screen| form(screen, &[])));
     let mut screen = filled(&[]);
-    screen.press("enter enter enter enter");
+    screen.press("enter enter enter enter enter");
     assert_eq!(screen.errands(), [add("api", None, "ci", &[])]);
 }
 
@@ -379,7 +380,7 @@ fn tui_41_cli_50_the_name_is_one_that_is_free() {
 #[test]
 fn tui_41_several_runners_make_a_pool() {
     let mut screen = filled(&[]);
-    screen.press("tab tab");
+    screen.press("tab tab tab");
     screen.type_in("big, gpu");
     screen.press("tab right right");
     assert_snapshot!(screen.frame());
@@ -394,7 +395,7 @@ fn tui_41_several_runners_make_a_pool() {
 #[test]
 fn gh_23_run_92_tui_41_no_more_are_added_at_once_than_the_daemon_works_on() {
     let mut screen = filled(&[]);
-    screen.press("tab tab tab backspace");
+    screen.press("tab tab tab tab backspace");
     screen.type_in("6");
     assert!(screen.text().contains("Keep Fartlek open"));
     screen.press("enter");
@@ -455,6 +456,102 @@ fn tui_41_acc_44_an_account_that_is_shared_is_warned_of() {
 }
 
 #[test]
+fn tui_44_gui_1_a_desktop_is_there_to_choose() {
+    assert_snapshot!(both(|screen| {
+        form(screen, &[]);
+        screen.hear(account("other"));
+        screen.press("tab tab right");
+    }));
+    let mut screen = filled(&[]);
+    assert_eq!(value(&screen, "Desktop"), "no");
+    assert!(!screen.text().contains("--gui"));
+    screen.press("tab tab");
+    assert!(value(&screen, "Desktop").starts_with("no  ← → yes"));
+    for (key, expected) in [("right", "yes"), ("right", "no"), ("left", "yes")] {
+        screen.press(key);
+        assert!(value(&screen, "Desktop").starts_with(expected));
+    }
+    // Letters mean nothing there.
+    screen.type_in("no");
+    screen.report(crossterm::event::Event::Paste("no".to_owned()));
+    assert!(value(&screen, "Desktop").starts_with("yes"));
+    assert!(screen.text().contains("--name api --account ci --gui`"));
+    assert!(
+        screen
+            .text()
+            .contains("only while the user `ci` is signed in")
+    );
+    screen.press("tab tab right enter");
+    let expected = ["api-1", "api-2"].map(|name| {
+        let (name, deed) = add(name, Some("api"), "ci", &[]);
+        let Deed::Add(new) = deed else { unreachable!() };
+        (name, Deed::Add(NewRunner { gui: true, ..new }))
+    });
+    assert_eq!(screen.errands(), expected);
+}
+
+#[test]
+fn tui_44_gui_3_a_managed_account_has_no_desktop_and_the_form_says_so() {
+    let mut screen = Screen::new(80, 24);
+    screen.connect(vec![]);
+    let Said::Account(own) = account("own") else {
+        unreachable!()
+    };
+    screen.hear(Said::Account(Account {
+        kind: AccountKind::Managed.into(),
+        ..own
+    }));
+    screen.press("a");
+    screen.answer(targets());
+    screen.answer_check("acme/api");
+    screen.press("tab tab right");
+    // At once, and it cannot be added like that.
+    assert_snapshot!(screen.frame());
+    screen.press("tab tab enter");
+    assert!(screen.text().contains("can never sign in"));
+    assert_eq!(screen.errands(), []);
+    screen.press("up up right down down enter");
+    assert_eq!(screen.errands(), [add("api", None, "own", &[])]);
+}
+
+#[test]
+fn tui_44_gui_6_a_second_runner_on_one_desktop_is_warned_of() {
+    let with = |gui: bool| {
+        let mut screen = Screen::new(80, 30);
+        screen.connect(vec![being(named("api"), |identity| {
+            (identity.account, identity.gui) = ("ci".to_owned(), gui);
+        })]);
+        screen.hear(account("ci"));
+        screen.press("a");
+        screen.answer(targets());
+        screen.answer_check("acme/api");
+        screen
+    };
+    let mut screen = with(true);
+    assert!(!screen.text().contains("share the desktop"));
+    screen.press("tab tab right");
+    assert_snapshot!(screen.frame());
+    // One without a desktop shares nothing, but those that are added together do.
+    let mut screen = with(false);
+    screen.press("tab tab right");
+    assert!(!screen.text().contains("share the desktop"));
+    screen.press("tab tab right");
+    assert!(screen.text().contains("2 runners share the desktop"));
+}
+
+#[test]
+fn tui_44_what_there_is_no_room_for_is_said_to_be_there() {
+    let more = "There is more to read in a larger window.";
+    let mut screen = filled(&[]);
+    screen.press("tab tab right tab tab right");
+    assert!(screen.text().contains(more), "{}", screen.text());
+    screen.resize(80, 40);
+    assert!(!screen.text().contains(more), "{}", screen.text());
+    assert!(screen.text().contains("2 runners share the desktop"));
+    assert!(screen.text().contains("already has a runner"));
+}
+
+#[test]
 fn tui_81_tui_4_every_key_of_the_form_does_what_it_says() {
     let mut screen = filled(&[]);
     screen.hear(account("other"));
@@ -470,7 +567,7 @@ fn tui_81_tui_4_every_key_of_the_form_does_what_it_says() {
     screen.press("up");
     screen.type_in("x");
     assert_eq!(value(&screen, "Name"), "apix");
-    screen.press("down down");
+    screen.press("down down down");
     screen.report(crossterm::event::Event::Paste("big".to_owned()));
     assert_eq!(value(&screen, "Labels"), "big");
     screen.press("enter right right left");
@@ -490,7 +587,7 @@ fn tui_41_what_cannot_be_used_is_said_in_the_form() {
     let refuse = |fill: &dyn Fn(&mut Screen), why: &str| {
         let mut screen = filled(&["old"]);
         fill(&mut screen);
-        screen.press("tab tab tab tab enter");
+        screen.press("tab tab tab tab tab enter");
         assert_eq!(screen.errands(), []);
         let text = screen.text().replace('\n', " ");
         let text: Vec<_> = text.split_whitespace().collect();
@@ -514,12 +611,12 @@ fn tui_41_what_cannot_be_used_is_said_in_the_form() {
         "GitHub already has a runner called `old` for acme/api",
     );
     let labels = |screen: &mut Screen| {
-        screen.press("tab tab");
+        screen.press("tab tab tab");
         screen.type_in("fartlek-1");
     };
     refuse(&labels, "Those labels cannot be used");
     let mut screen = refuse(
-        &|screen: &mut Screen| screen.press("tab tab tab ctrl-u 0 tab"),
+        &|screen: &mut Screen| screen.press("tab tab tab tab ctrl-u 0 tab"),
         "That count cannot be used",
     );
     screen.press("backspace 1");
@@ -532,7 +629,7 @@ fn tui_41_what_cannot_be_used_is_said_in_the_form() {
 fn tui_42_progress_is_a_live_checklist() {
     assert_snapshot!(both(|screen| {
         form(screen, &[]);
-        screen.press("enter enter enter enter");
+        screen.press("enter enter enter enter enter");
         screen.begin(1, 7);
         screen.hear(adding(7, false));
     }));
@@ -541,7 +638,7 @@ fn tui_42_progress_is_a_live_checklist() {
 #[test]
 fn tui_42_several_runners_have_a_checklist_together() {
     let mut screen = filled(&[]);
-    screen.press("tab tab tab backspace 5 enter");
+    screen.press("tab tab tab tab backspace 5 enter");
     for number in 1..=4 {
         screen.begin(number, 10 + number);
     }
@@ -559,7 +656,7 @@ fn tui_42_it_returns_to_the_dashboard_with_the_new_runner_selected() {
     screen.press("/ w enter a");
     screen.answer(targets());
     screen.answer_check("acme/api");
-    screen.press("enter enter enter enter");
+    screen.press("enter enter enter enter enter");
     screen.begin(1, 7);
     screen.hear(Said::Runner(in_state(
         "api",
@@ -585,7 +682,7 @@ fn tui_42_it_returns_to_the_dashboard_with_the_new_runner_selected() {
 fn tui_42_tui_81_esc_goes_to_the_dashboard_and_adding_goes_on() {
     for key in ["esc", "enter"] {
         let mut screen = filled(&[]);
-        screen.press("enter enter enter enter");
+        screen.press("enter enter enter enter enter");
         screen.begin(1, 7);
         screen.hear(adding(7, false));
         screen.press(key);
@@ -602,7 +699,7 @@ fn tui_42_tui_81_esc_goes_to_the_dashboard_and_adding_goes_on() {
 #[test]
 fn tui_42_tui_52_a_failure_stays_until_it_is_dismissed() {
     let mut screen = filled(&[]);
-    screen.press("enter enter enter enter");
+    screen.press("enter enter enter enter enter");
     screen.begin(1, 7);
     screen.hear(Said::Runner(in_state(
         "api",
@@ -633,7 +730,7 @@ fn tui_43_what_comes_in_the_way_later_does_not_hide_the_progress() {
     screen.hear(Said::Storage(storage()));
     // What was filled in is still there.
     assert_eq!(value(&screen, "Name"), "apix");
-    screen.press("enter enter enter enter");
+    screen.press("enter enter enter enter enter");
     screen.begin(1, 7);
     screen.hear(adding(7, false));
     screen.hear(Said::Storage(gone));
@@ -645,7 +742,7 @@ fn tui_7_every_size_of_the_form_and_the_progress_can_be_drawn() {
     let mut screen = filled(&[]);
     for (keys, expected) in [
         ("", "Count"),
-        ("tab tab tab right enter", "Adding 2 runners"),
+        ("tab tab tab tab right enter", "Adding 2 runners"),
     ] {
         screen.press(keys);
         for width in (60..130).step_by(7) {
