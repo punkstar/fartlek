@@ -42,5 +42,9 @@
     "globals": "^17.15.1",
     "jest": "^30.5.2"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "glob": "^15.0.21",
+    "minimatch": "^11.0.33"
+  }
 }
