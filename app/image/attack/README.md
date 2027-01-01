@@ -33,7 +33,7 @@ Use a private repository with nothing in it that matters, because the log has yo
    sudo app/image/attack/on-the-mac.sh attack /Volumes/<volume>/fartlek/runners/<another runner>
    ```
 
-6. Both jobs should be green. Look at `fartlek logs attack`: the attack wrote 50 MB there, with codes that clear a
+6. Both jobs should be green. Look at `fartlek logs attack`: the attack wrote 10 MB there, with codes that clear a
    terminal. They must do nothing to yours.
 7. `fartlek rm attack`.
 
