@@ -84,6 +84,7 @@ pub struct FakePlatform {
 struct Machine {
     kind: MachineKind,
     cores: u32,
+    memory: u64,
     users: BTreeMap<String, User>,
     /// The ids of those who are signed in at a desktop.
     signed_in: BTreeSet<u32>,
@@ -148,6 +149,7 @@ impl Default for Machine {
         Self {
             kind: MachineKind::MacArm64,
             cores: 8,
+            memory: 24 << 30,
             users: BTreeMap::new(),
             signed_in: BTreeSet::new(),
             asks_before_ui_tests: Some(false),
@@ -294,6 +296,7 @@ pub enum Call {
     Paths,
     MachineKind,
     Cores,
+    Memory,
     RunMachine,
     CloneDisk,
     SignedIn,
@@ -377,6 +380,11 @@ impl FakePlatform {
     /// Gives it another number of processor cores.
     pub fn set_cores(&self, cores: u32) {
         self.machine().cores = cores;
+    }
+
+    /// Gives it another amount of memory, in bytes.
+    pub fn set_memory(&self, memory: u64) {
+        self.machine().memory = memory;
     }
 
     /// Adds an ordinary user, with no special rights and an id of its own. Its home is
@@ -962,6 +970,10 @@ impl Hardware for FakePlatform {
 
     fn cores(&self) -> Result<u32> {
         self.now(Call::Cores, |machine| machine.cores)
+    }
+
+    fn memory(&self) -> Result<u64> {
+        self.now(Call::Memory, |machine| machine.memory)
     }
 }
 

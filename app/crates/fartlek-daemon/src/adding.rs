@@ -20,7 +20,6 @@ use fartlek_core::runner::{
     Failed, Run, Runner, RunnerName, State, check_desktop, registration_inputs,
 };
 use fartlek_platform::{Environment, Platform, User};
-use fartlek_store::RunnerAdded;
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::Unusable;
@@ -30,7 +29,7 @@ use crate::packages::Packages;
 use crate::problem::Problem;
 use crate::programs::{CONFIGURE, TAR, TOUCH};
 use crate::runner_files::{MOMENT, Ran, RunnerFiles, last_words};
-use crate::runners::{Runners, taken_by_other};
+use crate::runners::{Runners, kept};
 use crate::running::{Services, subject};
 use crate::storage::{Storage, not_prepared};
 
@@ -163,18 +162,8 @@ impl Adder {
             if runners.hub().runner(name.as_str()).is_none() {
                 no_directory(name, &dir)?;
             }
-            match runners.start_adding(runner.clone(), &operation).await? {
-                RunnerAdded::Added => Ok(()),
-                RunnerAdded::NameTaken => Err(name.taken().into()),
-                clash @ (RunnerAdded::NameOfPool | RunnerAdded::PoolOfRunner) => {
-                    Err(taken_by_other(&runner, clash).into())
-                }
-                RunnerAdded::NoSuchAccount => Err(Problem::NoSuchAccount),
-                RunnerAdded::AccountNotReady => Err(Problem::account_not_ready(
-                    runners.hub(),
-                    runner.identity().account(),
-                )),
-            }
+            let added = runners.start_adding(runner.clone(), &operation).await?;
+            kept(runners.hub(), &runner, added)
         };
         operations
             .start_with(Arc::new(work), Some(token), requested_by, save)
@@ -294,7 +283,7 @@ pub struct Repair {
 }
 
 /// Refuses a name whose directory is there although no runner has the name (RUN-48).
-fn no_directory(name: &RunnerName, dir: &Path) -> Result<(), Problem> {
+pub fn no_directory(name: &RunnerName, dir: &Path) -> Result<(), Problem> {
     match is_there(dir)? {
         true => Err(name.directory_taken(dir).into()),
         false => Ok(()),

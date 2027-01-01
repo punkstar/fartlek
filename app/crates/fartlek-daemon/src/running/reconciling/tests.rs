@@ -101,12 +101,14 @@ async fn run_40_the_cases_are_the_model_s() {
             // Its storage is there (STO-23), and it needs no desktop (GUI-2), so neither blocks it.
             let clears = [Blocked::StorageUnavailable, Blocked::SessionRequired];
             let clears = clears.map(State::Blocked).contains(&state);
-            let blocked = matches!(state, State::Blocked(_)) && !clears;
+            // The service of a Linux runner that waits for a machine goes on (LNX-35).
+            let blocked = matches!(state, State::Blocked(by) if !by.goes_on()) && !clears;
             let starts = clears || state.rec() == Rec::Running && !blocked && !has_service;
             let expected = match state.rec() {
                 // An operation is doing that, or the next one will.
                 Rec::Adding | Rec::Removing => has_service,
-                // The model knows nothing that blocks a runner. One that is blocked has no service.
+                // The model knows nothing that blocks a runner. One that is blocked has no service,
+                // except for what its service itself says.
                 Rec::Running => !blocked,
                 Rec::Stopped | Rec::Failed => false,
             };
@@ -575,7 +577,14 @@ async fn destructive_dmn_7_run_40_run_43_launchd_is_made_to_match_the_store() {
 
     let kind = platform.hardware.kind().unwrap();
     let started_in = dir.path().join("services");
-    let services = Services::new(runners, platform, kind, storage, program, started_in);
+    let linux = Linux::new(
+        platform.clone(),
+        hub.clone(),
+        storage.clone(),
+        None,
+        started_in.clone(),
+    );
+    let services = Services::new(runners, platform, kind, storage, linux, program, started_in);
     let operations = Operations::resume(store, hub, &services.kinds()).await;
     let operations = operations.unwrap();
     let service = self::web();

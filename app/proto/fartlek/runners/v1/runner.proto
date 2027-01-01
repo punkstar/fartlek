@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package fartlek.runners.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 // A runner: one copy of GitHub's runner, registered with one target, running under one
@@ -30,7 +31,8 @@ message RunnerIdentity {
 
   Target target = 2;
 
-  // Fartlek's name for the account it runs as. It is written like the runner's name.
+  // Fartlek's name for the account it runs as. It is written like the runner's name. A Linux runner has
+  // one of its own, which comes and goes with it. Whoever creates one leaves this empty.
   string account = 3;
 
   // The runner group, for an organisation. Empty for the organisation's default one.
@@ -44,6 +46,10 @@ message RunnerIdentity {
   // Whether it works inside the desktop session of its account's user. That user has to be one who
   // can sign in, so a managed account cannot have such a runner.
   bool gui = 6;
+
+  // Whether each of its jobs runs in a Linux virtual machine of its own, which is deleted after it.
+  // Such a runner has no desktop.
+  bool linux = 7;
 }
 
 // What a runner is registered with.
@@ -72,6 +78,24 @@ message RunnerSettings {
   map<string, string> env = 2;
 
   Run run = 3;
+
+  // For a Linux runner alone: what was asked for each of its machines. What is zero or missing here was
+  // not asked for, and depends on the Mac: half of its cores, a quarter of its memory, 60 GiB and a day.
+  Machine machine = 4;
+}
+
+// What each machine of a Linux runner may use.
+message Machine {
+  uint32 cpus = 1;
+
+  // In bytes. All Linux runners together may have half of the Mac's.
+  uint64 memory = 2;
+
+  // In bytes.
+  uint64 disk = 3;
+
+  // How long a job may run.
+  google.protobuf.Duration time_limit = 4;
 }
 
 // Whether a runner should be running.
@@ -175,6 +199,16 @@ enum BlockedReason {
 
   // It needs its account to be signed in to the desktop.
   BLOCKED_REASON_SESSION_REQUIRED = 3;
+
+  // A Linux runner gets no registration from GitHub for its next machine. `why` has what GitHub said.
+  // This and the ones below have a service, which tries again by itself.
+  BLOCKED_REASON_REGISTRATION_UNAVAILABLE = 4;
+
+  // There is no room for the disk of a Linux runner's next machine.
+  BLOCKED_REASON_NO_SPACE = 5;
+
+  // There is no image that a Linux runner's next machine could start from.
+  BLOCKED_REASON_IMAGE_MISSING = 6;
 }
 
 // What failed.

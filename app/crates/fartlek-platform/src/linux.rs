@@ -41,6 +41,14 @@ impl Hardware for Linux {
     fn cores(&self) -> Result<u32> {
         hardware::native_cores()
     }
+
+    fn memory(&self) -> Result<u64> {
+        let info = rustix::system::sysinfo();
+        // Both are `unsigned long`, and a product that large is no machine's.
+        #[allow(clippy::useless_conversion, reason = "it is smaller on some machines")]
+        let total = u64::from(info.totalram);
+        Ok(total.saturating_mul(u64::from(info.mem_unit)))
+    }
 }
 
 /// Linux may have no keychain, so a token is saved in a file only the user can read (GH-3).

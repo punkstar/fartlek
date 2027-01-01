@@ -14,7 +14,7 @@ fartlek-core = { path = "../fartlek-core" }
 # What rustix does not have: the system's users and groups, becoming one of them, and the
 # addresses of this machine.
 libc.workspace = true
-rustix = { workspace = true, features = ["fs", "process", "stdio"] }
+rustix = { workspace = true, features = ["fs", "process", "stdio", "system"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

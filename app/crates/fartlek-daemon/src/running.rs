@@ -5,9 +5,10 @@
 //! stopped has no service at all. So starting one makes its service, from what the runner's record
 //! says at that moment, and stopping one removes it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -26,8 +27,10 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use crate::accounts::{Unusable, usable_user};
+use crate::linux::Linux;
 use crate::listening::Listener;
 use crate::logs;
+use crate::machine::{ENV_IN, PLAN_IN};
 use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::problem::Problem;
 use crate::runners::Runners;
@@ -60,6 +63,7 @@ struct Inner {
     platform: Platform,
     machine: MachineKind,
     storage: Storage,
+    linux: Linux,
     /// This program, which is also the shim.
     program: PathBuf,
     /// Where the services start, and where what they print themselves goes.
@@ -94,6 +98,9 @@ enum Need {
     GiveUp,
     /// It ended because its registration is no use any more (RUN-42).
     Repair(Lost),
+    /// A Linux runner says why it has no machine, or that it will have one again, and its record does
+    /// not say so (LNX-35).
+    Say(Option<(Blocked, String)>),
 }
 
 impl Services {
@@ -102,6 +109,7 @@ impl Services {
         platform: Platform,
         machine: MachineKind,
         storage: Storage,
+        linux: Linux,
         program: PathBuf,
         started_in: PathBuf,
     ) -> Self {
@@ -111,6 +119,7 @@ impl Services {
             platform,
             machine,
             storage,
+            linux,
             program,
             started_in,
             watched: Mutex::default(),
@@ -339,7 +348,9 @@ impl Services {
     /// on the storage root, so it goes also when the runner's data stays.
     pub async fn remove_for_good(&self, name: &RunnerName) -> Result<(), Failure> {
         self.remove(name).await?;
-        logs::remove_caught(&self.0.started_in, name).map_err(|error| Failure {
+        let removed = logs::remove_caught(&self.0.started_in, name);
+        let removed = removed.and_then(|()| self.0.linux.remove_files(name));
+        removed.map_err(|error| Failure {
             reason: Reason::StepFailed,
             why: format!("deleting what its service printed failed: {error}"),
             next: "Run the command again.".to_owned(),
@@ -452,6 +463,11 @@ impl Services {
                 "{caught:?} cannot be used for what its service prints"
             ))
         })?;
+        if runner.identity().linux()
+            && let Some(spec) = self.describe_linux(runner, &service, user, &log).await?
+        {
+            return Ok(spec);
+        }
         let home = user.home.to_string_lossy();
         let account = self.0.runners.hub().account(runner.identity().account());
         let path = account
@@ -475,6 +491,64 @@ impl Services {
             working_dir: started_in.clone(),
             output: caught,
         })
+    }
+
+    /// The same for a Linux runner, whose service runs one machine after another. Its jobs are not on this
+    /// Mac, so its process gets nothing that they would (LNX-27). `None` on a pretend machine.
+    async fn describe_linux(
+        &self,
+        runner: &Runner,
+        service: &ServiceName,
+        user: &User,
+        log: &Path,
+    ) -> Result<Option<ServiceSpec>, Failure> {
+        let name = runner.name();
+        let failed = |why: String| Failure {
+            reason: Reason::StepFailed,
+            why,
+            next: try_again(name),
+        };
+        let Inner {
+            linux,
+            platform,
+            started_in,
+            program,
+            ..
+        } = &*self.0;
+        let Some(plan) = linux.write_plan(runner).map_err(failed)? else {
+            return Ok(None);
+        };
+        // What it said before is not so any more.
+        let waiting = linux.waiting(name);
+        let emptied = match fs::remove_file(&waiting) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        };
+        emptied.map_err(|why| failed(format!("{waiting:?} could not be emptied: {why}")))?;
+        let given = platform.directories.give_file(&waiting, &user.name).await;
+        given.map_err(|error| {
+            tracing::error!(runner = %name, "{error}");
+            failed(format!("{waiting:?} cannot be given to its user"))
+        })?;
+        let variables = runner.settings.env.iter();
+        let variables: BTreeMap<_, _> = variables
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        let variables = serde_json::to_string(&variables).map_err(|e| failed(e.to_string()))?;
+        let mut env = Environment::new();
+        env.set(PLAN_IN, plan.to_string_lossy());
+        env.set(ENV_IN, variables);
+        env.set(LOG_IN, log.to_string_lossy());
+        Ok(Some(ServiceSpec {
+            name: service.clone(),
+            user: user.name.clone(),
+            session: None,
+            program: program.clone(),
+            args: vec!["machine".into(), name.as_str().into()],
+            env,
+            working_dir: started_in.clone(),
+            output: logs::caught(started_in, name),
+        }))
     }
 
     /// A runner's log.
@@ -569,6 +643,15 @@ impl Services {
                 }
                 Ok(())
             }
+            Need::Say(waits) => {
+                if let Some((_, why)) = &waits {
+                    tracing::info!(runner = %name, why, "A Linux runner has no machine.");
+                }
+                let say = |runner: &mut Runner, now| {
+                    runner.waits(waits, now);
+                };
+                self.save(name, say).await
+            }
             Need::GiveUp => self.fail(name, Failed::KeepsDying, Deaths::why()).await,
             // The model's `RecLost`. Only a person can register it again (RUN-41).
             Need::Repair(lost) => {
@@ -620,6 +703,8 @@ impl Services {
             return Ok(Need::Nothing);
         }
         let waits = *state == State::Blocked(Blocked::StorageUnavailable);
+        // The service of a Linux runner without a machine goes on, and tries again by itself.
+        let has_ended = matches!(state, State::Blocked(by) if !by.goes_on());
         // One that never had a directory is only a record, as a pretend machine has them.
         let has_files = runner.uid.is_some();
         let has_storage = self.0.storage.is_available();
@@ -628,7 +713,7 @@ impl Services {
         }
         // It has ended with the session, so nothing that its service says counts against it (GUI-11).
         let is_signed_out = has_files && self.lacks_session(&runner).await?;
-        if is_signed_out && !matches!(state, State::Blocked(_)) {
+        if is_signed_out && !has_ended {
             return Ok(Need::Block(Blocked::SessionRequired));
         }
         let waits_for_session = *state == State::Blocked(Blocked::SessionRequired);
@@ -637,24 +722,33 @@ impl Services {
         let status = status.map_err(|error| failed("looking at its service", &error))?;
         // First, because whatever it did after that is not its own fault.
         let has_process = status.is_some_and(|status| status.state != ServiceState::Stopped);
-        if has_process && !matches!(state, State::Blocked(_)) && self.has_outlived(&runner) {
+        if has_process && !has_ended && self.has_outlived(&runner) {
             return Ok(Need::StartAnew);
         }
         let dead = |status: ServiceStatus| status.state == ServiceState::Restarting;
+        // A Linux runner has no registration of its own that it could lose.
         if status.is_some_and(dead)
-            && !matches!(state, State::Blocked(_))
+            && !has_ended
+            && !runner.identity().linux()
             && let Some(lost) = self.0.listener.lost(name).await
         {
             return Ok(Need::Repair(lost));
         }
         let runs = status.is_some_and(|status| status.state != ServiceState::Stopped);
+        if runs
+            && !has_ended
+            && let Some(waits) = self.0.linux.waits(&runner)
+            && Runner::clone(&runner).waits(waits.clone(), SystemTime::now())
+        {
+            return Ok(Need::Say(waits));
+        }
         Ok(match (status, state) {
-            (Some(_), State::Blocked(_)) => Need::Stop,
+            (Some(_), State::Blocked(_)) if has_ended => Need::Stop,
             (None, State::Blocked(_)) if waits && has_files && has_storage => Need::Start,
             (None, State::Blocked(_)) if waits_for_session && has_files && !is_signed_out => {
                 Need::Start
             }
-            (None, State::Blocked(_)) => Need::Nothing,
+            (None, State::Blocked(_)) if has_ended => Need::Nothing,
             (Some(status), _) if self.keeps_dying(name, status) => Need::GiveUp,
             _ if !runs && has_files => Need::Start,
             _ => Need::Nothing,
@@ -759,6 +853,11 @@ impl Wait {
             until: SystemTime::now() + limit,
             limit,
         }
+    }
+
+    #[cfg(test)]
+    pub fn limit(&self) -> Duration {
+        self.limit
     }
 }
 

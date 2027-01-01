@@ -472,6 +472,9 @@ pub struct GetInfoResponse {
     /// How many processor cores the machine has. Zero if the daemon does not say.
     #[prost(uint32, tag = "6")]
     pub processor_cores: u32,
+    /// How much memory it has, in bytes. Zero if the daemon does not say.
+    #[prost(uint64, tag = "7")]
+    pub memory: u64,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

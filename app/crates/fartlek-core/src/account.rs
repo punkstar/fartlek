@@ -80,6 +80,15 @@ impl AccountName {
         }
     }
 
+    /// What to say when a runner is to use an account that Fartlek made for a Linux runner (LNX-2).
+    pub fn of_linux_runner(&self) -> Invalid {
+        Invalid {
+            field: "account",
+            why: format!("the account `{self}` belongs to a Linux runner, which alone can use it"),
+            next: "Choose another one. `fartlek account ls` shows them.".to_owned(),
+        }
+    }
+
     /// The user that Fartlek makes for a managed account with this name (ACC-21).
     pub fn managed_user(&self) -> UserName {
         // Whatever can be an account's name can also be the rest of a user's.

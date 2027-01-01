@@ -130,6 +130,7 @@ pub async fn set(
         labels: labels.clone(),
         env: BTreeMap::new(),
         run: Run::Stopped,
+        machine: Default::default(),
     };
     set_wanted(output, client, name, wanted).await.map(drop)
 }

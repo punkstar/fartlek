@@ -85,6 +85,14 @@ service RunnersService {
   // if it is being removed, and with REASON_OPERATION_IN_PROGRESS while something else is changing it.
   rpc SetRunnerLabels(SetRunnerLabelsRequest) returns (SetRunnerLabelsResponse);
 
+  // Sets what the machines of a Linux runner may use, all of it, in place of what was asked for before.
+  // It holds from the next machine on.
+  //
+  // Fails with REASON_NO_SUCH_RUNNER if there is none, with REASON_OPERATION_IN_PROGRESS while something
+  // else is changing it, and with REASON_INVALID_FIELD if the runner has no machines, or if all Linux
+  // runners together would get more than half of the Mac's memory.
+  rpc SetRunnerMachine(SetRunnerMachineRequest) returns (SetRunnerMachineResponse);
+
   // Starts the operation that registers a runner again: it stops it, deletes all that is in the
   // runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
   // say that it should run.
@@ -180,7 +188,7 @@ message CreateRunnerRequest {
   bool replace = 3;
 
   // From GitHub, for this target, and requested just now. It is used for this operation alone. Not
-  // needed with `dry_run`.
+  // needed with `dry_run`, nor for a Linux runner, whose machines are registered by the key keeper.
   Secret registration_token = 4;
 
   // Only check whether that would work now, as far as this machine is concerned: whether the name is
@@ -295,11 +303,26 @@ message SetRunnerLabelsResponse {
   Runner runner = 1;
 }
 
+message SetRunnerMachineRequest {
+  string name = 1;
+
+  // As in RunnerSettings.
+  Machine machine = 2;
+
+  // Only check whether that would work now.
+  bool dry_run = 3;
+}
+
+message SetRunnerMachineResponse {
+  // The runner as it is recorded now.
+  Runner runner = 1;
+}
+
 message RepairRunnerRequest {
   string name = 1;
 
   // From GitHub, for the runner's target, and requested just now. It is used for this operation
-  // alone. Not needed with `dry_run`.
+  // alone. Not needed with `dry_run`, nor for a Linux runner.
   Secret registration_token = 2;
 
   // Only check whether it can be repaired now.

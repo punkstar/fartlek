@@ -74,6 +74,11 @@ impl Place {
         self.0.join("app.json")
     }
 
+    /// Whether a GitHub App is connected.
+    pub fn is_connected(&self) -> bool {
+        self.app().exists()
+    }
+
     fn key(&self) -> PathBuf {
         self.0.join("key.pem")
     }
@@ -162,7 +167,7 @@ impl Recorded {
     }
 }
 
-fn gone(removed: io::Result<()>) -> io::Result<()> {
+pub(crate) fn gone(removed: io::Result<()>) -> io::Result<()> {
     match removed {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
         _ => Ok(()),
@@ -170,7 +175,7 @@ fn gone(removed: io::Result<()>) -> io::Result<()> {
 }
 
 /// Puts a file in place in one piece. Only for a directory that only root can change.
-fn write_whole(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
+pub(crate) fn write_whole(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
     let new = path.with_extension("new");
     gone(fs::remove_file(&new))?;
     let mut options = OpenOptions::new();

@@ -11,6 +11,9 @@ expression: both(|screen| screen.connect(runners.clone()))
 │  ▲ blocked      b1           acme/b1          needs its storage back    6m     │
 │  ▲ blocked      b2           acme/b2          needs its user, who is …  6m     │
 │  ▲ blocked      b3           acme/b3          needs a desktop session   6m     │
+│  ▲ blocked      b4           acme/b4          cannot register a machi…  6m     │
+│  ▲ blocked      b5           acme/b5          needs more free space     6m     │
+│  ▲ blocked      b6           acme/b6          waits for the Linux ima…  6m     │
 │  ✗ failed       f0           acme/f0          —                         6m     │
 │  ✗ failed       f1           acme/f1          could not be installed    6m     │
 │  ✗ failed       f2           acme/f2          GitHub did not register…  6m     │
@@ -22,11 +25,8 @@ expression: both(|screen| screen.connect(runners.clone()))
 │  ● idle         idle         acme/idle        —                         6m     │
 │  ⠋ installing   installing   acme/installing  —                         6m     │
 │  ⠋ registering  registering  acme/registeri…  —                         6m     │
-│  ⠋ removing     removing     acme/removing    —                         6m     │
-│  ⠋ starting     starting     acme/starting    —                         6m     │
-│  ○ stopped      stopped      acme/stopped     —                         6m     │
 │────────────────────────────────────────────────────────────────────────────────│
-│ 19 runners · 2 busy · 10 need you                                              │
+│ 22 runners · 2 busy · 13 need you                                              │
 │ Enter open · l logs · a add · s start/stop · r restart · ? help · q quit       │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
@@ -36,22 +36,22 @@ expression: both(|screen| screen.connect(runners.clone()))
  5  yellow ‹▲›  yellow ‹blocked›  bold ‹b1›
  6  yellow ‹▲›  yellow ‹blocked›  bold ‹b2›
  7  yellow ‹▲›  yellow ‹blocked›  bold ‹b3›
- 8  red ‹✗›  red ‹failed›  bold ‹f0›  dim ‹—›
- 9  red ‹✗›  red ‹failed›  bold ‹f1›
-10  red ‹✗›  red ‹failed›  bold ‹f2›
-11  red ‹✗›  red ‹failed›  bold ‹f3›
-12  red ‹✗›  red ‹failed›  bold ‹f4›
-13  red ‹✗›  red ‹failed›  bold ‹f5›
-14  blue ‹◆›  blue ‹busy›  bold ‹busy›
-15  blue ‹⠋›  blue ‹draining›  bold ‹draining›
-16  green ‹●›  green ‹idle›  bold ‹idle›  dim ‹—›
-17  blue ‹⠋›  blue ‹installing›  bold ‹installing›  dim ‹—›
-18  blue ‹⠋›  blue ‹registering›  bold ‹registering›  dim ‹—›
-19  blue ‹⠋›  blue ‹removing›  bold ‹removing›  dim ‹—›
-20  blue ‹⠋›  blue ‹starting›  bold ‹starting›  dim ‹—›
-21  dim ‹○›  dim ‹stopped›  bold ‹stopped›  dim ‹—›
+ 8  yellow ‹▲›  yellow ‹blocked›  bold ‹b4›
+ 9  yellow ‹▲›  yellow ‹blocked›  bold ‹b5›
+10  yellow ‹▲›  yellow ‹blocked›  bold ‹b6›
+11  red ‹✗›  red ‹failed›  bold ‹f0›  dim ‹—›
+12  red ‹✗›  red ‹failed›  bold ‹f1›
+13  red ‹✗›  red ‹failed›  bold ‹f2›
+14  red ‹✗›  red ‹failed›  bold ‹f3›
+15  red ‹✗›  red ‹failed›  bold ‹f4›
+16  red ‹✗›  red ‹failed›  bold ‹f5›
+17  blue ‹◆›  blue ‹busy›  bold ‹busy›
+18  blue ‹⠋›  blue ‹draining›  bold ‹draining›
+19  green ‹●›  green ‹idle›  bold ‹idle›  dim ‹—›
+20  blue ‹⠋›  blue ‹installing›  bold ‹installing›  dim ‹—›
+21  blue ‹⠋›  blue ‹registering›  bold ‹registering›  dim ‹—›
 22  dim ‹─…›
-23  yellow ‹10 need you›
+23  yellow ‹13 need you›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
 
 120×40
@@ -63,6 +63,9 @@ expression: both(|screen| screen.connect(runners.clone()))
 │  ▲ blocked      b1           acme/b1           ci         needs its storage back                                6m     │
 │  ▲ blocked      b2           acme/b2           ci         needs its user, who is gone                           6m     │
 │  ▲ blocked      b3           acme/b3           ci         needs a desktop session                               6m     │
+│  ▲ blocked      b4           acme/b4           ci         cannot register a machine                             6m     │
+│  ▲ blocked      b5           acme/b5           ci         needs more free space                                 6m     │
+│  ▲ blocked      b6           acme/b6           ci         waits for the Linux image                             6m     │
 │  ✗ failed       f0           acme/f0           ci         —                                                     6m     │
 │  ✗ failed       f1           acme/f1           ci         could not be installed                                6m     │
 │  ✗ failed       f2           acme/f2           ci         GitHub did not register it                            6m     │
@@ -91,11 +94,8 @@ expression: both(|screen| screen.connect(runners.clone()))
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
-│                                                                                                                        │
-│                                                                                                                        │
-│                                                                                                                        │
 │────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ 19 runners · 2 busy · 10 need you             Enter open · l logs · a add · s start/stop · r restart · ? help · q quit │
+│ 22 runners · 2 busy · 13 need you             Enter open · l logs · a add · s start/stop · r restart · ? help · q quit │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
@@ -104,20 +104,23 @@ expression: both(|screen| screen.connect(runners.clone()))
  5  yellow ‹▲›  yellow ‹blocked›  bold ‹b1›
  6  yellow ‹▲›  yellow ‹blocked›  bold ‹b2›
  7  yellow ‹▲›  yellow ‹blocked›  bold ‹b3›
- 8  red ‹✗›  red ‹failed›  bold ‹f0›  dim ‹—›
- 9  red ‹✗›  red ‹failed›  bold ‹f1›
-10  red ‹✗›  red ‹failed›  bold ‹f2›
-11  red ‹✗›  red ‹failed›  bold ‹f3›
-12  red ‹✗›  red ‹failed›  bold ‹f4›
-13  red ‹✗›  red ‹failed›  bold ‹f5›
-14  blue ‹◆›  blue ‹busy›  bold ‹busy›
-15  blue ‹⠋›  blue ‹draining›  bold ‹draining›
-16  green ‹●›  green ‹idle›  bold ‹idle›  dim ‹—›
-17  blue ‹⠋›  blue ‹installing›  bold ‹installing›  dim ‹—›
-18  blue ‹⠋›  blue ‹registering›  bold ‹registering›  dim ‹—›
-19  blue ‹⠋›  blue ‹removing›  bold ‹removing›  dim ‹—›
-20  blue ‹⠋›  blue ‹starting›  bold ‹starting›  dim ‹—›
-21  dim ‹○›  dim ‹stopped›  bold ‹stopped›  dim ‹—›
-22  bold ‹unspecified›  dim ‹—›
+ 8  yellow ‹▲›  yellow ‹blocked›  bold ‹b4›
+ 9  yellow ‹▲›  yellow ‹blocked›  bold ‹b5›
+10  yellow ‹▲›  yellow ‹blocked›  bold ‹b6›
+11  red ‹✗›  red ‹failed›  bold ‹f0›  dim ‹—›
+12  red ‹✗›  red ‹failed›  bold ‹f1›
+13  red ‹✗›  red ‹failed›  bold ‹f2›
+14  red ‹✗›  red ‹failed›  bold ‹f3›
+15  red ‹✗›  red ‹failed›  bold ‹f4›
+16  red ‹✗›  red ‹failed›  bold ‹f5›
+17  blue ‹◆›  blue ‹busy›  bold ‹busy›
+18  blue ‹⠋›  blue ‹draining›  bold ‹draining›
+19  green ‹●›  green ‹idle›  bold ‹idle›  dim ‹—›
+20  blue ‹⠋›  blue ‹installing›  bold ‹installing›  dim ‹—›
+21  blue ‹⠋›  blue ‹registering›  bold ‹registering›  dim ‹—›
+22  blue ‹⠋›  blue ‹removing›  bold ‹removing›  dim ‹—›
+23  blue ‹⠋›  blue ‹starting›  bold ‹starting›  dim ‹—›
+24  dim ‹○›  dim ‹stopped›  bold ‹stopped›  dim ‹—›
+25  bold ‹unspecified›  dim ‹—›
 39  dim ‹─…›
-40  yellow ‹10 need you›  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+40  yellow ‹13 need you›  bold ‹Enter›  dim ‹ · ›  bold ‹l›  dim ‹ · ›  bold ‹a›  dim ‹ · ›  bold ‹s›  dim ‹ · ›  bold ‹r›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

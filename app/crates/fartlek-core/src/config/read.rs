@@ -9,7 +9,9 @@ use toml::de::{DeTable, DeValue};
 use super::problem::{Problem, Refused, cover};
 use super::{Account, File, Runner, User, VERSION};
 use crate::account::{AccountName, SearchPath, UserName};
-use crate::runner::{EnvName, GroupName, Identity, Label, Run, RunnerName, Settings, expand};
+use crate::runner::{
+    EnvName, GroupName, Identity, Label, Machine, Run, RunnerName, Settings, expand,
+};
 use crate::storage::StorageRoot;
 use crate::{Invalid, Organisation, Repository, Target, looks_like_token};
 
@@ -368,6 +370,7 @@ impl Reader {
         });
         let gui_at = self.gui(part);
         let settings = Settings {
+            machine: Machine::default(),
             labels: self.labels(part),
             env: self.env(part),
             run: self.run(part),

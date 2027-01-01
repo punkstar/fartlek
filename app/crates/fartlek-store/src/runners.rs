@@ -1,18 +1,18 @@
 //! Runners (DMN-73).
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use fartlek_core::account::AccountName;
+use fartlek_core::account::{Account, AccountName};
 use fartlek_core::operation::Operation;
 use fartlek_core::runner::{
-    GroupName, Identity, JobResult, Mark, Output, PoolName, Run, Runner, RunnerName, Settings,
-    State,
+    GroupName, Identity, JobResult, Machine, Mark, Output, PoolName, Run, Runner, RunnerName,
+    Settings, State,
 };
 use fartlek_core::{Host, Organisation, Repository, Target};
 use rusqlite::{Row, Transaction, params};
 
 use crate::values::{milliseconds, time, unknown, wrong};
-use crate::{Result, Store, accounts, operations};
+use crate::{AccountAdded, Result, Store, accounts, operations};
 
 /// What became of a runner that was to be kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +26,9 @@ pub enum RunnerAdded {
     PoolOfRunner,
     /// There is no account with the name it gives (ACC-3). Nothing happened.
     NoSuchAccount,
+    /// The account belongs to a Linux runner alone. Or this is one, and there is an account already where
+    /// its own would be (LNX-2). Nothing happened.
+    AccountTaken,
     /// The account is not created to the end, or it is being deleted (ACC-14, ACC-25). Nothing
     /// happened.
     AccountNotReady,
@@ -40,7 +43,7 @@ impl Store {
 
     /// Keeps a new runner.
     pub async fn add_runner(&self, runner: &Runner) -> Result<RunnerAdded> {
-        self.add(runner, None).await
+        self.add(runner, None, None).await
     }
 
     /// Keeps a new runner together with the operation that adds it, or neither. So there is
@@ -50,21 +53,46 @@ impl Store {
         runner: &Runner,
         operation: &Operation,
     ) -> Result<RunnerAdded> {
-        self.add(runner, Some(operation.clone())).await
+        self.add(runner, None, Some(operation.clone())).await
     }
 
-    async fn add(&self, runner: &Runner, operation: Option<Operation>) -> Result<RunnerAdded> {
+    /// The same for a Linux runner, whose own account is kept with it (LNX-2). It need not be ready.
+    pub async fn start_adding_linux_runner(
+        &self,
+        runner: &Runner,
+        account: &Account,
+        operation: &Operation,
+    ) -> Result<RunnerAdded> {
+        let (account, operation) = (account.clone(), operation.clone());
+        self.add(runner, Some(account), Some(operation)).await
+    }
+
+    async fn add(
+        &self,
+        runner: &Runner,
+        account: Option<Account>,
+        operation: Option<Operation>,
+    ) -> Result<RunnerAdded> {
         let runner = runner.clone();
         self.write("record a runner in Fartlek's database", move |t| {
+            // Before anything is written, because nothing is undone here.
+            if let Some(clash) = clash(t, &runner)? {
+                return Ok(clash);
+            }
+            if let Some(account) = &account
+                && accounts::add(t, account, false)? != AccountAdded::Added
+            {
+                return Ok(RunnerAdded::AccountTaken);
+            }
             match accounts::find(t, runner.identity().account())? {
                 None => return Ok(RunnerAdded::NoSuchAccount),
-                Some(account) if account.check_ready().is_err() => {
+                Some(found) if account.is_none() && found.check_ready().is_err() => {
                     return Ok(RunnerAdded::AccountNotReady);
                 }
                 Some(_) => {}
             }
-            if let Some(clash) = clash(t, &runner)? {
-                return Ok(clash);
+            if is_taken(t, runner.identity().account())? {
+                return Ok(RunnerAdded::AccountTaken);
             }
             if !insert(t, &runner)? {
                 return Ok(RunnerAdded::NameTaken);
@@ -148,6 +176,12 @@ fn clash(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<Option<Runner
     })
 }
 
+/// Whether an account belongs to a Linux runner (LNX-2).
+fn is_taken(t: &Transaction<'_>, account: &AccountName) -> rusqlite::Result<bool> {
+    let query = "SELECT EXISTS (SELECT 1 FROM runners WHERE account = ?1 AND linux = 1)";
+    t.query_row(query, [account.as_str()], |row| row.get(0))
+}
+
 fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let identity = runner.identity();
     let (target_kind, host) = match identity.target() {
@@ -157,8 +191,8 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let state = runner.state();
     let added = t.execute(
         "INSERT INTO runners (name, host, target_kind, target, account, runner_group, pool, run,
-                              state, reason, why, job, since, registrations, mark, gui)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                              state, reason, why, job, since, registrations, mark, gui, linux)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
          ON CONFLICT (name) DO NOTHING",
         params![
             identity.name().as_str(),
@@ -177,6 +211,7 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             runner.registrations,
             runner.mark().as_str(),
             identity.gui(),
+            identity.linux(),
         ],
     )?;
     Ok(added > 0)
@@ -185,10 +220,15 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
 /// Changes what [`Store::save_runner`] does, except the settings that are lists.
 pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let state = runner.state();
+    let machine = &runner.settings.machine;
+    // No size that is accepted is too large for the database.
+    let number = |number: u64| i64::try_from(number).unwrap_or(i64::MAX);
     let saved = t.execute(
         "UPDATE runners SET run = ?2, state = ?3, reason = ?4, why = ?5, job = ?6, since = ?7,
                             registrations = ?8, on_github = ?9, uid = ?10,
-                            unsure_since = ?11, storage_losses = ?12
+                            unsure_since = ?11, storage_losses = ?12,
+                            machine_cpus = ?13, machine_memory = ?14, machine_disk = ?15,
+                            machine_time_limit = ?16
          WHERE name = ?1",
         params![
             runner.name().as_str(),
@@ -203,6 +243,10 @@ pub fn update(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             runner.uid,
             runner.unsure_since().map(milliseconds),
             runner.storage_losses,
+            machine.cpus,
+            machine.memory.map(number),
+            machine.disk.map(number),
+            machine.time_limit.map(|limit| number(limit.as_secs())),
         ],
     )?;
     // Without a row nothing was read, and so nothing seen.
@@ -233,7 +277,8 @@ fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Runner>> {
         "SELECT name, host, target_kind, target, account, runner_group, pool, run, state,
                 reason, why, job, since, registrations,
                 (SELECT seen FROM runner_output WHERE runner = runners.name), on_github, mark, uid,
-                unsure_since, storage_losses, gui
+                unsure_since, storage_losses, gui, linux, machine_cpus, machine_memory,
+                machine_disk, machine_time_limit
          FROM runners ORDER BY name",
     )?
     .query_map([], |row| {
@@ -260,13 +305,19 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
     };
     let group = maybe(5)?.map(|group| GroupName::parse(&group)).transpose();
     let pool = maybe(6)?.map(|pool| PoolName::parse(&pool)).transpose();
-    let identity = Identity::new(
-        RunnerName::parse(&text(0)?).map_err(|error| wrong(0, &error))?,
-        target.map_err(|error| wrong(3, &error))?,
-        AccountName::parse(&text(4)?).map_err(|error| wrong(4, &error))?,
-        group.map_err(|error| wrong(5, &error))?,
-        pool.map_err(|error| wrong(6, &error))?,
-    );
+    let name = RunnerName::parse(&text(0)?).map_err(|error| wrong(0, &error))?;
+    let target = target.map_err(|error| wrong(3, &error))?;
+    let account = AccountName::parse(&text(4)?).map_err(|error| wrong(4, &error))?;
+    let group = group.map_err(|error| wrong(5, &error))?;
+    let pool = pool.map_err(|error| wrong(6, &error))?;
+    let identity = match row.get(21)? {
+        true => Identity::new_linux(name, target, group, pool),
+        false => Identity::new(name, target, account.clone(), group, pool),
+    };
+    let identity = identity.map_err(|error| wrong(5, &error))?;
+    if *identity.account() != account {
+        return Err(unknown(4, account.as_str()));
+    }
 
     let run = text(7)?;
     let run = Run::from_name(&run).ok_or_else(|| unknown(7, &run))?;
@@ -279,12 +330,19 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
         unknown(8, format!("{state} {reason}").trim_end())
     });
     let mark = text(16)?;
+    let mut settings = Settings::new(labels, env, run).map_err(|error| wrong(0, &error))?;
+    settings.machine = Machine {
+        cpus: row.get(22)?,
+        memory: row.get::<_, Option<i64>>(23)?.map(i64::cast_unsigned),
+        disk: row.get::<_, Option<i64>>(24)?.map(i64::cast_unsigned),
+        time_limit: row
+            .get::<_, Option<i64>>(25)?
+            .map(|seconds| Duration::from_secs(seconds.cast_unsigned())),
+    };
     let mut runner = Runner::new(
-        identity
-            .map_err(|error| wrong(5, &error))?
-            .with_gui(row.get(20)?),
+        identity.with_gui(row.get(20)?),
         Mark::parse(&mark).ok_or_else(|| unknown(16, &mark))?,
-        Settings::new(labels, env, run).map_err(|error| wrong(0, &error))?,
+        settings,
         state?,
         time(row.get(12)?),
         row.get(13)?,

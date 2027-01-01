@@ -10,6 +10,7 @@ use fartlek_core::package::MachineKind;
 use fartlek_core::runner::Mark;
 use fartlek_core::storage::privacy::PROGRAM_ON_A_MAC;
 use fartlek_core::storage::{Access, Volume};
+use objc2_foundation::NSProcessInfo;
 
 use crate::error::require_absolute;
 use crate::{
@@ -77,6 +78,16 @@ impl Hardware for MacOs {
 
     fn cores(&self) -> Result<u32> {
         hardware::native_cores()
+    }
+
+    fn memory(&self) -> Result<u64> {
+        match NSProcessInfo::processInfo().physicalMemory() {
+            0 => Err(Error::Failed {
+                what: "find out how much memory this Mac has".to_owned(),
+                why: "macOS did not say".to_owned(),
+            }),
+            memory => Ok(memory),
+        }
     }
 }
 

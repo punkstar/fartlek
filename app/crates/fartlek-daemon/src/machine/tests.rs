@@ -1,5 +1,6 @@
 //! The service's process with small programs in the place of machines.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -11,7 +12,7 @@ use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixListener;
 
-use super::preparing::{CURRENT, Keeper, WAITING, Waiting};
+use super::preparing::{CURRENT, Keeper, Waiting};
 use super::turns::Turns;
 use super::*;
 use crate::logs::Writer;
@@ -72,6 +73,19 @@ impl Bench {
         self.dir.path().join(name)
     }
 
+    fn plan(&self) -> Plan {
+        Plan {
+            cpus: 2,
+            memory: 1 << 30,
+            disk: 1 << 20,
+            time_limit: 60,
+            images: self.path("images"),
+            keeper: self.path("keeper"),
+            work: self.path("work"),
+            waiting: self.path("waiting"),
+        }
+    }
+
     /// Runs machines that are this shell script, until one does not get to listen. In the script `$work`
     /// is the directory for the disks and `$all` one where it can leave things.
     async fn run(&self, limits: Limits, script: &str) -> u8 {
@@ -83,17 +97,12 @@ impl Bench {
         );
         fs::write(&program, text).expect("a script");
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).expect("its mode");
+        fs::write(self.path("plan"), serde_json::to_vec(&self.plan()).unwrap()).expect("a plan");
+        fs::write(self.path("waiting"), "").expect("a file");
         let mut turns = Turns {
-            plan: Plan {
-                cpus: 2,
-                memory: 1 << 30,
-                disk: 1 << 20,
-                time_limit: 60,
-                env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
-                images: self.path("images"),
-                keeper: self.path("keeper"),
-                work: self.path("work"),
-            },
+            plan_in: self.path("plan"),
+            plan: self.plan(),
+            env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
             limits,
             log: Writer::open(&self.path("log")).expect("a log"),
             machines: fartlek_platform::native().machines,
@@ -216,15 +225,13 @@ async fn lnx_15_one_that_never_listens_is_a_death() {
 async fn lnx_35_it_waits_for_a_registration_and_says_why() {
     let refused = || Keeper::Refused("GitHub did not answer".to_owned());
     let bench = Bench::new(vec![refused(), refused(), refused(), registration()]);
-    let script = "cp $work/waiting $all/ 2>/dev/null; exit 1";
+    let script = "cp $all/waiting $all/waited; exit 1";
     assert_eq!(bench.run(LIMITS, script).await, 1);
     assert_eq!(bench.registrations.load(Ordering::SeqCst), 4);
     let log = bench.log();
     assert_eq!(log.matches("GitHub did not answer").count(), 1, "{log}");
-    assert!(
-        !bench.path("waiting").exists(),
-        "it is gone once there is a machine"
-    );
+    let waited = fs::read_to_string(bench.path("waited")).unwrap();
+    assert_eq!(waited, "", "it is empty once there is a machine");
 }
 
 /// What the daemon would read while there is no machine.
@@ -232,8 +239,9 @@ async fn waits(bench: &Bench, limits: Limits) -> Waiting {
     let seen = Arc::new(Mutex::new(None));
     let look = async {
         loop {
-            if let Ok(text) = fs::read(bench.path("work").join(WAITING)) {
-                *seen.lock().expect("a place") = serde_json::from_slice(&text).ok();
+            let text = fs::read(bench.path("waiting")).unwrap_or_default();
+            if let Ok(waiting) = serde_json::from_slice(&text) {
+                *seen.lock().expect("a place") = Some(waiting);
                 return;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -278,10 +286,26 @@ fn lnx_3_what_a_person_sets_is_in_the_plan() {
         memory: 1,
         disk: 1,
         time_limit: 7200,
-        env: BTreeMap::new(),
         images: Path::new("/i").into(),
         keeper: Path::new("/k").into(),
         work: Path::new("/w").into(),
+        waiting: Path::new("/w/waiting").into(),
     });
     assert_eq!(limits.to_work, Duration::from_secs(7200));
+}
+
+#[tokio::test]
+async fn lnx_3_a_change_holds_from_the_next_machine_on() {
+    let bench = Bench::new(vec![registration()]);
+    // The first machine is running while somebody changes the plan.
+    let plan = Plan {
+        cpus: 7,
+        ..bench.plan()
+    };
+    fs::write(bench.path("new"), serde_json::to_vec(&plan).unwrap()).unwrap();
+    let script = format!("echo \"$order\" >>$all/orders\ncp $all/new $all/plan\n{LISTENING}");
+    assert_eq!(bench.run(LIMITS, &twice(&script)).await, 1);
+    let orders = bench.lines("orders");
+    assert!(orders[0].contains("\"cpus\":2"), "{orders:?}");
+    assert!(orders[1].contains("\"cpus\":7"), "{orders:?}");
 }

@@ -23,6 +23,7 @@ mod env_change;
 mod environment;
 mod gui;
 mod heard;
+mod linux;
 pub mod log;
 mod mark;
 mod pool;
@@ -37,6 +38,7 @@ pub use env_change::EnvChange;
 pub use environment::{LISTED_IN, default_path, environment, service_environment};
 pub use gui::{check_desktop, warn_of_one_desktop};
 pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, Lost, News, Output};
+pub use linux::{GIB, Mac, Machine, MachineLimits, own_account, parse_size, size_in_words};
 pub use mark::Mark;
 pub use pool::{AT_ONCE, check_free, expand};
 pub use removing::{Mode, Refused as RemovalRefused};
@@ -217,6 +219,7 @@ pub struct Identity {
     group: Option<GroupName>,
     pool: Option<PoolName>,
     gui: bool,
+    linux: bool,
 }
 
 impl Identity {
@@ -238,6 +241,22 @@ impl Identity {
             group,
             pool,
             gui: false,
+            linux: false,
+        })
+    }
+
+    /// One whose jobs run in Linux machines (LNX-1). Nobody chooses its account: it has one of its own,
+    /// which comes and goes with it (LNX-2).
+    pub fn new_linux(
+        name: RunnerName,
+        target: Target,
+        group: Option<GroupName>,
+        pool: Option<PoolName>,
+    ) -> Result<Self, Invalid> {
+        let account = linux::own_account(&name)?;
+        Ok(Self {
+            linux: true,
+            ..Self::new(name, target, account, group, pool)?
         })
     }
 
@@ -269,6 +288,11 @@ impl Identity {
     /// Whether it works inside the desktop session of its account's user.
     pub fn gui(&self) -> bool {
         self.gui
+    }
+
+    /// Whether its jobs run in Linux machines.
+    pub fn linux(&self) -> bool {
+        self.linux
     }
 }
 
@@ -304,6 +328,8 @@ pub struct Settings {
     /// runner starts.
     pub env: BTreeMap<EnvName, String>,
     pub run: Run,
+    /// What the machines of a Linux runner get. A change holds from the next machine on (LNX-3).
+    pub machine: Machine,
 }
 
 impl Settings {
@@ -334,6 +360,7 @@ impl Settings {
             labels: labels.collect::<Result<_, _>>()?,
             env: env.collect::<Result<_, _>>()?,
             run,
+            machine: Machine::default(),
         })
     }
 }
@@ -362,6 +389,9 @@ pub struct Runner {
     pub output: Output,
     /// Since when nobody has known whether it runs a job.
     unsure_since: Option<SystemTime>,
+    /// What a Linux runner said about why it has no machine. It is not stored, because it says it
+    /// for as long as that is so.
+    waits_because: Option<String>,
 }
 
 impl Runner {
@@ -386,6 +416,7 @@ impl Runner {
             storage_losses: 0,
             output: Output::default(),
             unsure_since: None,
+            waits_because: None,
         }
     }
 
@@ -430,6 +461,7 @@ impl Runner {
         if self.state != state {
             self.state = state;
             self.since = whole_milliseconds(now);
+            self.waits_because = None;
             if !self.state.is_unsure() {
                 self.unsure_since = None;
             }
@@ -492,10 +524,39 @@ impl Runner {
     /// Whether its service is meant to have a process, so that what it prints says what it does
     /// (RUN-81).
     pub fn is_live(&self) -> bool {
-        matches!(
-            self.state,
-            State::Starting | State::Idle | State::Busy { .. } | State::Draining { .. }
-        )
+        match self.state {
+            State::Starting | State::Idle | State::Busy { .. } | State::Draining { .. } => true,
+            State::Blocked(by) => by.goes_on(),
+            _ => false,
+        }
+    }
+
+    /// Why it is blocked or has failed, as well as that is known. Completes "because …".
+    pub fn why(&self) -> Option<&str> {
+        self.waits_because.as_deref().or(self.state.why())
+    }
+
+    /// Takes in why a Linux runner has no machine at the moment, or that it will have one again
+    /// (LNX-35). Returns whether that is news. One that runs a job has a machine, whatever was said.
+    pub fn waits(&mut self, waits: Option<(Blocked, String)>, now: SystemTime) -> bool {
+        let was_waiting = matches!(self.state, State::Blocked(by) if by.goes_on());
+        match waits {
+            Some(_) if !self.is_live() || self.state.is_busy() => false,
+            Some((by, why)) => {
+                let state = State::Blocked(by);
+                if self.state == state && self.waits_because.as_ref() == Some(&why) {
+                    return false;
+                }
+                self.enter(state, now);
+                self.waits_because = Some(why);
+                true
+            }
+            None if was_waiting => {
+                self.starts(now);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Takes in what it says: that it runs this job, or that it is ready for one, and since when
@@ -511,6 +572,7 @@ impl Runner {
             };
             self.since = whole_milliseconds(since);
             self.unsure_since = None;
+            self.waits_because = None;
             self.output = Output::Recognised;
         }
     }
@@ -519,7 +581,9 @@ impl Runner {
     /// nobody knows whether it runs a job, and it is taken to run one until it says something
     /// (RUN-99).
     pub fn missed(&mut self, now: SystemTime, draining: bool) {
-        if self.is_live() && !self.state.is_unsure() {
+        // One without a machine runs no job.
+        let waits = matches!(self.state, State::Blocked(_));
+        if self.is_live() && !waits && !self.state.is_unsure() {
             self.state = match draining {
                 true => State::Draining { job: None },
                 false => State::Busy { job: None },

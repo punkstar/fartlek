@@ -24,6 +24,7 @@ pub struct Api {
     pub simulated: bool,
     pub started_at: SystemTime,
     pub processor_cores: u32,
+    pub memory: u64,
     pub hub: Hub,
     pub findings: Findings,
 }
@@ -45,6 +46,7 @@ impl DaemonService for Api {
             simulated: self.simulated,
             started_at: Some(self.started_at.into()),
             processor_cores: self.processor_cores,
+            memory: self.memory,
         }))
     }
 
