@@ -149,6 +149,7 @@ terminal, it prints help.
 | `fartlek storage status`, `init` | Shows or chooses the storage root |
 | `fartlek metrics status`, `on`, `off`, `dashboard` | Manages the page that Prometheus reads (MET-1). `on` takes `--listen <address:port>`. `dashboard` prints the dashboard for Grafana |
 | `fartlek auth status`, `login`, `logout` | Manages GitHub sign-in |
+| `fartlek fallback token <owner/name…>` | Saves the token that the fallback action needs as a secret of repositories (GH-50). `--org`, `--with-token`, `--no-browser`, `--yes` |
 | `fartlek doctor` | Checks the daemon, storage, accounts, sign-in and every runner, and says how to fix what it finds. `--simulate`, `--dir` |
 | `fartlek daemon install`, `uninstall`, `status`, `restart`, `run` | Manages the daemon itself. `run` takes `--simulate`, `--dir` and `--empty` (DMN-8, DMN-9) |
 | `fartlek completions <shell>` | Prints a completion script |
