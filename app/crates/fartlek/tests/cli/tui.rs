@@ -519,7 +519,7 @@ async fn tui_41_tui_42_runners_are_added() {
     window.wait_for("4 of 4");
     window.type_in("person\r");
     window.wait_for("Add a runner for pretend-person/app");
-    window.type_in("\r\r\r\r");
+    window.type_in("\r\r\r\r\r");
     window.wait_for("● Added app.");
     window.wait_for("● idle");
     // Several, of which some have to wait.
@@ -527,7 +527,7 @@ async fn tui_41_tui_42_runners_are_added() {
     window.wait_for("4 of 4");
     window.type_in("person\r");
     window.wait_for("fartlek add pretend-person/app --name app-2 --account ci");
-    window.type_in("\t\tbig\t\x7f6\r");
+    window.type_in("\t\t\tbig\t\x7f6\r");
     window.wait_for("● Added 6 runners.");
     window.wait_for("7 runners");
     let shown = daemon.run(&["ls", "--json"]);
@@ -541,6 +541,30 @@ async fn tui_41_tui_42_runners_are_added() {
             .all(|runner| runner["labels"] == serde_json::json!(["big"]))
     );
     assert_eq!(on_github(&daemon).await.len(), 7);
+    window.type_in("q");
+    window.finish();
+}
+
+/// It waits for its account's user, as one from `fartlek add --gui` does.
+#[test]
+fn tui_44_gui_1_gui_4_a_runner_is_added_with_a_desktop() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let window = Window::open(daemon.command(&[]));
+    window.wait_for("Press a to add the first runner.");
+    window.type_in("a");
+    window.wait_for("4 of 4");
+    window.type_in("person\r");
+    window.wait_for("Add a runner for pretend-person/app");
+    window.type_in("\t\t\x1b[C");
+    window.wait_for("--name app --account ci --gui");
+    window.type_in("\t\t\r");
+    window.wait_for("● Added app.");
+    window.wait_for("needs a desktop session");
+    let list = daemon.run(&["ls"]);
+    assert!(list.stdout.contains("ci (gui)"), "{list}");
+    let shown = daemon.run(&["pretend-session", "in", "ci"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    window.wait_for("● idle");
     window.type_in("q");
     window.finish();
 }

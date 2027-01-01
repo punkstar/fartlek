@@ -1272,6 +1272,21 @@ on top of the other, and are not part of the MVP's stack.
   the README has its section.
 - **PR:** #167
 
+### P-24 A desktop from the TUI
+- **Goal:** Nick could not ask for a desktop when adding a runner in the TUI. M6 had given
+  that to the command line and the file only, and no rule said so.
+- **Depends on:** nothing.
+- **Result:** TUI-44 is new. TUI-41 and GUI-1 name it.
+- **PR:** #203
+
+### F-084 Adding a runner with a desktop in the TUI
+- **Rules:** TUI-44, TUI-41, GUI-1, GUI-3, GUI-6.
+- **Depends on:** F-065, F-080, P-24. **Verify:** anywhere.
+- **Done when:** in simulation a person adds a runner with a desktop from the TUI, with the
+  keys alone; the refusal and the warning each have a test that shows what is said; and the
+  form has frame snapshots with a desktop at both sizes.
+- **PR:** #205
+
 ### C-5 The first UI test of a Mac app
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Depends on:** F-083.
@@ -1317,7 +1332,7 @@ MVP's stack.
 - **Depends on:** C-6's first release. **Verify:** anywhere.
 - **Done when:** the README installs Fartlek with Homebrew, upgrades and removes it, and says
   what an alpha is. Building from source moves to its end.
-- **PR:** #179, #193
+- **PR:** #179, #193, #202
 
 ### C-6 The first alpha
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -1326,7 +1341,7 @@ MVP's stack.
   place of the build that is there, the runners go on working, and `1.0.0-alpha.2` has
   replaced it with `brew upgrade` and `sudo fartlek daemon install`. What happened is in
   `specs/evidence/C-6.md`.
-- **PR:** #181, #189, #200
+- **PR:** #181, #189, #200, #204
 
 ### P-19 The daemon's log
 - Planning only. Nothing said what becomes of `/var/log/fartlek/daemon.log`, and nothing

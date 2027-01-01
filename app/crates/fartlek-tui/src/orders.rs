@@ -53,6 +53,8 @@ pub struct NewRunner {
     /// The name that stands for it and others that are made with it.
     pub pool: Option<String>,
     pub account: String,
+    /// Whether it has the desktop of its account's user.
+    pub gui: bool,
     pub labels: Vec<String>,
 }
 

@@ -163,12 +163,19 @@ Opened with `a`. A short guided flow.
   `fartlek setup`, because GitHub does not say when one was last pushed to. A repository
   that the person cannot manage is not in the list. An organisation that is somebody
   else's is refused when it is chosen.
-- **TUI-41** Step two sets name, account, labels and count, each with a sensible default
-  already filled in. `enter` on the last field adds the runner. With several accounts the
+- **TUI-41** Step two sets name, account, desktop, labels and count, each with a sensible
+  default already filled in. `enter` on the last field adds the runner. With several accounts the
   one that this target's runners have is filled in, or else one without runners, or else
   the first. `fartlek add` asks there (ACC-4); here the person sees it before anything
   happens. More than 4 runners are added one after the other from the client (RUN-92),
   so the form says to keep Fartlek open until the last has begun.
+- **TUI-44** The desktop is what `fartlek add --gui` gives (GUI-1). It is `no` until the
+  person says `yes`. Once they have, the form says that the runner works only while its
+  account's user is signed in, and that this cannot be changed later. It gives the warning
+  of GUI-6, and with a managed account it says why that cannot have one (GUI-3), before
+  anything is added. What GUI-8 asks of the Mac is among the doctor's findings, which the
+  dashboard counts once the runner is there (TUI-60). If the window is too small for all
+  that the form has to say, it says that there is more.
 - **TUI-42** Progress is shown as the same live checklist the CLI shows, and the flow
   returns to the dashboard with the new runner selected. It returns as soon as all is
   well, and stays after a failure until that is dismissed. Selected means the current row.

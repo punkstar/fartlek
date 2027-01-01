@@ -11,13 +11,13 @@ expression: screen.frame()
 │                                                                                │
 │  Name      A b                                                                 │
 │  Account   ci                                                                  │
+│  Desktop   no                                                                  │
 │  Labels                                                                        │
 │  Count     1                                                                   │
 │                                                                                │
 │  ✗ That name cannot be used, because "A b" cannot be a runner's name. Use 1    │
 │    to 63 lower-case letters, digits, `.`, `_` and `-`, starting with a letter  │
 │    or a digit.                                                                 │
-│                                                                                │
 │                                                                                │
 │                                                                                │
 │                                                                                │
@@ -34,9 +34,10 @@ expression: screen.frame()
  4  bold ‹Add a runner for acme/api›
  6  dim ‹Name›
  7  dim ‹Account›
- 8  dim ‹Labels›
- 9  dim ‹Count›  reversed ‹ ›
-11  red ‹✗›
-12  bold ‹`.`›  bold ‹`_`›  bold ‹`-`›
+ 8  dim ‹Desktop›
+ 9  dim ‹Labels›
+10  dim ‹Count›  reversed ‹ ›
+12  red ‹✗›
+13  bold ‹`.`›  bold ‹`_`›  bold ‹`-`›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

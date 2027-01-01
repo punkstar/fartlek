@@ -1,10 +1,15 @@
-//! Step two: what the runner is called, whom its jobs run as, its labels, and how many there are (TUI-41).
+//! Step two: what the runner is called, whom its jobs run as, whether it has a
+//! desktop, its labels, and how many there are (TUI-41, TUI-44).
 
 use crossterm::event::KeyCode;
-use fartlek_api::accounts::v1::AccountState;
-use fartlek_core::Target;
+use fartlek_api::accounts::v1::{Account, AccountKind, AccountState};
+use fartlek_core::account::AccountName;
 use fartlek_core::finding::accounts::warn_of_sharing;
-use fartlek_core::runner::{RunnerName, check_free, default_name, default_pool_name, expand};
+use fartlek_core::runner::{
+    RunnerName, check_desktop, check_free, default_name, default_pool_name, expand,
+    warn_of_one_desktop,
+};
+use fartlek_core::{Invalid, Target};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Modifier;
@@ -29,6 +34,8 @@ pub struct Form {
     account: String,
     /// The same for the account.
     has_own_account: bool,
+    /// Whether it has the desktop of the account's user.
+    gui: bool,
     labels: Field,
     count: Field,
     /// Why what is filled in cannot be used. Whole sentences.
@@ -39,14 +46,16 @@ pub struct Form {
 enum Part {
     Name,
     Account,
+    Desktop,
     Labels,
     Count,
 }
 
 /// From top to bottom.
-const PARTS: [(Part, &str); 4] = [
+const PARTS: [(Part, &str); 5] = [
     (Part::Name, "Name"),
     (Part::Account, "Account"),
+    (Part::Desktop, "Desktop"),
     (Part::Labels, "Labels"),
     (Part::Count, "Count"),
 ];
@@ -99,14 +108,14 @@ const KEYS: &[Binding<Action>] = &[
         action: Action::More,
         shown: "→",
         hint: "",
-        help: "take the next account, or one runner more",
+        help: "take the next account, a desktop or none, or one runner more",
     },
     Binding {
         on: &[Key::of(KeyCode::Left)],
         action: Action::Less,
         shown: "←",
         hint: "",
-        help: "take the account before, or one runner less",
+        help: "take the account before, a desktop or none, or one runner less",
     },
     Binding {
         on: &[Key::of(KeyCode::Esc)],
@@ -133,6 +142,7 @@ impl Form {
             has_own_name: false,
             account: String::new(),
             has_own_account: false,
+            gui: false,
             labels: Field::default(),
             count: Field::with("1".to_owned()),
             why_not: None,
@@ -217,7 +227,7 @@ impl Form {
             None => {
                 let was_typed = match self.at {
                     Part::Name => self.name.press(key),
-                    Part::Account => false,
+                    Part::Account | Part::Desktop => false,
                     Part::Labels => self.labels.press(key),
                     Part::Count => self.count.press(key),
                 };
@@ -232,7 +242,7 @@ impl Form {
     pub fn paste(&mut self, text: &str) {
         match self.at {
             Part::Name => self.name.paste(text),
-            Part::Account => return,
+            Part::Account | Part::Desktop => return,
             Part::Labels => self.labels.paste(text),
             Part::Count => self.count.paste(text),
         }
@@ -263,6 +273,7 @@ impl Form {
                     self.has_own_account = true;
                 }
             }
+            Part::Desktop => self.gui = !self.gui,
             Part::Count => {
                 let count = self.count().unwrap_or(1);
                 let count = match by {
@@ -280,7 +291,7 @@ impl Form {
         let count = self
             .count()
             .ok_or("That count cannot be used. Give a whole number of 1 or more.")?;
-        let cannot = |invalid: fartlek_core::Invalid| {
+        let cannot = |invalid: Invalid| {
             format!(
                 "That name cannot be used, because {}. {}",
                 invalid.why, invalid.next
@@ -292,6 +303,9 @@ impl Form {
         let others = rows.iter().map(|row| (&*row.name, &*row.pool));
         let others: Vec<_> = others.collect();
         check_free(&names, pool.as_ref(), &others).map_err(cannot)?;
+        if let Some(why) = self.no_desktop(cx) {
+            return Err(why);
+        }
         let target = &self.checked.target;
         let is_taken = |name: &&RunnerName| {
             let mut taken = self.checked.taken.iter();
@@ -308,6 +322,7 @@ impl Form {
                 target: target.clone(),
                 pool: pool.as_ref().map(ToString::to_string),
                 account: self.account.clone(),
+                gui: self.gui,
                 labels: labels.clone(),
             };
             (name.to_string(), vec![Deed::Add(new)])
@@ -316,6 +331,51 @@ impl Form {
             act: Act::Add,
             runners: runners.collect(),
         })
+    }
+
+    fn chosen<'a>(&self, cx: Context<'a>) -> Option<&'a Account> {
+        let mut accounts = cx.machine.known.accounts.values();
+        accounts.find(|account| account.name == self.account)
+    }
+
+    /// Why it cannot have the desktop that it is to have (GUI-3).
+    fn no_desktop(&self, cx: Context) -> Option<String> {
+        let is_managed = self.chosen(cx)?.kind() == AccountKind::Managed;
+        let name = AccountName::parse(&self.account).ok()?;
+        let refused = check_desktop(&name, self.gui && is_managed).err()?;
+        Some(format!(
+            "It cannot be added like this, because {}. {}",
+            refused.why, refused.next
+        ))
+    }
+
+    /// What a desktop means for it, if it is to have one.
+    fn desktop_notes(&self, cx: Context, rows: &[Row], width: usize) -> Vec<Line<'static>> {
+        let Some(account) = self.chosen(cx).filter(|_| self.gui) else {
+            return vec![];
+        };
+        if let Some(why) = self.no_desktop(cx) {
+            let symbol = Span::styled(theme::BROKEN_SYMBOL, theme::BROKEN);
+            return marked(symbol, &why, width);
+        }
+        let text = format!(
+            "It works only while the user `{}` is signed in. Whether it has a desktop cannot be changed later.",
+            account.user
+        );
+        let mut notes = wrapped(&text, width);
+        let name = RunnerName::parse(self.name.text().trim());
+        let new = name.and_then(|name| expand(&name, self.count().unwrap_or(1)));
+        let new = new.map(|(names, _)| names).unwrap_or_default();
+        let others = rows.iter();
+        let others = others.filter(|row| row.gui && row.account == self.account);
+        let all = others.map(|row| &*row.name);
+        let all: Vec<_> = all.chain(new.iter().map(RunnerName::as_str)).collect();
+        if let Some(warning) = warn_of_one_desktop(&self.account, &all) {
+            let symbol = Span::styled(theme::NEEDS_SOMEONE_SYMBOL, theme::NEEDS_SOMEONE);
+            notes.push(Line::default());
+            notes.extend(marked(symbol, &warning, width));
+        }
+        notes
     }
 
     /// Where each line of the form is.
@@ -353,6 +413,9 @@ impl Form {
             "fartlek add {target} --name {name} --account {}",
             self.account
         );
+        if self.gui {
+            command += " --gui";
+        }
         if let Ok(labels) = labels_in(self.labels.text())
             && !labels.is_empty()
         {
@@ -375,6 +438,12 @@ impl Form {
         }
         notes.extend(wrapped(&format!("`{command}`"), width));
         let rows: Vec<_> = cx.machine.known.runners.values().map(Row::new).collect();
+        // Before what was there to read already when the desktop was chosen.
+        let desktop = self.desktop_notes(cx, &rows, width);
+        if !desktop.is_empty() {
+            notes.push(Line::default());
+            notes.extend(desktop);
+        }
         let sharing = rows.iter().filter(|row| row.account == self.account);
         let sharing: Vec<_> = sharing
             .map(|row| (&*row.name, row.target.trim_end_matches(" (org)")))
@@ -410,27 +479,50 @@ impl Form {
                 Part::Labels => self.labels.draw(is_here, field, frame),
                 Part::Count => self.count.draw(is_here, field, frame),
                 Part::Account => {
-                    let style = if is_here {
-                        Modifier::REVERSED
-                    } else {
-                        Modifier::empty()
-                    };
-                    let mut text = vec![Span::styled(self.account.clone(), style)];
                     let others = ready(cx).len().saturating_sub(1);
-                    if is_here && others > 0 {
-                        let hint = format!("  ← → {others} more");
-                        text.push(Span::styled(hint, theme::QUIET));
-                    }
-                    frame.set_line(field.x, field.y, &Line::from(text), field.width);
+                    let hint = (others > 0).then(|| format!("{others} more"));
+                    choice(&self.account, hint, is_here, field, frame);
+                }
+                Part::Desktop => {
+                    let (value, other) = match self.gui {
+                        true => ("yes", "no"),
+                        false => ("no", "yes, for UI tests of Mac apps"),
+                    };
+                    choice(value, Some(other.to_owned()), is_here, field, frame);
                 }
             }
             end = line.bottom();
         }
         let first = end + 1;
-        for (y, line) in (first..page.bottom()).zip(self.notes(cx, page.width.into())) {
+        let room = page.bottom().saturating_sub(first).into();
+        let notes = fitted(self.notes(cx, page.width.into()), room);
+        for (y, line) in (first..page.bottom()).zip(notes) {
             frame.set_line(page.x, y, &line, page.width);
         }
     }
+}
+
+/// Draws a value that is chosen and not typed, with what the arrows have to offer while the person is there.
+fn choice(value: &str, hint: Option<String>, is_here: bool, field: Rect, frame: &mut Buffer) {
+    let style = match is_here {
+        true => Modifier::REVERSED,
+        false => Modifier::empty(),
+    };
+    let mut text = vec![Span::styled(value.to_owned(), style)];
+    if let Some(hint) = hint.filter(|_| is_here) {
+        text.push(Span::styled(format!("  ← → {hint}"), theme::QUIET));
+    }
+    frame.set_line(field.x, field.y, &Line::from(text), field.width);
+}
+
+/// These lines, or as many as there is room for and one that says that there are more.
+fn fitted(mut lines: Vec<Line<'static>>, room: usize) -> Vec<Line<'static>> {
+    if lines.len() > room {
+        lines.truncate(room.saturating_sub(1));
+        let more = "… There is more to read in a larger window.";
+        lines.push(Line::styled(more, theme::QUIET));
+    }
+    lines
 }
 
 /// From how many lines on there is room for one between the title and the form.

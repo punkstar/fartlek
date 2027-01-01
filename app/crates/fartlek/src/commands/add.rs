@@ -447,6 +447,7 @@ pub async fn start_one(
             target: Some(api_target(&target)),
             account: new.account.clone(),
             pool: new.pool.clone().unwrap_or_default(),
+            gui: new.gui,
             ..Default::default()
         },
         settings: api_settings(settings),
