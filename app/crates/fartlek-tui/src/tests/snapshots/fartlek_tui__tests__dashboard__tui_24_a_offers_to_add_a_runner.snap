@@ -7,12 +7,12 @@ expression: screen.frame()
 │ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│  ▲ Could not add a runner, because this machine has no account for its jobs    │
-│    to run as.                                                                  │
+│  What should it run jobs for?                                                  │
 │                                                                                │
-│  Create one with `fartlek account create <name>`.                              │
+│  Target                                                                        │
 │                                                                                │
-│  This page goes on by itself once that is put right.                           │
+│  ⠋ Asking GitHub for your repositories and organisations…                      │
+│                                                                                │
 │                                                                                │
 │                                                                                │
 │                                                                                │
@@ -27,12 +27,12 @@ expression: screen.frame()
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
-│ ? help · q quit                                                                │
+│ Enter choose · ↓ down · ↑ up · Esc back                                        │
 └────────────────────────────────────────────────────────────────────────────────┘
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
- 4  yellow ‹▲›
- 7  bold ‹`fartlek account create <name>`›
- 9  dim ‹This page goes on by itself once that is put right.›
+ 4  bold ‹What should it run jobs for?›
+ 6  dim ‹Target  ›  reversed ‹ ›
+ 8  blue ‹⠋›
 22  dim ‹─…›
-24  bold ‹?›  dim ‹ · ›  bold ‹q›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹↓›  dim ‹ · ›  bold ‹↑›  dim ‹ · ›  bold ‹Esc›

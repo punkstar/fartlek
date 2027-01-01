@@ -1,0 +1,47 @@
+---
+source: crates/fartlek-tui/src/tests/adding.rs
+expression: screen.frame()
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Add a runner for acme/api                                                     │
+│                                                                                │
+│  Runs on     a new Linux machine for each job                                  │
+│  Name        api                                                               │
+│  Cores       4                                                                 │
+│  Memory      8GB                                                               │
+│  Disk        100GB                                                             │
+│  Time limit  6h                                                                │
+│  Labels      deep                                                              │
+│  Count       2                                                                 │
+│                                                                                │
+│  They are called api-1 to api-2, and `api` stands for all of them.             │
+│                                                                                │
+│  `fartlek add acme/api --linux --name api --cpus 4 --memory 8GB --disk 100GB   │
+│  --time-limit 6h --labels deep --count 2`                                      │
+│                                                                                │
+│  Each job gets a new Linux machine, which is deleted after it. Whether a       │
+│  runner is one for Linux cannot be changed later.                              │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Enter next, and on the last line add · Tab next · Esc back                     │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Add a runner for acme/api›
+ 6  dim ‹Runs on›
+ 7  dim ‹Name›
+ 8  dim ‹Cores›
+ 9  dim ‹Memory›
+10  dim ‹Disk›
+11  dim ‹Time limit›
+12  dim ‹Labels›
+13  dim ‹Count›  reversed ‹ ›
+15  bold ‹`api`›
+17  bold ‹`fartlek add acme/api --linux --name api --cpus 4 --memory 8GB --disk 100GB›
+18  bold ‹--time-limit 6h --labels deep --count 2`›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

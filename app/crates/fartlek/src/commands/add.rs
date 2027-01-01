@@ -576,15 +576,21 @@ pub async fn start_one(
     let target = Target::parse(&new.target).map_err(invalid)?;
     let name = RunnerName::parse(name).map_err(invalid)?;
     let labels = new.labels.iter().map(String::as_str);
-    let settings = Settings::new(labels, [], runner::Run::Running).map_err(invalid)?;
-    let connection = github::connect(output, Some(client), &what).await?;
+    let mut settings = Settings::new(labels, [], runner::Run::Running).map_err(invalid)?;
+    settings.machine = new.linux.unwrap_or_default();
+    // The key keeper registers the machines of a Linux runner.
+    let connection = match new.linux {
+        Some(_) => None,
+        None => Some(github::connect(output, Some(client), &what).await?),
+    };
     let adding = Adding {
         client,
-        connection: Some(&connection),
+        connection: connection.as_ref(),
         target: &target,
         identity: RunnerIdentity {
             target: Some(api_target(&target)),
             account: new.account.clone(),
+            linux: new.linux.is_some(),
             pool: new.pool.clone().unwrap_or_default(),
             gui: new.gui,
             ..Default::default()
@@ -592,8 +598,41 @@ pub async fn start_one(
         settings: api_settings(settings),
         replace: false,
     };
-    let request = adding.request_with_token(&name, &what).await?;
+    let request = match new.linux {
+        Some(_) => adding.request(&name),
+        None => adding.request_with_token(&name, &what).await?,
+    };
     operation::started(what, adding.start(request)).await
+}
+
+/// Asks the daemon whether it can have Linux runners for this target (LNX-7). Nothing is added.
+pub async fn check_linux(client: &Client, target: &Target) -> Result<(), Failure> {
+    let what = format!("add a Linux runner for {target}");
+    let runners = runners::list(client).await?;
+    let taken = runners
+        .iter()
+        .flat_map(|runner| [Some(&runner.name), runner.pool.as_ref()]);
+    let name = default_name(target, taken.flatten().map(String::as_str));
+    let settings = Settings::new([], [], runner::Run::Running);
+    let adding = Adding {
+        client,
+        connection: None,
+        target,
+        identity: RunnerIdentity {
+            target: Some(api_target(target)),
+            linux: true,
+            ..Default::default()
+        },
+        settings: api_settings(settings.map_err(|invalid| Failure::invalid(&what, invalid))?),
+        replace: false,
+    };
+    let request = CreateRunnerRequest {
+        dry_run: true,
+        ..adding.request(&name)
+    };
+    let mut service = RunnersServiceClient::new(client.channel.clone());
+    accounts::answer(&what, service.create_runner(request)).await?;
+    Ok(())
 }
 
 /// The account that was named, or the only one there is. With more than one, nobody is guessed
