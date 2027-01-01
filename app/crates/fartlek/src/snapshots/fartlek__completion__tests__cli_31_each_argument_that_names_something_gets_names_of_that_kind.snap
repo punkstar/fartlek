@@ -43,6 +43,7 @@ label names: Runners
 linux connect --app: nothing
 linux connect --dir: nothing
 linux disconnect --dir: nothing
+linux disconnect owner: nothing
 logs --lines: nothing
 logs --since: nothing
 logs names: Runners

@@ -11,12 +11,12 @@ use aws_lc_rs::signature::RSA_PKCS1_SHA256;
 use base64::Engine;
 use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
 use fartlek_core::runner::Mark;
-use fartlek_core::{Host, Secret, Target};
+use fartlek_core::{Host, Organisation, Secret, Target};
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::client::{call, on, printable};
+use crate::client::{User, call, on, printable};
 use crate::refusal::About;
 use crate::wire::Wire;
 use crate::{Error, Result};
@@ -173,6 +173,24 @@ const fn permission(target: &Target) -> (&'static str, &'static str) {
     }
 }
 
+/// What GitHub says about an App.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub name: String,
+    /// Whom it belongs to, a person's account or an organisation. It can be installed only there.
+    pub owner: String,
+    /// Whether it is installed there.
+    pub installed: bool,
+}
+
+/// An account's name, if it can be one.
+pub(crate) fn login(text: &str) -> Result<String> {
+    match Organisation::parse(text) {
+        Ok(_) => Ok(text.to_owned()),
+        Err(_) => Err(Error::Nonsense("has an owner that cannot be one")),
+    }
+}
+
 enum At {
     Host(Host),
     Fake(PathBuf),
@@ -231,16 +249,23 @@ impl App {
         self.with(proof)
     }
 
-    /// Makes sure that GitHub takes the key for this App, and says the App's name.
-    pub async fn check(&self) -> Result<String> {
+    /// Makes sure that GitHub takes the key for this App, and says what the App is.
+    pub async fn check(&self) -> Result<Found> {
         #[derive(Deserialize)]
         struct AppAnswer {
             #[serde(deserialize_with = "printable")]
             name: String,
+            owner: User,
+            #[serde(default)]
+            installations_count: u64,
         }
         let call = call(Method::GET, "/app".to_owned(), About::default());
         let answer: AppAnswer = self.itself()?.ask(&call).await?;
-        Ok(answer.name)
+        Ok(Found {
+            name: answer.name,
+            owner: login(&answer.owner.login)?,
+            installed: answer.installations_count > 0,
+        })
     }
 
     /// Gets a registration for one job: what GitHub's runner takes as `--jitconfig` (LNX-10).

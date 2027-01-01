@@ -50,81 +50,84 @@ impl Connection {
         Ok(Self { platform, place })
     }
 
-    /// The client id of the App that is connected, if one is.
-    pub fn app(&self) -> Result<Option<String>, NotConnected> {
-        Ok(self.recorded()?.map(|recorded| recorded.app))
+    /// The Apps that are connected, by their owners' names.
+    pub fn apps(&self) -> Result<Vec<Connected>, NotConnected> {
+        let recorded = self.recorded()?;
+        Ok(recorded.map_or(vec![], |recorded| recorded.apps.into_values().collect()))
     }
 
-    /// The Linux runners that need the key keeper.
-    pub fn used_by(&self) -> Result<Vec<String>, NotConnected> {
-        let used = self.place.allowed();
+    /// The Linux runners that need this owner's App, or any.
+    pub fn used_by(&self, owner: Option<&str>) -> Result<Vec<String>, NotConnected> {
+        let used = self.place.allowed(owner);
         used.map_err(|error| failed("looking for Linux runners", error))
     }
 
     fn recorded(&self) -> Result<Option<Recorded>, NotConnected> {
-        match read(&self.place.app()) {
+        match read(&self.place.apps()) {
             Ok(recorded) => Ok(Some(recorded)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(failed("reading which App is connected", error)),
+            Err(error) => Err(failed("reading which Apps are connected", error)),
         }
     }
 
-    /// Makes sure that GitHub takes this key for this App, and says the App's name. `pretend_github` is
-    /// the fake GitHub's socket.
+    /// Makes sure that GitHub takes this key for this App, and says what the App is. `pretend_github`
+    /// is the fake GitHub's socket.
     pub async fn check(
         app: &str,
         pem: &str,
         pretend_github: Option<&Path>,
-    ) -> Result<String, NotConnected> {
+    ) -> Result<FoundApp, NotConnected> {
         let key = AppKey::from_pem(pem).map_err(|why| NotConnected::Failed(why.to_owned()))?;
-        let recorded = Recorded {
-            app: app.to_owned(),
-            mark: String::new(),
-            pretend_github: pretend_github.map(Path::to_owned),
-        };
-        Ok(recorded.app(key).check().await?)
+        Ok(super::app(app, key, pretend_github).check().await?)
     }
 
-    /// Has a key keeper that uses this key, in place of one that is there. `program` is what its
-    /// service runs. The key has been [checked](Self::check).
+    /// Has a key keeper that uses this key for what the App's owner has, in place of an App of theirs that
+    /// is there. `program` is what its service runs. The key has been [checked](Self::check), which said
+    /// whose the App is.
     pub async fn connect(
         &self,
-        app: &str,
+        app: &Connected,
         pem: &str,
         program: &Path,
         pretend_github: Option<PathBuf>,
     ) -> Result<(), NotConnected> {
-        let mark = match self.recorded()? {
-            Some(recorded) => recorded.mark,
-            None => new_mark()
-                .map_err(|_| NotConnected::Failed("the system gives no random numbers".to_owned()))?
-                .to_string(),
+        let mut recorded = match self.recorded()? {
+            Some(recorded) => recorded,
+            None => Recorded {
+                apps: BTreeMap::new(),
+                mark: new_mark()
+                    .map_err(|_| {
+                        NotConnected::Failed("the system gives no random numbers".to_owned())
+                    })?
+                    .to_string(),
+                pretend_github: None,
+            },
         };
-        let recorded = Recorded {
-            app: app.to_owned(),
-            mark,
-            pretend_github,
-        };
+        recorded.pretend_github = pretend_github;
         let Self { platform, place } = self;
         let service = service()?;
         self.remove_service(&service).await?;
         own_directory(place.dir(), 0o755).map_err(|error| failed("making its directory", error))?;
-        write_whole(&place.app(), &serde_json::to_vec(&recorded)?, 0o644)?;
+        self.record(&recorded)?;
         let user = self.user(&recorded).await?;
         self.runners_directory(&user)?;
         let socket_dir = place.socket_dir();
         platform.directories.give(&socket_dir, &user).await?;
         // Its parent is root's, so this is no link.
         fs::set_permissions(&socket_dir, Permissions::from_mode(0o755))?;
-        for file in [place.key(), place.log()] {
-            gone(fs::remove_file(&file))?;
-            platform.directories.give_file(&file, &user.name).await?;
+        let key_file = place.key(&app.owner);
+        for file in [&key_file, &place.log()] {
+            gone(fs::remove_file(file))?;
+            platform.directories.give_file(file, &user.name).await?;
         }
         let flags = OFlags::NOFOLLOW.bits().cast_signed();
         let mut options = OpenOptions::new();
-        let mut file = options.write(true).custom_flags(flags).open(place.key())?;
+        let mut file = options.write(true).custom_flags(flags).open(key_file)?;
         file.write_all(pem.as_bytes())?;
         file.sync_all()?;
+        // Only now, so that no App is there without its key.
+        recorded.apps.insert(key(&app.owner), app.clone());
+        self.record(&recorded)?;
 
         let mut env = Environment::default();
         env.set(KEEPER_IN, place.dir().to_string_lossy());
@@ -148,19 +151,40 @@ impl Connection {
         Ok(())
     }
 
-    /// Removes the key keeper, its user and the key. Returns whether there was anything.
-    pub async fn disconnect(&self) -> Result<bool, NotConnected> {
+    fn record(&self, recorded: &Recorded) -> Result<(), NotConnected> {
+        let text = serde_json::to_vec(recorded)?;
+        Ok(write_whole(&self.place.apps(), &text, 0o644)?)
+    }
+
+    /// Removes the key of this owner's App. The key keeper and its user go with the last one, and with
+    /// `None`, which means all there are. Returns whether there was anything.
+    pub async fn disconnect(&self, owner: Option<&str>) -> Result<bool, NotConnected> {
         let Self { platform, place } = self;
-        let used = self.used_by()?;
+        let used = self.used_by(owner)?;
         if !used.is_empty() {
             return Err(NotConnected::InUse(used));
+        }
+        if let (Some(owner), Some(mut recorded)) = (owner, self.recorded()?) {
+            if recorded.apps.remove(&key(owner)).is_none() {
+                return Ok(false);
+            }
+            if !recorded.apps.is_empty() {
+                let service = service()?;
+                platform.supervisor.stop(&service).await?;
+                gone(fs::remove_file(place.key(owner)))?;
+                self.record(&recorded)?;
+                platform.supervisor.start(&service).await?;
+                return Ok(true);
+            }
         }
         self.remove_service(&service()?).await?;
         let Some(recorded) = self.recorded()? else {
             // Only one that was never finished has a directory now.
             return Ok(directory_gone(fs::remove_dir(place.dir()))?);
         };
-        gone(fs::remove_file(place.key()))?;
+        for owner in recorded.apps.keys() {
+            gone(fs::remove_file(place.key(owner)))?;
+        }
         let mark = mark(&recorded)?;
         if !platform.managed_users.delete(USER, &mark).await? {
             return Err(NotConnected::Failed(format!(
@@ -173,7 +197,7 @@ impl Connection {
         directory_gone(fs::remove_dir(place.runners()))?;
         gone(fs::remove_file(place.log()))?;
         // Last, because it has the mark.
-        gone(fs::remove_file(place.app()))?;
+        gone(fs::remove_file(place.apps()))?;
         directory_gone(fs::remove_dir(place.dir()))?;
         Ok(true)
     }

@@ -9,6 +9,7 @@ use fartlek_core::runner::{GIB, Identity, Run, Settings, State};
 use fartlek_core::{Secret, Target};
 use fartlek_platform::fake::{Call, When as At};
 use fartlek_platform::{ServiceName, ServiceSpec};
+use serde_json::json;
 
 use super::*;
 use crate::adding::tests::{Daemon, Machine, app, machine, nick};
@@ -53,7 +54,16 @@ impl Machine {
 
     fn connect_app(&self) {
         fs::create_dir_all(self.dir.path().join("linux/runners")).unwrap();
-        fs::write(self.dir.path().join("linux/app.json"), "{}").unwrap();
+        let app = |owner| json!({ "owner": owner, "app": "Iv1" });
+        let apps = json!({
+            "apps": {
+                "pretend-person": app("pretend-person"),
+                "pretend-org": app("pretend-org"),
+            },
+            "mark": "",
+            "pretend_github": null,
+        });
+        fs::write(self.dir.path().join("linux/apps.json"), apps.to_string()).unwrap();
     }
 
     fn at(&self, path: &str) -> PathBuf {
@@ -82,7 +92,7 @@ impl Machine {
         ] {
             assert!(!self.at(path).exists(), "{how}: {path}");
         }
-        let allowed = fs::read_dir(self.at("linux/runners")).unwrap().count();
+        let allowed = fs::read_dir(self.at("linux/runners")).map_or(0, Iterator::count);
         assert_eq!(allowed, 0, "{how}");
     }
 }
@@ -217,19 +227,16 @@ async fn lnx_4_together_they_have_half_of_the_memory() {
 }
 
 #[tokio::test]
-async fn lnx_7_without_a_key_or_an_image_nothing_is_made() {
+async fn lnx_7_without_a_key_nothing_is_made_and_an_image_may_come_later() {
     let machine = machine().await;
     let daemon = machine.daemon().await;
     let add = || daemon.add_linux(linux_runner("scan", Run::Running, Default::default()));
-    let why = |refused| match refused {
-        Err(Problem::NotReady { why, next }) => format!("{why} {next}"),
+    match add().await {
+        Err(Problem::NotReady { next, .. }) => assert!(next.contains("fartlek linux connect")),
         other => panic!("{other:?}"),
-    };
-    assert!(why(add().await).contains("fartlek linux connect"));
-    machine.connect_app();
-    assert!(why(add().await).contains("image"));
+    }
     machine.assert_no_linux(&daemon, "refused");
-    machine.allow_linux();
+    machine.connect_app();
     assert!(add().await.is_ok());
 }
 

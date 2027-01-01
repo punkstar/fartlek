@@ -10,8 +10,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fartlek_core::Invalid;
 use fartlek_core::runner::{Blocked, GroupName, Mac, Machine, MachineLimits, Runner, RunnerName};
+use fartlek_core::{Invalid, Target};
 use fartlek_platform::Platform;
 use rustix::fs::OFlags;
 
@@ -100,36 +100,20 @@ impl Linux {
         });
     }
 
-    /// Makes sure that a Linux runner can work here (LNX-7).
-    pub fn check_ready(&self) -> Result<(), Problem> {
-        let Some(real) = &self.0.real else {
-            return Ok(());
-        };
-        if !real.keeper.is_connected() {
-            return Err(Problem::NotReady {
-                why: "no GitHub App is connected, which registers a Linux machine for each job"
-                    .to_owned(),
-                next: "Make one on GitHub and connect it with `sudo fartlek linux connect --app \
-                       <client id> < <key file>`. The README says how."
-                    .to_owned(),
-            });
+    /// Makes sure that a Linux runner for this target can be registered (LNX-7). Its image may come later.
+    pub fn check_ready(&self, target: &Target) -> Result<(), Problem> {
+        let owner = target.owner();
+        match &self.0.real {
+            Some(real) if !real.keeper.is_connected_for(owner) => Err(Problem::NotReady {
+                why: format!(
+                    "no GitHub App of {owner} is connected, which registers a Linux machine for each job"
+                ),
+                next: format!(
+                    "Connect one with `fartlek linux connect {target}`, then run this again."
+                ),
+            }),
+            _ => Ok(()),
         }
-        if real.images.current().is_some() {
-            return Ok(());
-        }
-        Err(match real.images.trouble() {
-            Some(why) => Problem::NotReady {
-                why: format!("there is no image for its machines to start from, because {why}"),
-                next: "The daemon tries again every 5 minutes. Run the command again after that."
-                    .to_owned(),
-            },
-            None => Problem::NotReady {
-                why: "the image that its machines start from is not here yet".to_owned(),
-                next: "The daemon is fetching it, which takes a few minutes. Run the command \
-                       again then."
-                    .to_owned(),
-            },
-        })
     }
 
     fn mac(&self) -> fartlek_platform::Result<Mac> {

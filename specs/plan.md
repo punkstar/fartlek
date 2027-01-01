@@ -1463,6 +1463,7 @@ in this order. F-117 comes after it.
 
 ### F-119 An App for each owner
 - **Goal:** one Mac serves a person's own repositories and those of organisations.
+- **PR:** #228
 - **Rules:** LNX-30, LNX-31, LNX-39.
 - **Depends on:** F-115. **Verify:** anywhere, against the fake GitHub.
 

@@ -73,7 +73,7 @@ impl LinuxAdder {
 
     /// Returns the account that the runner would get.
     async fn check_new(&self, runner: &Runner) -> Result<Account, Problem> {
-        self.linux.check_ready()?;
+        self.linux.check_ready(runner.identity().target())?;
         self.storage.check().await?;
         let (name, account) = (runner.name(), runner.identity().account());
         if self.runners.hub().runner(name.as_str()).is_some() {
