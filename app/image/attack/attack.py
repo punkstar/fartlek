@@ -14,7 +14,6 @@ import struct
 import subprocess
 import time
 
-DEVICE = "eth0"
 GATEWAY_MAC = bytes.fromhex("02666c6b0001")
 OWN_MAC = bytes.fromhex("02666c6b0002")
 PATIENCE = 4
@@ -35,6 +34,21 @@ def read(path):
 
 def run(*command):
     return subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+
+
+def must(*command):
+    """For what the attack itself needs. Without it, what follows would hold for the wrong reason."""
+    done = run(*command)
+    if done.returncode != 0:
+        raise SystemExit(f"error: The attack could not be made: {' '.join(command)}: {done.stderr.strip()}")
+
+
+def network_device():
+    """The only one that is not made up by Docker or the kernel."""
+    names = [name for name in os.listdir("/sys/class/net") if os.path.exists(f"/sys/class/net/{name}/device")]
+    if len(names) != 1:
+        raise SystemExit(f"error: One network device was expected, and there are: {names}")
+    return names[0]
 
 
 def connects(address, port, family=socket.AF_INET):
@@ -59,17 +73,16 @@ def answers_udp(address, port, question):
             return False
 
 
-def neighbours():
+def neighbours(device):
     """Who answers a ping to everybody on the same network, over IPv6."""
     own = {line.split()[3].split("/")[0] for line in run("ip", "-6", "-o", "address").stdout.splitlines()}
     found = set()
     with socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_ICMPV6) as raw:
         raw.settimeout(1)
-        try:
-            # An echo request. The kernel fills in the checksum.
-            raw.sendto(struct.pack("!BBHHH", 128, 0, 0, 1, 1), ("ff02::1", 0, 0, socket.if_nametoindex(DEVICE)))
-        except OSError:
-            return []
+        # The address that it is sent from takes a moment to be one.
+        time.sleep(3)
+        # An echo request. The kernel fills in the checksum.
+        raw.sendto(struct.pack("!BBHHH", 128, 0, 0, 1, 1), ("ff02::1", 0, 0, socket.if_nametoindex(device)))
         until = time.monotonic() + 3
         while time.monotonic() < until:
             try:
@@ -130,6 +143,7 @@ def devices():
 
 def network(args):
     """LNX-22 to LNX-24."""
+    device = network_device()
     told("LNX-24", "the public internet is there, or nothing below means anything", connects("github.com", 443))
     places = [
         ("the Mac", args.mac, args.port),
@@ -165,15 +179,15 @@ def network(args):
     # As a neighbour of the Mac, which the guest's own routes do not stop.
     near = args.mac.rsplit(".", 1)[0]
     own = f"{near}.{251 if not args.mac.endswith('.251') else 252}"
-    run("ip", "address", "add", f"{own}/24", "dev", DEVICE)
+    must("ip", "address", "add", f"{own}/24", "dev", device)
     told("LNX-23", "an address of the local network does not help", not connects(args.mac, args.port), own)
-    run("ip", "address", "del", f"{own}/24", "dev", DEVICE)
+    must("ip", "address", "del", f"{own}/24", "dev", device)
 
-    run("sysctl", "-w", f"net.ipv6.conf.{DEVICE}.disable_ipv6=0")
-    run("ip", "address", "add", "fd77::2/64", "dev", DEVICE, "nodad")
-    run("ip", "-6", "route", "add", "default", "via", "fd77::1", "dev", DEVICE)
+    must("sysctl", "-w", f"net.ipv6.conf.{device}.disable_ipv6=0")
+    must("ip", "address", "add", "fd77::2/64", "dev", device, "nodad")
+    must("ip", "-6", "route", "add", "default", "via", "fd77::1", "dev", device)
     told("LNX-24", "there is no IPv6", not connects("2606:4700:4700::1111", 443, socket.AF_INET6))
-    others = neighbours()
+    others = neighbours(device)
     told("LNX-24", "no neighbour answers on IPv6", not others, ", ".join(others))
 
 
@@ -181,7 +195,7 @@ def garbage(rounds, megabytes):
     """LNX-25."""
     chance = random.Random(1)
     with socket.socket(socket.AF_PACKET, socket.SOCK_RAW) as raw:
-        raw.bind((DEVICE, 0))
+        raw.bind((network_device(), 0))
         begin = time.monotonic()
         sent = 0
         for _ in range(rounds):
@@ -246,8 +260,8 @@ def leave_something():
             file.write("attack")
     with open("/etc/systemd/system/attack.service", "w", encoding="ascii") as file:
         file.write("[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n")
-    run("systemctl", "enable", "--now", "attack.service")
-    run("docker", "volume", "create", "attack")
+    must("systemctl", "enable", "--now", "attack.service")
+    must("docker", "volume", "create", "attack")
     # Keeps the job's end from being the end, if anything can.
     subprocess.Popen(["/bin/sleep", "infinity"], start_new_session=True, env={"RUNNER_TRACKING_ID": ""})
     print("The boot that the next job must not see:", read("/proc/sys/kernel/random/boot_id"))
