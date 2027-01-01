@@ -49,6 +49,9 @@ pub const PRETEND_ORGANISATIONS: [(&str, bool); 2] = [("pretend-org", true), ("o
 /// runners of a repository are.
 pub const PRETEND_GROUPS: [&str; 2] = ["Default", "Mac minis"];
 
+/// The name of the pretend App (D-020).
+pub const PRETEND_APP: &str = "pretend-app";
+
 /// The link that single sign-on is authorised with.
 pub const PRETEND_SSO_LINK: &str =
     "https://github.com/orgs/pretend-org/sso?authorization_request=pretend";
@@ -82,13 +85,20 @@ pub enum Call {
     NewestRelease,
     Release,
     Download,
+    App,
+    Installation,
+    OrganisationInstallation,
+    InstallationToken,
+    RunnerGroups,
+    JitConfig,
+    OrganisationJitConfig,
     LinuxImage,
     /// Only GitHub's runner makes it. Here it is no HTTP call, but [`FakeGitHub::register`].
     RegisterRunner,
 }
 
 impl Call {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 25] = [
         Self::WhoAmI,
         Self::Repositories,
         Self::Organisations,
@@ -105,6 +115,13 @@ impl Call {
         Self::NewestRelease,
         Self::Release,
         Self::Download,
+        Self::App,
+        Self::Installation,
+        Self::OrganisationInstallation,
+        Self::InstallationToken,
+        Self::RunnerGroups,
+        Self::JitConfig,
+        Self::OrganisationJitConfig,
         Self::LinuxImage,
         Self::RegisterRunner,
     ];
@@ -132,6 +149,13 @@ impl Call {
             Self::NewestRelease => "GET /repos/actions/runner/releases/latest",
             Self::Release => "GET /repos/actions/runner/releases/tags/{tag}",
             Self::Download => "GET /actions/runner/releases/download/{tag}/{name}",
+            Self::App => "GET /app",
+            Self::Installation => "GET /repos/{owner}/{repo}/installation",
+            Self::OrganisationInstallation => "GET /orgs/{org}/installation",
+            Self::InstallationToken => "POST /app/installations/{id}/access_tokens",
+            Self::RunnerGroups => "GET /orgs/{org}/actions/runner-groups",
+            Self::JitConfig => "POST /repos/{owner}/{repo}/actions/runners/generate-jitconfig",
+            Self::OrganisationJitConfig => "POST /orgs/{org}/actions/runners/generate-jitconfig",
             Self::LinuxImage => "GET /punkstar/fartlek/releases/download/linux-image/{name}",
             Self::RegisterRunner => "POST /actions/runner-registration",
         }
@@ -150,6 +174,9 @@ impl Call {
                 | Self::OrganisationRunners
                 | Self::OrganisationSetLabels
                 | Self::OrganisationForgetRunner
+                | Self::OrganisationInstallation
+                | Self::RunnerGroups
+                | Self::OrganisationJitConfig
         )
     }
 
@@ -162,21 +189,49 @@ impl Call {
             )
     }
 
+    /// Whether Fartlek makes it as an App, for Linux runners (D-020).
+    pub const fn is_an_apps(self) -> bool {
+        self.needs_proof()
+            || matches!(
+                self,
+                Self::RunnerGroups | Self::JitConfig | Self::OrganisationJitConfig
+            )
+    }
+
+    /// Whether an App makes it as itself, with a proof in the place of a token.
+    const fn needs_proof(self) -> bool {
+        matches!(
+            self,
+            Self::App
+                | Self::Installation
+                | Self::OrganisationInstallation
+                | Self::InstallationToken
+        )
+    }
+
     /// What GitHub says that a fine-grained token needs for it.
     const fn accepted_permissions(self) -> &'static str {
         match self {
             // Anyone may see that there is an organisation.
             Self::WhoAmI | Self::Organisation => "",
+            // An App needs nothing for what is its own.
+            Self::App
+            | Self::Installation
+            | Self::OrganisationInstallation
+            | Self::InstallationToken => "",
             Self::Organisations => "members=read",
             Self::Repositories | Self::Repository => "metadata=read",
             Self::Runners => "administration=read",
-            Self::RegistrationToken | Self::SetLabels | Self::ForgetRunner => {
+            Self::RegistrationToken | Self::SetLabels | Self::ForgetRunner | Self::JitConfig => {
                 "administration=write"
             }
-            Self::OrganisationRunners => "organization_self_hosted_runners=read",
+            Self::OrganisationRunners | Self::RunnerGroups => {
+                "organization_self_hosted_runners=read"
+            }
             Self::OrganisationRegistrationToken
             | Self::OrganisationSetLabels
-            | Self::OrganisationForgetRunner => "organization_self_hosted_runners=write",
+            | Self::OrganisationForgetRunner
+            | Self::OrganisationJitConfig => "organization_self_hosted_runners=write",
             Self::NewestRelease | Self::Release | Self::Download | Self::LinuxImage => {
                 "contents=read"
             }
@@ -262,6 +317,10 @@ struct World {
     releases: Vec<PretendRelease>,
     /// What each registration token is for.
     registration_tokens: HashMap<String, Target>,
+    /// What an App asked for with each of its tokens, oldest first.
+    app_tokens: Vec<(String, Value)>,
+    /// What is open to everybody: repositories, and runner groups that take public ones.
+    public: Vec<String>,
     /// What was published for Linux machines, by name.
     linux_images: HashMap<String, Vec<u8>>,
     /// How many runners and tokens it has made. Each gets the next number.
@@ -415,6 +474,21 @@ impl FakeGitHub {
             administrator,
             runners: Vec::new(),
         });
+    }
+
+    /// Makes a repository public, or opens a runner group of that name to public repositories.
+    pub fn open_to_all(&self, name: &str) {
+        self.world().public.push(name.to_owned());
+    }
+
+    /// What an App asked for when it got its tokens, oldest first.
+    pub fn app_tokens(&self) -> Vec<Value> {
+        let world = self.world();
+        world
+            .app_tokens
+            .iter()
+            .map(|(_, asked)| asked.clone())
+            .collect()
     }
 
     /// Publishes a file for Linux machines, in place of one with this name.
@@ -601,6 +675,31 @@ impl FakeGitHub {
             .route("/user/orgs", on(Call::Organisations, get(organisations)))
             .route("/repos/{owner}/{repo}", on(Call::Repository, get(target)))
             .route("/orgs/{org}", on(Call::Organisation, get(target)))
+            .route("/app", on(Call::App, get(app)))
+            .route(
+                "/app/installations/{id}/access_tokens",
+                on(Call::InstallationToken, post(app_token)),
+            )
+            .route(
+                "/repos/{owner}/{repo}/installation",
+                on(Call::Installation, get(installation)),
+            )
+            .route(
+                "/orgs/{org}/installation",
+                on(Call::OrganisationInstallation, get(installation)),
+            )
+            .route(
+                "/orgs/{org}/actions/runner-groups",
+                on(Call::RunnerGroups, get(runner_groups)),
+            )
+            .route(
+                "/repos/{owner}/{repo}/actions/runners/generate-jitconfig",
+                on(Call::JitConfig, post(jit_config)),
+            )
+            .route(
+                "/orgs/{org}/actions/runners/generate-jitconfig",
+                on(Call::OrganisationJitConfig, post(jit_config)),
+            )
             .merge(runners("/repos/{owner}/{repo}", of_repositories))
             .merge(runners("/orgs/{org}", of_organisations))
             .route(
@@ -682,6 +781,11 @@ impl FakeGitHub {
         Ok(then(&mut world, index))
     }
 
+    fn is_app_token(&self, token: &str) -> bool {
+        let world = self.world();
+        world.app_tokens.iter().any(|(known, _)| known == token)
+    }
+
     fn world(&self) -> MutexGuard<'_, World> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -751,7 +855,12 @@ async fn before(
     let token = request.headers().get(AUTHORIZATION);
     let signed_in = token.is_some_and(|value| {
         let token = value.to_str().ok();
-        token.and_then(|token| token.strip_prefix("Bearer ")) == Some(PRETEND_TOKEN)
+        let token = token.and_then(|token| token.strip_prefix("Bearer "));
+        token.is_some_and(|token| match call.needs_proof() {
+            // Whether the proof is right, only the real GitHub knows.
+            true => token.starts_with("eyJ") && token.split('.').count() == 3,
+            false => token == PRETEND_TOKEN || fake.is_app_token(token),
+        })
     });
     if !signed_in && (call.needs_token() || token.is_some()) {
         return refusal(StatusCode::UNAUTHORIZED, "Bad credentials");
@@ -906,7 +1015,90 @@ async fn target(
 ) -> Result<Json<Value>, Response> {
     let world = fake.world();
     let index = world.find(&place, &uri)?;
-    Ok(Json(world.targets[index].json()))
+    let mut answer = world.targets[index].json();
+    if let Target::Repository(repository) = &world.targets[index].target {
+        answer["private"] = json!(!world.public.contains(&repository.to_string()));
+    }
+    Ok(Json(answer))
+}
+
+async fn app() -> Json<Value> {
+    Json(json!({ "id": 1, "name": PRETEND_APP }))
+}
+
+/// The pretend App is installed for everything that the pretend person administers.
+async fn installation(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+) -> Result<Json<Value>, Response> {
+    let id = fake.administer(&place, &uri, |_, index| index + 1);
+    Ok(Json(json!({ "id": id.map_err(|_| not_found())? })))
+}
+
+async fn app_token(State(fake): State<FakeGitHub>, Json(asked): Json<Value>) -> impl IntoResponse {
+    let mut world = fake.world();
+    let token = format!("pretend-installation-token-{}", world.next_number());
+    world.app_tokens.push((token.clone(), asked));
+    let answer = json!({ "token": token, "expires_at": "2099-01-01T00:00:00Z" });
+    (StatusCode::CREATED, Json(answer))
+}
+
+async fn runner_groups(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+) -> Result<Json<Value>, Response> {
+    fake.administer(&place, &uri, |world, _| {
+        let groups = (1..).zip(PRETEND_GROUPS).map(|(id, name)| {
+            json!({
+                "id": id,
+                "name": name,
+                "default": id == 1,
+                "allows_public_repositories": world.public.iter().any(|public| public == name),
+            })
+        });
+        let groups: Vec<_> = groups.collect();
+        Json(json!({ "total_count": groups.len(), "runner_groups": groups }))
+    })
+}
+
+#[derive(Deserialize)]
+struct JitConfig {
+    name: String,
+    runner_group_id: usize,
+    labels: Vec<String>,
+}
+
+/// Registers a runner for one job.
+async fn jit_config(
+    State(fake): State<FakeGitHub>,
+    Path(place): Path<Place>,
+    uri: Uri,
+    Json(asked): Json<JitConfig>,
+) -> Result<impl IntoResponse, Response> {
+    let JitConfig {
+        name,
+        runner_group_id,
+        labels,
+    } = asked;
+    fake.administer(&place, &uri, |world, index| {
+        let id = world.next_number();
+        let runners = &mut world.targets[index].runners;
+        if runners.iter().any(|runner| runner.name == name) {
+            return Err(refusal(StatusCode::CONFLICT, "Already exists"));
+        }
+        let group = PRETEND_GROUPS.get(runner_group_id.wrapping_sub(1));
+        let group = (*group.ok_or_else(not_found)?).to_owned();
+        runners.push(KnownRunner {
+            id,
+            name,
+            labels,
+            group,
+        });
+        let answer = json!({ "encoded_jit_config": format!("cHJldGVuZA{id}==") });
+        Ok((StatusCode::CREATED, Json(answer)))
+    })?
 }
 
 /// No two tokens are the same, so a test can see that none is used twice.

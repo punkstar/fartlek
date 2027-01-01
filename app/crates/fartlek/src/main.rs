@@ -43,6 +43,7 @@ use commands::export::{self, ExportArgs};
 use commands::follow::{self, FollowArgs};
 use commands::jobs::{self, JobsArgs};
 use commands::label::{self, LabelArgs};
+use commands::linux::{self, LinuxCommand};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
 use commands::plan::{self, PlanArgs};
@@ -132,6 +133,9 @@ enum Command {
     /// Run one Linux machine. Only `fartlek machine` does this.
     #[command(hide = true)]
     OneMachine,
+    /// Hold the GitHub App's key, and register Linux runners. Only its service does this.
+    #[command(hide = true)]
+    KeyKeeper,
     /// Pretend to be GitHub's runner. Only the shim does this, on a pretend machine.
     #[command(hide = true)]
     PretendRunner {
@@ -144,6 +148,9 @@ enum Command {
     /// Show or choose where runners' files are.
     #[command(subcommand)]
     Storage(StorageCommand),
+    /// Manage what Linux runners need on this machine.
+    #[command(subcommand)]
+    Linux(LinuxCommand),
     /// Manage how you are signed in to GitHub.
     #[command(subcommand)]
     Auth(AuthCommand),
@@ -300,6 +307,9 @@ fn main() -> ExitCode {
             return serve(&output, name, fartlek_daemon::run_machines(name, &native()));
         }
         Some(Command::OneMachine) => return fartlek_daemon::run_one_machine(&native()).into(),
+        Some(Command::KeyKeeper) => {
+            return ended(&output, "run the key keeper", fartlek_daemon::keeper::run());
+        }
         Some(Command::PretendRunner { script }) => {
             return fartlek_daemon::run_pretend_runner(script);
         }
@@ -379,6 +389,12 @@ fn main() -> ExitCode {
             cli.global.socket.as_deref(),
             command,
         )),
+        Some(Command::Linux(command)) => wait_for(linux::run(
+            &output,
+            cli.global.socket.as_deref(),
+            command,
+            &words(&args),
+        )),
         Some(Command::Auth(command)) => {
             wait_for(auth::run(&output, cli.global.socket.as_deref(), command))
         }
@@ -426,13 +442,18 @@ fn shim(output: &Output, name: &str) -> ExitCode {
     serve(output, name, fartlek_daemon::run_shim(name))
 }
 
-fn serve(output: &Output, name: &str, ended: Result<u8, NotStarted>) -> ExitCode {
-    match ended {
+fn serve(output: &Output, name: &str, result: Result<u8, NotStarted>) -> ExitCode {
+    let what = format!("run the runner `{}`", name.escape_default());
+    ended(output, &what, result)
+}
+
+fn ended(output: &Output, what: &str, result: Result<u8, NotStarted>) -> ExitCode {
+    match result {
         Ok(code) => code.into(),
         Err(NotStarted { why, next }) => output
             .fail(&Failure {
                 exit: Exit::CommandFailed,
-                what: format!("run the runner `{}`", name.escape_default()),
+                what: what.to_owned(),
                 why,
                 next,
             })

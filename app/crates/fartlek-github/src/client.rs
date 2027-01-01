@@ -321,7 +321,7 @@ impl Releases {
     }
 }
 
-fn call(method: Method, path: String, about: About) -> Call {
+pub(crate) fn call(method: Method, path: String, about: About) -> Call {
     Call {
         method,
         path,
@@ -331,7 +331,7 @@ fn call(method: Method, path: String, about: About) -> Call {
 }
 
 /// A call about a target.
-fn on(method: Method, target: &Target, rest: &str) -> Call {
+pub(crate) fn on(method: Method, target: &Target, rest: &str) -> Call {
     let about = About {
         target: Some(target.clone()),
         runner: None,
@@ -380,7 +380,9 @@ struct RunnersAnswer {
 
 /// Reads text without what could change how a terminal behaves. Such text can then no longer
 /// be mistaken for a name of ours, which never has any.
-fn printable<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<String, D::Error> {
+pub(crate) fn printable<'de, D: Deserializer<'de>>(
+    from: D,
+) -> std::result::Result<String, D::Error> {
     Ok(String::deserialize(from)?.replace(char::is_control, "\u{fffd}"))
 }
 

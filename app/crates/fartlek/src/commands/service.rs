@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use clap::Args;
 use fartlek_api::daemon::v1::GetInfoResponse;
+use fartlek_core::runner::KEEPER;
 use fartlek_core::storage::{StorageId, StorageRecord, StorageRoot};
 use fartlek_daemon::leaving::{self, Files, Recorded};
 use fartlek_platform::fake::FakePlatform;
@@ -438,7 +439,11 @@ impl Target {
 
     /// The same for a command that changes something. Whoever named a socket is using some other
     /// daemon, which is usually a pretend one, and must not change this machine by accident.
-    fn to_change(what: &str, socket: Option<&Path>, args: &MachineArgs) -> Result<Self, Failure> {
+    pub(super) fn to_change(
+        what: &str,
+        socket: Option<&Path>,
+        args: &MachineArgs,
+    ) -> Result<Self, Failure> {
         if socket.is_some() && !args.simulate {
             return Err(Failure {
                 exit: Exit::WrongCommandLine,
@@ -537,7 +542,23 @@ impl Target {
     async fn install(&self, program: &Path) -> Result<(), Failure> {
         let service = &self.platform.daemon_service;
         let installed = service.install(program, daemon::CLIENT_VERSION).await;
-        installed.map_err(|error| self.failure(INSTALL, &error))
+        installed.map_err(|error| self.failure(INSTALL, &error))?;
+        self.restart_key_keeper().await
+    }
+
+    /// It runs the same program, and would go on with the old one until this machine restarts.
+    async fn restart_key_keeper(&self) -> Result<(), Failure> {
+        let supervisor = &self.platform.supervisor;
+        let restarted = async {
+            let name: ServiceName = KEEPER.parse()?;
+            if supervisor.inspect(&name).await?.is_some() {
+                supervisor.stop(&name).await?;
+                supervisor.start(&name).await?;
+            }
+            Ok(())
+        };
+        let restarted: fartlek_platform::Result<()> = restarted.await;
+        restarted.map_err(|error| self.failure(INSTALL, &error))
     }
 
     /// Done even if nothing seems to be there, so that it finishes what was interrupted. `installed`
@@ -605,6 +626,19 @@ impl Target {
         let runners = self.platform.supervisor.list().await;
         let runners = runners.map_err(|error| self.failure(UNINSTALL, &error))?;
         let names: Vec<_> = runners.iter().map(ServiceName::as_str).collect();
+        // It goes last, because Linux runners need it.
+        if names == [KEEPER] {
+            return Err(Failure {
+                exit: Exit::Refused,
+                what: UNINSTALL.to_owned(),
+                why: "the GitHub App for Linux runners is still connected".to_owned(),
+                next: format!(
+                    "Run `{}`, then run the command again.",
+                    self.machine.command_of("linux", "disconnect")
+                ),
+            });
+        }
+        let names: Vec<_> = names.into_iter().filter(|name| *name != KEEPER).collect();
         let (these, them, which) = match names[..] {
             [] => return Ok(()),
             [name] => ("this runner still has a service that needs it", "it", name),

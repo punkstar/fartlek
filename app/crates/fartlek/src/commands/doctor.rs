@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use fartlek_core::finding;
+use fartlek_core::runner::KEEPER;
 use fartlek_platform::{DaemonServiceStatus, Error, OperatingSystem};
 use serde::Serialize;
 
@@ -416,7 +417,10 @@ impl Left {
     /// What works on its own, or takes up a name, and nothing looks after any more.
     fn finding(&self, machine: &Machine) -> Option<Finding> {
         let services = self.services.iter().flatten();
-        let services = services.map(|name| format!("the service of the runner `{name}`"));
+        let services = services.map(|name| match &**name {
+            KEEPER => "the key keeper, which `sudo fartlek linux disconnect` removes".to_owned(),
+            name => format!("the service of the runner `{name}`"),
+        });
         let users = self.users.iter().flatten();
         let users = users.map(|name| format!("the user `{name}`"));
         let program = self.program.iter();

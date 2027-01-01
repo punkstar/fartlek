@@ -12,6 +12,7 @@ pub mod export;
 pub mod follow;
 pub mod jobs;
 pub mod label;
+pub mod linux;
 pub mod logs;
 pub mod ls;
 pub mod plan;

@@ -40,6 +40,8 @@ insta = { version = "1.49.0", default-features = false }
 libc = "0.2.192"
 # Points at a mistake in a file. Without what it would find out about the terminal by itself.
 miette = { version = "7.6.0", default-features = false, features = ["fancy-no-syscall"] }
+# What reqwest uses already.
+base64 = "0.23.1"
 # Apple's Virtualization framework, and what it takes: queues, blocks and the types of Foundation.
 block2 = "0.6.2"
 dispatch2 = { version = "0.3.1", default-features = false, features = ["alloc", "std"] }
@@ -54,7 +56,6 @@ rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"
 reqwest = { version = "0.13.6", default-features = false }
 rusqlite = { version = "0.44.0", default-features = false, features = ["backup", "bundled"] }
 rustix = "1.1.7"
-base64 = "0.23.1"
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # Which of two versions is the newer one, by the rules that the versions follow.
 semver = "1.0.28"

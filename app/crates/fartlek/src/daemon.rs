@@ -83,11 +83,16 @@ impl Machine {
     /// The command that does this to the machine's daemon, such as `restart`. For a pretend
     /// machine it is never one that would change the real one.
     pub fn command(&self, name: &str) -> String {
+        self.command_of("daemon", name)
+    }
+
+    /// The same for another group of commands that change a machine's services.
+    pub fn command_of(&self, group: &str, name: &str) -> String {
         match self {
-            Self::This => format!("sudo fartlek daemon {name}"),
+            Self::This => format!("sudo fartlek {group} {name}"),
             Self::Pretend(dir) => {
                 let dir = for_a_shell(&dir.to_string_lossy());
-                format!("fartlek daemon {name} --simulate --dir {dir}")
+                format!("fartlek {group} {name} --simulate --dir {dir}")
             }
         }
     }
