@@ -1,0 +1,26 @@
+name: Spike S-4
+# Only while the scripts are being written. Removed again before review.
+on:
+  push:
+    branches: [claude/project-thread-l1co1w]
+    paths: ["specs/spikes/S-4/**", ".github/workflows/spike-s4.yml"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: specs/spikes/S-4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: ./spike.sh look
+      - run: ./spike.sh prepare
+      - run: |
+          hdiutil create -size 3g -fs APFS -volname Outside outside >/dev/null && hdiutil attach outside.dmg
+          yes yes | sudo ./spike.sh setup /Volumes/Outside
+      - if: always()
+        run: yes yes | sudo ./spike.sh cleanup
