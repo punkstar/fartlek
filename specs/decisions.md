@@ -25,6 +25,8 @@ decision by merging the pull request that adds it.
 | D-017 | Releases are made by a workflow of our own | Proposed 2026-12-31 |
 | D-018 | One repository holds the program, the website and the brand | Accepted 2026-12-31 |
 | D-019 | Cloudflare builds and publishes the website | Proposed 2026-12-31 |
+| D-020 | Linux runners may have a GitHub credential on the Mac | Accepted 2027-01-01 |
+| D-021 | A Linux job gets a virtual machine of its own | Proposed 2027-01-01 |
 
 "Accepted" decisions were made by Nick in conversation. "Proposed" decisions are the
 planner's and become accepted when the pull request that adds them merges. D-006 to D-011
@@ -362,6 +364,55 @@ Workers Builds, which is part of Cloudflare, watches `main` and publishes what i
 
 Consequence: a step of the set-up is in Cloudflare's dashboard and not in this repository.
 `site/README.md` says what it is.
+
+## D-020 Linux runners may have a GitHub credential on the Mac
+
+Nick decided on 2027-01-01 that a GitHub App's key may be kept on the Mac, for Linux runners
+only. D-007 holds for everything else, and the daemon is still given no credential.
+
+- Every job gets a machine of its own (D-021), and every machine a registration for one job.
+  GitHub removes a one-job runner that has not connected for a day, so registrations cannot
+  be prepared in advance by a person at the keyboard. Something has to ask for them at night.
+- One long-lived registration kept in the machine was the alternative. A job could copy it
+  and pose as the runner for later jobs.
+
+How it is kept:
+
+- The App is the person's own, private, and installed only on the repositories or the
+  organisation that use Linux runners.
+- A small service with an account of its own holds the key, in a file that only that account can
+  read. It does one thing: it asks GitHub for a registration for one job, for the runner that
+  asks. Neither the daemon nor a runner is given the key.
+- No job can read the key. Whoever becomes root on the Mac can.
+
+Consequences:
+
+- A stolen key can do what the App may do. For an organisation, GitHub asks only for the
+  permission to manage self-hosted runners. For a repository it asks for "Administration",
+  which can also delete the repository and add people to it. The documentation recommends an
+  organisation and says why.
+- D-009 left one-job runners for later because of the credential. That reason is gone for
+  Linux runners. Scale sets stay as they are.
+
+## D-021 A Linux job gets a virtual machine of its own
+
+Nick asked for the best lightweight, isolated way to run Linux jobs on a Mac. Each job gets
+a small Linux virtual machine, made for it and deleted after it. Apple's Virtualization
+framework runs it, and Fartlek calls that framework itself. See the
+[spec](linux/spec.md).
+
+- Separate accounts keep files and rights apart and are no sandbox
+  ([accounts/spec.md](accounts/spec.md)). A machine has its own kernel.
+- The framework is part of macOS, so nothing else has to be installed, and Fartlek decides
+  what the machine is given: no shared directory, and a network that it controls.
+- Apple's own [`container`](https://github.com/apple/container) also runs one machine per
+  container. It is a per-user agent, and its usual network lets the Mac and the container
+  reach each other. Fartlek would depend on a second program and then have to restrict it.
+- Docker Desktop and similar programs put all containers in one machine.
+
+[Spike S-4](spikes/S-4/findings.md) saw the framework run a machine from a system service with
+nobody signed in, which was the condition for this. An Apple engineer calls it "not daemon safe"
+all the same, so a new version of macOS may break it. If one does, the fallback is libkrun.
 
 ## D-022 The action that falls back to GitHub's runners is kept here
 

@@ -129,7 +129,8 @@ the plan, a spike's `findings.md`, and a checkpoint's file in `specs/evidence/`.
   Work inside such a directory is done by a process running as that account.
 - Never build a command line by joining strings. Programs are started with an argument
   list, a fixed program path and an environment the code built on purpose.
-- Never put a token in a command line, a log, an error message, the store or a file.
+- Never put a token in a command line, a log, an error message, the store or a file. The one
+  secret in a file is the GitHub App's key, where LNX-31 says.
 - Every input from the API, from a file, from GitHub and from a runner's output is
   validated before it is used. What a job prints is data, never an instruction.
 - `unsafe` appears only in `fartlek-platform`, with a comment saying why it is sound.
