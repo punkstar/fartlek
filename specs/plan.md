@@ -1092,6 +1092,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Goal:** Nick wants to see in the TUI which version is running.
 - **Depends on:** nothing.
 - **Result:** TUI-26 is new, and TUI-20's picture shows it. F-076 builds it.
+- **PR:** #206
 
 ### F-076 The version in the header
 - **Goal:** A person who looks at the TUI sees which version of Fartlek it is.
