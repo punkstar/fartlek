@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/metrics.rs
+expression: "on(\"0.0.0.0:10062\")"
+---
+$ fartlek metrics on --listen 0.0.0.0:10062
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not turn metrics on, because a pretend machine is reached only from the machine it runs on.
+  Use an address such as 127.0.0.1:10062.

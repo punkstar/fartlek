@@ -245,7 +245,8 @@ pub fn failure_from(error: Error) -> Failure {
         | Reason::UnsuitableVolume
         | Reason::StorageInUse
         | Reason::StorageUnavailable
-        | Reason::StorageAvailable => Exit::CommandFailed,
+        | Reason::StorageAvailable
+        | Reason::AddressUnavailable => Exit::CommandFailed,
     };
     Failure {
         exit,

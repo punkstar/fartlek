@@ -1,0 +1,59 @@
+---
+source: crates/fartlek/tests/cli/metrics.rs
+expression: story
+---
+$ fartlek metrics status
+exit code 0
+--- standard output
+PART     STATUS
+Metrics  off
+
+To turn them on, run `fartlek metrics on`.
+--- standard error: nothing
+
+$ fartlek metrics on --listen 127.0.0.1:0 --dry-run
+exit code 0
+--- standard output
+This would serve metrics at http://127.0.0.1:0/metrics.
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek metrics on --listen 127.0.0.1:0
+exit code 0
+--- standard output
+Metrics are now at http://127.0.0.1:[PORT]/metrics.
+--- standard error: nothing
+
+$ fartlek metrics status
+exit code 0
+--- standard output
+PART     STATUS
+Metrics  on
+Address  127.0.0.1:0
+Page     http://127.0.0.1:[PORT]/metrics
+--- standard error: nothing
+
+$ fartlek metrics on --listen 127.0.0.1:0
+exit code 0
+--- standard output
+Metrics are already at http://127.0.0.1:[PORT]/metrics. Nothing was changed.
+--- standard error: nothing
+
+$ fartlek metrics off --dry-run
+exit code 0
+--- standard output
+This would stop serving metrics.
+Nothing was changed.
+--- standard error: nothing
+
+$ fartlek metrics off
+exit code 0
+--- standard output
+Metrics are off now.
+--- standard error: nothing
+
+$ fartlek metrics off
+exit code 0
+--- standard output
+Metrics are off already. Nothing was changed.
+--- standard error: nothing

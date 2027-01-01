@@ -63,6 +63,11 @@ pub enum Problem {
     /// Files were to be left where they are because their volume is lost, and it is there. This is the
     /// command that deletes them too.
     StorageAvailable(String),
+    /// The daemon cannot listen at an address.
+    AddressUnavailable {
+        why: String,
+        next: String,
+    },
     /// A directory of the daemon's own could not be made or used.
     Files(crate::Error),
     Stopping,
@@ -258,6 +263,10 @@ impl Problem {
                 "Fartlek's storage root is there, so nothing has to be left behind".to_owned(),
                 format!("Run `{command}`, which deletes the files too."),
             ),
+            Self::AddressUnavailable { why, next } => {
+                let code = Code::FailedPrecondition;
+                (code, Reason::AddressUnavailable, why, next)
+            }
             Self::Files(error) => {
                 tracing::error!("{error}");
                 let (why, next) = error.because();

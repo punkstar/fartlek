@@ -117,6 +117,11 @@ impl Listener {
         }))
     }
 
+    #[cfg(test)]
+    pub fn runners(&self) -> &Runners {
+        &self.0.runners
+    }
+
     /// The runners that are being drained, for which a job is one more to wait for.
     pub fn drains(&self) -> &Drains {
         &self.0.drains

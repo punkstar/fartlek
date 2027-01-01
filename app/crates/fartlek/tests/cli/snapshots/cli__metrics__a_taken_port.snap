@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/metrics.rs
+expression: "refused.replace(&port, \"[PORT]\")"
+---
+$ fartlek metrics on --listen 127.0.0.1:[PORT]
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not turn metrics on, because another program uses port [PORT] of this machine already.
+  Nothing was changed. Choose another address with `--listen <address:port>`.

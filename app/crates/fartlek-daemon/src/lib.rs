@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use fartlek_api::accounts::v1::accounts_service_server::AccountsServiceServer;
 use fartlek_api::daemon::v1::daemon_service_server::DaemonServiceServer;
+use fartlek_api::metrics::v1::metrics_service_server::MetricsServiceServer;
 use fartlek_api::runners::v1::runners_service_server::RunnersServiceServer;
 use fartlek_api::storage::v1::storage_service_server::StorageServiceServer;
 use fartlek_core::Invalid;
@@ -44,6 +45,7 @@ mod log_files;
 mod logs;
 mod machine;
 mod managed;
+mod metrics;
 mod operations;
 pub mod packages;
 mod pretend;
@@ -79,6 +81,7 @@ use images::Images;
 use linux::Linux;
 use log_files::LogFiles;
 use managed::ManagedAccounts;
+use metrics::Metrics;
 use operations::Operations;
 use packages::Packages;
 use removing::Remover;
@@ -187,6 +190,7 @@ pub struct Daemon {
     /// Only in simulation mode.
     simulation: Option<Simulation>,
     storage: storage::Service,
+    metrics: Metrics,
     /// Last, so that it is let go of last: the next daemon may start once it is free.
     lock: Lock,
 }
@@ -307,6 +311,14 @@ impl Daemon {
         kinds.extend(simulation.iter().flat_map(Simulation::kinds));
         // Last, because it starts to work.
         let operations = Operations::resume(store.clone(), hub, &kinds).await?;
+        let source = metrics::Source {
+            runners: runners.clone(),
+            storage: storage.storage.clone(),
+            simulated: simulation.is_some(),
+            started_at,
+        };
+        let metrics = Metrics::start(store.clone(), source).await?;
+        metrics.keep_trying(&operations);
         let users = platform.accounts.clone();
         let accounts = Accounts::new(users, store, &operations);
         accounts.look().await;
@@ -336,6 +348,7 @@ impl Daemon {
             started_at,
             simulation,
             storage,
+            metrics,
             lock,
         })
     }
@@ -402,6 +415,7 @@ impl Daemon {
             started_at,
             simulation,
             storage,
+            metrics,
             lock,
         } = self;
         let simulated = simulation.is_some();
@@ -417,6 +431,7 @@ impl Daemon {
             operations.hub().clone(),
             storage.checks(),
             linux.clone(),
+            metrics.clone(),
         );
         let (tell_server, told) = oneshot::channel::<()>();
         // The gate goes around everything: a service added here is behind it too.
@@ -436,6 +451,7 @@ impl Daemon {
                 operations: operations.clone(),
             }))
             .add_service(StorageServiceServer::new(storage))
+            .add_service(MetricsServiceServer::new(metrics::Service(metrics.clone())))
             .add_service(RunnersServiceServer::new(runners::Service {
                 runners: runners.clone(),
                 adder,
@@ -467,6 +483,7 @@ impl Daemon {
         };
 
         drop(socket);
+        metrics.stop().await;
         operations.stop().await;
         result.map_err(|error| Error::failed("go on answering callers", error))?;
         tracing::info!("The daemon has stopped.");

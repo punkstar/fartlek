@@ -14,6 +14,7 @@ mod accounts;
 mod error;
 mod files;
 mod jobs;
+mod metrics;
 mod operations;
 mod runners;
 mod schema;

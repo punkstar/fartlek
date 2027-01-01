@@ -35,6 +35,9 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 # Asks the operating system, and opens nothing. tempfile uses it already.
 getrandom = "0.4.4"
 http = "1"
+# Serves the metrics page. tonic is built on both already.
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.23", features = ["tokio"] }
 insta = { version = "1.49.0", default-features = false }
 # The C library's own names. Most of what is built here uses it already.
 libc = "0.2.192"

@@ -25,6 +25,7 @@ mod linux;
 mod logs;
 mod mac;
 mod mac_xcode;
+mod metrics;
 mod missed;
 mod operations;
 mod organisations;

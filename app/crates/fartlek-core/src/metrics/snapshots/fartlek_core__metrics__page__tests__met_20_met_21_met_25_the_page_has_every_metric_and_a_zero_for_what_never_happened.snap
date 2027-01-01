@@ -1,0 +1,62 @@
+---
+source: crates/fartlek-core/src/metrics/page.rs
+expression: text
+---
+# HELP fartlek_build_info The version of the daemon. Always 1.
+# TYPE fartlek_build_info gauge
+fartlek_build_info{version="1.2.3",platform="macos",simulated="false"} 1
+# HELP fartlek_daemon_start_time_seconds When the daemon started, in seconds since 1970.
+# TYPE fartlek_daemon_start_time_seconds gauge
+fartlek_daemon_start_time_seconds 50.25
+# HELP fartlek_runner_info What a runner is. Always 1.
+# TYPE fartlek_runner_info gauge
+fartlek_runner_info{runner="web-1",pool="web",account="ci",kind="plain"} 1
+# HELP fartlek_runner_state 1 for the state that a runner is in, and 0 for the others.
+# TYPE fartlek_runner_state gauge
+fartlek_runner_state{runner="web-1",state="installing"} 0
+fartlek_runner_state{runner="web-1",state="registering"} 0
+fartlek_runner_state{runner="web-1",state="stopped"} 0
+fartlek_runner_state{runner="web-1",state="starting"} 0
+fartlek_runner_state{runner="web-1",state="idle"} 0
+fartlek_runner_state{runner="web-1",state="busy"} 1
+fartlek_runner_state{runner="web-1",state="draining"} 0
+fartlek_runner_state{runner="web-1",state="blocked"} 0
+fartlek_runner_state{runner="web-1",state="failed"} 0
+fartlek_runner_state{runner="web-1",state="removing"} 0
+# HELP fartlek_runner_state_since_seconds When a runner came into its state, in seconds since 1970.
+# TYPE fartlek_runner_state_since_seconds gauge
+fartlek_runner_state_since_seconds{runner="web-1"} 100.25
+# HELP fartlek_jobs_started_total Jobs that a runner started.
+# TYPE fartlek_jobs_started_total counter
+fartlek_jobs_started_total{runner="web-1"} 3
+# HELP fartlek_jobs_finished_total Jobs of a runner that ended, by their result.
+# TYPE fartlek_jobs_finished_total counter
+fartlek_jobs_finished_total{runner="web-1",result="succeeded"} 1
+fartlek_jobs_finished_total{runner="web-1",result="succeeded-with-issues"} 0
+fartlek_jobs_finished_total{runner="web-1",result="failed"} 1
+fartlek_jobs_finished_total{runner="web-1",result="canceled"} 0
+fartlek_jobs_finished_total{runner="web-1",result="skipped"} 0
+fartlek_jobs_finished_total{runner="web-1",result="abandoned"} 0
+fartlek_jobs_finished_total{runner="web-1",result="unknown"} 0
+# HELP fartlek_job_duration_seconds How long the jobs of a runner took that ended with a known result.
+# TYPE fartlek_job_duration_seconds histogram
+fartlek_job_duration_seconds_bucket{runner="web-1",le="10"} 0
+fartlek_job_duration_seconds_bucket{runner="web-1",le="30"} 0
+fartlek_job_duration_seconds_bucket{runner="web-1",le="60"} 2
+fartlek_job_duration_seconds_bucket{runner="web-1",le="120"} 2
+fartlek_job_duration_seconds_bucket{runner="web-1",le="300"} 2
+fartlek_job_duration_seconds_bucket{runner="web-1",le="600"} 2
+fartlek_job_duration_seconds_bucket{runner="web-1",le="1200"} 2
+fartlek_job_duration_seconds_bucket{runner="web-1",le="1800"} 2
+fartlek_job_duration_seconds_bucket{runner="web-1",le="3600"} 2
+fartlek_job_duration_seconds_bucket{runner="web-1",le="7200"} 2
+fartlek_job_duration_seconds_bucket{runner="web-1",le="21600"} 2
+fartlek_job_duration_seconds_bucket{runner="web-1",le="+Inf"} 2
+fartlek_job_duration_seconds_sum{runner="web-1"} 90
+fartlek_job_duration_seconds_count{runner="web-1"} 2
+# HELP fartlek_storage_available 1 when the storage root is there, and 0 when it is not.
+# TYPE fartlek_storage_available gauge
+fartlek_storage_available 1
+# HELP fartlek_storage_free_bytes Free space on the volume of the storage root.
+# TYPE fartlek_storage_free_bytes gauge
+fartlek_storage_free_bytes 1000000
