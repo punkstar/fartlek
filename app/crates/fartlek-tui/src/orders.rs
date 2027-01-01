@@ -9,9 +9,11 @@
 //! 3. If there is more to do to the runner, that is the next errand.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use fartlek_api::daemon::v1::{Operation, OperationState, StepState};
+use fartlek_core::Secret;
 use fartlek_core::runner::AT_ONCE;
 use ratatui::text::{Line, Span};
 
@@ -43,7 +45,39 @@ pub enum Deed {
     Add(NewRunner),
     /// Gives it these labels in place of the ones that were chosen before.
     Label(Vec<String>),
+    /// Saves the token that the fallback action needs as a secret of these repositories. It is not about a
+    /// runner, and its order is called by the repositories.
+    SaveFallbackToken {
+        repositories: Vec<String>,
+        /// Whether their runners belong to the organisation.
+        org: bool,
+        token: Pasted,
+    },
 }
+
+/// A token that somebody pasted. Whoever takes it is the only one who has it.
+#[derive(Clone, Debug)]
+pub struct Pasted(Arc<Mutex<Option<Secret>>>);
+
+impl Pasted {
+    pub fn new(token: Secret) -> Self {
+        Self(Arc::new(Mutex::new(Some(token))))
+    }
+
+    /// `None` the second time.
+    pub fn take(&self) -> Option<Secret> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+/// The same one, and not one that reads the same.
+impl PartialEq for Pasted {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Pasted {}
 
 /// What there is to say about a runner that does not exist yet, beside its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +122,7 @@ pub enum Act {
     Repair,
     Label,
     Add,
+    SaveFallbackToken,
 }
 
 impl Act {
@@ -101,6 +136,7 @@ impl Act {
             Self::Repair => "repair",
             Self::Label => "label",
             Self::Add => "add",
+            Self::SaveFallbackToken => "save the token for",
         }
     }
 
@@ -113,6 +149,7 @@ impl Act {
             Self::Repair => "Repairing",
             Self::Label => "Labelling",
             Self::Add => "Adding",
+            Self::SaveFallbackToken => "Saving the fallback action's token for",
         }
     }
 
@@ -125,6 +162,7 @@ impl Act {
             Self::Repair => "Repaired",
             Self::Label => "Labelled",
             Self::Add => "Added",
+            Self::SaveFallbackToken => "Saved the fallback action's token for",
         }
     }
 }
@@ -143,6 +181,8 @@ pub enum About<'a> {
     Everything,
     Runner(&'a str),
     Runners(&'a [String]),
+    /// The ones that get a token together.
+    Repositories(&'a [String]),
     Nothing,
 }
 
@@ -152,6 +192,7 @@ impl About<'_> {
             Self::Everything => true,
             Self::Runner(name) => name == runner,
             Self::Runners(names) => names.iter().any(|name| name == runner),
+            Self::Repositories(names) => names.join(", ") == runner,
             Self::Nothing => false,
         }
     }
@@ -263,6 +304,17 @@ impl Orders {
             placed.work.retain(|work| !is_replaced(work));
         }
         self.placed.retain(|placed| !placed.work.is_empty());
+
+        // Another token takes the place of one that could not be saved (TUI-74).
+        if order.act == Act::SaveFallbackToken {
+            self.placed.retain(|placed| {
+                placed.act != order.act
+                    || placed
+                        .work
+                        .iter()
+                        .all(|work| !order.runners.iter().any(|(name, _)| *name == work.runner))
+            });
+        }
 
         let mut work = vec![];
         for (runner, deeds) in order.runners {
@@ -412,6 +464,18 @@ impl Orders {
         let work = self.placed.iter().flat_map(|placed| &placed.work);
         work.filter(|work| work.runner == runner)
             .find_map(|work| work.operation)
+    }
+
+    /// Whether the last order of this kind for this runner worked. `None` while it goes on, and if there is
+    /// none.
+    pub fn ended(&self, act: Act, runner: &str) -> Option<bool> {
+        let placed = self.placed.iter().rev().filter(|placed| placed.act == act);
+        let mut work = placed.flat_map(|placed| &placed.work);
+        match work.find(|work| work.runner == runner)?.state {
+            State::Done => Some(true),
+            State::Failed(_) => Some(false),
+            _ => None,
+        }
     }
 
     /// Whether there is nothing more to say about these runners but that all is well.

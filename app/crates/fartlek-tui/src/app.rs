@@ -12,6 +12,7 @@ use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::checkup::{Checkup, Findings};
 use crate::dashboard::{self, Dashboard};
+use crate::fallback::Fallback;
 use crate::footer::{self, Footer};
 use crate::header;
 use crate::help::Help;
@@ -209,8 +210,9 @@ impl App {
         }
         let takes_text = self.view().takes_text();
         // The last thing that came is the first to go.
+        let dismisses = self.view().dismisses();
         let about = self.views[self.views.len() - 1].about();
-        if key == Key::of(KeyCode::Esc) && !takes_text && self.orders.dismiss(about) {
+        if key == Key::of(KeyCode::Esc) && dismisses && self.orders.dismiss(about) {
             return;
         }
         match self.with_view(|view, cx| view.press(key, cx)) {
@@ -269,6 +271,10 @@ impl App {
                 self.press(key);
             }
             Choice::Repair(runners) => self.views.push(Box::new(Repairing::new(runners))),
+            Choice::FallbackToken(runners) => {
+                let view = Fallback::new(&runners, self.context());
+                self.views.push(Box::new(view));
+            }
             Choice::Runner(name) => {
                 self.views.truncate(1);
                 self.views.push(Box::new(RunnerView::new(name)));

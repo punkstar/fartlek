@@ -7,4 +7,4 @@ exit code 4
 --- standard output: nothing
 --- standard error
 error: Could not save the fallback action's token, because that token may not list the runners of pretend-person/app.
-  Nothing was saved. Run the command again and make a fine-grained token with “Administration” (read-only) on the page it names.
+  Nothing was saved. Make a fine-grained token with “Administration” (read-only) on GitHub's page, and try again with that one.

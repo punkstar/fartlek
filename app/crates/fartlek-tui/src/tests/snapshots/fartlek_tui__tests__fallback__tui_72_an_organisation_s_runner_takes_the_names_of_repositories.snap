@@ -1,0 +1,87 @@
+---
+source: crates/fartlek-tui/src/tests/fallback.rs
+expression: "both(|screen|\n{\n    screen.connect(vec![of_organisation(\"big\")]); ask(screen);\n    screen.type_in(\"app, acme/web\");\n})"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Save the fallback action's token                                              │
+│                                                                                │
+│  Repositories  app, acme/web                                                   │
+│                                                                                │
+│  The runners belong to the organisation acme. Which of its repositories use    │
+│  the fallback action? Put a comma between two.                                 │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Enter go on · Esc back                                                         │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Save the fallback action's token›
+ 6  dim ‹Repositories  ›  reversed ‹ ›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹Esc›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  Save the fallback action's token                                                                                      │
+│                                                                                                                        │
+│  Repositories  app, acme/web                                                                                           │
+│                                                                                                                        │
+│  The runners belong to the organisation acme. Which of its repositories use the fallback action? Put a comma between   │
+│  two.                                                                                                                  │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                 Enter go on · Esc back │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Save the fallback action's token›
+ 6  dim ‹Repositories  ›  reversed ‹ ›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹Esc›

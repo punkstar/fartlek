@@ -4,6 +4,7 @@ mod acts;
 mod adding;
 mod dashboard;
 mod doctor;
+mod fallback;
 mod header;
 mod jobs;
 mod log;

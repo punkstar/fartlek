@@ -13,7 +13,7 @@ use tonic::Status;
 
 use super::*;
 use crate::outside::Reached;
-use crate::{Begun, Checked, Findings, SignIn, Targets, Trouble};
+use crate::{Begun, Checked, Findings, SignIn, Targets, TokenPage, Trouble};
 
 /// How long the test below waits for its program (TUI-81).
 const LONGEST: Duration = Duration::from_secs(45);
@@ -56,6 +56,19 @@ impl Outside for Panics {
 
     async fn check_target(&self, _daemon: &Reached, _target: &str) -> Result<Checked, Trouble> {
         Err(Trouble::default())
+    }
+
+    async fn token_page(
+        &self,
+        _daemon: &Reached,
+        _repositories: &[String],
+        _org: bool,
+    ) -> Result<TokenPage, Trouble> {
+        Err(Trouble::default())
+    }
+
+    async fn open(&self, _address: &str) -> bool {
+        false
     }
 
     async fn check_machine(&self, _daemon: &Reached) -> Result<Findings, Trouble> {

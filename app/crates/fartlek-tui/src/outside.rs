@@ -13,7 +13,7 @@ use tonic::Status;
 use tonic::transport::Channel;
 
 use crate::wishes::{Wishes, serve};
-use crate::{Begun, Checked, Errand, Findings, Message, SignIn, Targets, Trouble};
+use crate::{Begun, Checked, Errand, Findings, Message, SignIn, Targets, TokenPage, Trouble};
 
 /// How long to wait before looking again for a daemon that could not be reached.
 pub const AGAIN: Duration = Duration::from_secs(1);
@@ -58,6 +58,18 @@ pub trait Outside {
 
     /// Makes sure that the person can add runners for this.
     async fn check_target(&self, daemon: &Reached, target: &str) -> Result<Checked, Trouble>;
+
+    /// Makes sure that the person can save a token for these repositories, and says how to make one. With
+    /// `org` it is for the runners of the organisation that owns them.
+    async fn token_page(
+        &self,
+        daemon: &Reached,
+        repositories: &[String],
+        org: bool,
+    ) -> Result<TokenPage, Trouble>;
+
+    /// Opens a page in the person's browser. Returns whether that worked.
+    async fn open(&self, address: &str) -> bool;
 
     /// Looks for what is wrong with the machine, as `fartlek doctor` does.
     async fn check_machine(&self, daemon: &Reached) -> Result<Findings, Trouble>;

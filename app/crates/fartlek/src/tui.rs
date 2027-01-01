@@ -7,13 +7,14 @@ use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRun
 use fartlek_core::Target;
 use fartlek_tui::{
     Begun, Checked, Deed, Errand, Finding, Findings, Options, Outside, Reached, SignIn, Targets,
-    Trouble, Unchecked,
+    TokenPage, Trouble, Unchecked,
 };
 use tonic::Status;
 
+use crate::browser;
 use crate::commands::rm::{How, Remover};
 use crate::commands::running::{restart_one, start_one, stop_one};
-use crate::commands::{add, doctor, label, repair};
+use crate::commands::{add, doctor, fallback, label, repair};
 use crate::daemon::{self, Client, Machine};
 use crate::failure::{Exit, Failure};
 use crate::github;
@@ -129,6 +130,20 @@ impl Outside for Program {
                 let set = label::set_one(&self.output, &client, &name, labels).await;
                 return set.map(|()| Begun::Done).map_err(trouble);
             }
+            Deed::SaveFallbackToken {
+                repositories,
+                org,
+                token,
+            } => {
+                // It is taken out, so that nobody has it after this.
+                let Some(token) = token.take() else {
+                    return Err(Trouble::default());
+                };
+                let client = client(daemon);
+                let saved =
+                    fallback::save_pasted(&self.output, &client, repositories, *org, &token).await;
+                return saved.map(|()| Begun::Done).map_err(trouble);
+            }
         };
         started.map(Begun::Operation).map_err(trouble)
     }
@@ -197,6 +212,20 @@ impl Outside for Program {
             })
         };
         checked.await.map_err(trouble)
+    }
+
+    async fn token_page(
+        &self,
+        daemon: &Reached,
+        repositories: &[String],
+        org: bool,
+    ) -> Result<TokenPage, Trouble> {
+        let page = fallback::token_page(&self.output, &client(daemon), repositories, org).await;
+        page.map_err(trouble)
+    }
+
+    async fn open(&self, address: &str) -> bool {
+        browser::open(address).await
     }
 
     async fn check_machine(&self, _daemon: &Reached) -> Result<Findings, Trouble> {
