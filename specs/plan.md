@@ -1650,6 +1650,7 @@ Nick asked on 2027-01-01 that the statuses of the specs are right, and stay righ
 - **Done when:** every status and every line under "To be checked" was compared with what is
   merged; `cargo xtask check` refuses a status that cannot be true on `main`; and
   [CLAUDE.md](../CLAUDE.md) says who changes what when an item is finished.
+- **PR:** #254
 
 ---
 
