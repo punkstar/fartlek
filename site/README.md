@@ -40,7 +40,7 @@ administer both the repository and the Cloudflare account that has the domain
 
    | Setting | Value |
    |---|---|
-   | Name | `fartlek-site` |
+   | Name | `fartlek`, as in `wrangler.jsonc` |
    | Production branch | `main` |
    | Builds for other branches | Off |
    | Root directory | `site` |
