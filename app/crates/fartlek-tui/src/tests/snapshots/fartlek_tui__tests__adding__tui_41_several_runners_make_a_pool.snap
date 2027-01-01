@@ -11,6 +11,7 @@ expression: screen.frame()
 │                                                                                │
 │  Name      api                                                                 │
 │  Account   ci                                                                  │
+│  Desktop   no                                                                  │
 │  Labels    big, gpu                                                            │
 │  Count     3                                                                   │
 │                                                                                │
@@ -24,7 +25,6 @@ expression: screen.frame()
 │    account for this target alone with `--account <name>`. `fartlek account     │
 │    create <name>` makes one.                                                   │
 │                                                                                │
-│                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │ Enter next, and on the last line add · Tab next · Esc back                     │
@@ -34,12 +34,13 @@ expression: screen.frame()
  4  bold ‹Add a runner for acme/api›
  6  dim ‹Name›
  7  dim ‹Account›
- 8  dim ‹Labels›
- 9  dim ‹Count›  reversed ‹ ›
-11  bold ‹`api`›
-13  bold ‹`fartlek add acme/api --name api --account ci --labels big,gpu --count 3`›
-15  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
-18  bold ‹`--account <name>`›  bold ‹`fartlek account›
-19  bold ‹create <name>`›
+ 8  dim ‹Desktop›
+ 9  dim ‹Labels›
+10  dim ‹Count›  reversed ‹ ›
+12  bold ‹`api`›
+14  bold ‹`fartlek add acme/api --name api --account ci --labels big,gpu --count 3`›
+16  yellow ‹▲›  bold ‹`ci`›  bold ‹`web`›
+19  bold ‹`--account <name>`›  bold ‹`fartlek account›
+20  bold ‹create <name>`›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›
