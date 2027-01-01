@@ -88,7 +88,7 @@ message RunnerSettings {
 message Machine {
   uint32 cpus = 1;
 
-  // In bytes. All Linux runners together may have half of the Mac's.
+  // In bytes. At most half of the Mac's, which is also what all that run a job have together.
   uint64 memory = 2;
 
   // In bytes.
@@ -209,6 +209,9 @@ enum BlockedReason {
 
   // There is no image that a Linux runner's next machine could start from.
   BLOCKED_REASON_IMAGE_MISSING = 6;
+
+  // The jobs of other Linux runners use the memory that there is for them. Its own jobs wait on GitHub.
+  BLOCKED_REASON_NO_MEMORY = 7;
 }
 
 // What failed.

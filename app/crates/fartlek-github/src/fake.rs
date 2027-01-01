@@ -429,6 +429,7 @@ struct KnownRunner {
     /// The ones that a person chose.
     labels: Vec<String>,
     group: String,
+    busy: bool,
 }
 
 impl Default for FakeGitHub {
@@ -541,6 +542,7 @@ impl FakeGitHub {
             name: name.to_owned(),
             labels: labels.iter().map(|&label| label.to_owned()).collect(),
             group: PRETEND_GROUPS[0].to_owned(),
+            busy: false,
         });
         Some(id)
     }
@@ -602,6 +604,7 @@ impl FakeGitHub {
             name,
             labels,
             group,
+            busy: false,
         });
         Ok(id)
     }
@@ -616,6 +619,15 @@ impl FakeGitHub {
         let before = known.runners.len();
         known.runners.retain(|runner| runner.name != name);
         known.runners.len() < before
+    }
+
+    /// Gives every runner of a target a job, or takes it away.
+    pub fn give_jobs(&self, of: &Target, busy: bool) {
+        if let Some(known) = self.world().known(of) {
+            for runner in &mut known.runners {
+                runner.busy = busy;
+            }
+        }
     }
 
     /// The names of the runners that a target has.
@@ -1192,6 +1204,7 @@ async fn jit_config(
             name,
             labels,
             group,
+            busy: false,
         });
         let answer = json!({ "encoded_jit_config": format!("cHJldGVuZA{id}==") });
         Ok((StatusCode::CREATED, Json(answer)))
@@ -1273,14 +1286,20 @@ async fn forget_runner(
 ) -> Result<StatusCode, Response> {
     let forgotten = fake.administer(&place, &uri, |world, index| {
         let runners = &mut world.targets[index].runners;
-        let before = runners.len();
-        runners.retain(|runner| runner.id != place.id);
-        runners.len() < before
+        let found = runners.iter().position(|runner| runner.id == place.id)?;
+        let busy = runners[found].busy;
+        if !busy {
+            runners.remove(found);
+        }
+        Some(!busy)
     })?;
-    if forgotten {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(not_found())
+    match forgotten {
+        Some(true) => Ok(StatusCode::NO_CONTENT),
+        Some(false) => Err(refusal(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Runner is currently running a job and cannot be deleted.",
+        )),
+        None => Err(not_found()),
     }
 }
 
@@ -1338,7 +1357,7 @@ impl KnownRunner {
             "name": self.name,
             "os": "macOS",
             "status": "online",
-            "busy": false,
+            "busy": self.busy,
             "labels": self.labels(),
         })
     }

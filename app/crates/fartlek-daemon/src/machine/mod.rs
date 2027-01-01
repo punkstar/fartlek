@@ -9,7 +9,7 @@
 //! What the guest prints is data. It is written to the runner's log, and three kinds of line in it
 //! set the machine's time limits. A guest that lies there can only end its own machine sooner.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -21,12 +21,18 @@ mod tests;
 mod turns;
 
 pub use one::run_one;
-pub use preparing::{Keeper, Waiting};
+pub use preparing::{Keeper, Waiting, leaving};
 pub use turns::run;
 
 /// Tells the service's process where its [`Plan`] is. Nobody can set a variable of this name for a
 /// runner.
 pub const PLAN_IN: &str = "RUNNER_FARTLEK_MACHINE";
+
+/// The file beside a runner's plan that is there while the jobs of others use the memory (LNX-8). Only root
+/// can make it.
+pub fn no_room(plan: &Path) -> PathBuf {
+    plan.with_extension("no-room")
+}
 
 /// Has the variables for the jobs (RUN-33), as JSON. They may be secrets, and everybody can read the
 /// plan. Like any other runner's, they hold from the service's next start on.
@@ -68,6 +74,10 @@ struct Limits {
     /// How long to wait before the next try, when there is no machine to be had. It doubles with each
     /// try, up to the second (LNX-35).
     to_retry: (Duration, Duration),
+    /// How often to look whether there is memory for a job (LNX-8).
+    to_look: Duration,
+    /// How long to leave GitHub alone when it did not let a waiting machine go (LNX-9).
+    to_ask_again: Duration,
     /// How much room there has to be beyond the whole disk, in bytes (LNX-26).
     spare: u64,
 }
@@ -80,6 +90,8 @@ impl Limits {
             to_work: Duration::from_secs(plan.time_limit),
             to_end: Duration::from_secs(2 * 60),
             to_retry: (Duration::from_secs(10), Duration::from_secs(5 * 60)),
+            to_look: Duration::from_secs(1),
+            to_ask_again: Duration::from_secs(20),
             spare: 20 << 30,
         }
     }

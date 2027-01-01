@@ -31,6 +31,8 @@ const LIMITS: Limits = Limits {
     to_work: LONG,
     to_end: LONG,
     to_retry: (Duration::from_millis(5), Duration::from_millis(20)),
+    to_look: Duration::from_millis(5),
+    to_ask_again: Duration::from_millis(20),
     spare: 0,
 };
 
@@ -67,6 +69,21 @@ impl Bench {
             }
         });
         Self { dir, registrations }
+    }
+
+    /// Answers whoever wants to leave GitHub with `answers` in turn, and notes each time in `asked`.
+    fn may_leave(&self, answers: Vec<Keeper>) {
+        let listener = UnixListener::bind(leaving(&self.path("keeper"))).expect("a socket");
+        let asked = self.path("asked");
+        tokio::spawn(async move {
+            for answer in answers {
+                let (mut caller, _) = listener.accept().await.expect("a caller");
+                let before = fs::read_to_string(&asked).unwrap_or_default();
+                fs::write(&asked, before + "asked\n").expect("a note");
+                let answer = serde_json::to_vec(&answer).expect("JSON");
+                caller.write_all(&answer).await.expect("a caller");
+            }
+        });
     }
 
     fn path(&self, name: &str) -> std::path::PathBuf {
@@ -277,6 +294,60 @@ async fn lnx_7_it_waits_for_an_image() {
             "{name}: {waiting:?}"
         );
     }
+}
+
+/// While others use the memory it registers nothing, and it goes on when they have ended.
+#[tokio::test]
+async fn lnx_8_without_memory_there_is_no_machine_until_there_is() {
+    let bench = Bench::new(vec![registration()]);
+    fs::write(no_room(&bench.path("plan")), "").expect("a file");
+    assert!(matches!(waits(&bench, LIMITS).await, Waiting::NoMemory(_)));
+    assert_eq!(bench.registrations.load(Ordering::SeqCst), 0);
+    let room = async {
+        tokio::time::sleep(SHORT).await;
+        fs::remove_file(no_room(&bench.path("plan"))).expect("it was there");
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        () = room => {}
+        code = bench.run(LIMITS, "touch $all/ran") => assert_eq!(code, 1),
+    }
+    assert!(bench.path("ran").exists());
+}
+
+/// GitHub is asked until it lets the machine go, and only then is the machine stopped.
+#[tokio::test]
+async fn lnx_9_a_waiting_machine_makes_room_once_github_has_let_it_go() {
+    let bench = Bench::new(vec![registration()]);
+    let refused = || Keeper::Refused("GitHub is away".to_owned());
+    bench.may_leave(vec![refused(), Keeper::Left]);
+    let script = format!(
+        "echo turn >>$all/turns\n[ $(wc -l <$all/turns) -gt 1 ] && exit 0\n\
+         touch $all/plan.no-room\n{LISTENING}\n\
+         while [ $(cat $all/asked 2>/dev/null | wc -l) -lt 2 ]; do sleep 0.01; done\n\
+         rm $all/plan.no-room\nexec sleep 60"
+    );
+    assert_eq!(bench.run(LIMITS, &script).await, 1);
+    let log = bench.log();
+    assert!(log.contains("stopped, because the jobs of other"), "{log}");
+}
+
+#[tokio::test]
+async fn lnx_9_a_machine_with_a_job_is_left_alone() {
+    let bench = Bench::new(vec![registration()]);
+    // GitHub gave it the job a moment before it was to go.
+    bench.may_leave(vec![Keeper::Works]);
+    let script = format!(
+        "echo turn >>$all/turns\n[ $(wc -l <$all/turns) -gt 1 ] && exit 0\n\
+         touch $all/plan.no-room\n{LISTENING}\n\
+         while ! [ -e $all/asked ]; do sleep 0.01; done\n\
+         {WORKING}\nsleep 0.2\nrm $all/plan.no-room\n{ENDED}"
+    );
+    assert_eq!(bench.run(LIMITS, &script).await, 1);
+    let log = bench.log();
+    assert!(log.contains("completed with result: Succeeded"), "{log}");
+    assert!(!log.contains("was stopped"), "{log}");
+    assert_eq!(bench.lines("asked").len(), 1);
 }
 
 #[test]

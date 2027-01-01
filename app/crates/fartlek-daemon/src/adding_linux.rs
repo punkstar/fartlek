@@ -84,7 +84,7 @@ impl LinuxAdder {
             return Err(account.taken().into());
         }
         no_directory(name, &self.storage.root().runner(name))?;
-        self.linux.check_share(name, &runner.settings.machine)?;
+        self.linux.check_share(&runner.settings.machine)?;
         // It also refuses a user and a home that are there already.
         let known = self.managed.check_creation(account).await?;
         Ok(known.account)
@@ -105,7 +105,6 @@ impl LinuxAdder {
         // Asked once nothing else can be changing a runner by this name.
         let save = async move |operation: Operation| {
             let _stays = stays;
-            let _sharing = this.linux.sharing().await;
             let account = this.check_new(&runner).await?;
             let runners = &this.runners;
             let added = runners.start_adding_linux(runner.clone(), account, &operation);

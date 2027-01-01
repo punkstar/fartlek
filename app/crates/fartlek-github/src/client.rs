@@ -100,6 +100,10 @@ impl Runner {
 }
 
 impl GitHub {
+    pub(crate) fn with(wire: Wire) -> Self {
+        Self { wire }
+    }
+
     /// The real one, with this person's token.
     pub fn new(host: Host, token: Secret) -> Result<Self> {
         let wire = Wire::new(host, Some(token))?;

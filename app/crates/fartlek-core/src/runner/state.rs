@@ -45,6 +45,8 @@ pub enum Blocked {
     NoSpace,
     /// There is no image for a Linux runner's next machine.
     ImageMissing,
+    /// The jobs of other Linux runners use the memory that there is for them (LNX-8).
+    NoMemory,
 }
 
 /// What failed.
@@ -99,13 +101,14 @@ pub struct WayOut {
 const MISSED: &str = "Part of what it printed was missed, so it may be running a job.";
 
 impl Blocked {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::StorageUnavailable,
         Self::AccountMissing,
         Self::SessionRequired,
         Self::RegistrationUnavailable,
         Self::NoSpace,
         Self::ImageMissing,
+        Self::NoMemory,
     ];
 
     /// Whether its service goes on meanwhile and tries again by itself, as that of a Linux runner
@@ -113,7 +116,9 @@ impl Blocked {
     pub fn goes_on(self) -> bool {
         match self {
             Self::StorageUnavailable | Self::AccountMissing | Self::SessionRequired => false,
-            Self::RegistrationUnavailable | Self::NoSpace | Self::ImageMissing => true,
+            Self::RegistrationUnavailable | Self::NoSpace | Self::ImageMissing | Self::NoMemory => {
+                true
+            }
         }
     }
 
@@ -126,6 +131,7 @@ impl Blocked {
             Self::RegistrationUnavailable => "registration-unavailable",
             Self::NoSpace => "no-space",
             Self::ImageMissing => "image-missing",
+            Self::NoMemory => "no-memory",
         }
     }
 
@@ -138,6 +144,9 @@ impl Blocked {
             Self::RegistrationUnavailable => "GitHub does not register a machine for it",
             Self::NoSpace => "there is no room for the disk of a Linux machine",
             Self::ImageMissing => "there is no image for its Linux machine to start from",
+            Self::NoMemory => {
+                "the jobs of other Linux runners use the memory that there is for them"
+            }
         }
     }
 
@@ -160,6 +169,10 @@ impl Blocked {
             }
             Self::ImageMissing => {
                 "It starts by itself when the daemon has fetched one, which it tries again and again."
+            }
+            Self::NoMemory => {
+                "It starts by itself when enough of those jobs have ended. Its own jobs wait on GitHub \
+                 until then."
             }
         }
     }

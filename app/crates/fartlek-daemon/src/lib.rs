@@ -315,6 +315,7 @@ impl Daemon {
         services.keep_looking_at_storage(&operations);
         services.listener().keep_listening(&operations);
         linux.keep_looking(&operations);
+        linux.keep_sharing(&operations);
         history::keep_deleting(runners.store(), &operations).await;
         log.keep_looking(&operations);
         Ok(Self {

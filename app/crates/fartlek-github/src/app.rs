@@ -16,7 +16,7 @@ use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::client::{User, call, on, printable};
+use crate::client::{GitHub, User, call, on, printable};
 use crate::refusal::About;
 use crate::wire::Wire;
 use crate::{Error, Result};
@@ -302,6 +302,25 @@ impl App {
         }
         Secret::new(answer.encoded_jit_config)
             .ok_or_else(|| Error::Nonsense("has no registration in it").into())
+    }
+
+    /// Has GitHub forget every registration with this mark, unless one has a job (LNX-9). Returns whether none
+    /// is left.
+    pub async fn leave(
+        &self,
+        target: &Target,
+        mark: &Mark,
+    ) -> std::result::Result<bool, NoRegistration> {
+        let wire = self.with(self.token(target).await?)?;
+        let github = GitHub::with(wire);
+        for runner in github.marked(target, mark).await? {
+            match github.forget_runner(target, runner).await {
+                // That is what GitHub says of one that runs a job.
+                Err(Error::Refused { status: 422, .. }) => return Ok(false),
+                forgotten => forgotten?,
+            }
+        }
+        Ok(true)
     }
 
     /// A token for an hour, for this target and for registering runners only (LNX-34).

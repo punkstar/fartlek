@@ -39,17 +39,23 @@ pub enum Waiting {
     RegistrationUnavailable(String),
     NoSpace(String),
     ImageMissing(String),
+    NoMemory(String),
 }
 
 impl Waiting {
     pub fn why(&self) -> &str {
         match self {
-            Self::RegistrationUnavailable(why) | Self::NoSpace(why) | Self::ImageMissing(why) => {
-                why
-            }
+            Self::RegistrationUnavailable(why)
+            | Self::NoSpace(why)
+            | Self::ImageMissing(why)
+            | Self::NoMemory(why) => why,
         }
     }
 }
+
+/// Completes "because …".
+pub(super) const NO_MEMORY: &str =
+    "the jobs of other Linux runners use the memory that there is for them";
 
 /// What the key keeper answers to whoever connects to it.
 #[derive(Serialize, Deserialize)]
@@ -59,6 +65,10 @@ pub enum Keeper {
     Registration(String),
     /// Completes "because …".
     Refused(String),
+    /// GitHub has no registration of this runner any more.
+    Left,
+    /// GitHub keeps it, because it has a job.
+    Works,
 }
 
 /// What the guest finds on its second disk, as JSON and then zeros.
@@ -156,25 +166,38 @@ fn room(plan: &Plan, limits: &Limits) -> Result<(), Waiting> {
 
 /// Asks the key keeper for a registration for one job.
 async fn register(keeper: &Path) -> Result<Secret, Waiting> {
+    let nonsense = || Waiting::RegistrationUnavailable("the key keeper gave none".to_owned());
+    match ask(keeper).await {
+        Ok(Keeper::Registration(registration)) => Secret::new(registration).ok_or_else(nonsense),
+        Ok(Keeper::Refused(why)) => Err(Waiting::RegistrationUnavailable(why)),
+        Ok(Keeper::Left | Keeper::Works) => Err(nonsense()),
+        Err(error) => Err(Waiting::RegistrationUnavailable(format!(
+            "the key keeper, which holds the GitHub App's key, does not answer: {error}"
+        ))),
+    }
+}
+
+/// Has GitHub forget the machine that is waiting, unless it has a job (LNX-9). Returns whether it did.
+pub(super) async fn leave(keeper: &Path) -> bool {
+    matches!(ask(&leaving(keeper)).await, Ok(Keeper::Left))
+}
+
+/// Beside the socket for registrations, the one for getting rid of them.
+pub fn leaving(keeper: &Path) -> PathBuf {
+    keeper.with_extension("leaving")
+}
+
+async fn ask(socket: &Path) -> io::Result<Keeper> {
     let asked = tokio::time::timeout(TO_ANSWER, async {
-        let keeper = UnixStream::connect(keeper).await?;
+        let keeper = UnixStream::connect(socket).await?;
         let mut answer = Vec::new();
         keeper.take(LONGEST_ANSWER).read_to_end(&mut answer).await?;
         // The error would quote what it does not understand.
         serde_json::from_slice(&answer).map_err(|_| io::Error::other("its answer makes no sense"))
     });
-    let answer = asked
+    asked
         .await
-        .unwrap_or_else(|_| Err(ErrorKind::TimedOut.into()));
-    match answer {
-        Ok(Keeper::Registration(registration)) => Secret::new(registration).ok_or_else(|| {
-            Waiting::RegistrationUnavailable("the key keeper gave an empty one".to_owned())
-        }),
-        Ok(Keeper::Refused(why)) => Err(Waiting::RegistrationUnavailable(why)),
-        Err(error) => Err(Waiting::RegistrationUnavailable(format!(
-            "the key keeper, which holds the GitHub App's key, does not answer: {error}"
-        ))),
-    }
+        .unwrap_or_else(|_| Err(ErrorKind::TimedOut.into()))
 }
 
 fn write_settings(
