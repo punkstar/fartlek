@@ -363,7 +363,7 @@ Workers Builds, which is part of Cloudflare, watches `main` and publishes what i
 Consequence: a step of the set-up is in Cloudflare's dashboard and not in this repository.
 `site/README.md` says what it is.
 
-## D-022 The action that falls back to GitHub's runners is kept here, with its history
+## D-022 The action that falls back to GitHub's runners is kept here
 
 `actions/runner-fallback/` is a copy of
 [runner-fallback-action](https://github.com/mikehardy/runner-fallback-action) by Jimmy Chen,
@@ -379,18 +379,18 @@ credit and its licence.
 
 How it is kept:
 
-- It comes in with every commit it had, under its authors' names, and not as one commit of
-  ours. Its pull request is therefore merged with a merge commit: squashing would lose them.
-- Its `LICENSE` stays as it is, and so does the credit in its README, which also says where
-  the copy comes from and what was changed. `dist/licenses.txt` has the licences of what is
-  built into it.
+- Its `LICENSE` stays as it is. Its README names the people who made it, and says which
+  commit the copy comes from and what was changed. `dist/licenses.txt` has the licences of
+  what is built into it.
+- The commits of the original are not in this repository's history. Nick wants the credit in
+  the README instead (2027-01-01).
 - It has no spec of its own. Its README says what it does, and its own tests prove it.
 - It is no part of the program: `app/` takes nothing from it, and releases do not hold it.
 
 Consequences:
 
-- Nothing arrives from the original by itself. A later version is merged with `git subtree`,
-  which keeps its authors too.
+- Nothing arrives from the original by itself. A later version is copied in by hand, and the
+  README then names the new commit and whoever else worked on it.
 - Whoever uses it writes `punkstar/fartlek/actions/runner-fallback@<commit>`. Tags here are
   the program's versions.
 - D-016 still holds: no workflow in this repository uses a self-hosted runner, so the action

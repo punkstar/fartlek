@@ -1379,8 +1379,8 @@ licence. It is no part of the MVP.
 - **Goal:** A workflow runs its job on a self-hosted runner when one is free, and on GitHub's
   otherwise, with an action from this repository.
 - **Depends on:** P-27. **Verify:** anywhere; then once in a real workflow.
-- **Done when:** the action is in `actions/runner-fallback/` with the commits, the licence
-  and the credit it had; it runs on Node 24, and nothing it ships has a known vulnerability;
+- **Done when:** the action is in `actions/runner-fallback/` with the licence it had, and its
+  README credits the people who made it; it runs on Node 24, and nothing it ships has a known vulnerability;
   GitHub Actions runs its tests, checks that `dist/` is what its source builds, and starts it
   once, without a secret and without a self-hosted runner; its README says where it comes
   from, what was changed, and how to use it from here with the least token that works.

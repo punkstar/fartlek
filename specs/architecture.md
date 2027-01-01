@@ -52,7 +52,7 @@ The repository holds the program, the website, the brand (D-018) and an action f
 | `app/` | The program, a Rust workspace. `cargo` commands are run here |
 | `site/` | The website ([site/](site/spec.md)). A Cloudflare Worker |
 | `brand/` | The logo, the colours and type, and the guide to using them |
-| `actions/runner-fallback/` | An action that uses a self-hosted runner when one is free. Other people's work, kept here with its history and licence |
+| `actions/runner-fallback/` | An action that uses a self-hosted runner when one is free. Other people's work, kept here with its licence and credit |
 | `specs/` | Decisions, the plan, and one folder per capability, written before its code |
 | `app/proto/fartlek/<capability>/v1/` | The API definitions |
 | `app/crates/fartlek/` | The executable: argument parsing, the CLI commands, wiring |
