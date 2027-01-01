@@ -1373,6 +1373,7 @@ licence. It is no part of the MVP.
 ### P-27 The fallback action
 - **Goal:** D-022, the new folder in [architecture.md](architecture.md) and `CLAUDE.md`, and
   the item below.
+- **PR:** #208
 
 ### F-102 An action that falls back to GitHub's runners
 - **Goal:** A workflow runs its job on a self-hosted runner when one is free, and on GitHub's
