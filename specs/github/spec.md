@@ -69,6 +69,19 @@ Fartlek makes these calls and no others. Paths are for repositories; organisatio
 | Newest runner release (no token; the daemon also makes this call) | `GET /repos/actions/runner/releases/latest` |
 | One runner release by its version, for a pinned runner (no token; the daemon makes this call) | `GET /repos/actions/runner/releases/tags/{tag}` |
 | The package itself (no token; the daemon makes this call) | `https://github.com/actions/runner/releases/download/{tag}/{asset}`, which the daemon builds itself ([upstream.md](../runners/upstream.md)). GitHub may send the caller on to another host, which is safe because RUN-11 checks what arrives |
+| The image of Linux machines and what says which is the newest (no token; the daemon makes this call) | `https://github.com/punkstar/fartlek/releases/download/linux-image/{asset}`. LNX-41 checks what arrives |
+
+The key keeper makes these, for Linux runners ([linux](../linux/spec.md)). The first three carry a proof that it is
+the GitHub App, and the others a token that the third gave (LNX-34).
+
+| Purpose | Call |
+|---|---|
+| Does GitHub take the key | `GET /app` |
+| Where the App is installed | `GET /repos/{owner}/{repo}/installation`, `GET /orgs/{org}/installation` |
+| A token for one target and one permission | `POST /app/installations/{id}/access_tokens` |
+| Is the repository public | `GET /repos/{owner}/{repo}` |
+| The organisation's runner groups, and whether public repositories may use them | `GET /orgs/{org}/actions/runner-groups` |
+| A registration for one job | `POST /repos/{owner}/{repo}/actions/runners/generate-jitconfig` |
 
 - **GH-20** Every call sends the API version header and a `User-Agent` naming Fartlek
   and its version.
@@ -77,8 +90,8 @@ Fartlek makes these calls and no others. Paths are for repositories; organisatio
   limit) is tried again up to 3 times, waiting as long as GitHub asks. If GitHub asks
   for more than a minute, the call is not tried again. Anything else fails at once.
 - **GH-23** A registration token is requested immediately before it is used and is used
-  once. Fartlek asks GitHub for no other kind of token: a runner is removed with the
-  "Forget a runner" call (RUN-95).
+  once. Fartlek asks GitHub for no other kind of token, except for Linux runners (LNX-34): a runner is
+  removed with the "Forget a runner" call (RUN-95).
 - **GH-24** The runners call returns each runner's labels. A registration is one of
   Fartlek's when its custom labels include the runner's mark (RUN-26, RUN-96).
 - **GH-25** Forgetting a runner that GitHub no longer has counts as done. "Not found" in
