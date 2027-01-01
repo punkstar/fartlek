@@ -1365,6 +1365,27 @@ built one on top of the other.
 
 ---
 
+## The fallback action
+
+Nick asked on 2027-01-01 to bring this action into the repository, with full credit and its
+licence. It is no part of the MVP.
+
+### P-27 The fallback action
+- **Goal:** D-022, the new folder in [architecture.md](architecture.md) and `CLAUDE.md`, and
+  the item below.
+
+### F-102 An action that falls back to GitHub's runners
+- **Goal:** A workflow runs its job on a self-hosted runner when one is free, and on GitHub's
+  otherwise, with an action from this repository.
+- **Depends on:** P-27. **Verify:** anywhere; then once in a real workflow.
+- **Done when:** the action is in `actions/runner-fallback/` with the commits, the licence
+  and the credit it had; it runs on Node 24, and nothing it ships has a known vulnerability;
+  GitHub Actions runs its tests, checks that `dist/` is what its source builds, and starts it
+  once, without a secret and without a self-hosted runner; its README says where it comes
+  from, what was changed, and how to use it from here with the least token that works.
+
+---
+
 ## C-4 The MVP in use
 
 - **Who:** Nick with Opus. **Verify:** Mac mini.
