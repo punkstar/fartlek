@@ -14,6 +14,9 @@ version = 1
 [storage]
 root = "/Volumes/Data/fartlek"
 
+[metrics]
+listen = "127.0.0.1:10062"
+
 [accounts.ci]
 kind = "managed"
 
@@ -97,6 +100,8 @@ FASTLANE_SKIP_UPDATE_CHECK = "1"
 | An account on the machine that the file lacks | Remove it, but only with `--prune` and only if no runner uses it |
 | `storage.root` differs, and the machine has no runner and no managed account | Choose it, before anything else, and ask first (CLI-20) |
 | `storage.root` differs, and the machine has a runner or a managed account | Refuse the whole plan, and explain STO-14 |
+| `metrics.listen` differs, or the machine serves no metrics | Change it in place. `listen = "off"` turns them off (MET-6) |
+| The file has no `[metrics]` | Leave the machine's setting alone, also with `--prune` |
 | A runner whose way out is `fartlek repair` | Repair it, and ask first (CLI-20) |
 | A runner that keeps dying, whose settings match | Leave it alone: its way out is `fartlek start` |
 | A runner that is being removed, and is in the file | Replace it |
