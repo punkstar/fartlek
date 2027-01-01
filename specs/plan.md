@@ -1566,10 +1566,17 @@ licence. It is no part of the MVP.
   no output ever has the token in it; and the action's README names the command.
 - **PR:** #243
 
+### P-34 The fallback action's token, in the TUI
+- **Goal:** TUI-72 to TUI-74, and the item below.
+- **PR:** #247
+
 ### F-126 The fallback action's token, from the TUI
 - **Goal:** The palette offers the same for a runner's repository, so that the TUI is not left behind.
-- **Rules:** GH-50 to GH-56. What it looks like is written in [tui/spec.md](tui/spec.md) first.
-- **Depends on:** F-125. **Verify:** anywhere.
+- **Rules:** TUI-72 to TUI-74, and through them GH-50 to GH-56.
+- **Depends on:** F-125, P-34. **Verify:** anywhere, against the fake GitHub; then once for a real
+  repository.
+- **Done when:** each rule has a test; the real program saves a token from the palette in simulation;
+  and no frame ever has the token in it.
 
 ---
 

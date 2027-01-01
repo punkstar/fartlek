@@ -225,8 +225,22 @@ Opened with `a`. A short guided flow.
 
 - **TUI-70** `?` shows every key for the current screen and the global ones.
 - **TUI-71** `:` or Ctrl-P opens a command palette: type a few letters of any action or
-  runner name and run it. Its actions are the ones that have keys, and `repair`, which
-  has none.
+  runner name and run it. Its actions are the ones that have keys, and two that have
+  none because they are rarely needed: `repair` and `fallback token` (TUI-72).
+- **TUI-72** `fallback token` does what `fartlek fallback token` does (GH-50 to GH-56), for the
+  repositories of the runners that it is run on. If the runners belong to an organisation it
+  does what `--org` does, and first asks for which of the organisation's repositories. It is
+  for one owner at a time, and for repositories or for an organisation, and says so if the
+  selected runners are for more.
+- **TUI-73** It looks at GitHub first, and then shows one page: what to do on GitHub's page, which
+  repositories have the secret already, so that saving replaces it there, and the command that
+  does the same. While nothing is typed, `Enter` opens GitHub's page in the browser. If no
+  browser can be opened here, the address is shown from edge to edge, so that it can be
+  copied. Once a token is pasted, `Enter` tries it and saves it. What is pasted is shown as
+  `…`, and is forgotten as soon as it was used.
+- **TUI-74** What becomes of it is shown on the same page, as of any other action (TUI-52). After a
+  failure the page waits for another token, and trying again takes the failure's place. When the
+  token is saved, the page stays until `Esc` and says how a workflow uses it (GH-56).
 
 ## Keys everywhere
 
