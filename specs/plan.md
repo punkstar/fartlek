@@ -1461,12 +1461,17 @@ in this order. F-117 comes after it.
 - **Rules:** LNX-11, LNX-20 to LNX-27.
 - **Depends on:** F-115. **Verify:** Mac mini.
 
+### F-119 An App for each owner
+- **Goal:** one Mac serves a person's own repositories and those of organisations.
+- **Rules:** LNX-30, LNX-31, LNX-39.
+- **Depends on:** F-115. **Verify:** anywhere, against the fake GitHub.
+
 ### F-118 The App in the browser
 - **Goal:** `fartlek linux connect` makes the GitHub App, so that nobody fills in a form or handles a key
   file, and `add --linux` offers it. Nick asked for this on 2027-01-01, before the first release with
   Linux runners.
 - **Rules:** LNX-7, LNX-30, LNX-36 to LNX-38.
-- **Depends on:** F-115. **Verify:** anywhere, against the fake GitHub; then Mac mini.
+- **Depends on:** F-119. **Verify:** anywhere, against the fake GitHub; then Mac mini.
 - **Done when:** on a machine without an App, `fartlek add <owner/name> --linux` leads to a runner with no
   step but two pages of GitHub and a password.
 

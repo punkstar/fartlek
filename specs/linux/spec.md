@@ -38,7 +38,7 @@ and does nothing but get those registrations (D-020).
   (RUN-26) and the person's own labels.
 - **LNX-6** A public repository is refused, and so is an organisation whose runner group lets
   public repositories in. The key keeper looks again each time it gets a registration.
-- **LNX-7** Without a GitHub App, `add` at a terminal offers to connect one (LNX-36) and then goes on.
+- **LNX-7** Without a GitHub App for the target's owner, `add` at a terminal offers to connect one (LNX-36) and then goes on.
   Elsewhere it says what to do first, and makes nothing. Without an image, which is so right after the
   App was connected, the runner is added and is `blocked` until the daemon has fetched one.
 
@@ -92,9 +92,10 @@ to break it from inside ([C-7](../plan.md)).
 
 - **LNX-30** `fartlek linux connect` makes the App in the person's browser (LNX-36) and installs the key
   keeper. `sudo fartlek linux connect --app <client id>` takes an App that is there already: it reads the
-  private key from standard input and checks it with GitHub. `sudo fartlek linux disconnect` removes the
-  key and the key keeper, and is refused while there is a Linux runner.
-- **LNX-31** The key is in one file that only the key keeper's user can read, on the Mac's own disk
+  private key from standard input and checks it with GitHub. `sudo fartlek linux disconnect <owner>`
+  removes the key of one owner's App, and is refused while there is a Linux runner for that owner. The name
+  can be left out while only one App is connected. The key keeper goes with the last key.
+- **LNX-31** Each App's key is in one file that only the key keeper's user can read, on the Mac's own disk
   and not in the storage root. It is never printed, logged or sent anywhere, and is not in the
   store. Tokens made from it are kept in memory only.
 - **LNX-32** The key keeper answers on a local socket with one call: a registration for the runner
@@ -120,6 +121,10 @@ to break it from inside ([C-7](../plan.md)).
   address, which cannot be guessed. A code counts only with the random text that Fartlek gave GitHub.
   The App has to belong to the account that it was made for. Over SSH no browser is opened: the command
   says how to reach the page from the computer that the person is at.
+- **LNX-39** A Mac can have one App for each owner, which is a person's account or an organisation. GitHub
+  installs a private App only where it belongs. One App serves all repositories of its owner that it is
+  installed on. The owner is the one that GitHub names, and a machine is registered with the App of its
+  target's owner and with no other.
 
 ## The image
 
