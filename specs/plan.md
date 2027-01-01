@@ -863,6 +863,7 @@ On the Mac mini, with an existing account and the default storage root:
 - **Depends on:** P-23.
 - **Result:** the wordmark and the lockup are drawn from JetBrains Mono, and the link preview
   and the guide follow. The mark is as it was. No spec changes.
+- **PR:** #231
 
 ### C-3 The external volume, for real
 - **Who:** Nick with Opus. **Verify:** Mac mini.
