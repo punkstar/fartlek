@@ -1492,6 +1492,17 @@ in this order. F-117 comes after it.
   found nothing of it. Evidence in `specs/evidence/C-7.md`. No real project uses a Linux runner before this.
 - **PR:** #225
 
+### P-30 Linux runners share the memory while they work
+- Nick asked for it on 2027-01-01, when a third Linux runner was refused: "They're not all going to be
+  running at the same time though." LNX-4 counted runners that do nothing. It counts jobs now, and LNX-8 and
+  LNX-9 say what becomes of the machines that wait.
+
+### F-121 Linux runners share the memory while they work
+- **Rules:** LNX-4, LNX-8, LNX-9.
+- **Depends on:** P-30, F-115. **Verify:** anywhere; on the mini with C-7.
+- **Done when:** any number of Linux runners can be added; while the jobs of some use the memory, the others
+  lose their waiting machines and get them back; and a machine that GitHub has given a job stays.
+
 ### F-117 The sticky cache disk
 - **Goal:** `--cache`.
 - **Rules:** LNX-50 to LNX-54.
