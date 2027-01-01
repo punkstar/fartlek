@@ -181,7 +181,8 @@ Opened with `a`. A short guided flow.
   desktop, and asks for cores, memory, disk and time limit instead (LNX-3). Each shows what the runner gets if
   nothing is typed. If this Mac cannot have Linux runners for the target, because no GitHub App is connected
   for its owner, the form says so and names the command, as soon as Linux is chosen. Linux runners need no
-  account, so on a machine without one Linux is chosen already, and choosing the Mac says what is missing.
+  account, so on a machine without one that can have them Linux is chosen already. Choosing the Mac there says what is
+  missing.
 - **TUI-42** Progress is shown as the same live checklist the CLI shows, and the flow
   returns to the dashboard with the new runner selected. It returns as soon as all is
   well, and stays after a failure until that is dismissed. Selected means the current row.
