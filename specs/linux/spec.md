@@ -113,7 +113,8 @@ to break it from inside ([C-7](../plan.md)).
   It is never replaced by one that is older.
 - **LNX-42** The daemon fetches a newer image when there is one, looking at most once an hour. The
   next machine uses it. Images that no machine uses are deleted.
-- **LNX-43** The image belongs to root, and no runner's user can write to it.
+- **LNX-43** The image belongs to root, and no runner's user can write to it. It is in
+  `cache/linux/<version>/` in the storage root.
 - **LNX-44** The guest's clock is set from the Mac's before anything needs it.
 - **LNX-45** `doctor` warns when the image is older than 30 days.
 
