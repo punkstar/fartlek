@@ -9,16 +9,16 @@ expression: screen.frame()
 │                                                                                │
 │  Add a runner for acme/api                                                     │
 │                                                                                │
-│  Name      A b                                                                 │
-│  Account   ci                                                                  │
-│  Desktop   no                                                                  │
+│  Runs on     this Mac                                                          │
+│  Name        A b                                                               │
+│  Account     ci                                                                │
+│  Desktop     no                                                                │
 │  Labels                                                                        │
-│  Count     1                                                                   │
+│  Count       1                                                                 │
 │                                                                                │
 │  ✗ That name cannot be used, because "A b" cannot be a runner's name. Use 1    │
 │    to 63 lower-case letters, digits, `.`, `_` and `-`, starting with a letter  │
 │    or a digit.                                                                 │
-│                                                                                │
 │                                                                                │
 │                                                                                │
 │                                                                                │
@@ -32,12 +32,13 @@ expression: screen.frame()
  1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
- 6  dim ‹Name›
- 7  dim ‹Account›
- 8  dim ‹Desktop›
- 9  dim ‹Labels›
-10  dim ‹Count›  reversed ‹ ›
-12  red ‹✗›
-13  bold ‹`.`›  bold ‹`_`›  bold ‹`-`›
+ 6  dim ‹Runs on›
+ 7  dim ‹Name›
+ 8  dim ‹Account›
+ 9  dim ‹Desktop›
+10  dim ‹Labels›
+11  dim ‹Count›  reversed ‹ ›
+13  red ‹✗›
+14  bold ‹`.`›  bold ‹`_`›  bold ‹`-`›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

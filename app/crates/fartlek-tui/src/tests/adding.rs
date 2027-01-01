@@ -1,8 +1,9 @@
 use fartlek_api::accounts::v1::{Account, AccountKind, AccountState, UserState};
 use fartlek_api::daemon::v1::watch_response::Event as Said;
-use fartlek_api::daemon::v1::{Error, Operation, OperationState, Step, StepState};
+use fartlek_api::daemon::v1::{Error, GetInfoResponse, Operation, OperationState, Step, StepState};
 use fartlek_api::runners::v1::{Runner, RunnerState};
 use fartlek_api::storage::v1::Storage;
+use fartlek_core::runner::Machine;
 use insta::assert_snapshot;
 
 use std::time::Duration;
@@ -34,6 +35,7 @@ fn checked(target: &str) -> Answer {
     Answer::Checked(Checked {
         target: target.to_owned(),
         taken: vec![],
+        no_linux: None,
     })
 }
 
@@ -205,7 +207,6 @@ fn tui_43_whatever_would_stop_it_is_said_before_anything_is_typed() {
     let mut pages = String::new();
     for (step, why) in [
         "the volume it is on is not there",
-        "this machine has no account for its jobs",
         "no GitHub token was found",
     ]
     .into_iter()
@@ -215,7 +216,6 @@ fn tui_43_whatever_would_stop_it_is_said_before_anything_is_typed() {
         screen.connect(vec![]);
         match step {
             0 => screen.hear(Said::Storage(gone.clone())),
-            1 => {}
             _ => {
                 screen.hear(account("ci"));
                 screen.tell(Message::SignIn(nobody.clone()));
@@ -291,7 +291,10 @@ fn form(screen: &mut Screen, taken: &[&str]) {
     screen.answer(Answer::Checked(Checked {
         target: "acme/api".to_owned(),
         taken: taken.iter().map(|name| (*name).to_owned()).collect(),
+        no_linux: None,
     }));
+    // From what it runs on to its name.
+    screen.press("down");
 }
 
 fn filled(taken: &[&str]) -> Screen {
@@ -314,6 +317,7 @@ fn add(name: &str, pool: Option<&str>, account: &str, labels: &[&str]) -> (Strin
         pool: pool.map(str::to_owned),
         account: account.to_owned(),
         gui: false,
+        linux: None,
         labels: labels.iter().map(|label| (*label).to_owned()).collect(),
     };
     (name.to_owned(), Deed::Add(new))
@@ -551,6 +555,182 @@ fn tui_44_what_there_is_no_room_for_is_said_to_be_there() {
     assert!(screen.text().contains("already has a runner"));
 }
 
+/// The form on a Mac with 12 cores and 24 GB, at its first line.
+fn on_a_mac(screen: &mut Screen, accounts: &[&str], no_linux: Option<Trouble>) {
+    let mac = GetInfoResponse {
+        processor_cores: 12,
+        memory: 24 << 30,
+        ..Default::default()
+    };
+    screen.connect_to(mac, vec![]);
+    for name in accounts {
+        screen.hear(account(name));
+    }
+    screen.press("a");
+    screen.answer(targets());
+    screen.press("down down enter");
+    screen.answer(Answer::Checked(Checked {
+        target: "acme/api".to_owned(),
+        taken: vec![],
+        no_linux,
+    }));
+}
+
+fn linux(name: &str, pool: Option<&str>, machine: Machine, labels: &[&str]) -> (String, Deed) {
+    let (name, deed) = add(name, pool, "", labels);
+    let Deed::Add(new) = deed else { unreachable!() };
+    let linux = Some(machine);
+    (name, Deed::Add(NewRunner { linux, ..new }))
+}
+
+#[test]
+fn tui_45_lnx_1_a_linux_runner_is_there_to_choose() {
+    assert_snapshot!(both(|screen| on_a_mac(screen, &["ci"], None)));
+    assert_snapshot!(both(|screen| {
+        on_a_mac(screen, &["ci"], None);
+        screen.press("right");
+    }));
+    let mut screen = Screen::new(80, 24);
+    on_a_mac(&mut screen, &["ci"], None);
+    screen.press("right enter enter enter enter enter enter enter enter");
+    let expected = linux("api", None, Machine::default(), &[]);
+    assert_eq!(screen.errands(), [expected]);
+}
+
+#[test]
+fn tui_45_lnx_3_what_its_machines_get_is_typed() {
+    let mut screen = Screen::new(80, 24);
+    on_a_mac(&mut screen, &["ci"], None);
+    screen.press("left tab tab 4 tab");
+    for (text, next) in [
+        ("8GB", "tab"),
+        ("100GB", "tab"),
+        ("6h", "tab"),
+        ("deep", "tab right"),
+    ] {
+        screen.type_in(text);
+        screen.press(next);
+    }
+    assert_snapshot!(screen.frame());
+    let text = screen
+        .text()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let command = "--linux --name api --cpus 4 --memory 8GB --disk 100GB --time-limit 6h \
+                   --labels deep --count 2`";
+    assert!(text.contains(command), "{text}");
+    screen.press("enter");
+    let machine = Machine {
+        cpus: Some(4),
+        memory: Some(8 << 30),
+        disk: Some(100 << 30),
+        time_limit: Some(Duration::from_secs(6 * 3600)),
+    };
+    let two = ["api-1", "api-2"].map(|name| linux(name, Some("api"), machine, &["deep"]));
+    assert_eq!(screen.errands(), two);
+}
+
+#[test]
+fn tui_45_lnx_4_what_its_machines_cannot_get_is_said_in_the_form() {
+    for (at, wrong, why) in [
+        ("tab tab", "0", "That number of cores cannot be used"),
+        ("tab tab", "13", "this Mac has 12 processor cores"),
+        ("tab tab", "x", "a whole number"),
+        ("tab tab tab", "lots", "That memory cannot be used"),
+        ("tab tab tab", "13GB", "Give it 12GB or less"),
+        ("tab tab tab tab", "1", "That disk cannot be used"),
+        (
+            "tab tab tab tab tab",
+            "soon",
+            "That time limit cannot be used",
+        ),
+    ] {
+        let mut screen = Screen::new(80, 30);
+        on_a_mac(&mut screen, &["ci"], None);
+        screen.press("right");
+        screen.press(at);
+        screen.type_in(wrong);
+        screen.press("tab tab tab tab tab tab tab enter");
+        assert_eq!(screen.errands(), [], "{wrong}");
+        let text = screen
+            .text()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(text.contains(why), "{wrong}: {text}");
+    }
+}
+
+/// As soon as Linux is chosen, and before anything is added.
+#[test]
+fn tui_45_lnx_7_a_missing_app_is_said_at_once() {
+    let missing = Trouble {
+        what: String::new(),
+        why: "no GitHub App of acme is connected".to_owned(),
+        next: "Connect one with `fartlek linux connect acme/api`.".to_owned(),
+    };
+    let mut screen = Screen::new(80, 24);
+    on_a_mac(&mut screen, &["ci"], Some(missing.clone()));
+    assert!(!screen.text().contains("no GitHub App"));
+    screen.press("right");
+    assert_snapshot!(screen.frame());
+    screen.press("tab tab tab tab tab tab tab enter");
+    assert_eq!(screen.errands(), []);
+    // The other kind can still be added.
+    screen.press("up up up up up up up left down down down down down enter");
+    assert_eq!(screen.errands(), [add("api", None, "ci", &[])]);
+    // Without an account there is nothing that it could be, and the Mac is what most people want.
+    let mut screen = Screen::new(80, 24);
+    on_a_mac(&mut screen, &[], Some(missing));
+    assert!(value(&screen, "Runs on").starts_with("this Mac"));
+    assert!(screen.text().contains("fartlek account create"));
+}
+
+#[test]
+fn tui_45_tui_43_linux_runners_need_no_account() {
+    let mut screen = Screen::new(80, 24);
+    on_a_mac(&mut screen, &[], None);
+    assert!(value(&screen, "Runs on").starts_with("a new Linux machine"));
+    screen.press("right");
+    assert!(screen.text().contains("this machine has no account"));
+    screen.press("tab tab tab tab tab enter");
+    assert_eq!(screen.errands(), []);
+    // It goes on by itself once there is one, and what the person chose stays.
+    screen.hear(account("ci"));
+    assert_eq!(value(&screen, "Account"), "ci");
+    assert!(value(&screen, "Runs on").starts_with("this Mac"));
+}
+
+/// Where a person is and what there is to say are never outside the window.
+#[test]
+fn tui_45_tui_7_every_size_of_the_form_can_be_drawn() {
+    let mut screen = Screen::new(80, 24);
+    on_a_mac(&mut screen, &["ci"], None);
+    screen.press("right");
+    for label in [
+        "Runs on",
+        "Name",
+        "Cores",
+        "Memory",
+        "Disk",
+        "Time limit",
+        "Labels",
+        "Count",
+    ] {
+        for (width, height) in [(60, 15), (60, 18), (80, 15), (129, 40)] {
+            screen.resize(width, height);
+            let text = screen.text();
+            assert!(text.contains(label), "{label}: {text}");
+            assert!(text.contains("fartlek add acme/api"), "{label}: {text}");
+            let hides = |label: &str| !text.contains(&format!("\n  {label} "));
+            assert_eq!(text.contains('↑'), hides("Runs on"), "{label}: {text}");
+            assert_eq!(text.contains('↓'), hides("Count"), "{label}: {text}");
+        }
+        screen.press("tab");
+    }
+}
+
 #[test]
 fn tui_81_tui_4_every_key_of_the_form_does_what_it_says() {
     let mut screen = filled(&[]);
@@ -741,7 +921,7 @@ fn tui_43_what_comes_in_the_way_later_does_not_hide_the_progress() {
 fn tui_7_every_size_of_the_form_and_the_progress_can_be_drawn() {
     let mut screen = filled(&[]);
     for (keys, expected) in [
-        ("", "Count"),
+        ("", "Name"),
         ("tab tab tab tab right enter", "Adding 2 runners"),
     ] {
         screen.press(keys);
