@@ -1,6 +1,6 @@
 # Config
 
-**Status:** draft for review · **Capability:** `config` · **API:** none (client side)
+**Status:** accepted · **Capability:** `config` · **API:** none (client side)
 
 `fartlek.toml` describes the runners a machine should have. `fartlek plan` shows what
 would change to make the machine match the file, and `fartlek apply` makes the changes.

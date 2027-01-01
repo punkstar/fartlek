@@ -4,6 +4,7 @@ mod check;
 mod graph;
 mod proto;
 mod release;
+mod specs;
 
 use std::path::Path;
 use std::process::ExitCode;

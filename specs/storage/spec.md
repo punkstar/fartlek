@@ -1,6 +1,6 @@
 # Storage
 
-**Status:** draft for review · **Capability:** `storage` · **API:** `fartlek.storage.v1`
+**Status:** accepted · **Capability:** `storage` · **API:** `fartlek.storage.v1`
 
 The storage root is the one directory that holds everything runners produce: their
 installations, their workspaces, their caches and their logs. It can be on the machine's

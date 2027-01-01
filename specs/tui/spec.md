@@ -1,6 +1,6 @@
 # TUI
 
-**Status:** draft for review · **Capability:** `tui` · **API:** none
+**Status:** accepted · **Capability:** `tui` · **API:** none
 
 Running `fartlek` with no arguments opens the terminal interface: a live view of every
 runner on the machine, with everything the CLI can do one or two keys away. It is the

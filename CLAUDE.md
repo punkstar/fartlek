@@ -103,8 +103,22 @@ than that, split it into stacked pull requests, each built on the one below, and
   something else in its place. Write what you found, with the evidence, and stop. The
   spec changes first, in its own pull request.
 
-An implementation pull request never edits a spec. The exceptions are the `PR:` line in
-the plan, a spike's `findings.md`, and a checkpoint's file in `specs/evidence/`.
+An implementation pull request never edits a spec. The exceptions are the `PR:` line and the
+result of a spike or a checkpoint in the plan, a spike's `findings.md`, a checkpoint's file in
+`specs/evidence/`, and a line under "To be checked" that the item settles.
+
+## Statuses stay true
+
+A status says what is true once its pull request has merged, so a new spec or decision is
+written as accepted and never as a draft or a proposal ([specs/README.md](specs/README.md)).
+In the pull request that finishes an item, a spike or a checkpoint:
+
+- take out each line under "To be checked" that it settled, or write what is still open and
+  where that will be found out;
+- give a spike or a checkpoint its `Result:` line in the plan.
+
+`cargo xtask check` compares the statuses. It cannot tell whether a line under "To be checked" has
+been settled by an item, so look: `grep -rn '<id>' specs/`.
 
 ## Rules that are never broken
 

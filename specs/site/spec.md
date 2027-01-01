@@ -1,6 +1,6 @@
 # Site
 
-**Status:** draft for review · **Capability:** `site`
+**Status:** accepted · **Capability:** `site`
 
 The website at fartlek.nickjones.app. It tells people what Fartlek is and gets them to
 their first runner. It is no part of the program (D-018).
@@ -46,7 +46,5 @@ their first runner. It is no part of the program (D-018).
 
 ## To be checked
 
-- That `nickjones.app` is a zone in Nick's Cloudflare account. A Worker can have an address
-  there only if it is.
 - That Workers Builds gives a build in `site/` the whole repository, so that it can read
   `brand/`.

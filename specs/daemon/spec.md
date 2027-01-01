@@ -1,6 +1,6 @@
 # Daemon
 
-**Status:** draft for review · **Capability:** `daemon` · **API:** `fartlek.daemon.v1`
+**Status:** accepted · **Capability:** `daemon` · **API:** `fartlek.daemon.v1`
 
 The daemon is the one process that owns Fartlek's state and does Fartlek's work. This spec
 covers the process itself, its socket, the rules every API call follows, and the store.
@@ -206,8 +206,3 @@ operation.
 - A network API or remote control of another machine's daemon.
 - More than one daemon per machine.
 - Finer-grained permissions than "in the control group or not".
-
-## To be checked
-
-- How peer credentials are read through the gRPC library on each platform. The rule is
-  DMN-22; the mechanism is the implementer's to find.

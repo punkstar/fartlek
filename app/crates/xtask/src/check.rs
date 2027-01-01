@@ -4,7 +4,7 @@ use std::env;
 use std::path::Path;
 use std::process::Command;
 
-use crate::{graph, proto, workspace_root};
+use crate::{graph, proto, specs, workspace_root};
 
 /// The pinned toolchain: `rust-version` in the workspace's `Cargo.toml`.
 const PINNED_RUST: &str = env!("CARGO_PKG_RUST_VERSION");
@@ -23,6 +23,10 @@ const STEPS: &[Step] = &[
     Step {
         name: "formatting",
         run: Run::Cargo(&["fmt", "--all", "--check"]),
+    },
+    Step {
+        name: "the specs' statuses",
+        run: Run::Own(specs::check_statuses),
     },
     Step {
         name: "store boundary",

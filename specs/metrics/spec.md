@@ -1,6 +1,6 @@
 # Metrics
 
-**Status:** draft for review · **Capability:** `metrics` · **API:** `fartlek.metrics.v1`
+**Status:** accepted · **Capability:** `metrics` · **API:** `fartlek.metrics.v1`
 
 Fartlek can say how its runners are doing in the form that Prometheus reads, so that they
 appear in Grafana beside everything else, and somebody can be told when a runner fails or jobs
@@ -112,4 +112,3 @@ get slower. The daemon serves one page, and Prometheus or Grafana's agent, Alloy
 
 - Whether macOS's firewall asks before another machine can reach the page, and what somebody
   without a screen does then. On the Mac mini, in C-8.
-- That Grafana's current version imports the dashboard. By hand, with a simulated daemon.

@@ -13,19 +13,19 @@ tested against.
 
 | Spec | Status |
 |---|---|
-| [daemon](daemon/spec.md) | Draft for review |
-| [runners](runners/spec.md), with [what GitHub's runner does](runners/upstream.md) | Draft for review |
-| [github](github/spec.md) | Draft for review |
-| [accounts](accounts/spec.md) | Draft for review; mechanism waits on S-1 |
-| [storage](storage/spec.md) | Draft for review |
-| [config](config/spec.md) | Draft for review |
-| [cli](cli/spec.md) | Draft for review |
-| [tui](tui/spec.md) | Draft for review |
-| [gui](gui/spec.md) | Draft for review |
-| [linux](linux/spec.md) | Draft for review |
-| [metrics](metrics/spec.md) | Draft for review |
-| [release](release/spec.md) | Draft for review; upgrades and complete removal are an outline |
-| [site](site/spec.md) | Draft for review |
+| [daemon](daemon/spec.md) | Accepted |
+| [runners](runners/spec.md), with [what GitHub's runner does](runners/upstream.md) | Accepted |
+| [github](github/spec.md) | Accepted |
+| [accounts](accounts/spec.md) | Accepted |
+| [storage](storage/spec.md) | Accepted |
+| [config](config/spec.md) | Accepted |
+| [cli](cli/spec.md) | Accepted |
+| [tui](tui/spec.md) | Accepted |
+| [gui](gui/spec.md) | Accepted |
+| [linux](linux/spec.md) | Accepted |
+| [metrics](metrics/spec.md) | Accepted |
+| [release](release/spec.md) | Accepted; "Later" is an outline |
+| [site](site/spec.md) | Accepted |
 
 5. [spikes/](spikes/README.md) — the experiments that settle what a desk cannot.
 
@@ -59,8 +59,19 @@ tested against.
 | Status | Meaning |
 |---|---|
 | Outline | The shape of the capability and what is wanted. Not ready to build from |
-| Draft for review | Complete enough to build from once Nick has merged it |
-| Accepted | Merged, and the contract for that capability |
+| Accepted | The contract for that capability. Complete enough to build from |
+| Accepted; "Later" is an outline | The same, except for the section with that name |
 
-A spec becomes accepted when the pull request carrying it merges. After that it changes
-only through another pull request.
+A status says what is true on `main`. Merging is how Nick accepts a spec, so the pull request
+that carries one already says "Accepted", and that it is waiting for Nick is said by the pull
+request being open. After that the spec changes only through another pull request. What is
+built and what is not is in [plan.md](plan.md), and never in a status.
+
+A spec's status is on its third line and in the table above. `cargo xtask check` fails when
+the two differ, when a spec is missing from the table, when a status is not one of these, and
+when a line under "To be checked" waits for a checkpoint whose evidence says that it is
+finished. It checks the table of [decisions.md](decisions.md) in the same way.
+
+Whoever finishes the item, the spike or the checkpoint that settles a line under "To be
+checked" takes that line out in the same pull request, or says in it what is still open and
+where that will be found out.

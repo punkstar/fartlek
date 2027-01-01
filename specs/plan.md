@@ -401,14 +401,17 @@ stack is being built, and the sooner they run, the sooner the macOS track can st
 ### S-3 Desktop session
 - [The spike](spikes/S-3-desktop-session.md). **Verify:** Mac mini.
 - **Blocks:** nothing in the MVP, but its place is right after C-1: Nick needs UI tests of
-  Mac apps soon, and those need a desktop. Its findings turn the `gui` outline into a spec
-  (P-2), and that decides when M6 is built.
+  Mac apps soon, and those need a desktop.
+- **Result:** [findings](spikes/S-3/findings.md). They turned the `gui` outline into a spec, and M6
+  is built from it.
+- **PR:** #157, #161
 
 ### P-2 Specs amended from the spikes
 - **Goal:** Each spike's findings turned into spec changes.
 - **Depends on:** the spike. One pull request per spike.
 - **Done when:** every "To be checked" line the spike answers is replaced by a rule or
   removed, and any work item the answer changes is updated here.
+- **PR:** #151 and #158 after S-1 and the first day of C-1, #186 after S-2 (P-20), #161 after S-3
 
 ---
 
@@ -684,6 +687,7 @@ On the Mac mini, with an existing account and the default storage root:
   the iOS simulator, which S-1 left open.
 - **Result so far:** [evidence/C-1.md](evidence/C-1.md). Real jobs run, that UI test
   included, and the runner came back after a restart. The removal is still to come.
+- **PR:** #160, #178
 
 ---
 
@@ -720,6 +724,9 @@ On the Mac mini, with an existing account and the default storage root:
 - **Done when:** one of Nick's real workflows passes on a runner under a managed account.
   Whatever it needed that the account lacked is written to `specs/evidence/C-2.md` and
   becomes a spec change or a documented limit.
+- **Result so far:** [evidence/C-2.md](evidence/C-2.md). On GitHub's Mac a managed account is made and
+  deleted, and a UI test passes under it. None of Nick's workflows has run under one yet.
+- **PR:** #178
 
 ---
 
@@ -1303,6 +1310,9 @@ on top of the other, and are not part of the MVP's stack.
   background, and after the runner's user has signed out and in. What happened is in
   `specs/evidence/C-5.md`, and answers what [gui/spec.md](gui/spec.md) has under "To be
   checked".
+- **Result so far:** [evidence/C-5.md](evidence/C-5.md). Real jobs run on runners with a desktop. Whether
+  they held such a UI test, and what signing out does, is still to come.
+- **PR:** #178, #201
 
 ---
 
@@ -1360,6 +1370,7 @@ MVP's stack.
   place of the build that is there, the runners go on working, and `1.0.0-alpha.2` has
   replaced it with `brew upgrade` and `sudo fartlek daemon install`. What happened is in
   `specs/evidence/C-6.md`.
+- **Result:** [evidence/C-6.md](evidence/C-6.md). Finished.
 - **PR:** #181, #189, #200, #204
 
 ### P-19 The daemon's log
@@ -1427,6 +1438,7 @@ in this order. F-117 comes after it.
 ### S-4 Linux machines
 - [The spike](spikes/S-4-linux-machines.md), with its [findings](spikes/S-4/findings.md). **Verify:** Mac mini.
 - **Blocks:** nothing any more. Whether a machine lasts for days is seen in use.
+- **PR:** #214
 
 ### F-110 The gateway
 - **Goal:** A guest's network, as a library that is given the guest's packets and opens the
@@ -1501,7 +1513,8 @@ in this order. F-117 comes after it.
 - **Who:** Nick with Opus. **Verify:** Mac mini.
 - **Done when:** the attack of F-116 got nowhere, a real job with `docker run` passed, and the next job
   found nothing of it. Evidence in `specs/evidence/C-7.md`. No real project uses a Linux runner before this.
-- **PR:** #225, #240
+- **Result:** [evidence/C-7.md](evidence/C-7.md). The attack got nowhere. One look at a log is left.
+- **PR:** #225, #240, #246
 
 ### P-30 Linux runners share the memory while they work
 - Nick asked for it on 2027-01-01, when a third Linux runner was refused: "They're not all going to be
@@ -1626,6 +1639,21 @@ items are built one on top of the other.
 
 ---
 
+## Statuses
+
+Nick asked on 2027-01-01 that the statuses of the specs are right, and stay right.
+
+### P-35 Statuses that stay true
+- **Goal:** The statuses in [README.md](README.md), in each spec and in
+  [decisions.md](decisions.md) say what is so, and a check fails when they no longer do.
+- **Verify:** anywhere.
+- **Done when:** every status and every line under "To be checked" was compared with what is
+  merged; `cargo xtask check` refuses a status that cannot be true on `main`; and
+  [CLAUDE.md](../CLAUDE.md) says who changes what when an item is finished.
+- **PR:** #254
+
+---
+
 ## C-4 The MVP in use
 
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -1655,7 +1683,7 @@ run for real, and nothing in CI stands in for them.
 | The GitHub client against the real GitHub: every call in [github/spec.md](github/spec.md). Adding and repairing a repository's runner worked in [C-1](evidence/C-1.md) | C-1 |
 | Removing a real registration through the API, and what GitHub answers for a busy runner | C-1 |
 | An organisation's runner, and what GitHub says to someone who may not manage its runners (GH-31) | C-1, with a real organisation (H-4) |
-| Anything on an external volume | F-041b, C-3 |
+| Runners whose external volume is taken away and comes back. They do run from one on the Mac mini ([C-6](evidence/C-6.md)) | C-3 |
 | That a program a job left running in a session of its own can be ended | S-1 |
 | `doctor` and `setup` on a real Mac, beyond what `doctor` says on one without Fartlek (CLI-53, CLI-54) | C-1 for `doctor`. `setup`'s test for a real Mac makes a managed account, so F-030b |
 | The zsh and fish completion scripts, which no test has run | Nobody yet: the build machine has neither shell |

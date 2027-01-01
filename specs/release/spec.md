@@ -1,6 +1,6 @@
 # Release
 
-**Status:** draft for review; "Later" is an outline · **Capability:** `release`
+**Status:** accepted; "Later" is an outline · **Capability:** `release`
 
 How Fartlek is built, signed, installed and upgraded. The first releases are alphas for
 Macs with Apple silicon (D-016).
@@ -85,7 +85,8 @@ Macs with Apple silicon (D-016).
 
 ## To be checked
 
-- That Apple notarises the program as it is. A ticket cannot be attached to a bare program,
-  so a Mac asks Apple for it the first time, which needs the network. Checkpoint C-6.
-- That the daemon's copy of a signed program (DMN-13) keeps its signature, and that a
-  permission survives an upgrade (REL-21). Checkpoint C-6 for the keychain, C-3 for Full Disk Access.
+- That the daemon's copy of a signed program (DMN-13) keeps its signature, and that Full Disk
+  Access survives an upgrade (REL-21). Checkpoint C-3.
+- That the keychain does not ask again after an upgrade (REL-21). The Mac mini has no token in its
+  keychain, so its upgrades could not show it ([evidence](../evidence/C-6.md)). It takes an upgrade
+  on a Mac where somebody has used `fartlek auth login`.
