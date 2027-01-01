@@ -26,6 +26,7 @@ mod keychain;
 #[cfg(any(target_os = "macos", test))]
 mod launchd;
 mod layout;
+mod machines;
 mod process;
 mod sessions;
 mod supervisor;
@@ -47,6 +48,7 @@ pub use exec::{Command, Environment, Exec, MOST_OUTPUT, Output, RunAs};
 pub use hardware::Hardware;
 pub use keychain::{Keychain, Place};
 pub use layout::{Layout, Paths};
+pub use machines::{MachineSpec, Machines, own_addresses};
 pub use process::{OperatingSystem, ProcessIds};
 pub use sessions::Sessions;
 pub use supervisor::{
@@ -69,6 +71,7 @@ pub struct Platform {
     pub volumes: Arc<dyn Volumes>,
     pub sessions: Arc<dyn Sessions>,
     pub daemon_service: Arc<dyn DaemonService>,
+    pub machines: Arc<dyn Machines>,
 }
 
 impl Platform {
@@ -85,6 +88,7 @@ impl Platform {
             + Volumes
             + Sessions
             + DaemonService
+            + Machines
             + 'static,
     {
         let platform = Arc::new(platform);
@@ -98,7 +102,8 @@ impl Platform {
             supervisor: platform.clone(),
             volumes: platform.clone(),
             sessions: platform.clone(),
-            daemon_service: platform,
+            daemon_service: platform.clone(),
+            machines: platform,
         }
     }
 }

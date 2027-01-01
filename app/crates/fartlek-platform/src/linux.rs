@@ -13,9 +13,9 @@ use fartlek_core::storage::{Access, Volume};
 use crate::error::require_absolute;
 use crate::{
     Accounts, Command, DaemonService, DaemonServiceStatus, Directories, Error, Exec, Group,
-    Hardware, Keychain, Layout, ManagedUser, ManagedUsers, MountChanges, Output, Paths, Place,
-    ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Sessions, Supervisor, User,
-    Volumes, hardware, token_file::TokenFile,
+    Hardware, Keychain, Layout, MachineSpec, Machines, ManagedUser, ManagedUsers, MountChanges,
+    Output, Paths, Place, ProcessIds, Result, ServiceName, ServiceSpec, ServiceStatus, Sessions,
+    Supervisor, User, Volumes, hardware, token_file::TokenFile,
 };
 
 pub struct Linux;
@@ -89,6 +89,19 @@ impl Sessions for Linux {
 
     async fn after_a_restart(&self) -> Result<SignIn> {
         not_implemented("give a runner a desktop")
+    }
+}
+
+/// Linux machines are for a Mac. Here a runner needs none.
+#[async_trait]
+impl Machines for Linux {
+    async fn run(&self, _machine: MachineSpec) -> Result<()> {
+        not_implemented("run a Linux machine")
+    }
+
+    async fn clone_disk(&self, image: &Path, to: &Path, size: u64) -> Result<()> {
+        crate::machines::copy_disk(image, to, size)
+            .map_err(|error| crate::machines::not_cloned(to, &error))
     }
 }
 

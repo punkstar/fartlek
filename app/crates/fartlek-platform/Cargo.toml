@@ -11,16 +11,48 @@ rust-version.workspace = true
 [dependencies]
 async-trait.workspace = true
 fartlek-core = { path = "../fartlek-core" }
+# What rustix does not have: the system's users and groups, becoming one of them, and the
+# addresses of this machine.
+libc.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "stdio"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "process", "rt", "sync", "time"] }
 
-# What rustix does not have: the system's users and groups, and becoming one of them.
 [target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
 core-foundation.workspace = true
-libc.workspace = true
+dispatch2.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-virtualization = { workspace = true, features = [
+    "VZBootLoader",
+    "VZDiskImageStorageDeviceAttachment",
+    "VZEntropyDeviceConfiguration",
+    "VZFileHandleNetworkDeviceAttachment",
+    "VZFileHandleSerialPortAttachment",
+    "VZGenericPlatformConfiguration",
+    "VZLinuxBootLoader",
+    "VZMACAddress",
+    "VZNetworkDeviceAttachment",
+    "VZNetworkDeviceConfiguration",
+    "VZPlatformConfiguration",
+    "VZSerialPortAttachment",
+    "VZSerialPortConfiguration",
+    "VZStorageDeviceAttachment",
+    "VZStorageDeviceConfiguration",
+    "VZVirtioBlockDeviceConfiguration",
+    "VZVirtioConsoleDeviceSerialPortConfiguration",
+    "VZVirtioEntropyDeviceConfiguration",
+    "VZVirtioNetworkDeviceConfiguration",
+    "VZVirtualMachine",
+    "VZVirtualMachineConfiguration",
+    "VZVirtualMachineDelegate",
+    "block2",
+    "dispatch2",
+    "std",
+] }
 security-framework.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 

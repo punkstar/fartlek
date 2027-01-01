@@ -12,17 +12,18 @@ rust-version.workspace = true
 aws-lc-rs.workspace = true
 fartlek-api = { path = "../fartlek-api" }
 fartlek-core = { path = "../fartlek-core" }
+fartlek-gateway = { path = "../fartlek-gateway" }
 fartlek-github = { path = "../fartlek-github" }
 fartlek-platform = { path = "../fartlek-platform" }
 fartlek-store = { path = "../fartlek-store" }
 getrandom.workspace = true
 http.workspace = true
 prost-types.workspace = true
-rustix = { workspace = true, features = ["fs", "process"] }
+rustix = { workspace = true, features = ["fs", "net", "process"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["fs", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "macros", "io-util", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = { workspace = true, features = ["net"] }
 tonic = { workspace = true, features = ["router", "server"] }
 tower.workspace = true

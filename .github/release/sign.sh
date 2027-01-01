@@ -62,7 +62,8 @@ if [ -z "$identity" ]; then
   esac
 fi
 
-codesign --force --sign "$identity" --keychain "$keychain" --identifier "$identifier" --options runtime --timestamp "$program"
+# The entitlement lets it run virtual machines (LNX-20).
+codesign --force --sign "$identity" --keychain "$keychain" --identifier "$identifier" --options runtime --timestamp --entitlements "$(dirname "$0")/fartlek.entitlements" "$program"
 codesign --verify --strict --verbose=2 "$program"
 
 ditto -c -k "$program" "$work/fartlek.zip"

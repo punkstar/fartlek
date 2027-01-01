@@ -24,6 +24,7 @@ mod daemon;
 mod directories;
 mod exec;
 mod launchctl;
+mod machines;
 mod managed;
 mod mounts;
 mod saved_token;
