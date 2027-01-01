@@ -1,10 +1,13 @@
 name: macOS
 
 # macOS minutes cost ten times Linux minutes, so this runs only where it can find
-# something: when platform code or a workflow changes, or when started by hand.
+# something: when platform code or a workflow changes, for every release (REL-27), or when
+# started by hand.
 on:
   pull_request:
     paths:
+      # The version is in it, so this also runs before a release is merged.
+      - "app/Cargo.toml"
       - "app/crates/fartlek-platform/**"
       - "app/crates/fartlek/tests/cli/mac.rs"
       - ".github/workflows/**"
@@ -14,6 +17,8 @@ on:
       - "app/crates/fartlek-platform/**"
       - "app/crates/fartlek/tests/cli/mac.rs"
       - ".github/workflows/**"
+  # release.yml calls it.
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
@@ -43,7 +48,7 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The API definitions are compared with origin/main, so it has to be there.

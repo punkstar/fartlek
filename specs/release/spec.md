@@ -34,6 +34,9 @@ Macs with Apple silicon (D-016).
   survives an upgrade (REL-3).
 - **REL-19** Nothing that is unsigned or not notarised reaches a draft. When a credential is
   missing, or Apple refuses, the release ends there and says what is wrong and what to do.
+- **REL-27** No draft is made unless every test has passed on GitHub's Mac, those that change the
+  machine included, for the very commit that is released. They run already for the pull request
+  that changes the version.
 - **REL-22** The certificate and the other credentials are kept in a GitHub environment that
   only `main` and release tags can use. No workflow that runs for a pull request can reach
   them. They are never written to a log, and the keychain that held the certificate is
