@@ -1324,6 +1324,36 @@ MVP's stack.
 
 ---
 
+## The website
+
+Nick asked on 2026-12-31 for a website at fartlek.nickjones.app that lives in this
+repository, and for a brand with a design guide. It is no part of the MVP. The items are
+built one on top of the other.
+
+### P-22 The monorepo and the website
+- **Goal:** [site/spec.md](site/spec.md), D-018 and D-019, the new layout in
+  [architecture.md](architecture.md), and these items.
+- **PR:** #196
+
+### F-100 The program moves into `app/`
+- **Goal:** The repository has the layout in D-018, and the program is what it was.
+- **Depends on:** P-22. **Verify:** anywhere; once on macOS.
+- **Done when:** the Rust workspace is in `app/`, and `cargo xtask check` passes there with
+  every test there was; the API is still compared with the one on `main`, also while `main`
+  has it in the old place; every workflow runs as before, and starts for the same changes;
+  the archive of a release still holds the licence and the README; `CLAUDE.md` and the
+  README say where commands are run.
+
+### F-101 The website
+- **Goal:** A person who has never heard of Fartlek learns what it is and installs it.
+- **Rules:** SITE-1 to SITE-12.
+- **Depends on:** F-100. **Verify:** anywhere; SITE-5 once it is published.
+- **Done when:** each rule has a test; `npm run check` in `site/` passes, and GitHub Actions
+  runs it when `site/` or `brand/` changes; `site/README.md` says how to work on the site
+  and how it is connected to Cloudflare (H-11).
+
+---
+
 ## C-4 The MVP in use
 
 - **Who:** Nick with Opus. **Verify:** Mac mini.
@@ -1382,6 +1412,7 @@ Proven since this list was first written:
 | H-8 | Make the repository public, and put the Developer ID certificate and a key for Apple's notary service into its `release` environment | Before F-091 is merged |
 | H-9 | Create the public repository `punkstar/homebrew-tap`, and give the `release` environment a key that can write to it | Before F-091 is merged |
 | H-10 | Publish each release | C-6, and after |
+| H-11 | Connect the repository to Cloudflare, so that it publishes the website. `site/README.md` has the settings | Once F-101 is merged |
 
 ## Open for Nick
 
