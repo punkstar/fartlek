@@ -246,8 +246,8 @@ fn lnx_41_the_key_is_as_ssh_keygen_writes_it() {
     ] {
         assert_eq!(public_key(wrong), None, "{wrong:?}");
     }
-    // What is built in is a key, or nothing yet.
-    assert!(SIGNED_WITH.is_empty() || public_key(SIGNED_WITH).is_some());
+    // What is built in.
+    assert!(public_key(SIGNED_WITH).is_some());
 }
 
 /// Run by the workflow that builds images, with one that it has just packed.
