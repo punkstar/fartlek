@@ -10,6 +10,9 @@ pub trait Hardware: Send + Sync {
 
     /// How many processor cores it has: how many things it can do at once (RUN-93).
     fn cores(&self) -> Result<u32>;
+
+    /// How much memory it has, in bytes (LNX-3).
+    fn memory(&self) -> Result<u64>;
 }
 
 /// How many cores the system lets this program use, which is all of them unless somebody set

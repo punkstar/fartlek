@@ -156,6 +156,9 @@ fn blocked(reason: BlockedReason) -> &'static str {
         BlockedReason::StorageUnavailable => "needs its storage back",
         BlockedReason::AccountMissing => "needs its user, who is gone",
         BlockedReason::SessionRequired => "needs a desktop session",
+        BlockedReason::RegistrationUnavailable => "cannot register a machine",
+        BlockedReason::NoSpace => "needs more free space",
+        BlockedReason::ImageMissing => "waits for the Linux image",
         BlockedReason::Unspecified => "",
     }
 }

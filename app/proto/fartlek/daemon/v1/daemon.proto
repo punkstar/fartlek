@@ -56,6 +56,9 @@ message GetInfoResponse {
 
   // How many processor cores the machine has. Zero if the daemon does not say.
   uint32 processor_cores = 6;
+
+  // How much memory it has, in bytes. Zero if the daemon does not say.
+  uint64 memory = 7;
 }
 
 // An operating system Fartlek runs on.

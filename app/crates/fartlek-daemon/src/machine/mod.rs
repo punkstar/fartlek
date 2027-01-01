@@ -9,7 +9,6 @@
 //! What the guest prints is data. It is written to the runner's log, and three kinds of line in it
 //! set the machine's time limits. A guest that lies there can only end its own machine sooner.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -22,14 +21,19 @@ mod tests;
 mod turns;
 
 pub use one::run_one;
-pub use preparing::Keeper;
+pub use preparing::{Keeper, Waiting};
 pub use turns::run;
 
 /// Tells the service's process where its [`Plan`] is. Nobody can set a variable of this name for a
 /// runner.
 pub const PLAN_IN: &str = "RUNNER_FARTLEK_MACHINE";
 
-/// What the service needs to know. The daemon writes it, to a file that only root can change.
+/// Has the variables for the jobs (RUN-33), as JSON. They may be secrets, and everybody can read the
+/// plan. Like any other runner's, they hold from the service's next start on.
+pub const ENV_IN: &str = "RUNNER_FARTLEK_JOB_ENV";
+
+/// What the service needs to know. The daemon writes it, to a file that only root can change. It is read
+/// again for each machine, so that a change holds from the next one on (LNX-3).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
@@ -39,14 +43,15 @@ pub struct Plan {
     pub disk: u64,
     /// In seconds.
     pub time_limit: u64,
-    /// Variables for the jobs (RUN-33).
-    pub env: BTreeMap<String, String>,
     /// Where the images are. Root's.
     pub images: PathBuf,
     /// The socket that the key keeper listens on.
     pub keeper: PathBuf,
     /// A directory of the runner's user, for the disks.
     pub work: PathBuf,
+    /// A file of the runner's user, in a directory of root's, that says why there is no machine. It is
+    /// empty while there is one.
+    pub waiting: PathBuf,
 }
 
 /// How long things may take.

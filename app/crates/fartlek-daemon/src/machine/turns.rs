@@ -1,9 +1,10 @@
 //! One machine after another, for as long as the service runs.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, ErrorKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -19,7 +20,7 @@ use tokio::time::Instant;
 
 use super::one::Order;
 use super::preparing::{Waiting, clear, prepare, tell};
-use super::{Limits, PLAN_IN, Plan};
+use super::{ENV_IN, Limits, PLAN_IN, Plan};
 use crate::logs::{Writer, milliseconds};
 use crate::shim::NotStarted;
 
@@ -43,14 +44,23 @@ pub fn run(name: &str, platform: &Platform) -> Result<u8, NotStarted> {
         why,
         next: format!("Stop it and start it again with `fartlek start {name}`."),
     };
-    let plan = read_plan().map_err(|error| failed(format!("its plan cannot be read: {error}")))?;
+    let plan_in = env::var_os(PLAN_IN)
+        .ok_or_else(|| failed("only a runner's service can run this".to_owned()))?;
+    let plan = read_plan(Path::new(&plan_in))
+        .map_err(|error| failed(format!("its plan cannot be read: {error}")))?;
+    // The error would quote what it does not understand.
+    let env = env::var(ENV_IN).ok();
+    let env = env.and_then(|env| serde_json::from_str(&env).ok());
+    let env = env.ok_or_else(|| failed("the variables for its jobs make no sense".to_owned()))?;
     let log = env::var_os(LOG_IN).unwrap_or_default();
     let log = Writer::open(Path::new(&log))
         .map_err(|error| failed(format!("its log in {log:?} cannot be written: {error}")))?;
     let program = env::current_exe().map_err(|error| failed(error.to_string()))?;
     let limits = Limits::of(&plan);
     let mut turns = Turns {
+        plan_in: plan_in.into(),
         plan,
+        env,
         limits,
         log,
         machines: platform.machines.clone(),
@@ -63,14 +73,15 @@ pub fn run(name: &str, platform: &Platform) -> Result<u8, NotStarted> {
         .map_err(|error| failed(error.to_string()))
 }
 
-fn read_plan() -> io::Result<Plan> {
-    let path = env::var_os(PLAN_IN)
-        .ok_or_else(|| io::Error::other("only a runner's service can run this"))?;
+fn read_plan(path: &Path) -> io::Result<Plan> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 
 pub(super) struct Turns {
+    pub plan_in: PathBuf,
     pub plan: Plan,
+    /// Variables for the jobs.
+    pub env: BTreeMap<String, String>,
     pub limits: Limits,
     pub log: Writer,
     pub machines: Arc<dyn Machines>,
@@ -105,8 +116,14 @@ impl Turns {
         let mut pause = shortest;
         let mut told = None;
         loop {
+            let plan = read_plan(&self.plan_in)?;
+            if plan != self.plan {
+                self.limits.to_work = Limits::of(&plan).to_work;
+                self.plan = plan;
+            }
             clear(&self.plan.work)?;
-            let order = match prepare(&*self.machines, &self.plan, &self.limits).await {
+            let prepared = prepare(&*self.machines, &self.plan, &self.env, &self.limits);
+            let order = match prepared.await {
                 Ok(order) => order,
                 Err(waiting) => {
                     self.wait_for(&waiting, &mut told)?;
@@ -115,7 +132,7 @@ impl Turns {
                     continue;
                 }
             };
-            tell(&self.plan.work, None)?;
+            tell(&self.plan.waiting, None)?;
             told = None;
             pause = shortest;
             if !self.one(&order).await? {
@@ -127,7 +144,7 @@ impl Turns {
     fn wait_for(&mut self, waiting: &Waiting, told: &mut Option<Waiting>) -> io::Result<()> {
         // The same reason is written down once and not with each try.
         if told.as_ref() != Some(waiting) {
-            tell(&self.plan.work, Some(waiting))?;
+            tell(&self.plan.waiting, Some(waiting))?;
             self.say(&format!(
                 "There is no Linux machine, because {}. Fartlek keeps trying.",
                 waiting.why()

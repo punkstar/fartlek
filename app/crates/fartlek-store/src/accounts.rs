@@ -147,7 +147,11 @@ pub fn find(t: &Transaction<'_>, name: &AccountName) -> rusqlite::Result<Option<
     Ok(all(t)?.into_iter().find(|account| account.name == *name))
 }
 
-fn add(t: &Transaction<'_>, account: &Account, dry_run: bool) -> rusqlite::Result<AccountAdded> {
+pub fn add(
+    t: &Transaction<'_>,
+    account: &Account,
+    dry_run: bool,
+) -> rusqlite::Result<AccountAdded> {
     let accounts = all(t)?;
     if accounts.iter().any(|other| other.name == account.name) {
         return Ok(AccountAdded::NameTaken);

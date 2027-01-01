@@ -10,12 +10,12 @@ use std::time::{Duration, SystemTime};
 use fartlek_api::runners::v1 as api;
 use fartlek_api::runners::v1::runners_service_server::RunnersService;
 use fartlek_api::runners::v1::target::Kind;
-use fartlek_core::account::AccountName;
+use fartlek_core::account::{Account, AccountName, UserStatus};
 use fartlek_core::operation::{Failure, Operation, Reason, RequestedBy};
 use fartlek_core::runner::log::LATEST;
 use fartlek_core::runner::{
-    Blocked, EnvChange, Failed, GroupName, Identity, Job, Mark, Mode, Output, PoolName, Run,
-    Runner, RunnerName, Settings, State, drain_limit,
+    Blocked, EnvChange, Failed, GroupName, Identity, Job, Machine, Mark, Mode, Output, PoolName,
+    Run, Runner, RunnerName, Settings, State, drain_limit,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
 use fartlek_store::{Heard, RunnerAdded, Store};
@@ -24,10 +24,12 @@ use tonic::{Request, Response, Status};
 
 use crate::accounts::to_the_end;
 use crate::adding::{Adder, Repair};
+use crate::adding_linux::LinuxAdder;
 use crate::api::requested_by;
 use crate::follow::Messages;
 use crate::history;
-use crate::hub::Hub;
+use crate::hub::{Hub, KnownAccount};
+use crate::linux::{Linux, not_linux};
 use crate::logs::{Wanted, milliseconds, read_log};
 use crate::operations::{Claims, Operations, Taken};
 use crate::problem::Problem;
@@ -68,18 +70,7 @@ impl Runners {
         // In a task of its own, because this future is dropped when the caller hangs up. What
         // was stored must also be announced.
         let added = tokio::spawn(async move {
-            match this.record(runner.clone()).await? {
-                RunnerAdded::Added => {}
-                RunnerAdded::NameTaken => return Err(runner.name().taken().into()),
-                clash @ (RunnerAdded::NameOfPool | RunnerAdded::PoolOfRunner) => {
-                    return Err(taken_by_other(&runner, clash).into());
-                }
-                RunnerAdded::NoSuchAccount => return Err(Problem::NoSuchAccount),
-                RunnerAdded::AccountNotReady => {
-                    let account = runner.identity().account();
-                    return Err(Problem::account_not_ready(&this.hub, account));
-                }
-            }
+            kept(&this.hub, &runner, this.record(runner.clone()).await?)?;
             tracing::info!(
                 runner = %runner.name(),
                 uid = requested_by.uid,
@@ -130,6 +121,27 @@ impl Runners {
     ) -> Result<RunnerAdded, fartlek_store::Error> {
         let added = self.store.start_adding_runner(&runner, operation).await?;
         if added == RunnerAdded::Added {
+            self.hub.put_runner(runner);
+        }
+        Ok(added)
+    }
+
+    /// The same for a Linux runner, together with its own account.
+    pub async fn start_adding_linux(
+        &self,
+        runner: Runner,
+        account: Account,
+        operation: &Operation,
+    ) -> Result<RunnerAdded, fartlek_store::Error> {
+        let added = self
+            .store
+            .start_adding_linux_runner(&runner, &account, operation);
+        let added = added.await?;
+        if added == RunnerAdded::Added {
+            self.hub.put_account(KnownAccount {
+                account,
+                status: UserStatus::Unknown,
+            });
             self.hub.put_runner(runner);
         }
         Ok(added)
@@ -249,8 +261,24 @@ impl Runners {
     }
 }
 
+/// Why a new runner was not kept, if it was not.
+pub fn kept(hub: &Hub, runner: &Runner, added: RunnerAdded) -> Result<(), Problem> {
+    let account = runner.identity().account();
+    Err(match added {
+        RunnerAdded::Added => return Ok(()),
+        RunnerAdded::NameTaken => runner.name().taken().into(),
+        clash @ (RunnerAdded::NameOfPool | RunnerAdded::PoolOfRunner) => {
+            taken_by_other(runner, clash).into()
+        }
+        RunnerAdded::NoSuchAccount => Problem::NoSuchAccount,
+        RunnerAdded::AccountTaken if runner.identity().linux() => account.taken().into(),
+        RunnerAdded::AccountTaken => account.of_linux_runner().into(),
+        RunnerAdded::AccountNotReady => Problem::account_not_ready(hub, account),
+    })
+}
+
 /// What to say when a name would stand for a runner and for a pool (CLI-30).
-pub fn taken_by_other(runner: &Runner, clash: RunnerAdded) -> Invalid {
+fn taken_by_other(runner: &Runner, clash: RunnerAdded) -> Invalid {
     match runner.identity().pool() {
         Some(pool) if clash == RunnerAdded::PoolOfRunner => pool.taken_by_runner(),
         _ => runner.name().taken_by_pool(),
@@ -271,6 +299,8 @@ fn cannot_store(name: &RunnerName, error: &fartlek_store::Error) -> Failure {
 pub struct Service {
     pub runners: Runners,
     pub adder: Adder,
+    pub linux_adder: LinuxAdder,
+    pub linux: Linux,
     pub remover: Remover,
     pub services: Services,
     pub operations: Operations,
@@ -291,6 +321,17 @@ impl Service {
         let settings = settings(&wanted.unwrap_or_default())?;
         let now = SystemTime::now();
         let runner = Runner::new(identity, new_mark()?, settings, State::Installing, now, 0);
+        if runner.identity().linux() {
+            if dry_run {
+                self.linux_adder.check(&self.operations, &runner).await?;
+                return Ok(0);
+            }
+            let adder = &self.linux_adder;
+            return adder.start(&self.operations, runner, requested_by).await;
+        }
+        if runner.settings.machine != Machine::default() {
+            return Err(not_linux(runner.name()));
+        }
         if dry_run {
             self.adder.check(&self.operations, &runner).await?;
             return Ok(0);
@@ -318,7 +359,7 @@ impl Service {
             timeout,
             dry_run,
         } = request.get_ref();
-        let change = Change::Stop(when(*now, *timeout)?);
+        let change = Change::Stop(self.when(name, *now, *timeout)?);
         self.change(name, change, *dry_run, requested_by).await
     }
 
@@ -330,8 +371,21 @@ impl Service {
             timeout,
             dry_run,
         } = request.get_ref();
-        let change = Change::Restart(when(*now, *timeout)?);
+        let change = Change::Restart(self.when(name, *now, *timeout)?);
         self.change(name, change, *dry_run, requested_by).await
+    }
+
+    /// When a runner is to be stopped. The job of a Linux runner may take as long as its machine is
+    /// allowed to, if nobody says otherwise (LNX-17).
+    fn when(
+        &self,
+        name: &str,
+        now: bool,
+        timeout: Option<prost_types::Duration>,
+    ) -> Result<When, Problem> {
+        let runner = self.runners.hub.runner(name);
+        let limits = runner.and_then(|runner| self.linux.limits(&runner));
+        Ok(when(now, timeout, limits.map(|limits| limits.time_limit))?)
     }
 
     /// Zero is no operation, because nothing was to be started.
@@ -407,7 +461,7 @@ impl Service {
         let name = runner.ok_or(Problem::NoSuchRunner)?.name().clone();
         let claim = self.operations.claims().take(&subject(&name), None);
         let claim = claim.map_err(|Taken(holder)| Problem::Busy(holder))?;
-        let runners = self.runners.clone();
+        let (runners, linux) = (self.runners.clone(), self.linux.clone());
         to_the_end(async move {
             let _claim = claim;
             // It may have gone, or been registered again, before the claim was taken.
@@ -432,6 +486,64 @@ impl Service {
                 "A runner's labels were set."
             );
             let runner = find().ok_or(Problem::NoSuchRunner)?;
+            // The next machine of a Linux runner is registered with them.
+            if let (true, Some(uid)) = (runner.identity().linux(), runner.uid) {
+                linux.allow(&runner, uid).map_err(|error| {
+                    tracing::error!(runner = %name, "The key keeper was not told of its labels: {error}");
+                    Problem::Mistake
+                })?;
+            }
+            Ok(Runner::clone(&runner))
+        })
+        .await
+    }
+
+    /// Sets what the machines of a Linux runner get (LNX-3).
+    async fn set_machine(
+        &self,
+        request: Request<api::SetRunnerMachineRequest>,
+    ) -> Result<Runner, Problem> {
+        let requested_by = requested_by(&request)?;
+        let api::SetRunnerMachineRequest {
+            name,
+            machine: wanted,
+            dry_run,
+        } = request.into_inner();
+        let wanted = machine(wanted.as_ref())?;
+        let runner = self.runners.hub.runner(&name);
+        let runner = runner.ok_or(Problem::NoSuchRunner)?;
+        let name = runner.name().clone();
+        if !runner.identity().linux() {
+            return Err(not_linux(&name));
+        }
+        let claim = self.operations.claims().take(&subject(&name), None);
+        let claim = claim.map_err(|Taken(holder)| Problem::Busy(holder))?;
+        let (runners, linux) = (self.runners.clone(), self.linux.clone());
+        to_the_end(async move {
+            let _claim = claim;
+            let _sharing = linux.sharing().await;
+            linux.check_share(&name, &wanted)?;
+            let find = || runners.hub.runner(name.as_str());
+            let runner = find().ok_or(Problem::NoSuchRunner)?;
+            if dry_run {
+                return Ok(Runner::clone(&runner));
+            }
+            let change = |runner: &mut Runner| runner.settings.machine = wanted;
+            runners.change(&name, change).await?;
+            let runner = find().ok_or(Problem::NoSuchRunner)?;
+            // One that has no service gets it when that is made.
+            if runner.is_live()
+                && let Err(why) = linux.write_plan(&runner)
+            {
+                tracing::error!(runner = %name, "What its machines get could not be written: {why}");
+                return Err(Problem::Mistake);
+            }
+            tracing::info!(
+                runner = %name,
+                uid = requested_by.uid,
+                user = requested_by.name,
+                "What a Linux runner's machines get was set."
+            );
             Ok(Runner::clone(&runner))
         })
         .await
@@ -441,6 +553,20 @@ impl Service {
     async fn repair(&self, request: Request<api::RepairRunnerRequest>) -> Result<u64, Problem> {
         let requested_by = requested_by(&request)?;
         let request = request.into_inner();
+        let runner = self.runners.hub.runner(&request.name);
+        if runner.is_some_and(|runner| runner.identity().linux()) {
+            let (operations, name) = (&self.operations, &request.name);
+            if request.dry_run {
+                let adder = &self.linux_adder;
+                adder.check_repair(operations, name, request.now).await?;
+                return Ok(0);
+            }
+            let (now, start) = (request.now, request.start);
+            let repaired = self
+                .linux_adder
+                .repair(operations, name, now, start, requested_by);
+            return repaired.await;
+        }
         if request.dry_run {
             let (operations, name) = (&self.operations, &request.name);
             self.adder
@@ -523,7 +649,11 @@ pub fn new_mark() -> Result<Mark, Problem> {
 }
 
 /// Checks when a runner is to be stopped (RUN-50, RUN-51).
-fn when(now: bool, timeout: Option<prost_types::Duration>) -> Result<When, Invalid> {
+pub fn when(
+    now: bool,
+    timeout: Option<prost_types::Duration>,
+    job_limit: Option<Duration>,
+) -> Result<When, Invalid> {
     let invalid = |why: &str, next: &str| Invalid {
         field: "timeout",
         why: why.to_owned(),
@@ -545,7 +675,8 @@ fn when(now: bool, timeout: Option<prost_types::Duration>) -> Result<When, Inval
             "Give one that is not negative, or none.",
         )
     })?;
-    Ok(When::AfterItsJob(Wait::starting_now(drain_limit(asked)?)))
+    let limit = drain_limit(asked.or(job_limit))?;
+    Ok(When::AfterItsJob(Wait::starting_now(limit)))
 }
 
 /// Checks a time from which a client wants something.
@@ -688,6 +819,19 @@ impl RunnersService for Service {
         }))
     }
 
+    async fn set_runner_machine(
+        &self,
+        request: Request<api::SetRunnerMachineRequest>,
+    ) -> Result<Response<api::SetRunnerMachineResponse>, Status> {
+        let name = &request.get_ref().name;
+        let what = format!("set what the machines of the runner {name:?} get");
+        let set = self.set_machine(request).await;
+        let runner = set.map_err(|problem| problem.status(&what))?;
+        Ok(Response::new(api::SetRunnerMachineResponse {
+            runner: Some(to_api(&runner)),
+        }))
+    }
+
     async fn repair_runner(
         &self,
         request: Request<api::RepairRunnerRequest>,
@@ -759,19 +903,34 @@ impl RunnersService for Service {
 /// Checks what a request says a new runner is (RUN-1, RUN-2).
 pub fn identity(identity: &api::RunnerIdentity) -> Result<Identity, Invalid> {
     let given = |text: &'_ str| (!text.is_empty()).then(|| text.to_owned());
-    let gui = identity.gui;
-    let identity = Identity::new(
-        RunnerName::parse(&identity.name)?,
-        target(identity.target.as_ref())?,
-        AccountName::parse(&identity.account)?,
-        given(&identity.group)
-            .map(|group| GroupName::parse(&group))
-            .transpose()?,
-        given(&identity.pool)
-            .map(|pool| PoolName::parse(&pool))
-            .transpose()?,
-    )?;
-    Ok(identity.with_gui(gui))
+    let name = RunnerName::parse(&identity.name)?;
+    let target = target(identity.target.as_ref())?;
+    let group = given(&identity.group).map(|group| GroupName::parse(&group));
+    let group = group.transpose()?;
+    let pool = given(&identity.pool).map(|pool| PoolName::parse(&pool));
+    let pool = pool.transpose()?;
+    if !identity.linux {
+        let account = AccountName::parse(&identity.account)?;
+        let made = Identity::new(name, target, account, group, pool)?;
+        return Ok(made.with_gui(identity.gui));
+    }
+    let made = Identity::new_linux(name, target, group, pool)?;
+    if identity.gui {
+        return Err(Invalid {
+            field: "gui",
+            why: "a Linux runner has no desktop".to_owned(),
+            next: "Leave out one of the two.".to_owned(),
+        });
+    }
+    // A client that read a runner may send what it read.
+    if !identity.account.is_empty() && identity.account != made.account().as_str() {
+        return Err(Invalid {
+            field: "account",
+            why: "a Linux runner has an account of its own, which Fartlek makes for it".to_owned(),
+            next: "Name no account.".to_owned(),
+        });
+    }
+    Ok(made)
 }
 
 fn target(target: Option<&api::Target>) -> Result<Target, Invalid> {
@@ -802,7 +961,29 @@ pub fn settings(settings: &api::RunnerSettings) -> Result<Settings, Invalid> {
         }
     };
     let env = settings.env.iter().map(|(name, value)| (&**name, &**value));
-    Settings::new(settings.labels.iter().map(String::as_str), env, run)
+    let labels = settings.labels.iter().map(String::as_str);
+    let mut checked = Settings::new(labels, env, run)?;
+    checked.machine = machine(settings.machine.as_ref())?;
+    Ok(checked)
+}
+
+/// Checks what a request wants of a Linux runner's machines (LNX-3).
+fn machine(wanted: Option<&api::Machine>) -> Result<Machine, Invalid> {
+    let wanted = wanted.copied().unwrap_or_default();
+    let time_limit = wanted.time_limit.map(Duration::try_from).transpose();
+    let time_limit = time_limit.map_err(|_| Invalid {
+        field: "time_limit",
+        why: "it is not a length of time".to_owned(),
+        next: "Give one that is not negative, or none.".to_owned(),
+    })?;
+    let machine = Machine {
+        cpus: Some(wanted.cpus).filter(|cpus| *cpus > 0),
+        memory: Some(wanted.memory).filter(|memory| *memory > 0),
+        disk: Some(wanted.disk).filter(|disk| *disk > 0),
+        time_limit,
+    };
+    machine.check()?;
+    Ok(machine)
 }
 
 pub fn to_api(runner: &Runner) -> api::Runner {
@@ -829,6 +1010,7 @@ pub fn to_api(runner: &Runner) -> api::Runner {
             group: text(identity.group().map(GroupName::as_str)),
             pool: text(identity.pool().map(PoolName::as_str)),
             gui: identity.gui(),
+            linux: identity.linux(),
         }),
         settings: Some(api::RunnerSettings {
             labels: labels.map(ToString::to_string).collect(),
@@ -836,6 +1018,20 @@ pub fn to_api(runner: &Runner) -> api::Runner {
                 .map(|(name, value)| (name.to_string(), value.clone()))
                 .collect(),
             run: run.into(),
+            machine: (runner.settings.machine != Machine::default()).then(|| {
+                let Machine {
+                    cpus,
+                    memory,
+                    disk,
+                    time_limit,
+                } = runner.settings.machine;
+                api::Machine {
+                    cpus: cpus.unwrap_or_default(),
+                    memory: memory.unwrap_or_default(),
+                    disk: disk.unwrap_or_default(),
+                    time_limit: time_limit.and_then(|limit| limit.try_into().ok()),
+                }
+            }),
         }),
         status: Some(status(runner)),
         registrations: runner.registrations,
@@ -860,6 +1056,9 @@ fn status(runner: &Runner) -> api::RunnerStatus {
                 Blocked::StorageUnavailable => api::BlockedReason::StorageUnavailable,
                 Blocked::AccountMissing => api::BlockedReason::AccountMissing,
                 Blocked::SessionRequired => api::BlockedReason::SessionRequired,
+                Blocked::RegistrationUnavailable => api::BlockedReason::RegistrationUnavailable,
+                Blocked::NoSpace => api::BlockedReason::NoSpace,
+                Blocked::ImageMissing => api::BlockedReason::ImageMissing,
             };
             api::RunnerState::Blocked
         }
@@ -883,7 +1082,7 @@ fn status(runner: &Runner) -> api::RunnerStatus {
         unsure_since: runner.unsure_since().map(Into::into),
         blocked_reason: blocked_reason.into(),
         failed_reason: failed_reason.into(),
-        why: state.why().unwrap_or_default().to_owned(),
+        why: runner.why().unwrap_or_default().to_owned(),
         way_out: Some(api::WayOut {
             advice: way_out.advice,
             command: way_out.command,

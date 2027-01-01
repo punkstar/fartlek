@@ -552,6 +552,7 @@ async fn run_44_a_step_that_took_effect_does_nothing_the_second_time() {
         name: "web".to_owned(),
         mode: StoredMode::Confirmed,
         leave_data: false,
+        linux: false,
     };
     let name = RunnerName::parse("web").unwrap();
     let removing = daemon.remover.removing(name, request);

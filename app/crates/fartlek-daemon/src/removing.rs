@@ -22,13 +22,15 @@ use std::time::SystemTime;
 
 use fartlek_core::Secret;
 use fartlek_core::operation::{Failure, Operation, Plan, RequestedBy, StepPlan};
-use fartlek_core::runner::{Mode, Runner, RunnerName};
+use fartlek_core::runner::{Mode, Runner, RunnerName, own_account};
 use fartlek_core::storage::if_lost;
 use fartlek_platform::Platform;
 use serde::{Deserialize, Serialize};
 
 use crate::given::nobody_s;
+use crate::linux::Linux;
 use crate::logs;
+use crate::managed::{ManagedAccounts, Own};
 use crate::operations::{Kinds, Operations, Taken, Work};
 use crate::problem::Problem;
 use crate::runner_files::RunnerFiles;
@@ -40,6 +42,7 @@ const KIND: &str = "remove-runner";
 
 const STOP: &str = "rm.stop";
 const DIR: &str = "rm.dir";
+const USER: &str = "rm.user";
 const RECORD: &str = "rm.record";
 
 /// Removes runners. Clones are the same one.
@@ -48,6 +51,8 @@ pub struct Remover {
     runners: Runners,
     platform: Platform,
     services: Services,
+    managed: ManagedAccounts,
+    linux: Linux,
 }
 
 /// What a client asks for.
@@ -63,11 +68,19 @@ pub struct Removal {
 }
 
 impl Remover {
-    pub fn new(runners: Runners, platform: Platform, services: Services) -> Self {
+    pub fn new(
+        runners: Runners,
+        platform: Platform,
+        services: Services,
+        managed: ManagedAccounts,
+        linux: Linux,
+    ) -> Self {
         Self {
             runners,
             platform,
             services,
+            managed,
+            linux,
         }
     }
 
@@ -138,6 +151,7 @@ impl Remover {
             name: name.to_string(),
             mode: mode.into(),
             leave_data,
+            linux: runner.identity().linux(),
         };
         let work = Arc::new(self.removing(name.clone(), request));
         let this = self.clone();
@@ -228,6 +242,9 @@ struct Request {
     /// An older daemon did not write it down, and always deleted them.
     #[serde(default)]
     leave_data: bool,
+    /// Whether it has an account of its own, which goes with it (LNX-2).
+    #[serde(default)]
+    linux: bool,
 }
 
 /// What of a runner is on the storage root, as a person reads it.
@@ -272,6 +289,28 @@ impl Removing {
         there.map_err(|unavailable| unavailable.failure(&format!("{again} {if_lost}")))
     }
 
+    /// Lets the user of a Linux runner have no more registrations.
+    fn forbid(&self) -> Result<(), Failure> {
+        let runner = self.remover.runners.required(&self.name)?;
+        let Some(uid) = runner.uid.filter(|_| self.request.linux) else {
+            return Ok(());
+        };
+        let forgotten = self.remover.linux.forget(uid);
+        forgotten.map_err(|error| {
+            let why = format!("the key keeper could not be told that it goes: {error}");
+            self.files.failed(why)
+        })
+    }
+
+    /// The account of a Linux runner. Its name follows from the runner's, whose record may be gone.
+    fn own(&self) -> Result<Own, Failure> {
+        let account = own_account(&self.name);
+        let account = account.map_err(|invalid| self.files.failed(invalid.why))?;
+        let again = self.files.again.clone();
+        let managed = &self.remover.managed;
+        Ok(managed.own(&account, self.request.leave_data, again))
+    }
+
     /// `rm.dir`: deletes the runner's directory, and its log, which is root's (RUN-64, RUN-70).
     async fn delete_files(&self) -> Result<(), Failure> {
         // Without the storage root it would look as if everything were deleted already (STO-22).
@@ -303,6 +342,9 @@ impl Work for Removing {
         if !self.request.leave_data {
             steps.push(step(DIR, "Delete its files and its log"));
         }
+        if self.request.linux {
+            steps.push(step(USER, "Delete its user"));
+        }
         steps.push(step(RECORD, "Forget it"));
         Plan {
             kind: KIND,
@@ -318,7 +360,8 @@ impl Work for Removing {
         match step {
             STOP => {
                 let removed = self.remover.services.remove_for_good(&self.name).await;
-                removed.map_err(|failure| self.files.failed(failure.why))
+                removed.map_err(|failure| self.files.failed(failure.why))?;
+                self.forbid()
             }
             DIR => {
                 let deleted = self.delete_files().await;
@@ -326,7 +369,15 @@ impl Work for Removing {
                 self.require_storage().await?;
                 deleted
             }
-            RECORD => self.remover.runners.remove(&self.name).await,
+            USER => self.own()?.delete().await,
+            RECORD => {
+                self.remover.runners.remove(&self.name).await?;
+                if self.request.linux {
+                    // No runner uses it any more.
+                    self.own()?.forget().await?;
+                }
+                Ok(())
+            }
             step => Err(self.files.failed(format!("there is no step {step}"))),
         }
     }

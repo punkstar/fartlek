@@ -11,12 +11,16 @@ use fartlek_github::Releases;
 use fartlek_github::fake::{self as github, FakeGitHub, Fault};
 use fartlek_platform::fake::{FakePlatform, When};
 use fartlek_platform::{Output, RunAs, ServiceName, ServiceState, ServiceStatus, User};
-use fartlek_store::Store;
+use fartlek_store::{RunnerAdded, Store};
 use tempfile::TempDir;
 use tokio::net::UnixListener;
 
 use super::*;
+use crate::adding_linux::LinuxAdder;
 use crate::hub::{Change, Hub};
+use crate::images::Images;
+use crate::keeper;
+use crate::linux::Linux;
 use crate::managed::ManagedAccounts;
 use crate::removing::Remover;
 use crate::runners::new_mark;
@@ -35,6 +39,7 @@ pub struct Machine {
 /// The part of a daemon that adds and runs runners.
 pub struct Daemon {
     pub adder: Adder,
+    pub linux_adder: LinuxAdder,
     pub remover: Remover,
     pub services: Services,
     pub managed: ManagedAccounts,
@@ -109,12 +114,12 @@ impl Machine {
         let (accounts, runners) = (store.accounts().await, store.runners().await);
         let hub = Hub::new(accounts.unwrap(), runners.unwrap());
         let root = self.dir.path().join("data");
-        let releases = Releases::fake(&self.dir.path().join("github.sock")).unwrap();
+        let releases = || Releases::fake(&self.dir.path().join("github.sock")).unwrap();
         let kind = platform.hardware.kind().unwrap();
         let storage = Storage::open(&store, &platform.volumes, &root).await;
         let storage = storage.unwrap();
         storage.announce_to(&hub);
-        let packages = Packages::new(releases, kind, storage.clone());
+        let packages = Packages::new(releases(), kind, storage.clone());
         let runners = Runners::new(store.clone(), hub.clone());
         let managed = ManagedAccounts::new(
             store.clone(),
@@ -122,15 +127,40 @@ impl Machine {
             platform.clone(),
             storage.clone(),
         );
+        // As on a real machine. What `linux/tests.rs` puts there makes Linux runners possible.
+        let keeper = keeper::Place::new(self.dir.path());
+        let linux = Linux::new(
+            platform.clone(),
+            hub.clone(),
+            storage.clone(),
+            Some((keeper, Images::new(releases(), storage.clone()))),
+            self.dir.path().join("services"),
+        );
         let services = Services::new(
             runners.clone(),
             platform.clone(),
             kind,
             storage.clone(),
+            linux.clone(),
             program,
             self.dir.path().join("services"),
         );
-        let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
+        let remover = Remover::new(
+            runners.clone(),
+            platform.clone(),
+            services.clone(),
+            managed.clone(),
+            linux.clone(),
+        );
+        let linux_adder = LinuxAdder {
+            runners: runners.clone(),
+            platform: platform.clone(),
+            packages: packages.clone(),
+            services: services.clone(),
+            storage: storage.clone(),
+            managed: managed.clone(),
+            linux: linux.clone(),
+        };
         let adder = Adder::new(
             runners,
             platform,
@@ -139,12 +169,14 @@ impl Machine {
             storage.clone(),
         );
         let mut kinds = adder.kinds();
+        kinds.extend(linux_adder.kinds());
         kinds.extend(remover.kinds());
         kinds.extend(services.kinds());
         kinds.extend(managed.kinds());
         let operations = Operations::resume(store, hub, &kinds).await;
         Daemon {
             adder,
+            linux_adder,
             remover,
             services,
             managed,

@@ -24,6 +24,7 @@ use tonic::transport::Server;
 mod access;
 mod accounts;
 mod adding;
+mod adding_linux;
 mod api;
 mod draining;
 mod error;
@@ -36,6 +37,7 @@ mod hub;
 pub mod images;
 pub mod keeper;
 pub mod leaving;
+mod linux;
 mod listening;
 mod log;
 mod log_files;
@@ -68,10 +70,13 @@ pub use shim::{NotStarted, run as run_shim};
 use access::Gate;
 use accounts::{Accounts, Adoption};
 use adding::Adder;
+use adding_linux::LinuxAdder;
 use api::Api;
 use files::Lock;
 use findings::Findings;
 use hub::Hub;
+use images::Images;
+use linux::Linux;
 use log_files::LogFiles;
 use managed::ManagedAccounts;
 use operations::Operations;
@@ -170,9 +175,12 @@ pub struct Daemon {
     managed: ManagedAccounts,
     runners: Runners,
     adder: Adder,
+    linux_adder: LinuxAdder,
+    linux: Linux,
     remover: Remover,
     services: Services,
     processor_cores: u32,
+    memory: u64,
     packages: Packages,
     gate: Gate,
     started_at: SystemTime,
@@ -219,9 +227,20 @@ impl Daemon {
         let releases = releases.map_err(|error| Error::failed("prepare to ask GitHub", error))?;
         let machine = platform.hardware.kind()?;
         let processor_cores = platform.hardware.cores()?;
+        let memory = platform.hardware.memory()?;
         // Before anything looks for what is in it.
         let default = paths.default_storage_root();
         let storage = Storage::open(&store, &platform.volumes, &default).await?;
+        let real = match &simulation {
+            Some(_) => None,
+            None => {
+                let releases = Releases::github_com();
+                let releases =
+                    releases.map_err(|error| Error::failed("prepare to ask GitHub", error))?;
+                let keeper = keeper::Place::new(&paths.state_dir);
+                Some((keeper, Images::new(releases, storage.clone())))
+            }
+        };
         let packages = Packages::new(releases, machine, storage.clone());
         let (listener, socket) = socket::listen(&paths.socket, control_group.gid).await?;
         let hub = Hub::new(store.accounts().await?, store.runners().await?);
@@ -229,11 +248,19 @@ impl Daemon {
         let runners = Runners::new(store.clone(), hub.clone());
         let program = std::env::current_exe()
             .map_err(|error| Error::failed("find the program that is running", error))?;
+        let linux = Linux::new(
+            platform.clone(),
+            hub.clone(),
+            storage.clone(),
+            real,
+            paths.services(),
+        );
         let services = Services::new(
             runners.clone(),
             platform.clone(),
             machine,
             storage.clone(),
+            linux.clone(),
             program,
             paths.services(),
         );
@@ -244,13 +271,28 @@ impl Daemon {
             services.clone(),
             storage.clone(),
         );
-        let remover = Remover::new(runners.clone(), platform.clone(), services.clone());
         let managed = ManagedAccounts::new(
             store.clone(),
             hub.clone(),
             platform.clone(),
             storage.clone(),
         );
+        let remover = Remover::new(
+            runners.clone(),
+            platform.clone(),
+            services.clone(),
+            managed.clone(),
+            linux.clone(),
+        );
+        let linux_adder = LinuxAdder {
+            runners: runners.clone(),
+            platform: platform.clone(),
+            packages: packages.clone(),
+            services: services.clone(),
+            storage: storage.clone(),
+            managed: managed.clone(),
+            linux: linux.clone(),
+        };
         let storage = storage::Service {
             storage,
             store: store.clone(),
@@ -258,6 +300,7 @@ impl Daemon {
             hub: hub.clone(),
         };
         let mut kinds = adder.kinds();
+        kinds.extend(linux_adder.kinds());
         kinds.extend(managed.kinds());
         kinds.extend(remover.kinds());
         kinds.extend(services.kinds());
@@ -271,6 +314,7 @@ impl Daemon {
         services.keep_looking(&operations);
         services.keep_looking_at_storage(&operations);
         services.listener().keep_listening(&operations);
+        linux.keep_looking(&operations);
         history::keep_deleting(runners.store(), &operations).await;
         log.keep_looking(&operations);
         Ok(Self {
@@ -281,9 +325,12 @@ impl Daemon {
             managed,
             runners,
             adder,
+            linux_adder,
+            linux,
             remover,
             services,
             processor_cores,
+            memory,
             packages,
             gate: Gate::new(platform.accounts),
             started_at,
@@ -344,9 +391,12 @@ impl Daemon {
             managed,
             runners,
             adder,
+            linux_adder,
+            linux,
             remover,
             services,
             processor_cores,
+            memory,
             packages: _,
             gate,
             started_at,
@@ -371,6 +421,7 @@ impl Daemon {
                 simulated,
                 started_at,
                 processor_cores,
+                memory,
                 findings,
                 hub: operations.hub().clone(),
             }))
@@ -383,6 +434,8 @@ impl Daemon {
             .add_service(RunnersServiceServer::new(runners::Service {
                 runners: runners.clone(),
                 adder,
+                linux_adder,
+                linux,
                 remover,
                 services: services.clone(),
                 operations: operations.clone(),

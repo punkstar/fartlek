@@ -31,7 +31,8 @@ pub struct RunnerIdentity {
     pub name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub target: ::core::option::Option<Target>,
-    /// Fartlek's name for the account it runs as. It is written like the runner's name.
+    /// Fartlek's name for the account it runs as. It is written like the runner's name. A Linux runner has
+    /// one of its own, which comes and goes with it. Whoever creates one leaves this empty.
     #[prost(string, tag = "3")]
     pub account: ::prost::alloc::string::String,
     /// The runner group, for an organisation. Empty for the organisation's default one.
@@ -46,6 +47,10 @@ pub struct RunnerIdentity {
     /// can sign in, so a managed account cannot have such a runner.
     #[prost(bool, tag = "6")]
     pub gui: bool,
+    /// Whether each of its jobs runs in a Linux virtual machine of its own, which is deleted after it.
+    /// Such a runner has no desktop.
+    #[prost(bool, tag = "7")]
+    pub linux: bool,
 }
 /// What a runner is registered with.
 #[allow(clippy::all)]
@@ -88,6 +93,26 @@ pub struct RunnerSettings {
     >,
     #[prost(enumeration = "Run", tag = "3")]
     pub run: i32,
+    /// For a Linux runner alone: what was asked for each of its machines. What is zero or missing here was
+    /// not asked for, and depends on the Mac: half of its cores, a quarter of its memory, 60 GiB and a day.
+    #[prost(message, optional, tag = "4")]
+    pub machine: ::core::option::Option<Machine>,
+}
+/// What each machine of a Linux runner may use.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Machine {
+    #[prost(uint32, tag = "1")]
+    pub cpus: u32,
+    /// In bytes. All Linux runners together may have half of the Mac's.
+    #[prost(uint64, tag = "2")]
+    pub memory: u64,
+    /// In bytes.
+    #[prost(uint64, tag = "3")]
+    pub disk: u64,
+    /// How long a job may run.
+    #[prost(message, optional, tag = "4")]
+    pub time_limit: ::core::option::Option<::prost_types::Duration>,
 }
 /// What a runner is doing.
 #[allow(clippy::all)]
@@ -279,6 +304,13 @@ pub enum BlockedReason {
     AccountMissing = 2,
     /// It needs its account to be signed in to the desktop.
     SessionRequired = 3,
+    /// A Linux runner gets no registration from GitHub for its next machine. `why` has what GitHub said.
+    /// This and the ones below have a service, which tries again by itself.
+    RegistrationUnavailable = 4,
+    /// There is no room for the disk of a Linux runner's next machine.
+    NoSpace = 5,
+    /// There is no image that a Linux runner's next machine could start from.
+    ImageMissing = 6,
 }
 impl BlockedReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -291,6 +323,9 @@ impl BlockedReason {
             Self::StorageUnavailable => "BLOCKED_REASON_STORAGE_UNAVAILABLE",
             Self::AccountMissing => "BLOCKED_REASON_ACCOUNT_MISSING",
             Self::SessionRequired => "BLOCKED_REASON_SESSION_REQUIRED",
+            Self::RegistrationUnavailable => "BLOCKED_REASON_REGISTRATION_UNAVAILABLE",
+            Self::NoSpace => "BLOCKED_REASON_NO_SPACE",
+            Self::ImageMissing => "BLOCKED_REASON_IMAGE_MISSING",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -300,6 +335,11 @@ impl BlockedReason {
             "BLOCKED_REASON_STORAGE_UNAVAILABLE" => Some(Self::StorageUnavailable),
             "BLOCKED_REASON_ACCOUNT_MISSING" => Some(Self::AccountMissing),
             "BLOCKED_REASON_SESSION_REQUIRED" => Some(Self::SessionRequired),
+            "BLOCKED_REASON_REGISTRATION_UNAVAILABLE" => {
+                Some(Self::RegistrationUnavailable)
+            }
+            "BLOCKED_REASON_NO_SPACE" => Some(Self::NoSpace),
+            "BLOCKED_REASON_IMAGE_MISSING" => Some(Self::ImageMissing),
             _ => None,
         }
     }
@@ -466,7 +506,7 @@ pub struct CreateRunnerRequest {
     #[prost(bool, tag = "3")]
     pub replace: bool,
     /// From GitHub, for this target, and requested just now. It is used for this operation alone. Not
-    /// needed with `dry_run`.
+    /// needed with `dry_run`, nor for a Linux runner, whose machines are registered by the key keeper.
     #[prost(message, optional, tag = "4")]
     pub registration_token: ::core::option::Option<Secret>,
     /// Only check whether that would work now, as far as this machine is concerned: whether the name is
@@ -615,11 +655,30 @@ pub struct SetRunnerLabelsResponse {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetRunnerMachineRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// As in RunnerSettings.
+    #[prost(message, optional, tag = "2")]
+    pub machine: ::core::option::Option<Machine>,
+    /// Only check whether that would work now.
+    #[prost(bool, tag = "3")]
+    pub dry_run: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetRunnerMachineResponse {
+    /// The runner as it is recorded now.
+    #[prost(message, optional, tag = "1")]
+    pub runner: ::core::option::Option<Runner>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RepairRunnerRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
     /// From GitHub, for the runner's target, and requested just now. It is used for this operation
-    /// alone. Not needed with `dry_run`.
+    /// alone. Not needed with `dry_run`, nor for a Linux runner.
     #[prost(message, optional, tag = "2")]
     pub registration_token: ::core::option::Option<Secret>,
     /// Only check whether it can be repaired now.
@@ -1161,6 +1220,41 @@ pub mod runners_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Sets what the machines of a Linux runner may use, all of it, in place of what was asked for before.
+        /// It holds from the next machine on.
+        ///
+        /// Fails with REASON_NO_SUCH_RUNNER if there is none, with REASON_OPERATION_IN_PROGRESS while something
+        /// else is changing it, and with REASON_INVALID_FIELD if the runner has no machines, or if all Linux
+        /// runners together would get more than half of the Mac's memory.
+        pub async fn set_runner_machine(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetRunnerMachineRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetRunnerMachineResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/fartlek.runners.v1.RunnersService/SetRunnerMachine",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "fartlek.runners.v1.RunnersService",
+                        "SetRunnerMachine",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Starts the operation that registers a runner again: it stops it, deletes all that is in the
         /// runner's directory, installs GitHub's runner anew, registers it, and starts it if its settings
         /// say that it should run.
@@ -1482,6 +1576,19 @@ pub mod runners_service_server {
             request: tonic::Request<super::SetRunnerLabelsRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetRunnerLabelsResponse>,
+            tonic::Status,
+        >;
+        /// Sets what the machines of a Linux runner may use, all of it, in place of what was asked for before.
+        /// It holds from the next machine on.
+        ///
+        /// Fails with REASON_NO_SUCH_RUNNER if there is none, with REASON_OPERATION_IN_PROGRESS while something
+        /// else is changing it, and with REASON_INVALID_FIELD if the runner has no machines, or if all Linux
+        /// runners together would get more than half of the Mac's memory.
+        async fn set_runner_machine(
+            &self,
+            request: tonic::Request<super::SetRunnerMachineRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetRunnerMachineResponse>,
             tonic::Status,
         >;
         /// Starts the operation that registers a runner again: it stops it, deletes all that is in the
@@ -2056,6 +2163,52 @@ pub mod runners_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetRunnerLabelsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/fartlek.runners.v1.RunnersService/SetRunnerMachine" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetRunnerMachineSvc<T: RunnersService>(pub Arc<T>);
+                    impl<
+                        T: RunnersService,
+                    > tonic::server::UnaryService<super::SetRunnerMachineRequest>
+                    for SetRunnerMachineSvc<T> {
+                        type Response = super::SetRunnerMachineResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetRunnerMachineRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as RunnersService>::set_runner_machine(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetRunnerMachineSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

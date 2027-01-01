@@ -39,6 +39,12 @@ pub enum Blocked {
     StorageUnavailable,
     AccountMissing,
     SessionRequired,
+    /// A Linux runner gets no registration for its next machine (LNX-35).
+    RegistrationUnavailable,
+    /// There is no room for the disk of a Linux runner's next machine (LNX-26).
+    NoSpace,
+    /// There is no image for a Linux runner's next machine.
+    ImageMissing,
 }
 
 /// What failed.
@@ -93,11 +99,23 @@ pub struct WayOut {
 const MISSED: &str = "Part of what it printed was missed, so it may be running a job.";
 
 impl Blocked {
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 6] = [
         Self::StorageUnavailable,
         Self::AccountMissing,
         Self::SessionRequired,
+        Self::RegistrationUnavailable,
+        Self::NoSpace,
+        Self::ImageMissing,
     ];
+
+    /// Whether its service goes on meanwhile and tries again by itself, as that of a Linux runner
+    /// without a machine does.
+    pub fn goes_on(self) -> bool {
+        match self {
+            Self::StorageUnavailable | Self::AccountMissing | Self::SessionRequired => false,
+            Self::RegistrationUnavailable | Self::NoSpace | Self::ImageMissing => true,
+        }
+    }
 
     /// Its name for programs and in the store. It never changes.
     pub fn name(self) -> &'static str {
@@ -105,6 +123,9 @@ impl Blocked {
             Self::StorageUnavailable => "storage-unavailable",
             Self::AccountMissing => "account-missing",
             Self::SessionRequired => "session-required",
+            Self::RegistrationUnavailable => "registration-unavailable",
+            Self::NoSpace => "no-space",
+            Self::ImageMissing => "image-missing",
         }
     }
 
@@ -114,6 +135,9 @@ impl Blocked {
             Self::StorageUnavailable => "the storage its files are on is not available",
             Self::AccountMissing => "the user it runs as does not exist on this machine",
             Self::SessionRequired => "the user it runs as is not signed in to this machine",
+            Self::RegistrationUnavailable => "GitHub does not register a machine for it",
+            Self::NoSpace => "there is no room for the disk of a Linux machine",
+            Self::ImageMissing => "there is no image for its Linux machine to start from",
         }
     }
 
@@ -125,6 +149,17 @@ impl Blocked {
             Self::SessionRequired => {
                 "It starts by itself when you sign in at the desktop as that user. You can switch to \
                  another user after that."
+            }
+            Self::RegistrationUnavailable => {
+                "It starts by itself when GitHub registers one. It asks again at least every 5 \
+                 minutes."
+            }
+            Self::NoSpace => {
+                "It starts by itself when there is. It looks again at least every 5 minutes. Make \
+                 room on that volume, or give the runner a smaller disk."
+            }
+            Self::ImageMissing => {
+                "It starts by itself when the daemon has fetched one, which it tries again and again."
             }
         }
     }

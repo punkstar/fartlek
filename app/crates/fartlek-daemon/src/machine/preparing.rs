@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -24,8 +24,6 @@ const IMAGE: &str = "disk";
 
 const DISK: &str = "disk";
 const SETTINGS: &str = "settings";
-/// In the directory for the disks: why there is no machine. It is not there while there is one.
-pub const WAITING: &str = "waiting";
 
 /// A whole number of blocks, and more than settings ever take.
 const SETTINGS_SIZE: usize = 1 << 20;
@@ -84,25 +82,23 @@ pub(super) fn clear(work: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Says why there is no machine, or that there is one.
-pub(super) fn tell(work: &Path, waiting: Option<&Waiting>) -> io::Result<()> {
-    let path = work.join(WAITING);
-    let Some(waiting) = waiting else {
-        return match fs::remove_file(path) {
-            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        };
+/// Says why there is no machine, or that there is one. The file is there, and only root could put another
+/// in its place. Whoever reads half of it finds that it makes no sense, and looks again.
+pub(super) fn tell(file: &Path, waiting: Option<&Waiting>) -> io::Result<()> {
+    let text = match waiting {
+        Some(waiting) => serde_json::to_vec(waiting)?,
+        None => vec![],
     };
-    // In one piece, so that nobody reads half of it.
-    let new = work.join("waiting.new");
-    fs::write(&new, serde_json::to_vec(waiting)?)?;
-    fs::rename(new, path)
+    let file = OpenOptions::new().write(true).open(file)?;
+    file.write_all_at(&text, 0)?;
+    file.set_len(text.len() as u64)
 }
 
 /// Gets everything ready. The registration comes last, because GitHub lists it from then on.
 pub(super) async fn prepare(
     machines: &dyn Machines,
     plan: &Plan,
+    env: &BTreeMap<String, String>,
     limits: &Limits,
 ) -> Result<Order, Waiting> {
     let image = image(&plan.images).map_err(|error| {
@@ -116,7 +112,7 @@ pub(super) async fn prepare(
     cloned.map_err(|error| Waiting::NoSpace(error.to_string().trim_end_matches('.').to_owned()))?;
     let registration = register(&plan.keeper).await?;
     let settings = plan.work.join(SETTINGS);
-    write_settings(&settings, &registration, &plan.env)
+    write_settings(&settings, &registration, env)
         .map_err(|error| Waiting::NoSpace(format!("{settings:?} cannot be written: {error}")))?;
     Ok(Order {
         kernel: image.join(KERNEL),

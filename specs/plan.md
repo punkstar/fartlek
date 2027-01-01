@@ -1447,6 +1447,7 @@ in this order. F-117 comes after it.
 - **Goal:** Creating, running, draining and removing a Linux runner, also in simulation.
 - **Rules:** LNX-1 to LNX-4, LNX-7, LNX-15 to LNX-17, LNX-27.
 - **Depends on:** F-111 to F-113. **Verify:** anywhere.
+- **PR:** #219
 
 ### F-115 Linux runners for a person
 - **Goal:** `add --linux`, `set`, `fartlek.toml`, `plan`, `apply`, `export`, what `ls`, `status`, the TUI and

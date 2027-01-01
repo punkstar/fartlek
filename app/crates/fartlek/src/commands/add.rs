@@ -199,6 +199,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             group: group.as_ref().map(ToString::to_string).unwrap_or_default(),
             pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
             gui: args.gui,
+            linux: false,
         },
         settings,
         replace: args.replace,
@@ -290,6 +291,7 @@ pub async fn begin(
             group: text(identity.group().map(ToString::to_string)),
             pool: text(identity.pool().map(ToString::to_string)),
             gui: identity.gui(),
+            linux: identity.linux(),
         },
         settings: api_settings(settings),
         replace: false,
@@ -318,6 +320,8 @@ fn api_settings(settings: Settings) -> RunnerSettings {
         labels: settings.labels.iter().map(ToString::to_string).collect(),
         env: env.map(|(name, value)| (name.to_string(), value)).collect(),
         run: run.into(),
+        // A Linux runner's (LNX-3).
+        machine: None,
     }
 }
 

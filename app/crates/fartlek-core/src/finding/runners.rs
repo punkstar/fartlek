@@ -69,7 +69,10 @@ fn waits_for_somebody(runner: &Runner, for_so_long: Duration) -> Option<Finding>
         ),
         State::Blocked(Blocked::StorageUnavailable) => return None,
         State::Blocked(blocked) => (
-            format!("The runner `{name}` is blocked, because {}.", blocked.why()),
+            format!(
+                "The runner `{name}` is blocked, because {}.",
+                runner.why().unwrap_or(blocked.why())
+            ),
             "It takes no jobs until that has changed.",
         ),
         State::Removing if for_so_long >= REMOVED_WITHIN => (

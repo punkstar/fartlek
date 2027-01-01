@@ -124,6 +124,14 @@ impl ManagedAccounts {
     pub async fn check_creation(&self, name: &AccountName) -> Result<KnownAccount, Problem> {
         self.storage.check().await?;
         if let Some(known) = self.hub.account(name) {
+            // A Linux runner's comes and goes with its runner (LNX-2).
+            let runners = self.hub.runners();
+            let own = runners
+                .iter()
+                .find(|runner| runner.identity().linux() && runner.identity().account() == name);
+            if let Some(runner) = own {
+                return Err(Problem::AccountInUse(vec![runner.name().clone()]));
+            }
             return match known.account.managed() {
                 Some(_) => Ok(KnownAccount::clone(&known)),
                 None => Err(name.taken().into()),
@@ -172,6 +180,16 @@ impl ManagedAccounts {
             Ok(())
         };
         operations.start_with(work, None, requested_by, save).await
+    }
+
+    /// The account that belongs to a Linux runner, to be made and deleted with it (LNX-2). Its record is
+    /// there. `again` is what a person is told to do when something fails.
+    pub fn own(&self, name: &AccountName, leave_data: bool, again: String) -> Own {
+        let how = if leave_data { How::Leave } else { How::Delete };
+        Own(Working {
+            again,
+            ..self.work(name.clone(), how, None)
+        })
     }
 
     /// Finds out whether an account can be deleted now, and what would go with it (ACC-24). With
@@ -596,6 +614,40 @@ impl Working {
                 let why = "the daemon could not delete the account's record";
                 Err(self.broken(why, &error))
             }
+        }
+    }
+}
+
+/// The account of one Linux runner. Each of these can be done again, and goes on where it stopped.
+pub struct Own(Working);
+
+impl Own {
+    /// Makes sure that it has a user and a home.
+    pub async fn create(&self) -> Result<(), Failure> {
+        self.0.create_user().await?;
+        self.0.create_home().await
+    }
+
+    /// Deletes its home and its user.
+    pub async fn delete(&self) -> Result<(), Failure> {
+        // It may be gone altogether.
+        let Ok((_, managed)) = self.0.account() else {
+            return Ok(());
+        };
+        let change = self.0.change(ManagedState::Deleting, managed.uid, None);
+        change.await?;
+        if self.0.how != How::Leave {
+            self.0.delete_home().await?;
+        }
+        self.0.delete_user().await
+    }
+
+    /// Forgets it, once its runner is forgotten.
+    pub async fn forget(&self) -> Result<(), Failure> {
+        // Once its runner is forgotten, a person can make the account again for something else.
+        match self.0.account() {
+            Ok((_, managed)) if managed.state == ManagedState::Deleting => self.0.forget().await,
+            _ => Ok(()),
         }
     }
 }
