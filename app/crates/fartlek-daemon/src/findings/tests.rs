@@ -16,9 +16,16 @@ impl Machine {
     pub async fn look(&self, daemon: &Daemon) -> Report {
         let checks = self.checks(daemon);
         let (users, hub) = (checks.platform.accounts.clone(), checks.hub.clone());
-        Findings::new(users, hub, checks, daemon.linux_adder.linux.clone())
-            .look()
-            .await
+        let metrics = self.metrics(daemon).await;
+        Findings::new(
+            users,
+            hub,
+            checks,
+            daemon.linux_adder.linux.clone(),
+            metrics,
+        )
+        .look()
+        .await
     }
 
     /// The rules of what is found, when all could be looked at.

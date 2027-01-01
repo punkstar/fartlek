@@ -189,6 +189,8 @@ pub enum Reason {
     StorageUnavailable = 28,
     /// Files were to be left behind because their volume is lost, and the storage root is there.
     StorageAvailable = 29,
+    /// The daemon cannot listen at the address for metrics: something else does, or it is not this machine's.
+    AddressUnavailable = 30,
 }
 impl Reason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -227,6 +229,7 @@ impl Reason {
             Self::StorageInUse => "REASON_STORAGE_IN_USE",
             Self::StorageUnavailable => "REASON_STORAGE_UNAVAILABLE",
             Self::StorageAvailable => "REASON_STORAGE_AVAILABLE",
+            Self::AddressUnavailable => "REASON_ADDRESS_UNAVAILABLE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -262,6 +265,7 @@ impl Reason {
             "REASON_STORAGE_IN_USE" => Some(Self::StorageInUse),
             "REASON_STORAGE_UNAVAILABLE" => Some(Self::StorageUnavailable),
             "REASON_STORAGE_AVAILABLE" => Some(Self::StorageAvailable),
+            "REASON_ADDRESS_UNAVAILABLE" => Some(Self::AddressUnavailable),
             _ => None,
         }
     }

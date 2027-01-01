@@ -213,6 +213,20 @@ impl Rec {
 }
 
 impl State {
+    /// What [`name`](Self::name) can say, in the order of a runner's life.
+    pub const NAMES: [&'static str; 10] = [
+        "installing",
+        "registering",
+        "stopped",
+        "starting",
+        "idle",
+        "busy",
+        "draining",
+        "blocked",
+        "failed",
+        "removing",
+    ];
+
     /// Puts a state together from what [`name`](Self::name), [`reason`](Self::reason),
     /// [`job`](Self::job) and [`why`](Self::why) say about it. `None` if there is no such
     /// state.
@@ -471,6 +485,9 @@ mod tests {
         here.sort_unstable();
         here.dedup();
         assert_eq!(here, in_spec);
+        let mut names = State::NAMES;
+        names.sort_unstable();
+        assert_eq!(here, names);
     }
 
     #[test]

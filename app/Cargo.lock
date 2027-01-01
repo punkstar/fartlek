@@ -846,6 +846,7 @@ dependencies = [
 name = "fartlek-core"
 version = "1.0.0-alpha.5"
 dependencies = [
+ "insta",
  "toml",
  "toml_edit",
 ]
@@ -864,6 +865,8 @@ dependencies = [
  "fartlek-store",
  "getrandom 0.4.4",
  "http",
+ "hyper",
+ "hyper-util",
  "prost-types",
  "rustix",
  "ruzstd",

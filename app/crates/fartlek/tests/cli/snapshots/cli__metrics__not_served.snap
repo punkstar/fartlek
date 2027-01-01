@@ -1,0 +1,13 @@
+---
+source: crates/fartlek/tests/cli/metrics.rs
+expression: "shown.replace(&port, \"[PORT]\")"
+---
+$ fartlek metrics status
+exit code 0
+--- standard output
+PART     STATUS
+Metrics  on, but not served
+Address  127.0.0.1:[PORT]
+
+Metrics cannot be served, because another program uses port [PORT] of this machine already. The daemon tries again every 30 seconds.
+--- standard error: nothing

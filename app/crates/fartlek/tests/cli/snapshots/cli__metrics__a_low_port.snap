@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/metrics.rs
+expression: "on(\"127.0.0.1:80\")"
+---
+$ fartlek metrics on --listen 127.0.0.1:80
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not turn metrics on, because 80 is not a port that metrics can have.
+  Use an IP address and a port from 1024 to 65535, such as 127.0.0.1:10062 or [::1]:10062.

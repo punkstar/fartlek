@@ -31,6 +31,7 @@ use crate::history;
 use crate::hub::{Hub, KnownAccount};
 use crate::linux::{Linux, not_linux};
 use crate::logs::{Wanted, milliseconds, read_log};
+use crate::metrics::Counting;
 use crate::operations::{Claims, Operations, Taken};
 use crate::problem::Problem;
 use crate::removing::{Removal, Remover};
@@ -44,6 +45,7 @@ pub struct Runners {
     /// Held by whoever changes variables, so that one of two who do at the same moment waits for the
     /// other, and is not refused because of it (RUN-3).
     changing_env: Arc<tokio::sync::Mutex<()>>,
+    counting: Counting,
 }
 
 impl Runners {
@@ -52,7 +54,13 @@ impl Runners {
             store,
             hub,
             changing_env: Arc::default(),
+            counting: Counting::default(),
         }
+    }
+
+    /// What was counted of their jobs since the daemon started.
+    pub fn counting(&self) -> &Counting {
+        &self.counting
     }
 
     pub fn store(&self) -> &Store {
@@ -245,8 +253,17 @@ impl Runners {
         };
         let mut runner = Runner::clone(&before);
         change(&mut runner);
-        if self.store.save_heard(&runner, ended, heard).await? && runner != *before {
-            self.hub.put_runner(runner);
+        if !self.counting.has_begun(name) {
+            let last = self.store.heard(name).await?;
+            self.counting
+                .begin(name, last.is_some_and(|last| last.job.is_some()));
+        }
+        let runs = heard.job.is_some();
+        if self.store.save_heard(&runner, ended.clone(), heard).await? {
+            self.counting.heard(name, &ended, runs);
+            if runner != *before {
+                self.hub.put_runner(runner);
+            }
         }
         Ok(())
     }
@@ -257,6 +274,7 @@ impl Runners {
         let removed = self.store.remove_runner(name, SystemTime::now()).await;
         removed.map_err(|error| cannot_store(name, &error))?;
         self.hub.delete_runner(name);
+        self.counting.forget(name);
         Ok(())
     }
 }

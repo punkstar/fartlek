@@ -49,6 +49,7 @@ use commands::label::{self, LabelArgs};
 use commands::linux::{self, LinuxCommand};
 use commands::logs::{self, LogsArgs};
 use commands::ls::{self, LsArgs};
+use commands::metrics::{self as metrics_command, MetricsCommand};
 use commands::plan::{self, PlanArgs};
 use commands::pretend::{self, PretendArgs};
 use commands::pretend_session::{self, PretendSessionArgs};
@@ -154,6 +155,9 @@ enum Command {
     /// Show or choose where runners' files are.
     #[command(subcommand)]
     Storage(StorageCommand),
+    /// Show or choose whether Prometheus can read how the runners are doing.
+    #[command(subcommand)]
+    Metrics(MetricsCommand),
     /// Manage what Linux runners need on this machine.
     #[command(subcommand)]
     Linux(LinuxCommand),
@@ -399,6 +403,11 @@ fn main() -> ExitCode {
             cli.global.socket.as_deref(),
             command,
         )),
+        Some(Command::Metrics(command)) => wait_for(metrics_command::run(
+            &output,
+            cli.global.socket.as_deref(),
+            command,
+        )),
         Some(Command::Linux(command)) => wait_for(linux::run(
             &output,
             cli.global.socket.as_deref(),
@@ -534,7 +543,7 @@ mod tests {
     /// added here, and any other has to accept `--dry-run`.
     #[test]
     fn cli_22_every_command_that_changes_something_can_say_what_it_would_do() {
-        const CHANGE_NOTHING: [&str; 15] = [
+        const CHANGE_NOTHING: [&str; 16] = [
             "ls",
             "status",
             "logs",
@@ -547,6 +556,7 @@ mod tests {
             "doctor",
             "account ls",
             "storage status",
+            "metrics status",
             "auth status",
             "daemon status",
             // It is the daemon.

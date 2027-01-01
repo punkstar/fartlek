@@ -20,13 +20,14 @@ use fartlek_core::finding::accounts::{AccountHome, Facts, UserFound, judge};
 use fartlek_core::finding::desktops::{self, Desktop};
 use fartlek_core::finding::storage::Answer;
 use fartlek_core::finding::{
-    About, Finding, Home, Mode, Note, Report, Unchecked, linux, runners, storage,
+    About, Finding, Home, Mode, Note, Report, Unchecked, linux, metrics, runners, storage,
 };
 use fartlek_platform::Accounts;
 
 use crate::accounts::rights;
 use crate::hub::Hub;
 use crate::linux::Linux;
+use crate::metrics::Metrics;
 use crate::storage::Checks;
 
 /// How long the system gets to say what a directory is. One that is on another machine may never
@@ -39,15 +40,23 @@ pub struct Findings {
     users: Arc<dyn Accounts>,
     hub: Hub,
     linux: Linux,
+    metrics: Metrics,
 }
 
 impl Findings {
-    pub fn new(users: Arc<dyn Accounts>, hub: Hub, storage: Checks, linux: Linux) -> Self {
+    pub fn new(
+        users: Arc<dyn Accounts>,
+        hub: Hub,
+        storage: Checks,
+        linux: Linux,
+        metrics: Metrics,
+    ) -> Self {
         Self {
             storage,
             users,
             hub,
             linux,
+            metrics,
         }
     }
 
@@ -58,6 +67,7 @@ impl Findings {
         report.add(self.runners().await);
         report.add(self.desktops().await);
         report.add(self.linux());
+        report.add(metrics::judge(self.metrics.facts()));
         report
     }
 

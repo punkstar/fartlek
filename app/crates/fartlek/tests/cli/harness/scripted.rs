@@ -7,8 +7,10 @@ use fartlek_api::daemon::v1::{
     GetInfoRequest, GetInfoResponse, ListFindingsRequest, ListFindingsResponse,
     WatchOperationRequest, WatchOperationResponse, WatchRequest, WatchResponse,
 };
+use fartlek_api::metrics::v1::metrics_service_server::{MetricsService, MetricsServiceServer};
 use tempfile::TempDir;
 use tokio_stream::wrappers::UnixListenerStream;
+use tonic::transport::server::Router;
 use tonic::{Request, Response, Status};
 
 /// A stand-in that gives one fixed answer to `GetInfo`, for what a real daemon of this
@@ -55,27 +57,41 @@ impl DaemonService for Script {
     }
 }
 
+fn info(version: &str) -> GetInfoResponse {
+    GetInfoResponse {
+        version: version.to_owned(),
+        api_version: "v1".to_owned(),
+        ..GetInfoResponse::default()
+    }
+}
+
+fn router(answer: Result<GetInfoResponse, Status>) -> Router {
+    tonic::transport::Server::builder().add_service(DaemonServiceServer::new(Script(answer)))
+}
+
 impl ScriptedDaemon {
     pub fn with_version(version: &str) -> Self {
-        Self::answering(Ok(GetInfoResponse {
-            version: version.to_owned(),
-            api_version: "v1".to_owned(),
-            ..GetInfoResponse::default()
-        }))
+        Self::answering(Ok(info(version)))
+    }
+
+    /// One of this version that gives these answers about metrics.
+    pub fn with_metrics(metrics: impl MetricsService) -> Self {
+        let info = info(env!("CARGO_PKG_VERSION"));
+        Self::serving(router(Ok(info)).add_service(MetricsServiceServer::new(metrics)))
     }
 
     pub fn answering(answer: Result<GetInfoResponse, Status>) -> Self {
+        Self::serving(router(answer))
+    }
+
+    fn serving(router: Router) -> Self {
         let dir = tempfile::tempdir().expect("a directory");
         let runtime = tokio::runtime::Runtime::new().expect("a runtime");
         let listener = {
             let _inside = runtime.enter();
             tokio::net::UnixListener::bind(dir.path().join("daemon.sock")).expect("a socket")
         };
-        runtime.spawn(
-            tonic::transport::Server::builder()
-                .add_service(DaemonServiceServer::new(Script(answer)))
-                .serve_with_incoming(UnixListenerStream::new(listener)),
-        );
+        runtime.spawn(router.serve_with_incoming(UnixListenerStream::new(listener)));
         Self {
             dir,
             _runtime: runtime,

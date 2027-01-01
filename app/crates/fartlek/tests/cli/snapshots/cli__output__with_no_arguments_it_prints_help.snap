@@ -30,6 +30,7 @@ Commands:
   follow       Follow an operation until it has ended, and show its result
   account      Manage the accounts that runners run as
   storage      Show or choose where runners' files are
+  metrics      Show or choose whether Prometheus can read how the runners are doing
   linux        Manage what Linux runners need on this machine
   fallback     Set repositories up for the action that uses GitHub's runners when yours are busy or off
   auth         Manage how you are signed in to GitHub

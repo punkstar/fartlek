@@ -5,6 +5,7 @@ pub mod config;
 mod duration;
 pub mod finding;
 mod invalid;
+pub mod metrics;
 mod name;
 pub mod operation;
 pub mod package;

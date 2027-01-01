@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/metrics.rs
+expression: "on(\"localhost:10062\")"
+---
+$ fartlek metrics on --listen localhost:10062
+exit code 2
+--- standard output: nothing
+--- standard error
+error: Could not turn metrics on, because "localhost:10062" is not an IP address and a port.
+  Use an IP address and a port from 1024 to 65535, such as 127.0.0.1:10062 or [::1]:10062.

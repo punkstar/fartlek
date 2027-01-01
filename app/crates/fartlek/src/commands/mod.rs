@@ -16,6 +16,7 @@ pub mod label;
 pub mod linux;
 pub mod logs;
 pub mod ls;
+pub mod metrics;
 pub mod plan;
 pub mod pretend;
 pub mod pretend_session;
