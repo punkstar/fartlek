@@ -48,6 +48,7 @@ linux disconnect owner: nothing
 logs --lines: nothing
 logs --since: nothing
 logs names: Runners
+metrics on --listen: nothing
 plan --file: nothing
 repair names: Runners
 restart --timeout: nothing

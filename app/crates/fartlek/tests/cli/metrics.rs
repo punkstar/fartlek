@@ -257,7 +257,7 @@ impl MetricsService for Reachable {
         request: Request<TurnMetricsOnRequest>,
     ) -> Result<Response<TurnMetricsOnResponse>, Status> {
         let TurnMetricsOnRequest { listen, dry_run } = request.into_inner();
-        self.0.lock().unwrap().push(dry_run);
+        self.0.lock().expect("the calls so far").push(dry_run);
         let metrics = Metrics {
             listening: if dry_run {
                 String::new()
