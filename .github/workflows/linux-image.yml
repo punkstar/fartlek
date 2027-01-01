@@ -1,18 +1,37 @@
 name: Linux image
 
-# The system that Linux machines start from (LNX-40).
+# The system that Linux machines start from (LNX-40). It is built and tried each week and for each
+# change. From main it is then signed and published, and every Mac gets it within an hour or so.
+#
+# The key is in the environment "release", which only main can use. The job that has it builds nothing
+# and runs nothing of the image.
 on:
   pull_request:
-    paths: ["app/image/**", "app/crates/fartlek-gateway/**", ".github/workflows/linux-image.yml"]
+    paths: &paths
+      - "app/image/**"
+      - "app/crates/fartlek-gateway/**"
+      - "app/crates/fartlek-daemon/src/images.rs"
+      - ".github/workflows/linux-image.yml"
+  push:
+    branches: [main]
+    paths: *paths
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
 
-permissions:
-  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
 
 jobs:
   build:
     name: Build and try it
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,3 +51,64 @@ jobs:
           cargo build --release --locked --package fartlek-gateway --example serve
       - name: Start it
         run: app/image/test.sh "$RUNNER_TEMP/image" app/target/release/examples/serve
+      - name: Pack it
+        run: app/image/pack.sh "$RUNNER_TEMP/image" "$RUNNER_TEMP/packed"
+      - name: Unpack it as a Mac does
+        working-directory: app
+        env:
+          FARTLEK_LINUX_IMAGE: ${{ runner.temp }}/image
+          FARTLEK_LINUX_IMAGE_PACKED: ${{ runner.temp }}/packed
+        run: cargo test --release --locked --package fartlek-daemon --lib -- --ignored --nocapture lnx_41_a_real_image
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: image
+          path: ${{ runner.temp }}/packed
+          retention-days: 3
+          compression-level: 0
+
+  publish:
+    name: Sign and publish it
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/packed
+      - name: Install what signs it
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-cryptography
+      - name: Sign it
+        env:
+          LINUX_IMAGE_KEY: ${{ secrets.LINUX_IMAGE_KEY }}
+        run: |
+          if [ -z "$LINUX_IMAGE_KEY" ]; then
+            echo "::error::Could not sign the image, because the environment \"release\" has no secret called LINUX_IMAGE_KEY. Add it, then run the failed jobs again."
+            exit 1
+          fi
+          /usr/bin/python3 app/image/sign.py "$RUNNER_TEMP/packed/image.txt" "$RUNNER_TEMP/packed/image.json"
+      - name: Publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/packed"
+          version="$(jq .version image.txt)"
+          mv image.zst "linux-$version.zst"
+          gh release view linux-image -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create linux-image -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "The image of Linux machines" --notes "Fartlek gets this by itself, and checks its signature."
+          # In this order, so that image.json never names an image that is not there.
+          gh release upload linux-image -R "$GITHUB_REPOSITORY" "linux-$version.zst"
+          gh release upload linux-image -R "$GITHUB_REPOSITORY" --clobber image.json
+          # The one before stays, for whoever is downloading it.
+          gh release view linux-image -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            grep '^linux-' | sort | head -n -2 |
+            while read -r name; do gh release delete-asset linux-image "$name" -R "$GITHUB_REPOSITORY" --yes; done

@@ -313,6 +313,11 @@ mod calls {
         };
         let downloaded = releases.download(version(), &name, &limits, &mut file);
         downloaded.await.unwrap();
+        served
+            .fake
+            .publish_linux_image("image.json", b"{}".to_vec());
+        let image = releases.linux_image("image.json", &limits, &mut file);
+        image.await.unwrap();
 
         let asked = served.fake.asked();
         for call in Call::ALL.into_iter().filter(|call| call.is_fartleks()) {
