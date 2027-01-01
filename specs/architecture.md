@@ -63,6 +63,7 @@ The repository holds the program, the website, the brand (D-018) and an action f
 | `app/crates/fartlek-store/` | The only code that touches SQLite, and its migrations |
 | `app/crates/fartlek-platform/` | The platform seam: traits, and the `macos`, `linux` and `fake` implementations |
 | `app/crates/fartlek-github/` | The GitHub client and the fake GitHub server used in tests |
+| `app/crates/fartlek-gateway/` | The network of a Linux machine (LNX-22 to LNX-25): takes the guest's packets and opens the connections that it may. Knows nothing of the rest of Fartlek |
 | `app/crates/fartlek-tui/` | The terminal interface |
 | `app/crates/xtask/` | Repository commands: `check`, `gen`, `demo`, `release` |
 | `CLAUDE.md` | How agents work in this repository |
