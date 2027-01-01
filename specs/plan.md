@@ -1269,6 +1269,7 @@ on top of the other, and are not part of the MVP's stack.
 - **Done when:** in simulation a person adds a runner with a desktop from the TUI, with the
   keys alone; the refusal and the warning each have a test that shows what is said; and the
   form has frame snapshots with a desktop at both sizes.
+- **PR:** #205
 
 ### C-5 The first UI test of a Mac app
 - **Who:** Nick with Opus. **Verify:** Mac mini.
