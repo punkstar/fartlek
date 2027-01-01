@@ -2,6 +2,10 @@
 
 * { box-sizing: border-box; }
 
+/* An iPhone makes the text in some wide boxes larger and not in others, and the lines of a
+   terminal then no longer fit together. A person's own zoom still works. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 body {
   margin: 0;
   background: var(--ground);

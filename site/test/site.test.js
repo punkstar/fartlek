@@ -132,6 +132,11 @@ test("site_11 text can be read in light, in dark and on pink", () => {
   }
 });
 
+test("site_11 a phone does not make some of the text larger and leave the rest", () => {
+  assert.match(css, /^html \{[^}]*-webkit-text-size-adjust: 100%;[^}]*\btext-size-adjust: 100%;/m);
+  for (const page of [front, lost]) assert.match(page, /<link rel="stylesheet" href="\/site\.css">/);
+});
+
 test("site_12 the site has no colours or fonts of its own", () => {
   const ours = css.replace(/\/\*.*?\*\//gs, "");
   assert.doesNotMatch(ours, /#[0-9a-f]{3,8}\b|\b(rgb|hsl|oklch|lab)a?\(|@font-face|gradient/i);
