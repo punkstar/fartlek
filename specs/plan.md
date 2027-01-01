@@ -1564,6 +1564,7 @@ licence. It is no part of the MVP.
   repository.
 - **Done when:** each rule has a test; the fake GitHub opens what was encrypted and finds the token;
   no output ever has the token in it; and the action's README names the command.
+- **PR:** #243
 
 ### F-126 The fallback action's token, from the TUI
 - **Goal:** The palette offers the same for a runner's repository, so that the TUI is not left behind.
