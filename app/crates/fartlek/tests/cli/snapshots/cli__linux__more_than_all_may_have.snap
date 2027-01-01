@@ -6,5 +6,5 @@ $ fartlek set scan --memory=20GB
 exit code 2
 --- standard output: nothing
 --- standard error
-error: Could not set what the machines of the runner "scan" get, because Linux runners may use 12GB of this Mac's 24GB of memory together, which leaves 12GB for this one, and it would get 20GB.
-  Give it 12GB or less with `--memory`, or give another Linux runner less with `fartlek set`.
+error: Could not set what the machines of the runner "scan" get, because Linux runners may use 12GB of this Mac's 24GB of memory, and it would get 20GB.
+  Give it 12GB or less.

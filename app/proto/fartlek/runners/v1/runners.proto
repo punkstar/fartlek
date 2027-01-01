@@ -89,8 +89,8 @@ service RunnersService {
   // It holds from the next machine on.
   //
   // Fails with REASON_NO_SUCH_RUNNER if there is none, with REASON_OPERATION_IN_PROGRESS while something
-  // else is changing it, and with REASON_INVALID_FIELD if the runner has no machines, or if all Linux
-  // runners together would get more than half of the Mac's memory.
+  // else is changing it, and with REASON_INVALID_FIELD if the runner has no machines, or if it
+  // would get more than half of the Mac's memory.
   rpc SetRunnerMachine(SetRunnerMachineRequest) returns (SetRunnerMachineResponse);
 
   // Starts the operation that registers a runner again: it stops it, deletes all that is in the

@@ -112,9 +112,9 @@ impl Machine {
         }
     }
 
-    /// Checks the rest: that this Mac has as much, and that all Linux runners together leave it half
-    /// of its memory (LNX-4). `others` is what the other ones have, in bytes.
-    pub fn check_on(&self, mac: Mac, others: u64) -> Result<(), Invalid> {
+    /// Checks the rest: that this Mac has as much, and that a machine fits in what the working ones may
+    /// have together (LNX-4).
+    pub fn check_on(&self, mac: Mac) -> Result<(), Invalid> {
         self.check()?;
         let MachineLimits { cpus, memory, .. } = self.limits(mac);
         if cpus > mac.cores {
@@ -124,32 +124,33 @@ impl Machine {
                 next: format!("Give it {} or fewer.", mac.cores),
             });
         }
-        let most = mac.memory / 2;
-        let left = most.saturating_sub(others);
-        if memory <= left {
+        let most = mac.memory_for_linux();
+        if memory <= most {
             return Ok(());
         }
-        let has = size_in_words(mac.memory);
         Err(Invalid {
             field: "memory",
             why: format!(
-                "Linux runners may use {} of this Mac's {has} of memory together, which leaves {} \
-                 for this one, and it would get {}",
+                "Linux runners may use {} of this Mac's {} of memory, and it would get {}",
                 size_in_words(most),
-                size_in_words(left),
+                size_in_words(mac.memory),
                 size_in_words(memory),
             ),
-            next: match left >= LEAST_MEMORY {
-                true => format!(
-                    "Give it {} or less with `--memory`, or give another Linux runner less with \
-                     `fartlek set`.",
-                    size_in_words(left)
-                ),
-                false => "Remove another Linux runner, or give it less with `fartlek set <name> \
-                          --memory <size>`."
-                    .to_owned(),
-            },
+            next: format!("Give it {} or less.", size_in_words(most)),
         })
+    }
+}
+
+impl Mac {
+    /// What the Linux runners that run a job may have together, in bytes (LNX-4).
+    pub fn memory_for_linux(self) -> u64 {
+        self.memory / 2
+    }
+
+    /// Whether a machine has room for a job beside those that run one. `working` is what they have, in
+    /// bytes (LNX-8).
+    pub fn has_room(self, working: u64, memory: u64) -> bool {
+        working.saturating_add(memory) <= self.memory_for_linux()
     }
 }
 
@@ -295,25 +296,40 @@ mod tests {
                 "time_limit",
             ),
         ] {
-            assert_eq!(machine.check_on(MAC, 0).unwrap_err().field, field);
+            assert_eq!(machine.check_on(MAC).unwrap_err().field, field);
         }
-        assert_eq!(none.check_on(MAC, 0), Ok(()));
+        assert_eq!(none.check_on(MAC), Ok(()));
     }
 
     #[test]
-    fn lnx_4_all_together_leave_the_mac_half_of_its_memory() {
+    fn lnx_4_none_gets_more_than_half_of_the_memory() {
         let wants = |memory| Machine {
             memory: Some(memory),
             ..Machine::default()
         };
-        assert_eq!(Machine::default().check_on(MAC, 6 * GIB), Ok(()));
-        assert_eq!(wants(12 * GIB).check_on(MAC, 0), Ok(()));
-        let refused = wants(8 * GIB).check_on(MAC, 6 * GIB).unwrap_err();
+        assert_eq!(wants(12 * GIB).check_on(MAC), Ok(()));
+        let refused = wants(13 * GIB).check_on(MAC).unwrap_err();
         assert_eq!(refused.field, "memory");
-        assert!(refused.why.contains("leaves 6GB"), "{}", refused.why);
-        assert!(refused.next.contains("6GB or less"), "{}", refused.next);
-        let refused = Machine::default().check_on(MAC, 12 * GIB).unwrap_err();
-        assert!(refused.why.contains("leaves 0MB"), "{}", refused.why);
+        assert!(
+            refused.why.contains("12GB of this Mac's 24GB"),
+            "{}",
+            refused.why
+        );
+        assert!(refused.next.contains("12GB or less"), "{}", refused.next);
+    }
+
+    #[test]
+    fn lnx_4_lnx_8_the_working_ones_have_half_of_the_memory_together() {
+        for (working, memory, has_room) in
+            [(0, 12, true), (6, 6, true), (6, 7, false), (12, 2, false)]
+        {
+            assert_eq!(
+                MAC.has_room(working * GIB, memory * GIB),
+                has_room,
+                "{working} {memory}"
+            );
+        }
+        assert!(!MAC.has_room(u64::MAX, GIB));
     }
 
     #[test]

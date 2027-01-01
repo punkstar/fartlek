@@ -198,17 +198,14 @@ fn lnx_1_lnx_4_cfg_40_linux_runners_in_the_file() {
     assert_eq!(applied.code, 0, "{applied}");
     let page = succeeds(&daemon, &["status", "other"]).stdout;
     assert!(page.contains("and 1h30m for a job"), "{page}");
-    // The one that gets more waits for the other to have less.
-    let applied = apply("memory = \"9GB\"", "memory = \"3GB\"");
+    // Only those that run a job count (LNX-4).
+    let applied = apply("memory = \"12GB\"", "memory = \"12GB\"");
     assert_eq!(applied.code, 0, "{applied}");
-    let again = apply("memory = \"9GB\"", "memory = \"3GB\"");
+    let again = apply("memory = \"12GB\"", "memory = \"12GB\"");
     assert!(again.stdout.contains("nothing to change"), "{again}");
-    let too_much = apply("memory = \"9GB\"", "memory = \"4GB\"");
+    let too_much = apply("memory = \"12GB\"", "memory = \"13GB\"");
     assert_ne!(too_much.code, 0);
-    assert!(
-        too_much.stderr.contains("leaves 3GB for this one"),
-        "{too_much}"
-    );
+    assert!(too_much.stderr.contains("it would get 13GB"), "{too_much}");
 
     let exported = succeeds(&daemon, &["export"]).stdout;
     assert_eq!(exported.matches("linux = true").count(), 2, "{exported}");

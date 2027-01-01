@@ -599,23 +599,19 @@ fn lnx_1_lnx_3_a_linux_runner_is_created_changed_and_replaced() {
 }
 
 #[test]
-fn lnx_4_together_they_get_half_of_the_memory() {
+fn lnx_4_each_gets_half_of_the_memory_at_most() {
     let memory = |name, size| linux(name, &format!("memory = \"{size}GB\""));
-    let both = |one, other| file(&(memory("one", one) + &memory("other", other)));
-    let there = machine(&both(4, 8));
-    // One gives what the other gets, in whichever order.
-    for (one, other) in [(8, 4), (2, 10), (10, 2)] {
-        let plan = plan(&both(one, other), &there);
-        assert_eq!((plan.changes.len(), impossible(&plan)), (2, vec![]));
+    let many: String = ["one", "two", "three"]
+        .map(|name| memory(name, 12))
+        .concat();
+    let all = plan(&file(&many), &machine(&file("")));
+    assert_eq!((all.changes.len(), impossible(&all)), (3, vec![]));
+    let there = machine(&file(&memory("one", 4)));
+    for too_much in [memory("one", 13), memory("one", 4) + &memory("new", 13)] {
+        let plan = plan(&file(&too_much), &there);
+        let [(_, why)] = impossible(&plan)[..] else {
+            panic!("{plan:?}");
+        };
+        assert!(why.contains("it would get 13GB"), "{why}");
     }
-    let too_much = plan(&both(6, 8), &there);
-    let [(name, why)] = impossible(&too_much)[..] else {
-        panic!("{too_much:?}");
-    };
-    assert_eq!(name, "one");
-    assert!(why.contains("leaves 4GB for this one"), "{why}");
-    // One that goes gives back all it had.
-    let only = file(&memory("new", 12));
-    assert_eq!(impossible(&pruned(&only, &there)), []);
-    assert_eq!(impossible(&plan(&only, &there)).len(), 1);
 }

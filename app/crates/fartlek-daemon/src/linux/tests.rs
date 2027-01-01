@@ -206,10 +206,10 @@ async fn lnx_3_its_machines_get_what_was_asked_for_and_the_rest_by_the_mac() {
 }
 
 #[tokio::test]
-async fn lnx_4_together_they_have_half_of_the_memory() {
+async fn lnx_4_any_number_can_be_added_and_none_gets_more_than_half() {
     let (_machine, daemon) = with_scan().await;
     let add = |name, memory| daemon.add_linux(linux_runner(name, Run::Stopped, memory));
-    let refused = add("second", with_memory(7 * GIB)).await;
+    let refused = add("second", with_memory(13 * GIB)).await;
     assert!(matches!(
         refused,
         Err(Problem::Invalid(Invalid {
@@ -217,13 +217,52 @@ async fn lnx_4_together_they_have_half_of_the_memory() {
             ..
         }))
     ));
-    // Two at once do not both get what is left.
-    let (one, other) = tokio::join!(
-        add("second", with_memory(6 * GIB)),
-        add("third", with_memory(6 * GIB))
-    );
-    assert_eq!(usize::from(one.is_ok()) + usize::from(other.is_ok()), 1);
-    assert_eq!(daemon.operations.hub().runners().len(), 2);
+    for name in ["second", "third", "fourth"] {
+        assert!(add(name, with_memory(12 * GIB)).await.is_ok(), "{name}");
+    }
+}
+
+/// Only what works counts, and what works stays.
+#[tokio::test]
+async fn lnx_8_those_that_wait_make_room_for_those_that_work() {
+    let (machine, daemon) = with_scan().await;
+    for (name, memory) in [("small", 4), ("large", 8)] {
+        let runner = linux_runner(name, Run::Running, with_memory(memory * GIB));
+        daemon.add_linux(runner).await.unwrap();
+    }
+    let has_room = |name: &str| !machine.at(&format!("services/{name}.no-room")).exists();
+    let shared = || {
+        daemon.linux_adder.linux.share();
+        ["scan", "small", "large"].map(has_room)
+    };
+    let enter = async |name: &str, state: State| {
+        let name = RunnerName::parse(name).unwrap();
+        let change = |runner: &mut Runner| runner.enter(state, SystemTime::now());
+        daemon
+            .linux_adder
+            .runners
+            .change(&name, change)
+            .await
+            .unwrap();
+    };
+    let busy = || State::Busy {
+        job: Some("scan".to_owned()),
+    };
+    assert_eq!(shared(), [true; 3]);
+    // 6 GB of 12 are in use.
+    enter("scan", busy()).await;
+    assert_eq!(shared(), [true, true, false]);
+    // All but 2.
+    enter("small", busy()).await;
+    assert_eq!(shared(), [true, true, false]);
+    enter("small", State::Idle).await;
+    enter("scan", State::Idle).await;
+    enter("large", busy()).await;
+    assert_eq!(shared(), [false, true, true]);
+    daemon.remove_scan().await;
+    assert!(has_room("scan"));
+    enter("large", State::Idle).await;
+    assert_eq!(shared(), [true; 3]);
 }
 
 #[tokio::test]
@@ -387,6 +426,11 @@ async fn lnx_35_a_runner_without_a_machine_is_blocked_and_says_why() {
             r#"{"reason":"image-missing","why":"there is none"}"#,
             Blocked::ImageMissing,
             "there is none",
+        ),
+        (
+            r#"{"reason":"no-memory","why":"others work"}"#,
+            Blocked::NoMemory,
+            "others work",
         ),
     ] {
         fs::write(&file, text).unwrap();

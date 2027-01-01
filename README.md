@@ -245,8 +245,9 @@ runs-on: [self-hosted, linux, arm64]
 
 A machine gets half of the Mac's processor cores, a quarter of its memory, 60 GB of disk, and
 24 hours for a job. `--cpus`, `--memory`, `--disk` and `--time-limit` choose something else,
-and `fartlek set scan --memory 6GB` changes it later, from the next machine on. All Linux runners
-together get at most half of the Mac's memory.
+and `fartlek set scan --memory 6GB` changes it later, from the next machine on. Add as
+many Linux runners as you like: those that run a job get at most half of the Mac's memory
+together, and the jobs of the others wait on GitHub until there is room.
 
 Two of GitHub's own limits matter for a long job. It ends after 6 hours unless the workflow sets
 `timeout-minutes`, and its `GITHUB_TOKEN` works for 24 hours at most.

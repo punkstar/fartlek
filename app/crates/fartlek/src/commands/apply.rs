@@ -402,29 +402,16 @@ impl Applying<'_> {
         }
     }
 
-    /// Sets what the machines of Linux runners may use. All of them share the Mac's memory (LNX-4), so one
-    /// that gets more may have to wait until another has less.
+    /// Sets what the machines of Linux runners may use.
     async fn machines(&self, failures: &mut [Vec<Failure>]) {
-        let wanted = self.changes().filter_map(|(index, change)| match change {
-            Change::ChangeRunner(change) => Some((index, change.name.as_str(), change.machine?)),
-            _ => None,
-        });
-        let mut wanted: Vec<_> = wanted.collect();
-        loop {
-            let before = wanted.len();
-            let mut refused = vec![];
-            for (index, name, machine) in wanted {
-                if let Err(failure) = set::set(self.client, name, machine, false).await {
-                    refused.push(((index, name, machine), failure));
-                }
+        for (index, change) in self.changes() {
+            if let Change::ChangeRunner(change) = change
+                && let Some(machine) = change.machine
+                && let Err(failure) =
+                    set::set(self.client, change.name.as_str(), machine, false).await
+            {
+                failures[index].push(failure);
             }
-            if refused.is_empty() || refused.len() == before {
-                for ((index, ..), failure) in refused {
-                    failures[index].push(failure);
-                }
-                return;
-            }
-            wanted = refused.into_iter().map(|(wanted, _)| wanted).collect();
         }
     }
 
