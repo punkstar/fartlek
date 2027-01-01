@@ -15,7 +15,7 @@ const plain = (html) =>
 
 const front = read("../dist/index.html");
 const lost = read("../dist/404.html");
-const css = read("../dist/site.css");
+const css = read("../dist/site.css") + read("../dist/diagrams.css");
 // The comments in it are allowed, and JSON has none.
 const config = JSON.parse(read("../wrangler.jsonc").replace(/^\s*\/\/.*$/gm, ""));
 const commands = [...front.matchAll(/<div class="ft-command">\s*<code>(.*?)<\/code>\s*(<button.*?<\/button>)/gs)];
@@ -29,12 +29,14 @@ test("site_1 the first screen says what it is and how to install it, with a butt
 
 test("site_2 the front page shows the terminal, goes to a first job and links to the README", () => {
   assert.match(front, /<pre class="ft-terminal"/);
-  const steps = front.slice(front.indexOf('<ol class="steps">'), front.indexOf("</ol>"));
+  const start = front.indexOf('<ol class="steps">');
+  const steps = front.slice(start, front.indexOf("</ol>", start));
   assert.deepEqual(
     [...steps.matchAll(/<code>([^<]*)<\/code>\s*<button/g)].map((step) => plain(step[1]).split(" ").slice(0, 3).join(" ")),
     ["brew install punkstar/tap/fartlek", "sudo fartlek daemon", "fartlek account create", "fartlek add <owner>/<repository>", "runs-on: [self-hosted, macOS]"],
   );
   assert.match(front, /href="https:\/\/github\.com\/punkstar\/fartlek#readme"/);
+  assert.match(front.slice(front.indexOf("<footer")), /Made by <a [^>]*href="https:\/\/nickjones\.tech\/"/);
 });
 
 test("site_3 it says what it needs and that releases are alphas", () => {
@@ -83,7 +85,8 @@ test("site_9 it loads nothing from anybody else", () => {
 
 test("site_10 what needs JavaScript is not there without it", () => {
   for (const [, , button] of commands) assert.match(button, /^<button type="button" hidden>/);
-  assert.equal([...front.matchAll(/<button/g)].length, commands.length);
+  const pauses = [...front.matchAll(/<button class="pause" type="button" hidden>/g)];
+  assert.equal([...front.matchAll(/<button/g)].length, commands.length + pauses.length);
 });
 
 test("site_11 the pages are valid, and a screen reader finds its way", async () => {
@@ -134,6 +137,46 @@ test("site_12 the site has no colours or fonts of its own", () => {
   assert.doesNotMatch(ours, /#[0-9a-f]{3,8}\b|\b(rgb|hsl|oklch|lab)a?\(|@font-face|gradient/i);
   for (const [, family] of ours.matchAll(/font-family: ([^;]+)/g)) assert.match(family, /^var\(/);
   assert.doesNotMatch(front + lost, /style="/);
+});
+
+const diagrams = [...front.matchAll(/<figure class="diagram ([\w-]+)">(.*?)<\/figure>/gs)];
+
+test("site_13 each thing that a glance should explain has its diagram", () => {
+  const names = diagrams.map(([, name]) => name);
+  assert.deepEqual(names, ["bend", "lap", "walls", "rooms", "token", "build", "observe", "strips"]);
+});
+
+test("site_14 a diagram says in words what it shows, and hides what is there only to move", () => {
+  for (const [, name, inside] of diagrams) {
+    const labels = [...inside.matchAll(/role="img" aria-label="([^"]+)"/g)];
+    assert.ok(labels.length > 0, name);
+    for (const [, label] of labels) assert.ok(label.length > 40, `${name}: ${label}`);
+    for (const [other] of inside.matchAll(/<span class="b"[^>]*>/g)) assert.match(other, /aria-hidden="true"/, name);
+  }
+});
+
+test("site_15 what is not promised is said beside the isolation, with the way to the rest", () => {
+  const isolation = front.slice(front.indexOf('id="isolation"'), front.indexOf('id="security"'));
+  assert.match(isolation, /Not promised:/);
+  const [, heading] = isolation.match(/href="https:\/\/github\.com\/punkstar\/fartlek#([\w-]+)">All the limits/);
+  const headings = [...read("../../README.md").matchAll(/^#+ (.+)$/gm)].map(([, text]) => text.toLowerCase().replace(/[^\w -]/g, "").replaceAll(" ", "-"));
+  for (const [, anchor] of front.matchAll(/github\.com\/punkstar\/fartlek#([\w-]+)"/g)) {
+    assert.ok(anchor === "readme" || headings.includes(anchor), anchor);
+  }
+  assert.ok(headings.includes(heading));
+});
+
+test("site_16 a diagram has a button that stops it, and moves only once the script starts it", () => {
+  for (const [, name, inside] of diagrams) assert.match(inside, /<button class="pause" type="button" hidden>/, name);
+  const rules = read("../dist/diagrams.css").replace(/\/\*.*?\*\//gs, "").split("}");
+  const moving = rules.filter((rule) => /[{;]\s*animation(-name)?:/.test(rule));
+  assert.ok(moving.length > 20);
+  for (const rule of moving) {
+    for (const selector of rule.split("{").at(-2).split(",")) assert.match(selector.trim(), /^\.started\b/);
+  }
+  const script = read("../dist/diagrams.js");
+  assert.match(script, /prefers-reduced-motion: reduce/);
+  assert.match(script, /IntersectionObserver/);
 });
 
 // The rest is asked of Cloudflare's own server, running here.

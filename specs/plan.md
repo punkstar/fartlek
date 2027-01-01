@@ -1438,6 +1438,7 @@ built one on top of the other.
 - **Depends on:** P-35, F-101. **Verify:** anywhere.
 - **Done when:** each rule has a test; `npm run check` in `site/` passes; and the page was
   looked at on a phone's width and a wide screen, in light and in dark, moving and still.
+- **PR:** #253
 
 ---
 
