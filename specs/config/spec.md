@@ -14,9 +14,6 @@ version = 1
 [storage]
 root = "/Volumes/Data/fartlek"
 
-[metrics]
-listen = "127.0.0.1:10062"
-
 [accounts.ci]
 kind = "managed"
 

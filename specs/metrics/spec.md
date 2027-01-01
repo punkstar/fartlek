@@ -30,6 +30,11 @@ get slower. The daemon serves one page, and Prometheus or Grafana's agent, Alloy
   `plan` and `apply` treat it as CFG-22 says, after storage and before accounts. `apply` asks
   as MET-3 does. `export` writes it only when metrics are on.
 
+  ```toml
+  [metrics]
+  listen = "127.0.0.1:10062"
+  ```
+
 ## The page
 
 - **MET-10** `GET /metrics` answers with every metric below in Prometheus's text format,
