@@ -1520,13 +1520,13 @@ licence. It is no part of the MVP.
   from, what was changed, and how to use it from here with the least token that works.
 - **PR:** #210
 
-### P-32 The fallback action's token
+### P-33 The fallback action's token
 - **Goal:** GH-50 to GH-56, and the items below. Nick asked for it on 2027-01-01.
 
 ### F-125 The fallback action's token, from the command line
 - **Goal:** One command gives a repository the secret `RUNNER_CHECK_TOKEN`.
 - **Rules:** GH-50 to GH-56.
-- **Depends on:** P-32, F-102. **Verify:** anywhere, against the fake GitHub; then once for a real
+- **Depends on:** P-33, F-102. **Verify:** anywhere, against the fake GitHub; then once for a real
   repository.
 - **Done when:** each rule has a test; the fake GitHub opens what was encrypted and finds the token;
   no output ever has the token in it; and the action's README names the command.
