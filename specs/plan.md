@@ -1568,6 +1568,7 @@ licence. It is no part of the MVP.
 
 ### P-34 The fallback action's token, in the TUI
 - **Goal:** TUI-72 to TUI-74, and the item below.
+- **PR:** #247
 
 ### F-126 The fallback action's token, from the TUI
 - **Goal:** The palette offers the same for a runner's repository, so that the TUI is not left behind.
