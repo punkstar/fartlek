@@ -1,5 +1,5 @@
-const core = require('@actions/core');
-const httpClient = require('@actions/http-client');
+import * as core from '@actions/core';
+import * as httpClient from '@actions/http-client';
 
 async function checkRunner({
   token,
@@ -127,8 +127,4 @@ async function main() {
   }
 }
 
-module.exports = { checkRunner };
-
-if (require.main === module) {
-  main();
-}
+export { checkRunner, main };

@@ -11,13 +11,16 @@ updates:
     directory: "/site"
     schedule:
       interval: "daily"
-  # An update here also needs dist/ built again, so they come together and not every day.
+  # What is built into dist/ comes in a pull request of its own: it fails until somebody builds
+  # dist/ again, and the tools need not wait for that.
   - package-ecosystem: "npm"
     directory: "/actions/runner-fallback"
     schedule:
-      interval: "monthly"
+      interval: "daily"
     groups:
       runner-fallback:
+        patterns: ["@actions/*", "@vercel/ncc"]
+      runner-fallback-tools:
         patterns: ["*"]
   # "/" makes Dependabot look in .github/workflows.
   - package-ecosystem: "github-actions"

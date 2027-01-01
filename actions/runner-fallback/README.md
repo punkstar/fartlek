@@ -139,11 +139,13 @@ jobs:
 ## Changes in this copy
 
 - It runs on Node 24. GitHub [took Node 20 off its runners](https://github.blog/changelog/2026-09-23-node-20-is-no-longer-available-in-github-actions) in September 2026.
-- `@actions/core` and `@actions/http-client` are newer, because the versions built into the original have known vulnerabilities in what they depend on.
+- Every package it uses is newer. The versions built into the original have known vulnerabilities in what they depend on. The newer ones can only be loaded as ES modules, so the source is made of those now, and what starts the action is in `main.js`.
+- `packageManager` is gone from `package.json`. It named yarn, while the lock file is npm's, so Dependabot updated one and not the other.
+- Two files that nothing used are gone: `wait.js` and `.eslintrc.json`.
 - This README says where the copy comes from, which token is enough, and how to use the action from here.
 - The original's workflows, Dependabot settings and `CODEOWNERS` are gone, because GitHub reads them only at the top of a repository. Fartlek's own workflow checks the action.
 
-What the action does, `index.js`, is as it was.
+How the action chooses a runner is as it was.
 
 ### Working on it
 

@@ -5,8 +5,8 @@
   "main": "index.js",
   "scripts": {
     "lint": "eslint .",
-    "prepare": "ncc build index.js -o dist --source-map --license licenses.txt",
-    "test": "jest",
+    "prepare": "ncc build main.js -o dist --source-map --license licenses.txt",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "all": "npm run lint && npm run prepare && npm run test"
   },
   "repository": {
@@ -32,16 +32,15 @@
   },
   "homepage": "https://github.com/mikehardy/runner-fallback-action#readme",
   "dependencies": {
-    "@actions/core": "^2.0.3",
-    "@actions/http-client": "^3.0.2"
+    "@actions/core": "^3.0.1",
+    "@actions/http-client": "^4.0.1"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3.3.1",
-    "@eslint/js": "^9.39.1",
-    "@vercel/ncc": "^0.38.4",
-    "eslint": "^9.39.1",
-    "globals": "^16.5.0",
-    "jest": "^30.2.0"
+    "@eslint/js": "^10.0.1",
+    "@vercel/ncc": "^0.45.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "jest": "^30.5.2"
   },
-  "packageManager": "yarn@4.10.3+sha512.c38cafb5c7bb273f3926d04e55e1d8c9dfa7d9c3ea1f36a4868fa028b9e5f72298f0b7f401ad5eb921749eb012eb1c3bb74bf7503df3ee43fd600d14a018266f"
+  "type": "module"
 }
