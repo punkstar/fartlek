@@ -4,10 +4,10 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { block, chance, Chapter, colours, Crowd, flat, matt, mix, strip } from "./kit.js";
 
 const lanes = [
-  { r: 1.7, speed: 2.5, gap: 9.5, name: "ios-app" },
-  { r: 2.6, speed: 3.7, gap: 7.6, name: "web" },
-  { r: 3.5, speed: 1.9, gap: 11.5, name: "scan" },
-  { r: 4.4, speed: 3.0, gap: 8.7, name: "api" },
+  { r: 1.7, speed: 2.5, gap: 9.5, name: "ios-app · macOS" },
+  { r: 2.6, speed: 3.7, gap: 7.6, name: "web · Linux" },
+  { r: 3.5, speed: 1.9, gap: 11.5, name: "scan · Linux" },
+  { r: 4.4, speed: 3.0, gap: 8.7, name: "mac-app · macOS" },
 ];
 const far = 34;
 const door = 3.4;

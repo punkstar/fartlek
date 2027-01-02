@@ -153,9 +153,19 @@ const chapters = [...front.matchAll(/<section class="chapter(?: right)?" data-sc
 
 test("site_13 each thing that a glance should explain has its chapter", () => {
   const names = chapters.map(([, name]) => name);
-  assert.deepEqual(names, ["track", "machines", "walls", "rooms", "token", "setup", "hills", "end"]);
+  assert.deepEqual(names, ["track", "xcode", "rooms", "machines", "walls", "token", "setup", "hills", "end"]);
   const shots = read("../scene/main.js").match(/const shots = \{(.*?)\n\};/s)[1];
   for (const name of names) assert.match(shots, new RegExp(`^  ${name}: `, "m"));
+});
+
+test("site_18 Mac jobs and Linux jobs are both on the first screen, and Mac jobs come first", () => {
+  const first = front.slice(front.indexOf("<main"), front.indexOf("</section>"));
+  assert.match(first, /macOS jobs and Linux jobs/);
+  assert.match(first, /<dt>macOS<\/dt><dd>[^<]*Xcode[^<]*simulator[^<]*UI tests.*<dt>Linux<\/dt><dd>[^<]*Docker/s);
+  const section = (name) => chapters.find(([, scene]) => scene === name)[2];
+  assert.match(section("xcode"), /<code>runs-on: \[self-hosted, macOS\]<\/code>/);
+  assert.match(section("machines"), /<code>runs-on: \[self-hosted, linux, arm64\]<\/code>/);
+  assert.ok(front.indexOf('data-scene="xcode"') < front.indexOf('data-scene="machines"'));
 });
 
 test("site_14 each chapter has a picture that says in words what it shows, and its scene is hidden", () => {
@@ -177,7 +187,7 @@ test("site_14 what is set down in a scene stops at the floor, and stands", () =>
 });
 
 test("site_15 what is not promised is said beside the isolation, with the way to the rest", () => {
-  const isolation = front.slice(front.indexOf('id="walls"'), front.indexOf('id="security"'));
+  const isolation = front.slice(front.indexOf('id="walls"'), front.indexOf('id="token"'));
   assert.match(isolation, /Not promised:/);
   const [, heading] = isolation.match(/href="https:\/\/github\.com\/punkstar\/fartlek#([\w-]+)">All the limits/);
   const headings = [...read("../../README.md").matchAll(/^#+ (.+)$/gm)].map(([, text]) => text.toLowerCase().replace(/[^\w -]/g, "").replaceAll(" ", "-"));
