@@ -1501,6 +1501,7 @@ built one on top of the other.
 ### P-41 Counting visits
 - **Goal:** Nick put Umami on the front page on 2027-01-02 (#285), and the browser refused it, as
   SITE-9 then said. SITE-9 now allows that one script, and the item below makes it work.
+- **PR:** #287
 
 ### F-108 Visits are counted
 - **Goal:** The script from `t.nickjones.app` loads and sends its counts, and everything else from
