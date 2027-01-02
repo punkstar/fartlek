@@ -25,7 +25,7 @@ const shots = {
   walls: { turn: [0.55, 0.25], tilt: 0.5, at: [0, 1.35, 0], fit: 5.8, story: [0, 1] },
   rooms: { turn: [0.16, -0.08], tilt: 0.88, at: [0, 0.3, 0.1], fit: 5.4, story: [0, 0.8] },
   token: { turn: [-0.08, 0.2], tilt: 0.62, at: [0, 0.9, -1.1], fit: 6.0, story: [1.14, 1.86] },
-  setup: { turn: [-0.45, 0.1], tilt: 0.6, at: [0.5, 0.7, 0.1], fit: 4.5, story: [0.2, 5] },
+  setup: { turn: [-0.3, 0.12], tilt: 0.72, at: [0.5, 0.7, 0], fit: 4.5, story: [0.2, 5] },
   hills: { turn: [0.58, 0.36], tilt: 0.55, at: [-0.2, 0.9, 0], fit: 7.1, story: [0.3, 0.8] },
   end: { turn: [0.95, 1.15], tilt: 0.45, at: [2.2, 0.2, 1.2], fit: 6.8, story: [0, 1] },
 };

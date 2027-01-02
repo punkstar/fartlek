@@ -43,10 +43,11 @@ administer both the repository and the Cloudflare account that has the domain
    |---|---|
    | Name | `fartlek`, as in `wrangler.jsonc` |
    | Production branch | `main` |
-   | Builds for other branches | Off |
+   | Builds for other branches | On |
    | Root directory | `site` |
    | Build command | None. Deploying builds it |
    | Deploy command | `npx wrangler deploy` |
+   | Deploy command for other branches | `npx wrangler preview` |
    | Build watch paths | `site/*` and `brand/*` |
 
 3. Deploy. It makes the DNS record and the certificate for `fartlek.nickjones.app` itself.
@@ -54,6 +55,10 @@ administer both the repository and the Cloudflare account that has the domain
 
 Connecting a Worker that is there already is under its Settings, then Builds. It publishes
 nothing until the next push to `main` that changes a watched path.
+
+**To see a change before it is merged**, open its pull request. Cloudflare builds the branch and
+gives it a preview under `workers.dev`, which anybody with the link can open. Search engines are
+told to leave it alone. A preview changes nothing at `fartlek.nickjones.app`.
 
 **To see that a change was published**, look at its merge commit on GitHub. Cloudflare adds a
 check there for each build, beside the ones from GitHub Actions. A commit that changed `site/`

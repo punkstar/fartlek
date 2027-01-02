@@ -1,75 +1,96 @@
-// What each command makes: the scene is built while the steps go by.
+// What each command makes, set down on the Mac one after the other. Nothing goes below its top.
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { block, Chapter, clamp, colours, Crowd, drum, land, matt, mix, strip } from "./kit.js";
+import { block, Chapter, colours, Crowd, drum, matt, mix, part, smooth, strip } from "./kit.js";
+import { settle } from "./play.js";
+
+const top = 0.57;
+const from = { x: -2.3, z: 0.85 };
+const door = -0.45;
+const runner = { x: 1.95, z: 0.85 };
 
 export class Setup extends Chapter {
   constructor() {
     super();
     const { light, dark } = colours;
-    this.add(block(6.4, 0.7, 5.2, matt(light.birch), 0.6, 0.215, 0, 0.26));
-    const piece = (...things) => {
+    this.add(block(6.6, 0.7, 5.4, matt(light.birch), 0.5, top - 0.35, 0, 0.26));
+    const ink = matt(light.spruce);
+    const quiet = matt(light.quiet);
+    // A piece stands at x, z, and what it is made of is measured from there and from the floor up.
+    const piece = (x, z, ...things) => {
       const group = new Chapter();
       group.add(...things);
+      group.position.set(x, top, z);
       this.add(group);
       return group;
     };
-    const top = 0.55;
-    const quiet = matt(light.quiet);
-    const teeth = Array.from({ length: 8 }, (_, i) => {
-      const tooth = block(0.28, 0.42, 0.24, quiet, Math.cos(i * 0.7854) * 0.62, 0, Math.sin(i * 0.7854) * 0.62, 0.04);
-      tooth.rotation.y = -i * 0.7854;
-      return tooth;
-    });
+
     this.wheel = new Chapter();
-    this.wheel.add(drum(0.55, 0.42, quiet, 0, 0, 0), drum(0.2, 0.48, matt(light.birch), 0, 0, 0), ...teeth);
-    this.wheel.position.set(2.55, top + 0.22, -1.25);
-    const ink = matt(light.spruce);
-    this.pieces = [
-      piece(block(1.5, 0.85, 0.12, ink, 0.5, top + 0.55, -1.6, 0.06), block(0.5, 0.09, 0.14, matt(light.pink), 0.25, top + 0.68, -1.55, 0.02), block(0.9, 0.09, 0.14, matt(dark["state-idle"]), 0.45, top + 0.45, -1.55, 0.02)),
-      piece(this.wheel),
-      piece(block(3.6, 0.9, 0.18, ink, 1.4, top + 0.45, -0.35, 0.04), block(3.6, 0.28, 0.18, ink, 1.4, top + 0.14, 2.15, 0.04),
-        block(0.18, 0.9, 2.6, ink, 3.2, top + 0.45, 0.9, 0.04), block(0.18, 0.28, 0.75, ink, -0.4, top + 0.14, 0.05, 0.04), block(0.18, 0.28, 0.75, ink, -0.4, top + 0.14, 1.8, 0.04)),
-      piece(block(1.9, 0.5, 1.15, matt(light.edge), 1.8, top + 0.26, 0.9, 0.12)),
-    ];
+    this.wheel.add(drum(0.55, 0.42, quiet, 0, 0.21, 0), drum(0.2, 0.47, matt(light.birch), 0, 0.235, 0));
+    for (let i = 0; i < 8; i++) {
+      const tooth = block(0.28, 0.42, 0.24, quiet, Math.cos(i * 0.7854) * 0.62, 0.21, Math.sin(i * 0.7854) * 0.62, 0.04);
+      tooth.rotation.y = -i * 0.7854;
+      this.wheel.add(tooth);
+    }
     this.lamp = new Crowd(new RoundedBoxGeometry(1.45, 0.12, 0.7, 3, 0.05), matt(0xffffff), 1, false);
-    this.pieces[3].add(this.lamp);
+    this.pieces = [
+      piece(-1.7, -1.6, block(1.6, 0.92, 0.14, ink, 0, 0.46, 0, 0.05), block(0.5, 0.09, 0.04, matt(light.pink), -0.35, 0.62, 0.08, 0.01),
+        block(0.95, 0.09, 0.04, matt(dark["state-idle"]), -0.12, 0.36, 0.08, 0.01)),
+      piece(0.3, -1.6, this.wheel),
+      // The room of the user ci, with a gap in the wall for the lane
+      piece(1.55, 0.85, block(4.0, 0.5, 0.18, ink, 0, 0.25, -1.3, 0.04), block(4.0, 0.28, 0.18, ink, 0, 0.14, 1.3, 0.04), block(0.18, 0.5, 2.78, ink, 1.91, 0.25, 0, 0.04),
+        block(0.18, 0.28, 0.8, ink, -1.91, 0.14, -0.9, 0.04), block(0.18, 0.28, 0.8, ink, -1.91, 0.14, 0.9, 0.04)),
+      piece(runner.x, runner.z, block(1.9, 0.5, 1.15, matt(light.edge), 0, 0.25, 0, 0.12), this.lamp),
+    ];
     this.lane = new Chapter();
-    const points = [[-3.5, 0.9], [-0.2, 0.9]];
-    this.lane.add(strip(points, 0.8, ink, 0.0));
-    this.ramp = this.lane.children[0];
-    this.ramp.position.y = top + 0.03;
+    this.lane.add(strip([[0, 0], [door - from.x, 0]], 0.8, ink, 0));
+    this.lane.position.set(from.x, top + 0.015, from.z);
     this.add(this.lane);
-    this.job = block(0.66, 0.36, 0.44, matt(light.pink), 0, 0, 0, 0.1);
+    this.job = block(0.62, 0.36, 0.44, matt(light.pink), 0, 0, 0, 0.1);
     this.add(this.job);
     this.step = 0;
 
-    const from = (s) => () => (this.step > s - 0.35 ? 1 : 0);
-    this.mark("fartlek", [0.5, 2.0, -1.6], { kind: "name", when: from(1) });
-    this.mark("daemon", [2.55, 1.75, -1.25], { kind: "name", when: from(2) });
-    this.mark("ci", [0.2, 0.55, 2.7], { kind: "name", when: from(3) });
-    this.mark("first ● idle", [1.8, 1.75, 0.9], { kind: "idle", when: () => (this.step > 3.65 && !this.busy ? 1 : 0) });
-    this.mark("first ◆ busy", [1.8, 1.75, 0.9], { kind: "busy", when: () => (this.busy ? 1 : 0) });
+    const made = (s) => () => part(this.step, s - 0.4, s - 0.25);
+    this.mark("fartlek", [-1.7, 2.0, -1.6], { kind: "name", when: made(1) });
+    this.mark("daemon", [0.3, 1.85, -1.75], { kind: "name", when: made(2) });
+    this.mark("ci", [1.55, top, 2.75], { kind: "name", when: made(3) });
+    const state = (busy) => () => (this.busy === busy ? part(this.step, 3.6, 3.75) : 0);
+    this.mark("first ● idle", [runner.x + 0.45, 1.6, runner.z - 0.4], { kind: "idle", when: state(false) });
+    this.mark("first ◆ busy", [runner.x + 0.45, 1.6, runner.z - 0.4], { kind: "busy", when: state(true) });
   }
 
-  // p is the step that is being read, from 0 to 5.
+  // p is the step that is being taken, from 0 to 5.
   update(time, p) {
     this.step = p;
     this.pieces.forEach((piece, i) => {
-      const here = clamp((p - i - 0.25) / 0.6);
+      const here = part(p, i + 0.1, i + 0.85);
       piece.visible = here > 0;
-      piece.position.y = (1 - land(here)) * 3.2;
-      piece.scale.setScalar(0.4 + 0.6 * clamp(here * 2));
+      // It comes down, gives a little as it touches the floor, and stands.
+      const { height, give } = settle(here);
+      const grown = smooth(part(here, 0, 0.3));
+      piece.position.y = top + height * 1.4;
+      piece.scale.set(grown * (1 + give * 0.25), Math.max(0.001, grown * (1 - give)), grown * (1 + give * 0.25));
     });
     this.wheel.rotation.y = time * 0.9;
-    const road = clamp((p - 4.1) / 0.35);
+
+    // The lane is rolled out to the door, and the first job runs in and up on the runner.
+    const road = smooth(part(p, 3.95, 4.2));
     this.lane.visible = road > 0;
-    this.lane.scale.setScalar(Math.max(0.001, road));
-    this.lane.position.x = (1 - road) * -3;
-    const run = clamp((p - 4.45) / 0.4);
-    this.busy = run >= 1;
-    this.job.visible = run > 0 && run < 1;
-    this.job.position.set(mix(-3.2, 1, run), 0.82 + Math.abs(Math.sin(run * 17)) * 0.16, 0.9);
-    this.lamp.put(0, 1.8, 1.09, 0.9, 1);
+    this.lane.scale.x = Math.max(0.001, road);
+    const drop = part(p, 4.1, 4.3);
+    const run = part(p, 4.3, 4.62);
+    const jump = part(p, 4.62, 4.8);
+    this.busy = jump >= 1;
+    this.job.visible = drop > 0 && !this.busy;
+    const before = runner.x - 1.35;
+    const hop = Math.abs(Math.sin(run * Math.PI * 3)) * 0.16;
+    const ground = top + 0.2;
+    this.job.position.set(
+      jump ? mix(before, runner.x, jump) : mix(from.x + 0.4, before, run),
+      jump ? mix(ground, top + 0.72, jump) + Math.sin(jump * Math.PI) * 0.45 : ground + (1 - drop * drop) * 1.1 + hop,
+      runner.z,
+    );
+    this.job.scale.setScalar(Math.max(0.001, smooth(part(drop, 0, 0.3)) * (1 - 0.5 * part(jump, 0.7, 1))));
+    this.lamp.put(0, 0, 0.53, 0, 1);
     this.lamp.paint(0, colours.dark[this.busy ? "state-busy" : "state-idle"]);
   }
 }
