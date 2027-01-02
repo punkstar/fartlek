@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { length, passed, progress } from "../scene/play.js";
+import { length, passed, progress, settle } from "../scene/play.js";
 import { HtmlValidate, FileSystemConfigLoader } from "html-validate";
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
@@ -163,6 +163,16 @@ test("site_14 each chapter has a picture that says in words what it shows, and i
     assert.ok(label.length > 40, `${name}: ${label}`);
   }
   assert.match(read("../scene/main.js"), /box\.setAttribute\("aria-hidden", "true"\)/);
+});
+
+test("site_14 what is set down in a scene stops at the floor, and stands", () => {
+  for (let x = -0.1; x <= 1.1; x += 0.01) {
+    const { height, give } = settle(x);
+    assert.ok(height >= 0 && height <= 1, `${height} at ${x}`);
+    assert.ok(give >= 0 && give < 0.2, `${give} at ${x}`);
+  }
+  assert.equal(settle(1).height, 0);
+  assert.ok(settle(1).give < 1e-9);
 });
 
 test("site_15 what is not promised is said beside the isolation, with the way to the rest", () => {
