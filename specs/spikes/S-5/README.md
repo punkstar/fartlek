@@ -23,6 +23,18 @@ Ubuntu's own kernel, with the two modules that it needs for this, and Ubuntu's b
 each with a fixed SHA-256. GitHub's newest runner for both, with the checksum that GitHub publishes. All of it is in memory. Its
 one program is [guest.sh](guest.sh). It has no disk and no network, and what it shares is the translator.
 
+It tries to change what is shared, as a job could. On the Mac it does that as the hidden user, who may not
+change Apple's files either, and it does it last.
+
+What was tried on 2 January 2027, before the mini:
+
+- On a GitHub Mac, which cannot run a machine: everything around it. macOS had the translator, the service
+  started, macOS answered "Virtualization is not available on this hardware", and nothing was left.
+- In an emulator: the guest, with QEMU's translator in the place of Apple's, Node in the place of GitHub's
+  runner, and smaller amounts of work.
+- On an Intel Linux: GitHub's runner for x64 says its version with no more than Ubuntu's base files.
+
+So only Apple's translator itself is new on the mini.
 
 ## Afterwards
 

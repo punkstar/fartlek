@@ -52,6 +52,7 @@ rm -r /files
 
 try "what processor a job sees" x64 uname -m
 try "which packages it gets" x64 dpkg --print-architecture
+try "who a job is" x64 id
 install -m 4755 /x64/usr/bin/id /x64/usr/bin/root-id
 try "a program that becomes root, as sudo does" x64 sh -c 'root-id | grep euid=0'
 # shellcheck disable=SC2012
