@@ -1,8 +1,11 @@
 # The system of a Linux machine (LNX-40). `build.sh` turns it into a disk.
 #
 # All of it is Ubuntu's own packages and GitHub's runner. The kernel is Ubuntu's for virtual machines.
-FROM ubuntu:24.04
+# "job" is what a job finds. "machine" is that, and what starts it. A machine for x64 is the second for
+# Arm with the first for Intel in /x64 (LNX-61, LNX-62).
+FROM ubuntu:24.04 AS job
 
+ARG RUNNER_ARCH
 ARG RUNNER_VERSION
 ARG RUNNER_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
@@ -11,7 +14,6 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod +x /usr/sbin/policy-rc.d \
  && apt-get update && apt-get dist-upgrade -y \
  && apt-get install -y --no-install-recommends \
-      systemd systemd-sysv systemd-resolved- dbus udev kmod initramfs-tools linux-image-virtual \
       iproute2 iptables nftables ca-certificates e2fsprogs procps sudo tzdata locales \
       docker.io docker-buildx docker-compose-v2 \
       git git-lfs openssh-client gnupg curl wget jq file rsync \
@@ -27,9 +29,18 @@ RUN useradd --create-home --uid 1001 --shell /bin/bash --groups docker,sudo runn
  && mkdir -p /opt/hostedtoolcache && chown runner:runner /opt/hostedtoolcache
 
 RUN mkdir /opt/runner && cd /opt/runner \
- && curl -fsSLo runner.tar.gz "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-arm64-${RUNNER_VERSION}.tar.gz" \
+ && curl -fsSLo runner.tar.gz "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VERSION}.tar.gz" \
  && echo "${RUNNER_SHA256}  runner.tar.gz" | sha256sum --check --strict \
- && tar xzf runner.tar.gz && rm runner.tar.gz && chown -R runner:runner /opt/runner
+ && tar xzf runner.tar.gz && rm runner.tar.gz && echo "${RUNNER_VERSION}" > .fartlek-version && chown -R runner:runner /opt/runner
+
+FROM job AS machine
+
+RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod +x /usr/sbin/policy-rc.d \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      systemd systemd-sysv systemd-resolved- dbus udev kmod initramfs-tools linux-image-virtual \
+ && rm /usr/sbin/policy-rc.d \
+ && apt-get clean && rm -rf /var/lib/apt/lists/* /var/log/*.log /var/cache/debconf/*-old
 
 COPY files/ /
 

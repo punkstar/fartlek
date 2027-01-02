@@ -29,11 +29,17 @@ jobs:
     name: Sign and publish it
     needs: build
     if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, images: linux, newest: image.json }
+          - { arch: x64, images: linux-x64, newest: image-x64.json }
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
     # One after the other, so that the newest is the last.
-    concurrency: publish-linux-image
+    concurrency: publish-linux-image-${{ matrix.arch }}
     permissions:
       contents: write
     steps:
@@ -42,7 +48,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: image
+          name: image-${{ matrix.arch }}
           path: ${{ runner.temp }}/packed
       - name: Install what signs it
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-cryptography
@@ -58,17 +64,20 @@ jobs:
       - name: Publish it
         env:
           GH_TOKEN: ${{ github.token }}
+          IMAGES: ${{ matrix.images }}
+          NEWEST: ${{ matrix.newest }}
         run: |
           cd "$RUNNER_TEMP/packed"
           version="$(jq .version image.txt)"
-          mv image.zst "linux-$version.zst"
+          [ "$NEWEST" = image.json ] || mv image.json "$NEWEST"
+          mv image.zst "$IMAGES-$version.zst"
           gh release view linux-image -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create linux-image -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
               --title "The image of Linux machines" --notes "Fartlek gets this by itself, and checks its signature."
-          # In this order, so that image.json never names an image that is not there.
-          gh release upload linux-image -R "$GITHUB_REPOSITORY" "linux-$version.zst"
-          gh release upload linux-image -R "$GITHUB_REPOSITORY" --clobber image.json
+          # In this order, so that what says which is the newest never names an image that is not there.
+          gh release upload linux-image -R "$GITHUB_REPOSITORY" "$IMAGES-$version.zst"
+          gh release upload linux-image -R "$GITHUB_REPOSITORY" --clobber "$NEWEST"
           # The one before stays, for whoever is downloading it.
           gh release view linux-image -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
-            grep '^linux-' | sort | head -n -2 |
+            grep -x "$IMAGES-[0-9]*\.zst" | sort | head -n -2 |
             while read -r name; do gh release delete-asset linux-image "$name" -R "$GITHUB_REPOSITORY" --yes; done
