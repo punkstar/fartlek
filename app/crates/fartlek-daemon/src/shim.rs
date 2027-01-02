@@ -37,6 +37,7 @@ use std::time::{Duration, SystemTime};
 use fartlek_core::runner::log::{LOG_IN, RUNNER_IN};
 use fartlek_core::runner::{LISTED_IN, RunnerName};
 use fartlek_platform::ProcessIds;
+use rustix::io::Errno;
 use rustix::process::{Signal, getpgrp, getpid, kill_current_process_group, setpgid};
 use tokio::net::unix::pipe::Receiver;
 use tokio::process::{Child, Command};
@@ -170,7 +171,7 @@ async fn run_to_the_end(
         }
         tokio::select! {
             ended = Child::wait(&mut child) => {
-                drain(&mut printed, &mut buffer, log);
+                drain(printed.as_ref(), &mut buffer, log);
                 log.finish(SystemTime::now());
                 return ended;
             }
@@ -238,14 +239,24 @@ fn read(printed: &mut Option<Receiver>, buffer: &mut [u8]) -> Option<usize> {
     }
 }
 
-/// Writes down what the runner printed before it ended.
-fn drain(printed: &mut Option<Receiver>, buffer: &mut [u8], log: &mut Writer) {
+/// Writes down what the runner printed before it ended, and waits for nothing more, because what it
+/// left behind may print for ever.
+///
+/// It asks the system itself, and not [`Receiver::try_read`]. That says that nothing is there until
+/// Tokio has heard of it, and on macOS Tokio can hear first that the runner has ended.
+fn drain(printed: Option<&Receiver>, buffer: &mut [u8], log: &mut Writer) {
+    let Some(printed) = printed else { return };
     let mut left = LAST_WORDS;
-    while left > 0
-        && let Some(length) = read(printed, buffer)
-    {
-        log.take(&buffer[..length], SystemTime::now());
-        left = left.saturating_sub(length);
+    while left > 0 {
+        // This does not wait, because a `Receiver` never blocks.
+        match rustix::io::read(printed, &mut *buffer) {
+            Ok(length) if length > 0 => {
+                log.take(&buffer[..length], SystemTime::now());
+                left = left.saturating_sub(length);
+            }
+            Err(Errno::INTR) => {}
+            Ok(_) | Err(_) => return,
+        }
     }
 }
 
@@ -281,7 +292,7 @@ mod tests {
             .write_all(b"Exiting...\nExiting runner...\n")
             .unwrap();
         // So small that one read does not get it all.
-        drain(&mut Some(printed), &mut [0; 8], &mut log);
+        drain(Some(&printed), &mut [0; 8], &mut log);
         log.finish(SystemTime::now());
         let logged = file_names().map(|file| fs::read_to_string(dir.path().join(file)).unwrap());
         let logged: String = logged.collect();
