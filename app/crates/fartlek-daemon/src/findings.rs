@@ -94,8 +94,8 @@ impl Findings {
             return Err(Problem::NoSuchAccount);
         }
         let report = self.accounts().await;
-        let now = report.findings.into_iter().filter_map(|found| found.accept);
-        let now = now.filter(|now| now.is_like(seen)).last();
+        let mut now = report.findings.into_iter().filter_map(|found| found.accept);
+        let now = now.find(|now| now.is_like(seen));
         let now = now.ok_or(Problem::NoSuchFinding)?;
         if !seen.includes(&now) {
             return Err(Problem::FindingChanged);
