@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: taken_back
+---
+$ fartlek doctor accept ACC-44 ci --undo
+exit code 0
+--- standard output
+ACC-44 is not accepted for the account `ci` any more. For as long as it is so, `fartlek doctor` says again that it needs attention.
+--- standard error: nothing

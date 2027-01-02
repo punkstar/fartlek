@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: "daemon.run(&[\"doctor\", \"accept\", \"GUI-8\", \"ci\"])"
+---
+$ fartlek doctor accept GUI-8 ci
+exit code 1
+--- standard output: nothing
+--- standard error
+error: Could not accept GUI-8 for the account `ci`, because what the rule "GUI-8" finds cannot be accepted.
+  Only `ACC-28` and `ACC-44` can be. `fartlek doctor` says what to do about anything else.

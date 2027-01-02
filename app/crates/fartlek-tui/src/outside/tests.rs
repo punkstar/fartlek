@@ -4,7 +4,8 @@ use std::sync::Mutex;
 
 use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
 use fartlek_api::daemon::v1::{
-    GetInfoRequest, ListFindingsRequest, ListFindingsResponse, SnapshotComplete,
+    AcceptFindingRequest, AcceptFindingResponse, GetInfoRequest, ListFindingsRequest,
+    ListFindingsResponse, SnapshotComplete, TakeBackAcceptanceRequest, TakeBackAcceptanceResponse,
     WatchOperationRequest, WatchOperationResponse, WatchResponse,
 };
 use tokio::net::UnixListener;
@@ -42,6 +43,20 @@ impl DaemonService for Script {
         &self,
         _request: Request<ListFindingsRequest>,
     ) -> Result<Response<ListFindingsResponse>, Status> {
+        Err(Status::unimplemented(""))
+    }
+
+    async fn accept_finding(
+        &self,
+        _request: Request<AcceptFindingRequest>,
+    ) -> Result<Response<AcceptFindingResponse>, Status> {
+        Err(Status::unimplemented(""))
+    }
+
+    async fn take_back_acceptance(
+        &self,
+        _request: Request<TakeBackAcceptanceRequest>,
+    ) -> Result<Response<TakeBackAcceptanceResponse>, Status> {
         Err(Status::unimplemented(""))
     }
 

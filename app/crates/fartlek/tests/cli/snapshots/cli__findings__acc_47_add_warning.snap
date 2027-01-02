@@ -1,0 +1,6 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: would.stderr
+---
+warning: The account `ci` already has a runner that is not for pretend-org/website: `app`. Runners that share an account are not kept apart at all, so a job of one can read and change what belongs to another. To keep them apart, name an account for this target alone with `--account <name>`. For a runner with a desktop, make another user on this Mac, and make that an account with `fartlek account adopt <name> --user <user>`. That user has to stay signed in too. UI tests of Mac apps need a desktop. Builds, and tests in the iOS simulator, do not. For those leave the desktop out, and `fartlek account create <name>` makes an account.
+warning: 2 runners share the desktop of the account `ci`: `app` and `site`. It has one mouse, and one window is in front, so their UI tests can disturb each other. To run such tests side by side, give each runner an account of its own.

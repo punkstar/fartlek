@@ -33,6 +33,14 @@ service DaemonService {
   // it looks at accounts, at storage and at runners. More will come, so a client shows what it is told,
   // whichever rule that is from. Watch does not say when this changes.
   rpc ListFindings(ListFindingsRequest) returns (ListFindingsResponse);
+
+  // Accepts a finding, so that it needs nobody from now on. It fails with REASON_NO_SUCH_FINDING if the
+  // daemon does not find that now, and with REASON_FINDING_CHANGED if there is more to it than `acceptable`
+  // covers.
+  rpc AcceptFinding(AcceptFindingRequest) returns (AcceptFindingResponse);
+
+  // Takes back that a finding was accepted, also while the daemon does not find it.
+  rpc TakeBackAcceptance(TakeBackAcceptanceRequest) returns (TakeBackAcceptanceResponse);
 }
 
 message GetInfoRequest {}
@@ -122,4 +130,34 @@ message ListFindingsResponse {
 
   // What is good to know, and nothing to do about.
   repeated Note notes = 3;
+
+  // What is as somebody wants it. It is not among `findings`.
+  repeated AcceptedFinding accepted = 4;
+}
+
+message AcceptFindingRequest {
+  // As the finding has it.
+  Acceptable acceptable = 1;
+
+  // Only finds out what would happen.
+  bool dry_run = 2;
+}
+
+message AcceptFindingResponse {
+  // Whether it was not accepted before.
+  bool changed = 1;
+}
+
+message TakeBackAcceptanceRequest {
+  // As in Acceptable.
+  string rule = 1;
+  string account = 2;
+
+  // Only finds out what would happen.
+  bool dry_run = 3;
+}
+
+message TakeBackAcceptanceResponse {
+  // Whether it was accepted before.
+  bool changed = 1;
 }

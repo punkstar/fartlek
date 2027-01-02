@@ -10,6 +10,7 @@
 //!
 //! `testing.rs` drives an [`App`] with keys and messages and shows the frame as text.
 
+mod accepting;
 mod acts;
 mod adding;
 mod app;
@@ -50,7 +51,7 @@ mod wishes;
 
 pub use adding::{Checked, Targets};
 pub use app::{App, Message};
-pub use checkup::{Finding, Findings, Unchecked};
+pub use checkup::{Accepted, Finding, Findings, Unchecked};
 pub use fallback::TokenPage;
 pub use machine::{SignIn, Trouble};
 pub use orders::{Begun, Deed, Errand, NewRunner, Pasted};

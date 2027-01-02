@@ -130,4 +130,10 @@ enum Reason {
 
   // The daemon cannot listen at the address for metrics: something else does, or it is not this machine's.
   REASON_ADDRESS_UNAVAILABLE = 30;
+
+  // There is nothing of that kind to accept now.
+  REASON_NO_SUCH_FINDING = 31;
+
+  // There is more to the finding than the caller saw. Looking again helps.
+  REASON_FINDING_CHANGED = 32;
 }

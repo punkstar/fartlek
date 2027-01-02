@@ -1469,6 +1469,35 @@ built one on top of the other.
   looked at on a phone's width and a wide screen, moving, still, and without JavaScript.
 - **PR:** #261
 
+### P-39 Mac and Linux, both plain to see
+- **Goal:** Nick looked at the site on 2027-01-02: "Its not clear that xcode, mac runners are
+  supported extremely well. It should show mac + linux support clearly. It goes straight into 'one
+  linux job'." So SITE-18, a scene for Mac jobs in SITE-13, and the item below.
+- **PR:** #267
+
+### F-106 Mac jobs on the front page
+- **Goal:** Somebody who builds apps sees at once that Fartlek is for them, and that it runs Linux
+  jobs too.
+- **Rules:** SITE-3, SITE-13 to SITE-15, SITE-18.
+- **Depends on:** P-39, F-105. **Verify:** anywhere; once on an iPhone.
+- **Done when:** each rule has a test; `npm run check` in `site/` passes; and every section that
+  changed was looked at on a phone's width and a wide screen.
+- **PR:** #268
+
+### P-40 A list of contents, and a terminal that lives
+- **Goal:** Nick asked on 2027-01-02 for "a table of contents or something as we're scrolling down
+  the site", and for the terminal interface to be "living and animated", in the window of a
+  terminal app. Nick agreed to the names of the parts and their order. SITE-16, SITE-19, SITE-20,
+  and the item below.
+
+### F-107 The contents and the living terminal
+- **Goal:** Somebody sees where they are on the front page, and can try the terminal interface there.
+- **Rules:** SITE-10 to SITE-12, SITE-16, SITE-19, SITE-20.
+- **Depends on:** P-40, F-106. **Verify:** anywhere; once on an iPhone.
+- **Done when:** each rule has a test; `npm run check` in `site/` passes; and both were looked at on
+  a phone's width and a wide screen, and used with the keyboard and by touch.
+- **PR:** #279
+
 ---
 
 ## M10 Linux runners on the Mac
@@ -1726,6 +1755,43 @@ items are built one on top of the other.
 - **Done when:** the mini's runners are on Nick's dashboard, real jobs are counted as
   `fartlek jobs` lists them, and what "To be checked" asks is answered in
   `specs/evidence/C-8.md`.
+
+---
+
+## Warnings that can be followed
+
+Nick looked at the mini's two warnings on 2027-01-02. Their advice could not be followed for
+runners with a desktop, and there was no way to say that they are fine. It is no part of the
+MVP. The items are built one on top of the other.
+
+### P-40 Warnings that can be followed
+- **Goal:** ACC-47 to ACC-51, CLI-58, TUI-61, and the items below.
+- **PR:** #275
+
+### F-150 The right advice for a runner with a desktop
+- **Goal:** Whoever does what a warning about accounts says gets where it says.
+- **Rules:** ACC-47.
+- **Depends on:** P-40. **Verify:** anywhere.
+- **Done when:** in simulation, what ACC-28 and ACC-44 advise for a runner with a desktop was done
+  as it is written, and the finding was gone; and the warnings of `add --gui`, `adopt` and the
+  TUI's form say nothing that is refused.
+- **PR:** #277
+
+### F-151 Accepting a warning
+- **Goal:** `fartlek doctor accept`, and a `doctor` that is healthy after it.
+- **Rules:** ACC-48 to ACC-51, CLI-58.
+- **Depends on:** F-150. **Verify:** anywhere.
+- **Done when:** each rule has a test; what was accepted is so after a restart of the daemon; and a
+  client and a daemon of which one is older still work together (DMN-61).
+- **PR:** #280
+
+### F-152 Accepting a warning in the TUI
+- **Goal:** The same from the doctor's page.
+- **Rules:** TUI-61, and through it ACC-48 to ACC-50.
+- **Depends on:** F-151. **Verify:** anywhere.
+- **Done when:** each key has a test, and the real program accepts a warning and takes it back in
+  simulation.
+- **PR:** #282
 
 ---
 

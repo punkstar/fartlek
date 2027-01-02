@@ -8,9 +8,11 @@
 
 use std::path::PathBuf;
 
+use self::acceptance::{Acceptable, Accepted};
 use crate::account::AccountName;
 use crate::runner::RunnerName;
 
+pub mod acceptance;
 pub mod accounts;
 pub mod desktops;
 pub mod linux;
@@ -40,6 +42,8 @@ pub struct Finding {
     pub next: String,
     /// The command alone, if it is one command and nothing has to be filled in.
     pub command: Option<String>,
+    /// What somebody accepts who says that this is fine as it is. `None` if nobody can (ACC-48).
+    pub accept: Option<Acceptable>,
 }
 
 /// One thing that a finding is about.
@@ -84,6 +88,8 @@ pub struct Report {
     pub unchecked: Vec<Unchecked>,
     /// With nothing but these, all is well.
     pub notes: Vec<Note>,
+    /// What would be a finding, and was accepted (ACC-49). With nothing but these, all is well too.
+    pub accepted: Vec<Accepted>,
 }
 
 impl Report {
@@ -92,6 +98,7 @@ impl Report {
     pub fn add(&mut self, more: Self) {
         self.findings.extend(more.findings);
         self.notes.extend(more.notes);
+        self.accepted.extend(more.accepted);
         for unchecked in more.unchecked {
             let mut known = self.unchecked.iter_mut();
             let same =
