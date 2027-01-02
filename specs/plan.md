@@ -1459,7 +1459,7 @@ built one on top of the other.
 - **Goal:** Nick looked at the scene on 2027-01-02: "I love it. I hate scroll jacking though." So
   the scenes stay, each in a section of its own, and the page scrolls as any other. SITE-11,
   SITE-13 to SITE-17, what [`brand/`](../brand/README.md) says about motion, and the item below.
-- **PR:** #PNUM
+- **PR:** #260
 
 ### F-105 A scene in each section
 - **Goal:** The front page looks as it did, and scrolling is the reader's own again.
