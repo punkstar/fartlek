@@ -72,11 +72,14 @@ test("site_7 nothing in the repository publishes the site", () => {
   }
 });
 
-test("site_9 it loads nothing from anybody else", () => {
+test("site_9 it loads nothing from elsewhere but the script that counts visits", () => {
+  const counting = "https://t.nickjones.app/p.js";
+  assert.equal(front.split(counting).length, 2);
   for (const page of [front, lost]) {
     const loaded = [...page.matchAll(/<(?:script|img|link rel="(?:stylesheet|icon|apple-touch-icon)")[^>]*?(?:src|href)="([^"]+)"/g)];
     assert.ok(loaded.length > 3);
     for (const [, address] of loaded) {
+      if (address === counting) continue;
       assert.match(address, /^\/[^/]/);
       assert.ok(existsSync(path(`../dist${address}`)), address);
     }
@@ -363,12 +366,14 @@ test("site_8 an address that does not exist gets a 404 and a way back", async ()
   assert.match(text, /href="\/"/);
 });
 
-test("site_9 the browser is told to refuse everybody else, and gets no cookie", async () => {
+test("site_9 the browser is told to refuse everything else, and gets no cookie", async () => {
   for (const address of ["/", "/site.css", "/no/such/page"]) {
     const answer = await fetch(origin + address);
     const policy = answer.headers.get("content-security-policy");
     assert.match(policy, /^default-src 'none';/, address);
-    assert.doesNotMatch(policy, /https?:|\*|unsafe/, address);
+    assert.match(policy, /; script-src 'self' https:\/\/t\.nickjones\.app;/, address);
+    assert.match(policy, /; connect-src https:\/\/t\.nickjones\.app;/, address);
+    assert.doesNotMatch(policy.replaceAll("https://t.nickjones.app", ""), /https?:|\*|unsafe/, address);
     assert.equal(answer.headers.get("set-cookie"), null);
   }
 });

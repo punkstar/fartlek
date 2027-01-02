@@ -1498,6 +1498,20 @@ built one on top of the other.
   a phone's width and a wide screen, and used with the keyboard and by touch.
 - **PR:** #279
 
+### P-41 Counting visits
+- **Goal:** Nick put Umami on the front page on 2027-01-02 (#285), and the browser refused it, as
+  SITE-9 then said. SITE-9 now allows that one script, and the item below makes it work.
+- **PR:** #287
+
+### F-108 Visits are counted
+- **Goal:** The script from `t.nickjones.app` loads and sends its counts, and everything else from
+  another address is still refused.
+- **Rules:** SITE-9.
+- **Depends on:** P-41, F-107. **Verify:** anywhere; once in Umami, by Nick.
+- **Done when:** the rule has a test; `npm run check` in `site/` passes; and a browser loaded the
+  page and refused nothing that it needs.
+- **PR:** #288
+
 ---
 
 ## M10 Linux runners on the Mac
