@@ -43,7 +43,7 @@ else cat > "$work/run.sh" << 'GUEST'
 #!/bin/bash
 # Every program here is translated by a translator that is itself emulated, so this tries less.
 set -o pipefail
-check() { if timeout 600 "${@:2}" > /tmp/check 2>&1; then echo "ok: $1, after $SECONDS seconds"; else echo "FAILED ($?): $1, after $SECONDS seconds"; tail -5 /tmp/check; fi; }
+check() { if timeout 1200 "${@:2}" > /tmp/check 2>&1; then echo "ok: $1, after $SECONDS seconds"; else echo "FAILED ($?): $1, after $SECONDS seconds"; tail -5 /tmp/check; fi; }
 # Docker's own command is a Go program, and those for Intel do not run in QEMU on Arm (QEMU's issues 2560 and
 # 4083). So this asks Docker itself, over the same socket. The command is tried on a real Mac (C-9).
 asks() { curl -sS --fail-with-body --unix-socket /run/docker.sock -H 'Content-Type: application/json' "$@"; }
@@ -114,7 +114,7 @@ fi
 # The words that the kernel gets from Fartlek, out of its source.
 words="$(tr -d '\n' < "$(dirname "$0")/../crates/fartlek-daemon/src/machine/one.rs" | sed -E 's/.*COMMAND_LINE: &str = "([^"]*)".*/\1/; s/\\ +//g')"
 echo "The kernel gets: $words"
-timeout "$([ "$arch" = x64 ] && echo 1800 || echo 900)" qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -accel kvm -accel tcg,thread=multi \
+timeout "$([ "$arch" = x64 ] && echo 2700 || echo 900)" qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -accel kvm -accel tcg,thread=multi \
   -smp 4 -m 4096 -nodefaults -no-reboot -display none \
   -kernel "$image/kernel" -initrd "$image/initrd" -append "$words" \
   -chardev stdio,id=console -device virtio-serial-pci -device virtconsole,chardev=console \
