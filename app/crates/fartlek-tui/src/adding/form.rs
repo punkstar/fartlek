@@ -613,7 +613,7 @@ impl Form {
         let sharing: Vec<_> = sharing
             .map(|row| (&*row.name, row.target.trim_end_matches(" (org)")))
             .collect();
-        if let Some(warning) = warn_of_sharing(&self.account, target, &sharing) {
+        if let Some(warning) = warn_of_sharing(&self.account, target, &sharing, self.gui) {
             let symbol = Span::styled(theme::NEEDS_SOMEONE_SYMBOL, theme::NEEDS_SOMEONE);
             notes.push(Line::default());
             notes.extend(marked(symbol, &warning, width));

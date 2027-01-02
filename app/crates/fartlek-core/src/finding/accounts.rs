@@ -1,5 +1,6 @@
 //! What is wrong with accounts: what weakens the separation that they are for (ACC-43 to ACC-46), and a
-//! home that fills another disk than the one that was chosen for runners (ACC-28).
+//! home that fills another disk than the one that was chosen for runners (ACC-28). What they say to do can
+//! also be done for a runner with a desktop (ACC-47).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -155,17 +156,49 @@ impl<'a> Facts<'a> {
                 format!("Remove the account `{name}`, which no runner uses, with `{remove}`.");
             return (next, Some(remove));
         }
-        let runners: Vec<_> = runners
+        let names: Vec<_> = runners
             .iter()
             .map(|runner| runner.name().as_str())
             .collect();
         let next = format!(
             "Remove the runners of `{name}` with `fartlek rm {}`, and then the account with \
              `{remove}`. Add the runners again with an account of their own, which `fartlek account \
-             create <name>` makes.",
-            runners.join(" ")
+             create <name>` makes.{}",
+            names.join(" "),
+            or_another_user(&runners)
         );
         (next, None)
+    }
+}
+
+/// What has to be said after an account that `fartlek account create` makes was proposed for these runners: it
+/// cannot have a desktop (GUI-3, ACC-47). Empty if none of them has one.
+fn without_desktop(runners: &[&Runner]) -> String {
+    let with = runners.iter().filter(|runner| runner.identity().gui());
+    let with: Vec<_> = with.map(|runner| runner.name().as_str()).collect();
+    let have = match with.len() {
+        0 => return String::new(),
+        1 => "has",
+        _ => "have",
+    };
+    format!(
+        " An account that Fartlek makes has no desktop, which {} {have} now. {WHO_NEEDS_A_DESKTOP}",
+        some_of(&with)
+    )
+}
+
+const WHO_NEEDS_A_DESKTOP: &str =
+    "UI tests of Mac apps need a desktop. Builds, and tests in the iOS simulator, do not.";
+
+/// The same, with what to do for a runner that needs its desktop.
+fn or_another_user(runners: &[&Runner]) -> String {
+    match without_desktop(runners) {
+        none if none.is_empty() => none,
+        without => format!(
+            "{without} For a runner that needs one, make another user on this Mac, make that an account with \
+             `fartlek account adopt <name> --user <user>`, and add the runner there with `--gui`. That user has \
+             to stay signed in too."
+        ),
     }
 }
 
@@ -202,8 +235,9 @@ fn home_elsewhere(home: &AccountHome<'_>, runners: &[&Runner], report: &mut Repo
             next: format!(
                 "If they need not run as `{user}`, remove these runners with `fartlek rm {}`, and add \
                  them again with an account that `fartlek account create <name>` makes. Its home is in \
-                 the storage root. Otherwise, see to it that the other disk has room.",
-                names.join(" ")
+                 the storage root.{} Otherwise, see to it that the other disk has room.",
+                names.join(" "),
+                without_desktop(runners)
             ),
             command: None,
         }),
@@ -226,7 +260,7 @@ fn is_elsewhere(user: &str, home: &Path) -> String {
 pub fn warn_of_home(user: &str, home: &Path) -> String {
     format!(
         "{} What jobs cache there will fill that other disk. `fartlek account create <name>` makes an \
-         account whose home is in the storage root.",
+         account whose home is in the storage root, and which has no desktop.",
         is_elsewhere(user, home)
     )
 }
@@ -250,8 +284,9 @@ fn rights_of(account: &Account, rights: Rights, runners: &[&Runner]) -> Option<F
         why: format!("So {}, and no account keeps anything from them.", excess.so),
         next: format!(
             "Remove these runners with `fartlek rm {}`, and add them again with another account. \
-             `fartlek account create <name>` makes one.",
-            names.join(" ")
+             `fartlek account create <name>` makes one.{}",
+            names.join(" "),
+            or_another_user(runners)
         ),
         command: None,
     })
@@ -307,18 +342,25 @@ fn shared(account: &Account, runners: &[&Runner]) -> Option<Finding> {
               read and change what belongs to the runners of the others, and can get hold of the \
               token that one of them is registered with."
             .to_owned(),
-        next:
+        next: format!(
             "Give each target an account of its own. `fartlek account create <name>` makes one. To \
-               move a runner there, remove it with `fartlek rm <name>`, then run `fartlek add \
-               <target> --account <account>`."
-                .to_owned(),
+             move a runner there, remove it with `fartlek rm <name>`, then run `fartlek add \
+             <target> --account <account>`.{}",
+            or_another_user(runners)
+        ),
         command: None,
     })
 }
 
 /// The warning that goes with a new runner for `target`, if its account has a runner for another one
-/// already (ACC-44). `runners` are the names and the targets of the account's runners.
-pub fn warn_of_sharing(account: &str, target: &str, runners: &[(&str, &str)]) -> Option<String> {
+/// already (ACC-44). `runners` are the names and the targets of the account's runners. With `gui`, the new one
+/// gets a desktop, and needs another kind of account (ACC-47).
+pub fn warn_of_sharing(
+    account: &str,
+    target: &str,
+    runners: &[(&str, &str)],
+    gui: bool,
+) -> Option<String> {
     let others = runners
         .iter()
         .filter(|(_, other)| !same_target(target, other));
@@ -328,11 +370,18 @@ pub fn warn_of_sharing(account: &str, target: &str, runners: &[(&str, &str)]) ->
         1 => "a runner that is",
         _ => "runners that are",
     };
+    let which = match gui {
+        false => "`fartlek account create <name>` makes one.".to_owned(),
+        true => format!(
+            "For a runner with a desktop, make another user on this Mac, and make that an account with `fartlek \
+             account adopt <name> --user <user>`. That user has to stay signed in too. {WHO_NEEDS_A_DESKTOP} \
+             For those leave the desktop out, and `fartlek account create <name>` makes an account."
+        ),
+    };
     Some(format!(
         "The account `{account}` already has {has} not for {target}: {}. Runners that share an account \
          are not kept apart at all, so a job of one can read and change what belongs to another. To \
-         keep them apart, name an account for this target alone with `--account <name>`. `fartlek \
-         account create <name>` makes one.",
+         keep them apart, name an account for this target alone with `--account <name>`. {which}",
         some_of(&others)
     ))
 }

@@ -215,3 +215,47 @@ async fn acc_43_acc_44_cli_10_doctor_shows_what_was_found_and_status_that_there_
     let says = "ACC-43: This could not be checked. Nobody knows who can read the home of `boss`";
     assert!(page.contains(says), "{page}");
 }
+
+/// What the findings about a shared account say is done as it is written, for a runner that needs its desktop
+/// and for one that does not.
+#[tokio::test]
+async fn acc_47_what_a_finding_says_of_a_runner_with_a_desktop_can_be_done() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let succeeds = |args: &[&str]| {
+        let shown = daemon.run(args);
+        assert_eq!(shown.code, 0, "{shown}");
+        shown
+    };
+    for (target, name) in [
+        ("pretend-person/app", "app"),
+        ("pretend-org/website", "site"),
+    ] {
+        let add = ["add", target, "--name", name, "--gui", "--stopped"];
+        if name == "site" {
+            let would = succeeds(&[&add[..], &["--dry-run"]].concat());
+            assert_snapshot!("acc_47_add_warning", would.stderr);
+        }
+        succeeds(&add);
+    }
+    let found = findings(&daemon).await;
+    let shared = found.iter().find(|finding| finding.rule == "ACC-44");
+    assert_snapshot!("acc_47_next", shared.expect("a finding").next);
+    let is_shared = async || {
+        let found = findings(&daemon).await;
+        found.iter().any(|finding| finding.rule == "ACC-44")
+    };
+
+    // It needs no desktop.
+    succeeds(&["rm", "site", "--yes"]);
+    succeeds(&["account", "create", "own"]);
+    let add = ["add", "pretend-org/website", "--name", "site", "--stopped"];
+    let moved = succeeds(&[&add[..], &["--account", "own"]].concat());
+    assert!(!moved.stderr.contains("warning:"), "{moved}");
+    assert!(!is_shared().await);
+
+    // It needs one.
+    succeeds(&["rm", "site", "--yes"]);
+    succeeds(&["account", "adopt", "second", "--user", "desktop"]);
+    succeeds(&[&add[..], &["--account", "second", "--gui"]].concat());
+    assert!(!is_shared().await);
+}
