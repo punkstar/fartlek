@@ -94,7 +94,7 @@
             <code>runs-on: [self-hosted, linux, arm64]</code>
             <button type="button" hidden>Copy</button>
           </div>
-          <p class="note">It is Ubuntu for Arm, so programs for Intel processors do not run.</p>
+          <p class="note">It is Ubuntu for Arm. A job that needs an Intel processor gets Ubuntu for Intel from <a class="ft-link" href="https://github.com/punkstar/fartlek#run-x64-jobs">a runner with <code>--arch x64</code></a>. That is new, and slower, because macOS translates it.</p>
         </div>
       </section>
       <section class="field" data-theme="light" aria-labelledby="terminal">
@@ -120,7 +120,7 @@
           <h2 id="isolation" class="ft-title">Root inside, and nowhere to go</h2>
           <p>A job can be root in its machine, and still reaches no file of yours, not the Mac, not your network and no other runner. Only the public internet is open.</p>
           <p>We wrote <a class="ft-link" href="https://github.com/punkstar/fartlek/tree/main/app/image/attack">an attack</a> that tries each way out. <a class="ft-link" href="https://github.com/punkstar/fartlek/blob/main/specs/evidence/C-7.md">It got nowhere</a> on a real Mac.</p>
-          <p class="note">Not promised: that a job keeps its secrets to itself, because it can send them to the internet, or that Apple’s virtualization has no flaw. <a class="ft-link" href="https://github.com/punkstar/fartlek#what-a-job-can-and-cannot-do">All the limits</a>. Linux runners are for private repositories.</p>
+          <p class="note">That was a machine for Arm. One for Intel has not been through it yet. Not promised: that a job keeps its secrets to itself, because it can send them to the internet, or that Apple’s virtualization has no flaw. <a class="ft-link" href="https://github.com/punkstar/fartlek#what-a-job-can-and-cannot-do">All the limits</a>. Linux runners are for private repositories.</p>
         </div>
       </section>
       <section class="chapter" data-scene="rooms" data-theme="light" aria-labelledby="security">
@@ -207,6 +207,11 @@
           <p>Every runner, every job, and how long it took. Fartlek keeps the metrics on a page that Prometheus reads, and Grafana draws them.</p>
           <div class="ft-command">
             <code>fartlek metrics on</code>
+            <button type="button" hidden>Copy</button>
+          </div>
+          <p>A dashboard comes with it, ready to <a class="ft-link" href="https://github.com/punkstar/fartlek#watch-runners-in-grafana">import into Grafana</a>.</p>
+          <div class="ft-command">
+            <code>fartlek metrics dashboard &gt; fartlek.json</code>
             <button type="button" hidden>Copy</button>
           </div>
           <p>When one runner needs somebody, it should be the only thing you see.</p>
