@@ -51,10 +51,11 @@ test("site_4 every command is in the README, word for word", () => {
   for (const [, command] of commands) assert.ok(readme.includes(plain(command)), plain(command));
 });
 
-test("site_5 there is one address, and the pages name it", () => {
+test("site_5 there is one address, and the pages name it, also in a preview", () => {
   assert.deepEqual(config.routes, [{ pattern: "fartlek.nickjones.app", custom_domain: true }]);
   assert.equal(config.workers_dev, false);
-  assert.equal(config.preview_urls, false);
+  assert.equal(config.preview_urls, true);
+  assert.deepEqual(config.previews, {});
   assert.match(front, /<link rel="canonical" href="https:\/\/fartlek\.nickjones\.app\/">/);
 });
 
