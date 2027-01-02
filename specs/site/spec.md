@@ -10,6 +10,9 @@ their first runner. It is no part of the program (D-018).
 - **SITE-1** The first screen says what Fartlek is, for whom, and shows the command that
   installs it. A button copies that command. It can be selected and copied without the
   button too.
+- **SITE-18** The first screen says that Fartlek runs macOS jobs and Linux jobs, and what each kind
+  gets. What it does for Mac jobs, with Xcode, simulators and UI tests, comes before what it does
+  for Linux jobs. Each kind has a section that shows the `runs-on` line for it.
 - **SITE-2** The front page is for developers. It says why somebody would want Fartlek, shows
   what the terminal interface looks like, and goes from installing to a first runner in the
   fewest commands. It links to the README for everything else, and does not repeat it. At the
@@ -24,9 +27,9 @@ The front page is a love letter to the web: pictures in three dimensions, beauti
 stay for, and clear enough that a glance is enough, on a page that scrolls as any other.
 
 - **SITE-13** There is a section, with a scene of its own, for each of these: how jobs reach the
-  runners of one Mac, how jobs are kept apart from the Mac and from each other, where GitHub's
-  credentials go, what each command of the first setup makes, and how somebody sees that a
-  runner needs them.
+  runners of one Mac, what a Mac job with Xcode can do, how jobs are kept apart from the Mac and
+  from each other, where GitHub's credentials go, what each command of the first setup makes, and
+  how somebody sees that a runner needs them.
 - **SITE-14** A scene shows one thing, and can be understood standing still. The words beside it
   say the same, so nobody has to see it, or see it move, to know what it says. Where it cannot
   be drawn there is a still picture of it, described in words. The scene itself is hidden from

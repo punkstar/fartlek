@@ -1469,6 +1469,20 @@ built one on top of the other.
   looked at on a phone's width and a wide screen, moving, still, and without JavaScript.
 - **PR:** #261
 
+### P-39 Mac and Linux, both plain to see
+- **Goal:** Nick looked at the site on 2027-01-02: "Its not clear that xcode, mac runners are
+  supported extremely well. It should show mac + linux support clearly. It goes straight into 'one
+  linux job'." So SITE-18, a scene for Mac jobs in SITE-13, and the item below.
+- **PR:** #267
+
+### F-106 Mac jobs on the front page
+- **Goal:** Somebody who builds apps sees at once that Fartlek is for them, and that it runs Linux
+  jobs too.
+- **Rules:** SITE-3, SITE-13 to SITE-15, SITE-18.
+- **Depends on:** P-39, F-105. **Verify:** anywhere; once on an iPhone.
+- **Done when:** each rule has a test; `npm run check` in `site/` passes; and every section that
+  changed was looked at on a phone's width and a wide screen.
+
 ---
 
 ## M10 Linux runners on the Mac
