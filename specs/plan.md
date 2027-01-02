@@ -1743,6 +1743,39 @@ items are built one on top of the other.
 
 ---
 
+## Warnings that can be followed
+
+Nick looked at the mini's two warnings on 2027-01-02. Their advice could not be followed for
+runners with a desktop, and there was no way to say that they are fine. It is no part of the
+MVP. The items are built one on top of the other.
+
+### P-40 Warnings that can be followed
+- **Goal:** ACC-47 to ACC-51, CLI-58, TUI-61, and the items below.
+
+### F-150 The right advice for a runner with a desktop
+- **Goal:** Whoever does what a warning about accounts says gets where it says.
+- **Rules:** ACC-47.
+- **Depends on:** P-40. **Verify:** anywhere.
+- **Done when:** in simulation, what ACC-28 and ACC-44 advise for a runner with a desktop was done
+  as it is written, and the finding was gone; and the warnings of `add --gui`, `adopt` and the
+  TUI's form say nothing that is refused.
+
+### F-151 Accepting a warning
+- **Goal:** `fartlek doctor accept`, and a `doctor` that is healthy after it.
+- **Rules:** ACC-48 to ACC-51, CLI-58.
+- **Depends on:** F-150. **Verify:** anywhere.
+- **Done when:** each rule has a test; what was accepted is so after a restart of the daemon; and a
+  client and a daemon of which one is older still work together (DMN-61).
+
+### F-152 Accepting a warning in the TUI
+- **Goal:** The same from the doctor's page.
+- **Rules:** TUI-61, and through it ACC-48 to ACC-50.
+- **Depends on:** F-151. **Verify:** anywhere.
+- **Done when:** each key has a test, and the real program accepts a warning and takes it back in
+  simulation.
+
+---
+
 ## Statuses
 
 Nick asked on 2027-01-01 that the statuses of the specs are right, and stay right.
