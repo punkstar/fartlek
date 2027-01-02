@@ -1632,6 +1632,7 @@ in this order. F-117 comes after it.
   TUI, and the README, which still says that programs for Intel do not run.
 - **Rules:** LNX-60, LNX-64, LNX-66.
 - **Depends on:** F-142. **Verify:** anywhere.
+- **PR:** #276
 
 ### C-9 The first x64 jobs
 - **Who:** Nick with Opus. **Verify:** Mac mini.
