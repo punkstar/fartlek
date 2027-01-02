@@ -7,9 +7,10 @@ files. [The spec](../specs/site/spec.md) says what it does, and
 | Path | What it holds |
 |---|---|
 | `pages/` | The pages, and where things go on them. Copied as they are |
-| `pages/diagrams.css`, `pages/diagrams.js` | The diagrams. Each is drawn complete in the stylesheet, and the script only starts and stops the movement |
+| `scene/` | The 3D scene that runs through the front page, drawn with [three.js](https://threejs.org). `main.js` has the camera and the pace, and each other file is a place that the page goes to |
+| `pages/scene/`, `pictures.js` | A picture of each place, for browsers that cannot draw the scene. After a change to `scene/`, make them again with `npm run build && node pictures.js`, which needs Playwright |
 | `pages/_headers` | What Cloudflare tells browsers, such as to load nothing from anybody else |
-| `build.js` | Puts `pages/` and what they need of `brand/` into `dist/` |
+| `build.js` | Puts `pages/`, what they need of `brand/`, and `scene/` as one script into `dist/` |
 | `wrangler.jsonc` | The address, and how Cloudflare serves `dist/` |
 
 ## Work on it

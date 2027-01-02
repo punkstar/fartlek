@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { rest, slower } from "../scene/pace.js";
 import { HtmlValidate, FileSystemConfigLoader } from "html-validate";
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
@@ -15,13 +16,13 @@ const plain = (html) =>
 
 const front = read("../dist/index.html");
 const lost = read("../dist/404.html");
-const css = read("../dist/site.css") + read("../dist/diagrams.css");
+const css = read("../dist/site.css") + read("../dist/story.css");
 // The comments in it are allowed, and JSON has none.
 const config = JSON.parse(read("../wrangler.jsonc").replace(/^\s*\/\/.*$/gm, ""));
 const commands = [...front.matchAll(/<div class="ft-command">\s*<code>(.*?)<\/code>\s*(<button.*?<\/button>)/gs)];
 
 test("site_1 the first screen says what it is and how to install it, with a button that copies", () => {
-  const first = front.slice(front.indexOf("<header"), front.indexOf("<main"));
+  const first = front.slice(front.indexOf("<main"), front.indexOf("</section>"));
   assert.match(first, /<h1/);
   assert.match(first, /GitHub Actions runners on a Mac/);
   assert.match(first, /<code>brew install punkstar\/tap\/fartlek<\/code>\s*<button type="button" hidden>Copy</);
@@ -32,7 +33,7 @@ test("site_2 the front page shows the terminal, goes to a first job and links to
   const start = front.indexOf('<ol class="steps">');
   const steps = front.slice(start, front.indexOf("</ol>", start));
   assert.deepEqual(
-    [...steps.matchAll(/<code>([^<]*)<\/code>\s*<button/g)].map((step) => plain(step[1]).split(" ").slice(0, 3).join(" ")),
+    [...steps.matchAll(/<code>(.*?)<\/code>\s*<button/g)].map((step) => plain(step[1]).split(" ").slice(0, 3).join(" ")),
     ["brew install punkstar/tap/fartlek", "sudo fartlek daemon", "fartlek account create", "fartlek add <owner>/<repository>", "runs-on: [self-hosted, macOS]"],
   );
   assert.match(front, /href="https:\/\/github\.com\/punkstar\/fartlek#readme"/);
@@ -85,8 +86,11 @@ test("site_9 it loads nothing from anybody else", () => {
 
 test("site_10 what needs JavaScript is not there without it", () => {
   for (const [, , button] of commands) assert.match(button, /^<button type="button" hidden>/);
-  const pauses = [...front.matchAll(/<button class="pause" type="button" hidden>/g)];
-  assert.equal([...front.matchAll(/<button/g)].length, commands.length + pauses.length);
+  assert.equal([...front.matchAll(/<button/g)].length, commands.length);
+  // The pictures give way to the scene only when the scene says that it is there.
+  for (const [rule] of css.replace(/\/\*.*?\*\//gs, "").matchAll(/[^{}]*\.(?:poster|stage) \{[^}]*\}/g)) {
+    if (/clip-path|sticky/.test(rule)) assert.match(rule, /\.alive/);
+  }
 });
 
 test("site_11 the pages are valid, and a screen reader finds its way", async () => {
@@ -144,24 +148,25 @@ test("site_12 the site has no colours or fonts of its own", () => {
   assert.doesNotMatch(front + lost, /style="/);
 });
 
-const diagrams = [...front.matchAll(/<figure class="diagram ([\w-]+)">(.*?)<\/figure>/gs)];
+const chapters = [...front.matchAll(/<section class="chapter" data-scene="(\w+)" data-theme="\w+"[^>]*>(.*?)<\/section>/gs)];
 
-test("site_13 each thing that a glance should explain has its diagram", () => {
-  const names = diagrams.map(([, name]) => name);
-  assert.deepEqual(names, ["bend", "lap", "walls", "rooms", "token", "build", "observe", "strips"]);
+test("site_13 each thing that a glance should explain has its chapter", () => {
+  const names = chapters.map(([, name]) => name);
+  assert.deepEqual(names, ["track", "machines", "walls", "rooms", "token", "setup", "hills", "end"]);
+  const shots = read("../scene/main.js").match(/const shots = \{(.*?)\n\};/s)[1];
+  for (const name of names) assert.match(shots, new RegExp(`^  ${name}: `, "m"));
 });
 
-test("site_14 a diagram says in words what it shows, and hides what is there only to move", () => {
-  for (const [, name, inside] of diagrams) {
-    const labels = [...inside.matchAll(/role="img" aria-label="([^"]+)"/g)];
-    assert.ok(labels.length > 0, name);
-    for (const [, label] of labels) assert.ok(label.length > 40, `${name}: ${label}`);
-    for (const [other] of inside.matchAll(/<span class="b"[^>]*>/g)) assert.match(other, /aria-hidden="true"/, name);
+test("site_14 each chapter has a picture that says in words what it shows, and the scene is hidden", () => {
+  for (const [, name, inside] of chapters) {
+    const [, label] = inside.match(new RegExp(`<img class="poster" src="/scene/${name}\\.jpg" alt="([^"]+)"`));
+    assert.ok(label.length > 40, `${name}: ${label}`);
   }
+  assert.match(front, /<div class="stage" aria-hidden="true">/);
 });
 
 test("site_15 what is not promised is said beside the isolation, with the way to the rest", () => {
-  const isolation = front.slice(front.indexOf('id="isolation"'), front.indexOf('id="security"'));
+  const isolation = front.slice(front.indexOf('id="walls"'), front.indexOf('id="security"'));
   assert.match(isolation, /Not promised:/);
   const [, heading] = isolation.match(/href="https:\/\/github\.com\/punkstar\/fartlek#([\w-]+)">All the limits/);
   const headings = [...read("../../README.md").matchAll(/^#+ (.+)$/gm)].map(([, text]) => text.toLowerCase().replace(/[^\w -]/g, "").replaceAll(" ", "-"));
@@ -171,17 +176,23 @@ test("site_15 what is not promised is said beside the isolation, with the way to
   assert.ok(headings.includes(heading));
 });
 
-test("site_16 a diagram has a button that stops it, and moves only once the script starts it", () => {
-  for (const [, name, inside] of diagrams) assert.match(inside, /<button class="pause" type="button" hidden>/, name);
-  const rules = read("../dist/diagrams.css").replace(/\/\*.*?\*\//gs, "").split("}");
-  const moving = rules.filter((rule) => /[{;]\s*animation(-name)?:/.test(rule));
-  assert.ok(moving.length > 20);
-  for (const rule of moving) {
-    for (const selector of rule.split("{").at(-2).split(",")) assert.match(selector.trim(), /^\.started\b/);
+test("site_16 the scene keeps pace with the reader, and is at rest within five seconds", () => {
+  const { least, slowing, easing, fastest } = rest;
+  // The same sums as in a frame, at sixty and at ten frames a second
+  for (const dt of [1 / 60, 0.05]) {
+    let pace = fastest;
+    let seconds = 0;
+    while (pace > least) {
+      pace = slower(pace, dt);
+      seconds += dt;
+    }
+    assert.ok(seconds < 5, `${seconds.toFixed(2)} s at ${dt}`);
   }
-  const script = read("../dist/diagrams.js");
+  assert.ok(slowing > 0 && easing > 0);
+  const script = read("../scene/main.js");
   assert.match(script, /prefers-reduced-motion: reduce/);
   assert.match(script, /IntersectionObserver/);
+  assert.doesNotMatch(css, /animation|transition/);
 });
 
 // The rest is asked of Cloudflare's own server, running here.
