@@ -192,7 +192,7 @@ fn acc_44_an_account_whose_runners_have_different_targets_is_found() {
 
 #[test]
 fn acc_44_a_new_runner_for_another_target_is_worth_a_warning() {
-    let warn = |runners| warn_of_sharing("ci", "acme/web", runners);
+    let warn = |runners| warn_of_sharing("ci", "acme/web", runners, false);
     assert_eq!(warn(&[]), None);
     assert_eq!(warn(&[("web", "acme/web"), ("web-2", "Acme/Web")]), None);
     let one = warn(&[("web", "acme/web"), ("api", "acme/api")]).unwrap();
@@ -336,4 +336,98 @@ fn acc_28_a_home_on_another_volume_is_found_once_a_runner_fills_it() {
     for answer in [Ok(false), Err("It did not say.".to_owned())] {
         assert_eq!(judged(answer, &[]), Report::default());
     }
+}
+
+/// The same runner with a desktop.
+fn with_desktop(name: &str, target: &str, account: &str) -> Runner {
+    let identity = Identity::new(
+        RunnerName::parse(name).unwrap(),
+        Target::parse(target).unwrap(),
+        AccountName::parse(account).unwrap(),
+        None,
+        None,
+    );
+    let settings = Settings::new([], [], Run::Running).unwrap();
+    let now = SystemTime::UNIX_EPOCH;
+    let identity = identity.unwrap().with_gui(true);
+    let mut runner = Runner::new(identity, Mark::new(1), settings, State::Idle, now, 1);
+    runner.uid = Some(501);
+    runner
+}
+
+const ADOPT: &str = "`fartlek account adopt <name> --user <user>`";
+
+#[test]
+fn acc_47_no_finding_sends_a_runner_with_a_desktop_to_an_account_that_has_none() {
+    let (ci, twin) = (adopted("ci"), adopted("twin"));
+    let administrator = UserFound::Present {
+        uid: 501,
+        rights: Rights {
+            administrator: true,
+            ..ORDINARY
+        },
+    };
+    let both = [
+        with_desktop("mac", "acme/mac", "ci"),
+        idle("web", "acme/web", "ci"),
+    ];
+    let on_twin = [with_desktop("mac", "acme/mac", "twin")];
+    let none = [idle("api", "acme/api", "ci"), idle("web", "acme/web", "ci")];
+
+    let shared = |runners: &[Runner]| only(findings(&[(&ci, user(501))], runners), "ACC-44");
+    let too_many = |runners: &[Runner]| {
+        let found = findings(&[(&ci, administrator)], &runners[..1]);
+        only(found, "ACC-43")
+    };
+    let same = only(
+        findings(&[(&ci, user(501)), (&twin, user(501))], &on_twin),
+        "ACC-46",
+    );
+    for finding in [shared(&both), too_many(&both), same] {
+        let next = &finding.next;
+        assert!(next.contains("no desktop, which `mac` has now."), "{next}");
+        assert!(
+            next.contains("UI tests of Mac apps need a desktop."),
+            "{next}"
+        );
+        assert!(next.contains(ADOPT), "{next}");
+    }
+    for finding in [shared(&none), too_many(&none)] {
+        assert!(!finding.next.contains("desktop"), "{finding:?}");
+    }
+}
+
+#[test]
+fn acc_28_acc_47_a_desktop_is_no_way_to_another_disk() {
+    let ci = adopted("ci");
+    let next = |runners: &[Runner]| {
+        let report = judge(&Facts {
+            accounts: vec![(&ci, user(501))],
+            runners: runners.iter().collect(),
+            administrators_homes: Some(vec![]),
+            homes: vec![AccountHome {
+                account: &ci,
+                path: "/Users/ci".into(),
+                is_on_storage_volume: Ok(false),
+            }],
+        });
+        only(report.findings, "ACC-28").next
+    };
+    let mac = |name| with_desktop(name, "acme/mac", "ci");
+    let several = next(&[mac("mac"), mac("mac-2"), idle("web", "acme/mac", "ci")]);
+    assert!(
+        several.contains("which `mac` and `mac-2` have now."),
+        "{several}"
+    );
+    // The home of another user would be on that disk too.
+    assert!(!several.contains(ADOPT), "{several}");
+    assert!(several.ends_with("the other disk has room."), "{several}");
+    assert!(!next(&[idle("web", "acme/mac", "ci")]).contains("desktop"));
+}
+
+#[test]
+fn acc_47_the_warning_for_a_new_runner_with_a_desktop_names_an_account_that_can_have_one() {
+    let warn = |gui| warn_of_sharing("ci", "acme/web", &[("api", "acme/api")], gui).unwrap();
+    assert!(!warn(false).contains("desktop"));
+    assert!(warn(true).contains(ADOPT), "{}", warn(true));
 }

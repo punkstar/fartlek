@@ -1774,6 +1774,7 @@ MVP. The items are built one on top of the other.
 - **Done when:** in simulation, what ACC-28 and ACC-44 advise for a runner with a desktop was done
   as it is written, and the finding was gone; and the warnings of `add --gui`, `adopt` and the
   TUI's form say nothing that is refused.
+- **PR:** #277
 
 ### F-151 Accepting a warning
 - **Goal:** `fartlek doctor accept`, and a `doctor` that is healthy after it.
