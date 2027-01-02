@@ -1607,6 +1607,7 @@ in this order. F-117 comes after it.
   builds, tries, signs and publishes it beside the other.
 - **Rules:** LNX-61, LNX-62, LNX-65 for what is published.
 - **Depends on:** P-38. **Verify:** anywhere, in an emulator with QEMU's translator in the place of macOS's.
+- **PR:** #269
 - **Done when:** in the emulator a small program in the place of GitHub's runner sees x64, becomes root, installs a
   package and runs a container for `linux/amd64`; and a Fartlek that knows only the other image still gets that one.
 
