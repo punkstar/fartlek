@@ -8,8 +8,10 @@ use clap::Args;
 use fartlek_api::daemon::v1::OperationState;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::target::Kind;
-use fartlek_api::runners::v1::{ListRunnersRequest, Run, Runner, RunnerState, StopRunnerRequest};
-use fartlek_core::runner::{crowded, missed_in_words};
+use fartlek_api::runners::v1::{
+    self as api, ListRunnersRequest, Run, Runner, RunnerState, StopRunnerRequest,
+};
+use fartlek_core::runner::{Arch, crowded, missed_in_words};
 use fartlek_core::{Organisation, Repository, Target, duration_in_words, short_duration};
 use serde::Serialize;
 
@@ -59,6 +61,8 @@ pub struct Entry {
     pub gui: bool,
     /// Whether each of its jobs runs in a Linux machine of its own.
     pub linux: bool,
+    /// What those jobs are built for: `arm64` or `x64`. `null` for any other runner.
+    pub arch: Option<&'static str>,
     /// What was asked for those machines. `null` for any other runner.
     pub machine: Option<machines::Entry>,
     pub labels: Vec<String>,
@@ -299,6 +303,10 @@ impl Entry {
         let status = runner.status.unwrap_or_default();
         let some = |text: String| (!text.is_empty()).then_some(text);
 
+        let arch = match identity.arch() {
+            api::Arch::X64 => Arch::X64,
+            api::Arch::Arm64 | api::Arch::Unspecified => Arch::Arm64,
+        };
         let (target_kind, page, target) = match identity.target.and_then(|target| target.kind) {
             Some(Kind::Repository(text)) => {
                 let target = Repository::parse(&text).map(Target::Repository);
@@ -321,6 +329,7 @@ impl Entry {
             .since
             .and_then(|since| SystemTime::try_from(since).ok());
         Self {
+            arch: identity.linux.then(|| arch.name()),
             name: identity.name,
             url: page.map(|target| target.page()),
             target,
@@ -451,9 +460,14 @@ impl Entry {
     }
 
     /// The target, linked to its page on GitHub (CLI-6).
-    /// The account, and whether the runner has its desktop (GUI-9).
+    /// The account, and whether the runner has its desktop (GUI-9) or is for x64 (LNX-60).
     pub fn account_cell(&self) -> Cell {
-        Cell::new(fartlek_tui::account_and_desktop(&self.account, self.gui))
+        let account = fartlek_tui::account_and_desktop(&self.account, self.gui);
+        // What is not said is that it is like the Mac.
+        match self.arch.filter(|arch| *arch != Arch::default().name()) {
+            Some(arch) => Cell::new(format!("{account} ({arch})")),
+            None => Cell::new(account),
+        }
     }
 
     pub fn target_cell(&self) -> Cell {

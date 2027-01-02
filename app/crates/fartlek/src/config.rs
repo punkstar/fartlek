@@ -11,7 +11,7 @@ use fartlek_core::config::{
     AccountState, Change, Condition, File, Impossible, Kind, KnownAccount, KnownRunner, LeftAlone,
     Machine, NoPlan, Plan, Problem, Refused, Thing, Unusable, User,
 };
-use fartlek_core::runner::{GroupName, Identity, PoolName, Run, RunnerName, Settings};
+use fartlek_core::runner::{Arch, GroupName, Identity, PoolName, Run, RunnerName, Settings};
 use fartlek_core::storage::StorageRoot;
 use miette::{
     Diagnostic, GraphicalReportHandler, GraphicalTheme, LabeledSpan, MietteDiagnostic, NamedSource,
@@ -275,6 +275,7 @@ pub async fn machine(client: &Client, what: &str) -> Result<Machine, Failure> {
             .ok_or_else(unknown)?,
         storage_root: StorageRoot::parse(&storage.path).map_err(|_| unknown())?,
         mac: machines::mac(client),
+        has_translator: client.info.has_translator,
         accounts: accounts.collect::<Option<_>>().ok_or_else(unknown)?,
         runners: runners.collect::<Option<_>>().ok_or_else(unknown)?,
     })
@@ -307,7 +308,10 @@ fn known_runner(runner: &runners::Entry) -> Option<KnownRunner> {
     let target = Target::parse(&runner.target).ok()?;
     let (group, pool) = (group.ok()?, pool.ok()?);
     let identity = match runner.linux {
-        true => Identity::new_linux(name, target, group, pool),
+        true => {
+            let arch = Arch::from_name(runner.arch?)?;
+            Identity::new_linux(name, target, group, pool).and_then(|made| made.for_arch(arch))
+        }
         false => {
             let account = AccountName::parse(&runner.account).ok()?;
             Identity::new(name, target, account, group, pool)

@@ -13,6 +13,7 @@ account path name: Accounts
 account path path: nothing
 account rm name: Accounts
 add --account: Accounts
+add --arch: nothing
 add --count: nothing
 add --cpus: nothing
 add --disk: nothing

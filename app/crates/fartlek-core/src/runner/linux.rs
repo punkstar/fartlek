@@ -47,6 +47,33 @@ impl Arch {
         Self::ALL.into_iter().find(|arch| arch.name() == name)
     }
 
+    /// What to know before a runner is for this (LNX-66). Whole sentences.
+    pub fn warning(self) -> Option<&'static str> {
+        match self {
+            Self::Arm64 => None,
+            Self::X64 => Some(
+                "Jobs for x64 take longer than on Arm, because macOS translates their programs. Those \
+                 that start many programs take much longer.",
+            ),
+        }
+    }
+
+    /// Makes sure that a Mac has what runners for this need (LNX-64).
+    pub fn check_on(self, has_translator: bool) -> Result<(), Invalid> {
+        if self == Self::Arm64 || has_translator {
+            return Ok(());
+        }
+        Err(Invalid {
+            field: "arch",
+            why: "this Mac has no translator for programs that are for Intel, which a runner for x64 \
+                  needs"
+                .to_owned(),
+            next: "Run `softwareupdate --install-rosetta`, or update to macOS 27 or later, which \
+                   always has it. Then try again."
+                .to_owned(),
+        })
+    }
+
     /// Reads what a person wrote.
     pub fn parse(text: &str) -> Result<Self, Invalid> {
         Self::from_name(text).ok_or_else(|| Invalid {
@@ -410,6 +437,15 @@ mod tests {
             assert_eq!(other.clone().for_arch(arch).unwrap_err().field, "arch");
             assert_eq!(Arch::parse(arch.name()), Ok(arch));
         }
+        assert!(
+            Arch::X64
+                .check_on(false)
+                .unwrap_err()
+                .next
+                .contains("softwareupdate")
+        );
+        assert_eq!(Arch::X64.check_on(true), Ok(()));
+        assert_eq!(Arch::Arm64.check_on(false), Ok(()));
         for text in ["", "X64", "amd64", "intel"] {
             assert_eq!(Arch::parse(text).unwrap_err().field, "arch", "{text}");
         }

@@ -26,8 +26,8 @@ naem = "web"
  4 │ naem
    · ────
    ╰────
-  help: What can be here is `name`, `repo`, `org`, `account`, `group`, `gui`, `linux`, `cpus`,
-        `memory`, `disk`, `time-limit`, `labels`, `env`, `run`, `count`.
+  help: What can be here is `name`, `repo`, `org`, `account`, `group`, `gui`, `linux`, `arch`,
+        `cpus`, `memory`, `disk`, `time-limit`, `labels`, `env`, `run`, `count`.
 
 error: Could not plan what to change, because there are 3 mistakes in ./fartlek.toml, which are shown above.
   Nothing was changed. Correct the file, then run the command again.

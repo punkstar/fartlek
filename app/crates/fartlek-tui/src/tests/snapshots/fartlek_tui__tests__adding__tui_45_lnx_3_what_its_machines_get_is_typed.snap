@@ -10,6 +10,7 @@ expression: screen.frame()
 │  Add a runner for acme/api                                                     │
 │                                                                                │
 │  Runs on     a new Linux machine for each job                                  │
+│  Processor   arm64, like this Mac                                              │
 │  Name        api                                                               │
 │  Cores       4                                                                 │
 │  Memory      8GB                                                               │
@@ -23,8 +24,7 @@ expression: screen.frame()
 │  `fartlek add acme/api --linux --name api --cpus 4 --memory 8GB --disk 100GB   │
 │  --time-limit 6h --labels deep --count 2`                                      │
 │                                                                                │
-│  Each job gets a new Linux machine, which is deleted after it. Whether a       │
-│  runner is one for Linux cannot be changed later.                              │
+│  … There is more to read in a larger window.                                   │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │ Enter next, and on the last line add · Tab next · Esc back                     │
@@ -33,15 +33,17 @@ expression: screen.frame()
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
  6  dim ‹Runs on›
- 7  dim ‹Name›
- 8  dim ‹Cores›
- 9  dim ‹Memory›
-10  dim ‹Disk›
-11  dim ‹Time limit›
-12  dim ‹Labels›
-13  dim ‹Count›  reversed ‹ ›
-15  bold ‹`api`›
-17  bold ‹`fartlek add acme/api --linux --name api --cpus 4 --memory 8GB --disk 100GB›
-18  bold ‹--time-limit 6h --labels deep --count 2`›
+ 7  dim ‹Processor›
+ 8  dim ‹Name›
+ 9  dim ‹Cores›
+10  dim ‹Memory›
+11  dim ‹Disk›
+12  dim ‹Time limit›
+13  dim ‹Labels›
+14  dim ‹Count›  reversed ‹ ›
+16  bold ‹`api`›
+18  bold ‹`fartlek add acme/api --linux --name api --cpus 4 --memory 8GB --disk 100GB›
+19  bold ‹--time-limit 6h --labels deep --count 2`›
+21  dim ‹… There is more to read in a larger window.›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

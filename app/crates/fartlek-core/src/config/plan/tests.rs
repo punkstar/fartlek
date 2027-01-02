@@ -36,6 +36,7 @@ fn machine(file: &File) -> Machine {
             cores: 12,
             memory: 24 * GIB,
         },
+        has_translator: true,
         simulated: false,
         storage_root: StorageRoot::parse("/data").unwrap(),
         metrics: file.metrics.unwrap_or(Metrics::Off),
@@ -646,6 +647,46 @@ fn lnx_1_lnx_3_a_linux_runner_is_created_changed_and_replaced() {
         lines(&other),
         ["replace runner scan: as the account `ci` instead of each job in a new Linux machine"]
     );
+}
+
+#[test]
+fn lnx_60_a_runner_for_x64_is_another_one() {
+    let (arm, x64) = (
+        file(&linux("scan", "")),
+        file(&linux("scan", "arch = \"x64\"")),
+    );
+    assert_eq!(
+        lines(&plan(&x64, &machine(&file("")))),
+        ["create runner scan: for acme/web; each job in a new Linux machine for x64"]
+    );
+    assert_eq!(plan(&x64, &machine(&x64)), Plan::default());
+    assert_eq!(
+        lines(&plan(&x64, &machine(&arm))),
+        ["replace runner scan: for x64 instead of arm64"]
+    );
+    assert_eq!(
+        lines(&plan(&file(&runner("scan", "")), &machine(&x64))),
+        [
+            "replace runner scan: as the account `ci` instead of each job in a new Linux machine for x64"
+        ]
+    );
+}
+
+#[test]
+fn lnx_64_without_a_translator_nothing_for_x64_is_planned() {
+    let both = file(&(linux("arm", "") + &linux("intel", "arch = \"x64\"")));
+    let mac = |there: &File| Machine {
+        has_translator: false,
+        ..machine(there)
+    };
+    let refused = plan(&both, &mac(&file("")));
+    assert_eq!(refused.changes.len(), 1);
+    let [(_, why)] = impossible(&refused)[..] else {
+        panic!("{refused:?}");
+    };
+    assert!(why.contains("no translator"), "{why}");
+    // One that is there already is no reason to refuse the file.
+    assert_eq!(plan(&both, &mac(&both)), Plan::default());
 }
 
 #[test]

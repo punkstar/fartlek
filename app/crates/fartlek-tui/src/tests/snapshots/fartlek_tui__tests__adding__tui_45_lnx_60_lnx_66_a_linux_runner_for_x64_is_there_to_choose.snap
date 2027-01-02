@@ -1,0 +1,53 @@
+---
+source: crates/fartlek-tui/src/tests/adding.rs
+expression: screen.frame()
+---
+80×30
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Add a runner for acme/api                                                     │
+│                                                                                │
+│  Runs on     a new Linux machine for each job                                  │
+│  Processor   x64, for Intel, which is slower  ← → arm64, like this Mac         │
+│  Name        api                                                               │
+│  Cores       6                                                                 │
+│  Memory      6GB                                                               │
+│  Disk        60GB                                                              │
+│  Time limit  1d                                                                │
+│  Labels                                                                        │
+│  Count       1                                                                 │
+│                                                                                │
+│  `fartlek add acme/api --linux --arch x64 --name api`                          │
+│                                                                                │
+│  ▲ Jobs for x64 take longer than on Arm, because macOS translates their        │
+│    programs. Those that start many programs take much longer.                  │
+│  Each job gets a new Linux machine, which is deleted after it. Whether a       │
+│  runner is one for Linux, and for which processor, cannot be changed later.    │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Enter next, and on the last line add · Tab next · Esc back                     │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Add a runner for acme/api›
+ 6  dim ‹Runs on›
+ 7  dim ‹Processor›  reversed ‹x64, for Intel, which is slower›  dim ‹  ← → arm64, like this Mac›
+ 8  dim ‹Name›
+ 9  dim ‹Cores›  dim ‹6›
+10  dim ‹Memory›  dim ‹6GB›
+11  dim ‹Disk›  dim ‹60GB›
+12  dim ‹Time limit›  dim ‹1d›
+13  dim ‹Labels›
+14  dim ‹Count›
+16  bold ‹`fartlek add acme/api --linux --arch x64 --name api`›
+18  yellow ‹▲›
+28  dim ‹─…›
+30  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

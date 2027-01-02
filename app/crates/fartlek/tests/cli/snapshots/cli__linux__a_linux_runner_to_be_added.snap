@@ -8,7 +8,7 @@ exit code 0
 This would add the Linux runner `scan`:
   - make a hidden user for the Linux machines of `scan` alone
   - let them register with pretend-person/app
-  - give each job a new machine with 4 cores, 4GB of memory, a disk of 60GB and 6h for a job
+  - give each job a new machine for arm64 with 4 cores, 4GB of memory, a disk of 60GB and 6h for a job
   - start it
 Nothing was changed.
 --- standard error: nothing

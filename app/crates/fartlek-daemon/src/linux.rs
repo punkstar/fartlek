@@ -193,16 +193,11 @@ impl Linux {
 
     /// Makes sure that macOS has what a runner for this needs (LNX-64).
     pub fn check_translator(&self, arch: Option<Arch>) -> Result<(), Problem> {
-        if arch != Some(Arch::X64) || self.has_translator()? {
-            return Ok(());
-        }
-        Err(Problem::NotReady {
-            why: "this Mac has no translator for programs that are for Intel, which a runner for x64 needs"
-                .to_owned(),
-            next: "Run `softwareupdate --install-rosetta`, or update to macOS 27 or later, which always \
-                   has it. Then run this again."
-                .to_owned(),
-        })
+        let arch = arch.unwrap_or_default();
+        // Nobody asks macOS for a runner that does not need it.
+        let has_translator = arch == Arch::X64 && self.has_translator()?;
+        let checked = arch.check_on(has_translator);
+        checked.map_err(|Invalid { why, next, .. }| Problem::NotReady { why, next })
     }
 
     fn mac(&self) -> fartlek_platform::Result<Mac> {

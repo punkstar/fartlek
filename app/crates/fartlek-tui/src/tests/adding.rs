@@ -3,7 +3,7 @@ use fartlek_api::daemon::v1::watch_response::Event as Said;
 use fartlek_api::daemon::v1::{Error, GetInfoResponse, Operation, OperationState, Step, StepState};
 use fartlek_api::runners::v1::{Runner, RunnerState};
 use fartlek_api::storage::v1::Storage;
-use fartlek_core::runner::Machine;
+use fartlek_core::runner::{Arch, Machine};
 use insta::assert_snapshot;
 
 use std::time::Duration;
@@ -318,6 +318,7 @@ fn add(name: &str, pool: Option<&str>, account: &str, labels: &[&str]) -> (Strin
         account: account.to_owned(),
         gui: false,
         linux: None,
+        arch: Arch::Arm64,
         labels: labels.iter().map(|label| (*label).to_owned()).collect(),
     };
     (name.to_owned(), Deed::Add(new))
@@ -567,9 +568,19 @@ fn tui_44_what_there_is_no_room_for_is_said_to_be_there() {
 
 /// The form on a Mac with 12 cores and 24 GB, at its first line.
 fn on_a_mac(screen: &mut Screen, accounts: &[&str], no_linux: Option<Trouble>) {
+    on_a_mac_with(true, screen, accounts, no_linux);
+}
+
+fn on_a_mac_with(
+    has_translator: bool,
+    screen: &mut Screen,
+    accounts: &[&str],
+    no_linux: Option<Trouble>,
+) {
     let mac = GetInfoResponse {
         processor_cores: 12,
         memory: 24 << 30,
+        has_translator,
         ..Default::default()
     };
     screen.connect_to(mac, vec![]);
@@ -602,7 +613,7 @@ fn tui_45_lnx_1_a_linux_runner_is_there_to_choose() {
     }));
     let mut screen = Screen::new(80, 24);
     on_a_mac(&mut screen, &["ci"], None);
-    screen.press("right enter enter enter enter enter enter enter enter");
+    screen.press("right enter enter enter enter enter enter enter enter enter");
     let expected = linux("api", None, Machine::default(), &[]);
     assert_eq!(screen.errands(), [expected]);
 }
@@ -611,7 +622,7 @@ fn tui_45_lnx_1_a_linux_runner_is_there_to_choose() {
 fn tui_45_lnx_3_what_its_machines_get_is_typed() {
     let mut screen = Screen::new(80, 24);
     on_a_mac(&mut screen, &["ci"], None);
-    screen.press("left tab tab 4 tab");
+    screen.press("left tab tab tab 4 tab");
     for (text, next) in [
         ("8GB", "tab"),
         ("100GB", "tab"),
@@ -642,16 +653,48 @@ fn tui_45_lnx_3_what_its_machines_get_is_typed() {
 }
 
 #[test]
+fn tui_45_lnx_60_lnx_66_a_linux_runner_for_x64_is_there_to_choose() {
+    let mut screen = Screen::new(80, 30);
+    on_a_mac(&mut screen, &["ci"], None);
+    screen.press("right tab right");
+    assert_snapshot!(screen.frame());
+    let text = screen.text();
+    assert!(text.contains("--linux --arch x64 --name api"), "{text}");
+    screen.press("enter enter enter enter enter enter enter enter");
+    let (name, deed) = linux("api", None, Machine::default(), &[]);
+    let Deed::Add(new) = deed else {
+        panic!("{deed:?}");
+    };
+    let arch = Arch::X64;
+    let expected = (name, Deed::Add(NewRunner { arch, ..new }));
+    assert_eq!(screen.errands(), [expected]);
+}
+
+#[test]
+fn tui_45_lnx_64_without_a_translator_the_form_says_how_to_get_one() {
+    let mut screen = Screen::new(80, 30);
+    on_a_mac_with(false, &mut screen, &["ci"], None);
+    screen.press("right tab right");
+    let text = screen.text();
+    assert!(text.contains("softwareupdate"), "{text}");
+    screen.press("enter enter enter enter enter enter enter enter");
+    assert_eq!(screen.errands(), []);
+    // The other kind needs none.
+    screen.press("up up up up up up up right");
+    assert!(!screen.text().contains("softwareupdate"));
+}
+
+#[test]
 fn tui_45_lnx_4_what_its_machines_cannot_get_is_said_in_the_form() {
     for (at, wrong, why) in [
-        ("tab tab", "0", "That number of cores cannot be used"),
-        ("tab tab", "13", "this Mac has 12 processor cores"),
-        ("tab tab", "x", "a whole number"),
-        ("tab tab tab", "lots", "That memory cannot be used"),
-        ("tab tab tab", "13GB", "Give it 12GB or less"),
-        ("tab tab tab tab", "1", "That disk cannot be used"),
+        ("tab tab tab", "0", "That number of cores cannot be used"),
+        ("tab tab tab", "13", "this Mac has 12 processor cores"),
+        ("tab tab tab", "x", "a whole number"),
+        ("tab tab tab tab", "lots", "That memory cannot be used"),
+        ("tab tab tab tab", "13GB", "Give it 12GB or less"),
+        ("tab tab tab tab tab", "1", "That disk cannot be used"),
         (
-            "tab tab tab tab tab",
+            "tab tab tab tab tab tab",
             "soon",
             "That time limit cannot be used",
         ),
@@ -685,10 +728,10 @@ fn tui_45_lnx_7_a_missing_app_is_said_at_once() {
     assert!(!screen.text().contains("no GitHub App"));
     screen.press("right");
     assert_snapshot!(screen.frame());
-    screen.press("tab tab tab tab tab tab tab enter");
+    screen.press("tab tab tab tab tab tab tab tab enter");
     assert_eq!(screen.errands(), []);
     // The other kind can still be added.
-    screen.press("up up up up up up up left down down down down down enter");
+    screen.press("up up up up up up up up left down down down down down enter");
     assert_eq!(screen.errands(), [add("api", None, "ci", &[])]);
     // Without an account there is nothing that it could be, and the Mac is what most people want.
     let mut screen = Screen::new(80, 24);
@@ -720,6 +763,7 @@ fn tui_45_tui_7_every_size_of_the_form_can_be_drawn() {
     screen.press("right");
     for label in [
         "Runs on",
+        "Processor",
         "Name",
         "Cores",
         "Memory",

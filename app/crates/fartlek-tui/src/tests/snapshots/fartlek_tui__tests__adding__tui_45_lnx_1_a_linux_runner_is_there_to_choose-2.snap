@@ -10,6 +10,7 @@ expression: "both(|screen| { on_a_mac(screen, &[\"ci\"], None); screen.press(\"r
 │  Add a runner for acme/api                                                     │
 │                                                                                │
 │  Runs on     a new Linux machine for each job  ← → this Mac                    │
+│  Processor   arm64, like this Mac                                              │
 │  Name        api                                                               │
 │  Cores       6                                                                 │
 │  Memory      6GB                                                               │
@@ -21,8 +22,7 @@ expression: "both(|screen| { on_a_mac(screen, &[\"ci\"], None); screen.press(\"r
 │  `fartlek add acme/api --linux --name api`                                     │
 │                                                                                │
 │  Each job gets a new Linux machine, which is deleted after it. Whether a       │
-│  runner is one for Linux cannot be changed later.                              │
-│                                                                                │
+│  runner is one for Linux, and for which processor, cannot be changed later.    │
 │                                                                                │
 │                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
@@ -33,14 +33,15 @@ expression: "both(|screen| { on_a_mac(screen, &[\"ci\"], None); screen.press(\"r
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
  6  dim ‹Runs on›  reversed ‹a new Linux machine for each job›  dim ‹  ← → this Mac›
- 7  dim ‹Name›
- 8  dim ‹Cores›  dim ‹6›
- 9  dim ‹Memory›  dim ‹6GB›
-10  dim ‹Disk›  dim ‹60GB›
-11  dim ‹Time limit›  dim ‹1d›
-12  dim ‹Labels›
-13  dim ‹Count›
-15  bold ‹`fartlek add acme/api --linux --name api`›
+ 7  dim ‹Processor›
+ 8  dim ‹Name›
+ 9  dim ‹Cores›  dim ‹6›
+10  dim ‹Memory›  dim ‹6GB›
+11  dim ‹Disk›  dim ‹60GB›
+12  dim ‹Time limit›  dim ‹1d›
+13  dim ‹Labels›
+14  dim ‹Count›
+16  bold ‹`fartlek add acme/api --linux --name api`›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›
 
@@ -52,6 +53,7 @@ expression: "both(|screen| { on_a_mac(screen, &[\"ci\"], None); screen.press(\"r
 │  Add a runner for acme/api                                                                                             │
 │                                                                                                                        │
 │  Runs on     a new Linux machine for each job  ← → this Mac                                                            │
+│  Processor   arm64, like this Mac                                                                                      │
 │  Name        api                                                                                                       │
 │  Cores       6                                                                                                         │
 │  Memory      6GB                                                                                                       │
@@ -62,9 +64,8 @@ expression: "both(|screen| { on_a_mac(screen, &[\"ci\"], None); screen.press(\"r
 │                                                                                                                        │
 │  `fartlek add acme/api --linux --name api`                                                                             │
 │                                                                                                                        │
-│  Each job gets a new Linux machine, which is deleted after it. Whether a runner is one for Linux cannot be changed     │
-│  later.                                                                                                                │
-│                                                                                                                        │
+│  Each job gets a new Linux machine, which is deleted after it. Whether a runner is one for Linux, and for which        │
+│  processor, cannot be changed later.                                                                                   │
 │                                                                                                                        │
 │                                                                                                                        │
 │                                                                                                                        │
@@ -91,13 +92,14 @@ expression: "both(|screen| { on_a_mac(screen, &[\"ci\"], None); screen.press(\"r
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
  6  dim ‹Runs on›  reversed ‹a new Linux machine for each job›  dim ‹  ← → this Mac›
- 7  dim ‹Name›
- 8  dim ‹Cores›  dim ‹6›
- 9  dim ‹Memory›  dim ‹6GB›
-10  dim ‹Disk›  dim ‹60GB›
-11  dim ‹Time limit›  dim ‹1d›
-12  dim ‹Labels›
-13  dim ‹Count›
-15  bold ‹`fartlek add acme/api --linux --name api`›
+ 7  dim ‹Processor›
+ 8  dim ‹Name›
+ 9  dim ‹Cores›  dim ‹6›
+10  dim ‹Memory›  dim ‹6GB›
+11  dim ‹Disk›  dim ‹60GB›
+12  dim ‹Time limit›  dim ‹1d›
+13  dim ‹Labels›
+14  dim ‹Count›
+16  bold ‹`fartlek add acme/api --linux --name api`›
 39  dim ‹─…›
 40  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›

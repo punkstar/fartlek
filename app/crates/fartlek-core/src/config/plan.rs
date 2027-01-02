@@ -10,8 +10,8 @@ use std::fmt::Display;
 use super::{Account, File, Metrics, Problem, Refused, Runner, User};
 use crate::account::{AccountName, SearchPath};
 use crate::runner::{
-    self, EnvName, Identity, Label, Mac, Run, RunnerName, Settings, check_desktop, size_in_words,
-    warn_of_one_desktop,
+    self, Arch, EnvName, Identity, Label, Mac, Run, RunnerName, Settings, check_desktop,
+    size_in_words, warn_of_one_desktop,
 };
 use crate::storage::{self, StorageRoot};
 use crate::{Target, exact_duration};
@@ -25,6 +25,8 @@ pub struct Machine {
     pub metrics: Metrics,
     /// What its Linux runners share.
     pub mac: Mac,
+    /// Whether those can be for x64 (LNX-64).
+    pub has_translator: bool,
     /// Without the ones of Linux runners, which come and go with those (LNX-2).
     pub accounts: Vec<KnownAccount>,
     pub runners: Vec<KnownRunner>,
@@ -323,7 +325,7 @@ fn described(runner: &Runner) -> Vec<String> {
     let mut details = vec![
         format!("for {}", identity.target()),
         match identity.linux() {
-            true => LINUX.to_owned(),
+            true => on_linux(identity),
             false => format!("as the account `{}`", identity.account()),
         },
     ];
@@ -346,6 +348,13 @@ fn described(runner: &Runner) -> Vec<String> {
 }
 
 const LINUX: &str = "each job in a new Linux machine";
+
+fn on_linux(identity: &Identity) -> String {
+    match identity.arch() {
+        Some(arch) if arch != Arch::default() => format!("{LINUX} for {}", arch.name()),
+        _ => LINUX.to_owned(),
+    }
+}
 
 /// What was asked for. The rest follows from the Mac.
 fn machine_in_words(machine: &runner::Machine) -> String {
@@ -597,7 +606,8 @@ impl Plan {
         self.changes.push(change);
     }
 
-    /// Gives up each change that would let a Linux runner have more than it may (LNX-4).
+    /// Gives up each change that would let a Linux runner have more than it may (LNX-4), or that would make
+    /// one that cannot run here (LNX-64).
     fn give_up_what_is_too_much(&mut self, machine: &Machine) {
         let mut given_up = vec![];
         self.changes.retain(|change| {
@@ -610,6 +620,10 @@ impl Plan {
                 }
             };
             let checked = wanted.map_or(Ok(()), |wanted| wanted.check_on(machine.mac));
+            // One that is there already is blocked, and says so itself.
+            let new = change.registers().and_then(|new| new.identity.arch());
+            let can_run = new.map_or(Ok(()), |arch| arch.check_on(machine.has_translator));
+            let checked = checked.and(can_run);
             let Err(invalid) = checked else {
                 return true;
             };
@@ -833,8 +847,16 @@ fn runner_change(wanted: &Runner, known: Option<&KnownRunner>) -> Option<Change>
     }
     if new.linux() != old.linux() {
         because.push(match new.linux() {
-            true => format!("{LINUX} instead of as the account `{}`", old.account()),
-            false => format!("as the account `{}` instead of {LINUX}", new.account()),
+            true => format!(
+                "{} instead of as the account `{}`",
+                on_linux(new),
+                old.account()
+            ),
+            false => format!(
+                "as the account `{}` instead of {}",
+                new.account(),
+                on_linux(old)
+            ),
         });
     } else if new.account() != old.account() {
         because.push(format!(
@@ -842,6 +864,11 @@ fn runner_change(wanted: &Runner, known: Option<&KnownRunner>) -> Option<Change>
             new.account(),
             old.account()
         ));
+    }
+    if let (Some(new), Some(old)) = (new.arch(), old.arch())
+        && new != old
+    {
+        because.push(format!("for {} instead of {}", new.name(), old.name()));
     }
     if new.group() != old.group() {
         let group = |identity: &Identity| match identity.group() {

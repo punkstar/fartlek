@@ -115,7 +115,8 @@ fn table(runner: &Entry, client: &Client) -> Table<2> {
             "Each job",
             runner.machine.map(|machine| {
                 let has = machines::in_words(machine.machine(), client);
-                Cell::new(format!("in a new Linux machine with {has}"))
+                let arch = runner.arch.unwrap_or_default();
+                Cell::new(format!("in a new Linux machine for {arch} with {has}"))
             }),
         ),
         ("Pool", runner.pool.as_ref().map(Cell::new)),

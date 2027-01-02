@@ -454,3 +454,28 @@ fn lnx_1_lnx_2_lnx_3_a_linux_runner_says_what_its_machines_get_and_no_account() 
     );
     assert_wrong(&with("linux = 1"), "1", "not `true` or `false`");
 }
+
+#[test]
+fn lnx_60_a_linux_runner_in_the_file_is_for_arm64_or_says_what_else() {
+    let read = |lines: &str| {
+        let text = format!("version = 1\n[[runners]]\nname = \"scan\"\norg = \"acme\"\n{lines}\n");
+        (
+            File::read(&text).map(|file| file.runners[0].identity.arch()),
+            text,
+        )
+    };
+    for (lines, arch) in [
+        ("linux = true", Arch::Arm64),
+        ("linux = true\narch = \"arm64\"", Arch::Arm64),
+        ("linux = true\narch = \"x64\"", Arch::X64),
+    ] {
+        assert_eq!(read(lines).0.unwrap(), Some(arch), "{lines}");
+    }
+    let (_, text) = read("linux = true\narch = \"intel\"");
+    assert_wrong(
+        &text,
+        "\"intel\"",
+        "not something that a Linux runner can be for",
+    );
+    assert_wrong(&with("arch = \"x64\""), "arch", "for a Linux runner");
+}

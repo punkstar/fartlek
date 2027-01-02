@@ -7,7 +7,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
 use super::{Condition, KnownAccount, KnownRunner, Machine, Metrics, User, VERSION};
 use crate::config::AccountState;
 use crate::runner::size_in_words;
-use crate::runner::{EnvName, Identity, PoolName, Run};
+use crate::runner::{Arch, EnvName, Identity, PoolName, Run};
 use crate::{Target, exact_duration, looks_like_token};
 
 impl Machine {
@@ -130,7 +130,8 @@ fn is_one_entry(pool: &PoolName, runners: &[&KnownRunner]) -> bool {
         let (a, b) = (&one.identity, &other.identity);
         // Each Linux runner has an account of its own.
         let account = |one: &Identity| (!one.linux()).then(|| one.account().clone());
-        (a.target(), account(a), a.group(), a.gui()) == (b.target(), account(b), b.group(), b.gui())
+        (a.target(), account(a), a.group(), a.gui(), a.arch())
+            == (b.target(), account(b), b.group(), b.gui(), b.arch())
             && one.settings == other.settings
     };
     let names: BTreeSet<_> = runners.iter().map(|r| r.identity.name().as_str()).collect();
@@ -176,6 +177,9 @@ fn entry(name: &str, count: Option<usize>, runner: &KnownRunner) -> Table {
     table.insert(key, value(identity.target().to_string()));
     if identity.linux() {
         table.insert("linux", value(true));
+        if let Some(arch) = identity.arch().filter(|arch| *arch != Arch::default()) {
+            table.insert("arch", value(arch.name()));
+        }
     } else {
         table.insert("account", value(identity.account().as_str()));
     }
