@@ -1440,6 +1440,20 @@ built one on top of the other.
   looked at on a phone's width and a wide screen, in light and in dark, moving and still.
 - **PR:** #253
 
+### P-36 A scene instead of diagrams
+- **Goal:** Nick looked at the page on 2027-01-01 and asked for better than its diagrams, for no
+  pause buttons, and for "a love letter to the web" with beautiful visualisations. SITE-11,
+  SITE-13 to SITE-17, what [`brand/`](../brand/README.md) says about motion and the scene, and
+  the item below.
+- **PR:** #PNUM
+
+### F-104 The scene on the front page
+- **Goal:** A developer scrolls through one scene, and at each stop sees what Fartlek does.
+- **Rules:** SITE-1 to SITE-4, SITE-9 to SITE-17.
+- **Depends on:** P-36, F-103. **Verify:** anywhere; once on an iPhone.
+- **Done when:** each rule has a test; `npm run check` in `site/` passes; and every chapter was
+  looked at on a phone's width and a wide screen, moving, still, and without JavaScript.
+
 ---
 
 ## M10 Linux runners on the Mac

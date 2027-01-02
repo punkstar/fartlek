@@ -135,8 +135,8 @@ For other words, set the widths first and then change `--size` until the lines a
 long. The longer one may be up to 7.2 times as wide as `--text-hero`, or it leaves a phone's
 screen. Only the hero does this, once on a page.
 
-**Beside a diagram the headline is even.** Where a picture of the track opens the page, as on
-the site, the picture changes pace and the headline stands still: one width, 115%, as in
+**Beside the scene the headline is even.** Where the track opens the page, as on the site, the
+picture changes pace and the headline stands still: one width, 115%, as in
 `ft-title`.
 
 The fonts are in [`fonts/`](fonts) and are served from there, not from Google. The first three
@@ -150,7 +150,8 @@ serves it lacks some of them.
 - **Corners are 4 px** (`--radius`), and **one corner bends** (`--bend`, 40 px): the top left,
   as in the mark. It belongs to the terminal picture and to the favicon. If everything bends,
   nothing does.
-- No shadows and no gradients. Things stand apart by colour or by a line.
+- No shadows and no gradients. Things stand apart by colour or by a line. Only the scene has
+  light and shadow, because it has depth.
 - **Large pieces of track** may leave the edge of a pink field, in spruce, with the white line
   across them. One in a picture, cut from the mark and never redrawn.
 
@@ -160,9 +161,10 @@ Only work in progress moves, as in the terminal (TUI-12). A spinner may turn and
 count. Pages do not slide, fade or bounce into place. Everything stands still for someone who
 asked for less motion.
 
-In a diagram, work is what moves: a job on its way, a credential handed over, a machine that
-is made and deleted. What it moves through stands still. Anything that goes on for more than
-five seconds can be stopped with a button.
+In the scene, work is what moves: a job on its way, a credential handed over, a machine that is
+made and deleted. **The reader sets the pace**, as in a fartlek: it runs as fast as the page is
+scrolled, slows to a walk, and comes to rest within five seconds. So it needs no button. For
+less motion it stands still, one picture for each chapter.
 
 ## Pictures
 
@@ -172,19 +174,26 @@ any page. Show runners that need somebody too: a screen where all is well sells 
 
 No stock photographs, and no illustrations of clouds, rockets or servers.
 
-### Diagrams
+### The scene
 
-- **The track is the line.** Jobs run in lanes, as in the mark: spruce on pink, and
-  `--raised` or `--line` elsewhere. Lanes lie side by side and bend together.
-- **A job is a bib**, a small flat block. It is pink on a spruce lane, and `--action` elsewhere.
-- **A boundary is a thick line** in `--ink`. What cannot pass stops at it, with `✗` and a
-  word. What can pass has a gap to go through.
-- **Places are boxes** with a thin `--edge` and their name inside, at the top. They are named
-  as the README names them: the Mac, the daemon, `ci`.
-- **States** keep their symbol, word and colour. Amber still means that a person is needed.
-- **One thing each.** A diagram that needs a legend is two diagrams. Its words are text, never
+The site's front page goes through one small world, seen from above, as a model on a table.
+
+- **Solid, matt and rounded.** Simple bodies in the brand's colours, one sun, soft shadows. No
+  textures, no gloss, no glow. Glass is only for a wall that can be seen through.
+- **The ground is the page.** It has the colour of the chapter's theme and no edge, so the words
+  and the scene stand on the same thing.
+- **The track is the line.** Jobs run in lanes, spruce with a white line across, that lie side
+  by side and bend together.
+- **A job is a bib**, a small rounded block, pink or birch on a spruce lane, and pink elsewhere.
+- **The forest is spruce.** It stands round the track, and never behind words.
+- **A boundary is a wall.** What cannot pass bounces off it. What it cannot reach stands behind
+  it, with `✗` and its name. What can pass has a way out that is seen.
+- **Places have names**, the ones in the README: your Mac, the daemon, `ci`. Names are text, never
   smaller than `--text-small`, also on a phone.
-- **Drawn to stand still first.** The movement is added to a picture that is complete.
+- **States** keep their colour, and their symbol and word wherever one is named. Amber still
+  means that a person is needed.
+- **One thing each.** A chapter that needs a legend is two chapters.
+- **Good when it stops.** Any moment that it can come to rest at is a picture that is complete.
 
 ## Voice
 
