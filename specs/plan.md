@@ -1482,6 +1482,7 @@ built one on top of the other.
 - **Depends on:** P-39, F-105. **Verify:** anywhere; once on an iPhone.
 - **Done when:** each rule has a test; `npm run check` in `site/` passes; and every section that
   changed was looked at on a phone's width and a wide screen.
+- **PR:** #268
 
 ---
 
