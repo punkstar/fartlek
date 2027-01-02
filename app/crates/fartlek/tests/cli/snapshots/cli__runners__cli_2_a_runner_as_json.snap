@@ -18,6 +18,7 @@ exit code 0
       "pool": "shared",
       "gui": false,
       "linux": false,
+      "arch": null,
       "machine": null,
       "labels": [
         "gpu",

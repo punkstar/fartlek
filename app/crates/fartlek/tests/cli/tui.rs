@@ -571,7 +571,7 @@ fn tui_44_gui_1_gui_4_a_runner_is_added_with_a_desktop() {
 
 /// On a machine without an account, with the keys alone.
 #[test]
-fn tui_45_lnx_1_lnx_3_a_linux_runner_is_added() {
+fn tui_45_lnx_1_lnx_3_lnx_60_a_linux_runner_is_added() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = SimulatedDaemon::start_with(dir.path(), &["--empty"]);
     let window = Window::open(daemon.command(&[]));
@@ -580,8 +580,11 @@ fn tui_45_lnx_1_lnx_3_a_linux_runner_is_added() {
     window.wait_for("4 of 4");
     window.type_in("person\r");
     window.wait_for("a new Linux machine for each job");
+    // The other processor.
+    window.type_in("\t\x1b[C");
+    window.wait_for("x64, for Intel");
     window.type_in("\t\t\t8GB");
-    window.wait_for("--linux --name app --memory 8GB");
+    window.wait_for("--linux --arch x64 --name app --memory 8GB");
     window.type_in("\t\t\t\t\r");
     window.wait_for("● Added app.");
     window.wait_for("● idle");
@@ -589,6 +592,7 @@ fn tui_45_lnx_1_lnx_3_a_linux_runner_is_added() {
     let shown: serde_json::Value = serde_json::from_str(&shown.stdout).unwrap();
     let shown = &shown["runners"][0];
     assert_eq!(shown["linux"], true, "{shown}");
+    assert_eq!(shown["arch"], "x64", "{shown}");
     assert_eq!(shown["machine"]["memory"], 8_u64 << 30, "{shown}");
     window.type_in("q");
     window.finish();
