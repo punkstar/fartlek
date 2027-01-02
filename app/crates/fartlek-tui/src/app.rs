@@ -182,7 +182,13 @@ impl App {
             Message::SignIn(sign_in) => self.machine.sign_in = Some(sign_in),
             Message::Heard(said) => self.machine.heard(*said),
             Message::Answered { wish, answer } => self.answer(&wish, answer),
-            Message::CameBack { errand, answer } => self.orders.came_back(errand, answer),
+            Message::CameBack { errand, answer } => {
+                // Also if it failed, because then there may be more to it than was seen.
+                if self.orders.changes_findings(errand) {
+                    self.checkup.findings_changed();
+                }
+                self.orders.came_back(errand, answer);
+            }
             Message::Found { turn, found } => self.checkup.came_back(turn, found),
             Message::FellBehind => self.machine.fell_behind(),
             Message::Lost => {
