@@ -31,7 +31,9 @@ What was tried on 2 January 2027, before the mini:
 - On a GitHub Mac, which cannot run a machine: everything around it. macOS had the translator, the service
   started, macOS answered "Virtualization is not available on this hardware", and nothing was left.
 - In an emulator: the guest, with QEMU's translator in the place of Apple's, Node in the place of GitHub's
-  runner, and smaller amounts of work.
+  runner, and smaller amounts of work. QEMU crashed twice: on the program that
+  becomes root, which does work on an Intel Linux, and on the work for Node, which does work on the
+  machine's Arm side. Everything else ended well.
 - On an Intel Linux: GitHub's runner for x64 says its version with no more than Ubuntu's base files.
 
 So only Apple's translator itself is new on the mini.
