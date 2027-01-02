@@ -151,6 +151,7 @@ terminal, it prints help.
 | `fartlek auth status`, `login`, `logout` | Manages GitHub sign-in |
 | `fartlek fallback token <owner/name…>` | Saves the token that the fallback action needs as a secret of repositories (GH-50). `--org`, `--with-token`, `--no-browser`, `--yes` |
 | `fartlek doctor` | Checks the daemon, storage, accounts, sign-in and every runner, and says how to fix what it finds. `--simulate`, `--dir` |
+| `fartlek doctor accept <rule> <account>` | Accepts a warning about an account, so that it needs nobody any more (ACC-48). `--undo` takes that back |
 | `fartlek daemon install`, `uninstall`, `status`, `restart`, `run` | Manages the daemon itself. `run` takes `--simulate`, `--dir` and `--empty` (DMN-8, DMN-9) |
 | `fartlek completions <shell>` | Prints a completion script |
 | `fartlek version` | Versions of the client and the daemon |
@@ -180,6 +181,11 @@ terminal, it prints help.
   daemon. `fartlek status` without names says in one line how many findings there are and
   names `doctor`; it does not list them. A runner that is blocked or has failed keeps its
   own sentences in `status` and is not counted a second time.
+- **CLI-58** `fartlek doctor accept <rule> <account>`, such as `accept ACC-44 ci`, prints what
+  was accepted. The finding itself names the command. It does not ask, because `--undo` takes
+  it back. To accept what is accepted already, or to take back what is not, succeeds and
+  says that nothing was changed. If there is no such finding, it ends with 6. If the rule is
+  not one that can be accepted, it ends with 1, and says which can.
 - **CLI-54** `fartlek setup` can be run again at any time. It skips what is already done
   and never undoes anything.
   `--yes` takes what is proposed: the storage root as it is, and the account `ci`. What a
