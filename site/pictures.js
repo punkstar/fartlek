@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const kinds = { ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".html": "text/html" };
-const names = ["track", "xcode", "rooms", "machines", "walls", "token", "setup", "hills", "end"];
+const names = ["track", "machines", "walls", "rooms", "token", "setup", "hills", "end"];
 
 const server = createServer(({ url }, answer) => {
   const file = here(`dist${url === "/" ? "/index.html" : url}`);

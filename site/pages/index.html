@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fartlek: GitHub Actions runners on your Mac</title>
-  <meta name="description" content="Fartlek sets up GitHub Actions runners on a Mac, for macOS jobs and Linux jobs, and shows them in your terminal.">
+  <meta name="description" content="Fartlek sets up GitHub Actions runners on a Mac, keeps their jobs apart, and shows them in your terminal.">
   <link rel="canonical" href="https://fartlek.nickjones.app/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://fartlek.nickjones.app/">
   <meta property="og:title" content="Fartlek: many runners, one Mac">
-  <meta property="og:description" content="Sets up GitHub Actions runners on a Mac, for macOS jobs and Linux jobs, and shows them in your terminal.">
+  <meta property="og:description" content="Sets up GitHub Actions runners on a Mac, keeps their jobs apart, and shows them in your terminal.">
   <meta property="og:image" content="https://fartlek.nickjones.app/brand/logo/social.png">
   <meta property="og:image:alt" content="Many runners. One Mac.">
   <meta name="twitter:card" content="summary_large_image">
@@ -29,7 +29,7 @@
     <header class="bar" data-theme="pink">
       <a class="home" href="/"><img src="/brand/logo/lockup-on-pink.svg" alt="Fartlek" width="689" height="126"></a>
       <nav aria-label="Main">
-        <a class="ft-link" href="#mac">How it works</a>
+        <a class="ft-link" href="#isolation">How it works</a>
         <a class="ft-link" href="#install">Install</a>
         <a class="ft-link" href="https://github.com/punkstar/fartlek">Source</a>
       </nav>
@@ -39,11 +39,7 @@
         <img class="poster" src="/scene/track.jpg" alt="A running track bends through a forest. Jobs from GitHub run round it, each in its lane, into the doors of a Mac. A lamp on the Mac shows for each runner whether it is busy or idle." width="1200" height="900">
         <div class="words">
           <h1 class="ft-title">Many runners. One&nbsp;Mac.</h1>
-          <p class="lead">Fartlek sets up GitHub Actions runners on a Mac, for macOS jobs and Linux jobs, and shows them in your terminal.</p>
-          <dl class="systems">
-            <div><dt>macOS</dt><dd>Xcode builds, the iOS simulator and UI tests, straight on your Mac.</dd></div>
-            <div><dt>Linux</dt><dd>Builds and Docker, in a fresh virtual machine for each job.</dd></div>
-          </dl>
+          <p class="lead">Fartlek sets up GitHub Actions runners on a Mac, keeps their jobs apart, and shows them in your terminal.</p>
           <div class="ft-command">
             <code>brew install punkstar/tap/fartlek</code>
             <button type="button" hidden>Copy</button>
@@ -51,22 +47,21 @@
           <p class="note">For Macs with Apple silicon. Free and open source. Releases are alphas for now.</p>
         </div>
       </section>
-      <section class="chapter right" data-scene="xcode" data-theme="light" aria-labelledby="mac">
-        <img class="poster" src="/scene/xcode.jpg" alt="On top of a Mac, a hammer has beaten a block into an app. Copies of it stand on the screens of an iPhone, an iPad and a Mac, and on each the tests have passed." width="1200" height="900" loading="lazy">
+      <section class="chapter" data-scene="machines" data-theme="dark" aria-labelledby="isolation">
+        <img class="poster" src="/scene/machines.jpg" alt="Blocks fly out of a signed image and build a second machine beside it. A job drops in, works and fills the disk. Then the machine flies apart, and the next one is built." width="1200" height="900" loading="lazy">
         <div class="words">
-          <p class="system">macOS jobs</p>
-          <h2 id="mac" class="ft-title">Your Xcode, on your Mac</h2>
-          <p>Mac jobs run straight on the Mac, with the Xcode that you installed. There is no virtual machine in between.</p>
-          <ul>
-            <li><strong>Build</strong> for iPhone, iPad and Mac with <code>xcodebuild</code>.</li>
-            <li><strong>Test in the iOS simulator</strong> on any runner, with nobody signed in.</li>
-            <li><strong>Click through Mac apps</strong> in UI tests, on a runner with a real desktop, while you use the screen for something else.</li>
-          </ul>
-          <div class="ft-command">
-            <code>runs-on: [self-hosted, macOS]</code>
-            <button type="button" hidden>Copy</button>
-          </div>
-          <p class="note">UI tests of Mac apps need <a class="ft-link" href="https://github.com/punkstar/fartlek#run-ui-tests-of-mac-apps">a user of their own that stays signed in</a>.</p>
+          <h2 id="isolation" class="ft-title">One Linux job, one machine, then it’s gone</h2>
+          <p>Every job on a <code>--linux</code> runner gets a virtual machine of its own, cloned from a signed image. Docker works in it. When the job ends, the machine and its disk are deleted.</p>
+          <p>The next job starts from a clean one. There is nothing left to find.</p>
+        </div>
+      </section>
+      <section class="chapter right" data-scene="walls" data-theme="dark" aria-labelledby="walls">
+        <img class="poster" src="/scene/walls.jpg" alt="A job in a glass machine throws out sparks. They bounce off every wall, behind which are your files, your Mac, your network and other runners. One stream leaves through the roof, to the internet." width="1200" height="900" loading="lazy">
+        <div class="words">
+          <h2 id="walls" class="ft-title">Root inside, and nowhere to go</h2>
+          <p>A job can be root in its machine, and still reaches no file of yours, not the Mac, not your network and no other runner. Only the public internet is open.</p>
+          <p>We wrote <a class="ft-link" href="https://github.com/punkstar/fartlek/tree/main/app/image/attack">an attack</a> that tries each way out. <a class="ft-link" href="https://github.com/punkstar/fartlek/blob/main/specs/evidence/C-7.md">It got nowhere</a> on a real Mac.</p>
+          <p class="note">Not promised: that a job keeps its secrets to itself, because it can send them to the internet, or that Apple’s virtualization has no flaw. <a class="ft-link" href="https://github.com/punkstar/fartlek#what-a-job-can-and-cannot-do">All the limits</a>. Linux runners are for private repositories.</p>
         </div>
       </section>
       <section class="chapter" data-scene="rooms" data-theme="light" aria-labelledby="security">
@@ -75,29 +70,6 @@
           <h2 id="security" class="ft-title">Mac jobs don’t run as you</h2>
           <p>They run as a user of their own, which Fartlek creates: hidden, unable to sign in, and with no administrator’s rights. They cannot talk to the daemon, or read its files.</p>
           <p class="note">A job can do whatever its user can, so add only repositories whose contributors you trust. Runners that share a user can reach each other. Give them one each to keep them apart.</p>
-        </div>
-      </section>
-      <section class="chapter right" data-scene="machines" data-theme="dark" aria-labelledby="isolation">
-        <img class="poster" src="/scene/machines.jpg" alt="Blocks fly out of a signed image and build a second machine beside it. A job drops in, works and fills the disk. Then the machine flies apart, and the next one is built." width="1200" height="900" loading="lazy">
-        <div class="words">
-          <p class="system">Linux jobs</p>
-          <h2 id="isolation" class="ft-title">Every Linux job gets a fresh machine</h2>
-          <p>The same Mac runs Linux jobs too. Each gets a virtual machine of its own, cloned from a signed image. Docker works in it. When the job ends, the machine and its disk are deleted.</p>
-          <p>The next job starts from a clean one. There is nothing left to find.</p>
-          <div class="ft-command">
-            <code>runs-on: [self-hosted, linux, arm64]</code>
-            <button type="button" hidden>Copy</button>
-          </div>
-          <p class="note">It is Ubuntu for Arm, so programs for Intel processors do not run.</p>
-        </div>
-      </section>
-      <section class="chapter" data-scene="walls" data-theme="dark" aria-labelledby="walls">
-        <img class="poster" src="/scene/walls.jpg" alt="A job in a glass machine throws out sparks. They bounce off every wall, behind which are your files, your Mac, your network and other runners. One stream leaves through the roof, to the internet." width="1200" height="900" loading="lazy">
-        <div class="words">
-          <h2 id="walls" class="ft-title">Root inside, and nowhere to go</h2>
-          <p>A job can be root in its machine, and still reaches no file of yours, not the Mac, not your network and no other runner. Only the public internet is open.</p>
-          <p>We wrote <a class="ft-link" href="https://github.com/punkstar/fartlek/tree/main/app/image/attack">an attack</a> that tries each way out. <a class="ft-link" href="https://github.com/punkstar/fartlek/blob/main/specs/evidence/C-7.md">It got nowhere</a> on a real Mac.</p>
-          <p class="note">Not promised: that a job keeps its secrets to itself, because it can send them to the internet, or that Apple’s virtualization has no flaw. <a class="ft-link" href="https://github.com/punkstar/fartlek#what-a-job-can-and-cannot-do">All the limits</a>. Linux runners are for private repositories.</p>
         </div>
       </section>
       <section class="chapter right" data-scene="token" data-theme="light" aria-labelledby="token">
@@ -154,7 +126,6 @@
             </div>
           </li>
         </ol>
-          <p>For Linux jobs, <a class="ft-link" href="https://github.com/punkstar/fartlek#run-linux-jobs-on-a-mac">add a runner with <code>--linux</code></a>.</p>
           <p><a class="ft-link" href="https://github.com/punkstar/fartlek#readme">The README</a> has the rest: organisations, external disks, UI tests, a file that describes the whole machine, and how to take everything away again.</p>
         </div>
       </section>
