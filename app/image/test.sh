@@ -1,15 +1,18 @@
 #!/bin/bash
 # Starts the image in an emulator, behind the real gateway, with a small program in the place of GitHub's
-# runner. Usage: test.sh <directory of the image> <the gateway's example program>
+# runner. Usage: test.sh <arm64 or x64> <directory of the image> <the gateway's example program>
+#
+# For x64, QEMU's translator takes the place of the Mac's.
 set -euo pipefail
 
-image="$1"
-gateway="$2"
+arch="$1"
+image="$2"
+gateway="$3"
 work="$(mktemp -d)"
-serving="" listening=""
-trap 'for it in $serving $listening; do kill "$it" 2> /dev/null || true; done; rm -rf "$work"' EXIT
+serving="" listening="" sharing=""
+trap 'for it in $serving $listening $sharing; do kill "$it" 2> /dev/null || true; done; rm -rf "$work"' EXIT
 
-cat > "$work/run.sh" << 'GUEST'
+if [ "$arch" = arm64 ]; then cat > "$work/run.sh" << 'GUEST'
 #!/bin/bash
 set -o pipefail
 # What the job could see and do.
@@ -36,6 +39,25 @@ sudo /opt/runner/attack.py --mac "$OWN_ADDRESS" --port 8077 --cpus 4 --memory 4 
   --frames 20000 --log 1 | grep -v "attack fills" || echo "FAILED: the attack got somewhere"
 echo "all was tried"
 GUEST
+else cat > "$work/run.sh" << 'GUEST'
+#!/bin/bash
+# Every program here is translated by a translator that is itself emulated, so this tries less.
+set -o pipefail
+check() { if "${@:2}" > /tmp/check 2>&1; then echo "ok: $1, after $SECONDS seconds"; else echo "FAILED: $1"; head -5 /tmp/check; fi; }
+check "it is for Intel" test "$(uname -m)" = x86_64
+check "its packages are for Intel" test "$(dpkg --print-architecture)" = amd64
+check "it runs as the runner's user" test "$(id -un)" = runner
+check "it has its registration" test "$ACTIONS_RUNNER_INPUT_JITCONFIG" = cmVnaXN0cmF0aW9u
+check "its jobs have the person's variables" grep -qx A=1 /opt/runner/.env
+check "it can become root" sudo true
+check "a package is installed" bash -c 'sudo apt-get update -q && sudo apt-get install -q -y hello && file -L /usr/bin/hello | grep x86-64'
+check "docker runs a container for Intel" bash -c 'docker run --rm alpine uname -m | grep -x x86_64'
+echo workspace > /opt/runner/seen
+check "a container has the job's files" bash -c 'docker run --rm -v /opt/runner:/job alpine cat /job/seen | grep -x workspace'
+check "a container for Arm is there when asked for" bash -c 'docker run --rm --platform linux/arm64 alpine uname -m | grep -x aarch64'
+echo "all was tried"
+GUEST
+fi
 own="$(hostname -I | cut -d ' ' -f 1)"
 sed -i "s/\$OWN_ADDRESS/$own/g" "$work/run.sh"
 # Something has to listen there. Nobody would answer on a closed port either.
@@ -59,10 +81,22 @@ truncate -s 1M "$work/settings"
 
 "$gateway" "$work/gateway" "$work/guest" &
 serving=$!
+share=()
+if [ "$arch" = x64 ]; then
+  mkdir "$work/translator"
+  cp "$(command -v qemu-x86_64-static)" "$work/translator/rosetta"
+  sudo /usr/libexec/virtiofsd --socket-path="$work/share" --shared-dir "$work/translator" &
+  sharing=$!
+  for _ in $(seq 50); do [ -S "$work/share" ] && break; sleep 0.1; done
+  sudo chmod 666 "$work/share"
+  # shellcheck disable=SC2054
+  share=(-object memory-backend-memfd,id=memory,size=4G,share=on -numa node,memdev=memory
+    -chardev "socket,id=share,path=$work/share" -device vhost-user-fs-pci,chardev=share,tag=translator)
+fi
 # The words that the kernel gets from Fartlek, out of its source.
 words="$(tr -d '\n' < "$(dirname "$0")/../crates/fartlek-daemon/src/machine/one.rs" | sed -E 's/.*COMMAND_LINE: &str = "([^"]*)".*/\1/; s/\\ +//g')"
 echo "The kernel gets: $words"
-timeout 900 qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -accel kvm -accel tcg,thread=multi \
+timeout "$([ "$arch" = x64 ] && echo 1800 || echo 900)" qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -accel kvm -accel tcg,thread=multi \
   -smp 4 -m 4096 -nodefaults -no-reboot -display none \
   -kernel "$image/kernel" -initrd "$image/initrd" -append "$words" \
   -chardev stdio,id=console -device virtio-serial-pci -device virtconsole,chardev=console \
@@ -70,7 +104,7 @@ timeout 900 qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -accel kvm 
   -drive "if=none,id=settings,format=raw,readonly=on,file=$work/settings" -device virtio-blk-pci,drive=settings,addr=6 \
   -netdev "dgram,id=net,local.type=unix,local.path=$work/guest,remote.type=unix,remote.path=$work/gateway" \
   -device virtio-net-pci,netdev=net,mac=02:66:6c:6b:00:02 \
-  -device virtio-rng-pci < /dev/null | tee "$work/console"
+  "${share[@]}" -device virtio-rng-pci < /dev/null | tee "$work/console"
 
 if grep -q "FAILED" "$work/console" || ! grep -q "all was tried" "$work/console"; then
   echo "error: The image does not do what it should. Its console is above." >&2

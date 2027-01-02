@@ -19,8 +19,37 @@ concurrency:
 permissions: {}
 
 jobs:
+  # What a job for x64 finds (LNX-61). It is built on an Intel Linux, where nothing has to be translated.
+  intel:
+    name: Build what is for Intel
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build it
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sudo --preserve-env=GITHUB_TOKEN app/image/build.sh job "$RUNNER_TEMP/job-x64.tar"
+      - name: Pack it
+        run: zstd -q -T0 -3 "$RUNNER_TEMP/job-x64.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: job-x64
+          path: ${{ runner.temp }}/job-x64.tar.zst
+          retention-days: 1
+          compression-level: 0
+
   build:
     name: Build and try it
+    needs: intel
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     permissions:
@@ -30,11 +59,19 @@ jobs:
         with:
           persist-credentials: false
       - name: Install an emulator
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu virtiofsd qemu-user-static
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.arch == 'x64'
+        with:
+          name: job-x64
+          path: ${{ runner.temp }}
+      - name: Unpack what is for Intel
+        if: matrix.arch == 'x64'
+        run: zstd -q -d --rm "$RUNNER_TEMP/job-x64.tar.zst"
       - name: Build the image
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: sudo --preserve-env=GITHUB_TOKEN app/image/build.sh "$RUNNER_TEMP/image"
+        run: sudo --preserve-env=GITHUB_TOKEN app/image/build.sh ${{ matrix.arch }} "$RUNNER_TEMP/image" "$RUNNER_TEMP/job-x64.tar"
       - name: Build the gateway
         working-directory: app
         run: |
@@ -43,9 +80,9 @@ jobs:
           rustup override set "$version"
           cargo build --release --locked --package fartlek-gateway --example serve
       - name: Start it
-        run: app/image/test.sh "$RUNNER_TEMP/image" app/target/release/examples/serve
+        run: app/image/test.sh ${{ matrix.arch }} "$RUNNER_TEMP/image" app/target/release/examples/serve
       - name: Pack it
-        run: app/image/pack.sh "$RUNNER_TEMP/image" "$RUNNER_TEMP/packed"
+        run: app/image/pack.sh ${{ matrix.arch }} "$RUNNER_TEMP/image" "$RUNNER_TEMP/packed"
       - name: Unpack it as a Mac does
         working-directory: app
         env:
@@ -55,7 +92,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref == 'refs/heads/main'
         with:
-          name: image
+          name: image-${{ matrix.arch }}
           path: ${{ runner.temp }}/packed
           retention-days: 3
           compression-level: 0

@@ -1,0 +1,11 @@
+[Unit]
+Description=Let Linux run programs for Intel with the Mac's translator
+Before=docker.service fartlek-runner.service
+# Without it no job could run, so the machine ends.
+FailureAction=poweroff-force
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fartlek-translator
+StandardError=file:/dev/hvc0
