@@ -10,7 +10,7 @@
   },
   "build": {
     "command": "node build.js",
-    "watch_dir": ["pages", "../brand"]
+    "watch_dir": ["pages", "scene", "../brand"]
   },
   // The only address (SITE-5). Cloudflare makes the DNS record and the certificate.
   "routes": [{ "pattern": "fartlek.nickjones.app", "custom_domain": true }],

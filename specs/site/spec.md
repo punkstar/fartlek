@@ -18,21 +18,27 @@ their first runner. It is no part of the program (D-018).
   Apple silicon. It says that releases are alphas for now.
 - **SITE-4** Commands on the site are the ones in the README, word for word.
 
-## Diagrams
+## The scene
 
-The front page explains with diagrams that move, so that a glance is enough.
+The front page is a love letter to the web: one picture in three dimensions that the reader
+scrolls through, beautiful enough to stay for, and clear enough that a glance is enough.
 
-- **SITE-13** There is a diagram for each of these: how jobs reach the runners of one Mac,
-  how jobs are kept apart from the Mac and from each other, where GitHub's credentials go,
-  what each command of the first setup makes, and how somebody sees that a runner needs them.
-- **SITE-14** A diagram shows one thing, and can be understood standing still. The words
-  beside it say the same, so nobody has to see it, or see it move, to know what it says. What
-  is only there for the movement is hidden from a screen reader.
-- **SITE-15** What a diagram shows is what the specs say Fartlek does, in a published release
+- **SITE-13** The scene has a chapter for each of these: how jobs reach the runners of one
+  Mac, how jobs are kept apart from the Mac and from each other, where GitHub's credentials
+  go, what each command of the first setup makes, and how somebody sees that a runner needs
+  them.
+- **SITE-14** A chapter shows one thing, and can be understood standing still. The words
+  beside it say the same, so nobody has to see it, or see it move, to know what it says. Where
+  the scene cannot be drawn, each chapter has a still picture of it, described in words. The
+  scene itself is hidden from a screen reader.
+- **SITE-15** What the scene shows is what the specs say Fartlek does, in a published release
   (SITE-3). What is not promised is said beside it, or linked from there.
-- **SITE-16** A button at each diagram stops the movement, and starts it again, for all of
-  them. Diagrams stand still without JavaScript, and until they are asked to move for
-  somebody who asked their system for less motion. One that is out of sight does not move.
+- **SITE-16** The reader sets the pace. The scene goes on as the page is scrolled, faster when
+  the scrolling is, and comes to rest within five seconds of the last scroll or movement of
+  the mouse, so nothing needs a button that stops it. For somebody who asked their system for
+  less motion, each chapter is one picture that stands still. Out of sight, nothing moves.
+- **SITE-17** The scene never stands in the way of the words. They can be read before it is
+  there. Then they stand in front of it on a wide screen, and below it on a phone.
 
 ## Where it is and how it gets there
 
@@ -51,7 +57,8 @@ The front page explains with diagrams that move, so that a glance is enough.
   no cookies. A visitor's browser is told to refuse anything of the kind.
 - **SITE-10** Everything can be read and every link works without JavaScript.
 - **SITE-11** It can be used with a keyboard and with a screen reader, on a phone and on a
-  wide screen, in light and in dark. Text meets the contrast of WCAG 2.2, level AA.
+  wide screen. A chapter of the front page has a ground of its own, pink, light or dark, and
+  everything else follows the reader's light or dark. Text meets the contrast of WCAG 2.2, level AA.
 - **SITE-12** Colours, type, the logo and the icon come from `brand/`. The site has none of
   its own.
 
