@@ -13,6 +13,16 @@
 .story .bar { padding: var(--space-2) var(--space-3); background: var(--ground); color: var(--ink); }
 .story .bar a { display: flex; align-items: center; min-height: 44px; }
 
+/* The list of contents is a lane, and the part the reader is in wears the bib (SITE-19). */
+.contents { position: sticky; top: 0; z-index: 2; background: var(--spruce); color: var(--birch); border-block: 1px solid var(--line); }
+.contents ul { position: relative; display: flex; gap: var(--space-1); max-width: calc(var(--page) + 2 * var(--space-3)); margin-inline: auto; padding: 0 var(--space-2); overflow-x: auto; scrollbar-width: none; list-style: none; }
+.contents a { display: flex; align-items: center; min-height: 44px; padding-inline: 12px; color: inherit; font: 650 var(--text-small) / 1 var(--font-text); text-decoration: none; white-space: nowrap; }
+@media (hover: hover) {
+  .contents a:hover { text-decoration: underline; text-underline-offset: 0.3em; }
+}
+.contents a[aria-current] { background: var(--pink); color: var(--spruce); }
+.contents a:focus-visible { outline: 3px solid var(--birch); outline-offset: -4px; }
+
 .scene, .poster { display: block; width: 100%; height: min(88vw, 32rem); }
 .poster { object-fit: cover; }
 .scene { position: relative; overflow: hidden; pointer-events: none; }
@@ -47,7 +57,11 @@
   .story .home img { height: 28px; }
   .story .bar [href="#mac"] { display: none; }
   /* A link to a section shows its scene as well as its heading. */
-  .story [id] { scroll-margin-top: min(88vw, 32rem); }
+  .story .chapter [id] { scroll-margin-top: calc(min(88vw, 32rem) + 46px); }
+  #terminal { scroll-margin-top: calc(46px + var(--space-3)); }
+  /* The window has all the width of a phone, because the program needs 60 columns. */
+  .field .shown { padding-inline: var(--space-1); }
+  .field .shown > :not(.ft-window) { margin-inline: var(--space-2); }
 }
 /* On a wide screen the scene fills the section, and the words stand on one side of it. */
 @media (min-width: 70rem) {
@@ -58,6 +72,7 @@
   .poster { position: absolute; top: 50%; right: 0; width: 56%; height: auto; transform: translateY(-50%); }
   .right .poster { right: auto; left: 0; }
   .chapter:first-of-type h1 { font-size: clamp(3rem, 5.6vw, 5.5rem); }
-  .story [id] { scroll-margin-top: 20vh; }
+  .story .chapter [id] { scroll-margin-top: 20vh; }
+  #terminal { scroll-margin-top: calc(46px + var(--space-5)); }
   .story .bar { position: absolute; inset: 0 0 auto; z-index: 1; background: none; padding-inline: max(var(--space-4), calc((100vw - var(--page)) / 2)); }
 }
