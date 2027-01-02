@@ -57,8 +57,8 @@ Connecting a Worker that is there already is under its Settings, then Builds. It
 nothing until the next push to `main` that changes a watched path.
 
 **To see a change before it is merged**, open its pull request. Cloudflare builds the branch and
-gives it a preview under `workers.dev`, which anybody with the link can open. Search engines are
-told to leave it alone. A preview changes nothing at `fartlek.nickjones.app`.
+gives it a preview under `workers.dev`. The link is in Cloudflare's comment on the pull request,
+and anybody who has it can open the preview. Search engines are told to leave it alone. A preview changes nothing at `fartlek.nickjones.app`.
 
 **To see that a change was published**, look at its merge commit on GitHub. Cloudflare adds a
 check there for each build, beside the ones from GitHub Actions. A commit that changed `site/`
