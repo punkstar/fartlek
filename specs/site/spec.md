@@ -18,27 +18,28 @@ their first runner. It is no part of the program (D-018).
   Apple silicon. It says that releases are alphas for now.
 - **SITE-4** Commands on the site are the ones in the README, word for word.
 
-## The scene
+## The scenes
 
-The front page is a love letter to the web: one picture in three dimensions that the reader
-scrolls through, beautiful enough to stay for, and clear enough that a glance is enough.
+The front page is a love letter to the web: pictures in three dimensions, beautiful enough to
+stay for, and clear enough that a glance is enough, on a page that scrolls as any other.
 
-- **SITE-13** The scene has a chapter for each of these: how jobs reach the runners of one
-  Mac, how jobs are kept apart from the Mac and from each other, where GitHub's credentials
-  go, what each command of the first setup makes, and how somebody sees that a runner needs
-  them.
-- **SITE-14** A chapter shows one thing, and can be understood standing still. The words
-  beside it say the same, so nobody has to see it, or see it move, to know what it says. Where
-  the scene cannot be drawn, each chapter has a still picture of it, described in words. The
-  scene itself is hidden from a screen reader.
-- **SITE-15** What the scene shows is what the specs say Fartlek does, in a published release
+- **SITE-13** There is a section, with a scene of its own, for each of these: how jobs reach the
+  runners of one Mac, how jobs are kept apart from the Mac and from each other, where GitHub's
+  credentials go, what each command of the first setup makes, and how somebody sees that a
+  runner needs them.
+- **SITE-14** A scene shows one thing, and can be understood standing still. The words beside it
+  say the same, so nobody has to see it, or see it move, to know what it says. Where it cannot
+  be drawn there is a still picture of it, described in words. The scene itself is hidden from
+  a screen reader.
+- **SITE-15** What a scene shows is what the specs say Fartlek does, in a published release
   (SITE-3). What is not promised is said beside it, or linked from there.
-- **SITE-16** The reader sets the pace. The scene goes on as the page is scrolled, faster when
-  the scrolling is, and comes to rest within five seconds of the last scroll or movement of
-  the mouse, so nothing needs a button that stops it. For somebody who asked their system for
-  less motion, each chapter is one picture that stands still. Out of sight, nothing moves.
-- **SITE-17** The scene never stands in the way of the words. They can be read before it is
-  there. Then they stand in front of it on a wide screen, and below it on a phone.
+- **SITE-16** The page belongs to the reader's own scrolling. Nothing is pinned, nothing snaps,
+  and nothing moves because of how far the page was scrolled. A scene plays once when somebody
+  gets to it, for less than five seconds, and then stands still, so nothing needs a button that
+  stops it. It is ready to play again once it has gone well out of sight. For somebody who asked
+  their system for less motion, each scene is a picture that stands still.
+- **SITE-17** A scene never stands in the way of the words. They can be read before it is there.
+  They stand in front of it on a wide screen, and below it on a phone.
 
 ## Where it is and how it gets there
 
@@ -57,7 +58,7 @@ scrolls through, beautiful enough to stay for, and clear enough that a glance is
   no cookies. A visitor's browser is told to refuse anything of the kind.
 - **SITE-10** Everything can be read and every link works without JavaScript.
 - **SITE-11** It can be used with a keyboard and with a screen reader, on a phone and on a
-  wide screen. A chapter of the front page has a ground of its own, pink, light or dark, and
+  wide screen. A section of the front page has a ground of its own, pink, light or dark, and
   everything else follows the reader's light or dark. Text meets the contrast of WCAG 2.2, level AA.
 - **SITE-12** Colours, type, the logo and the icon come from `brand/`. The site has none of
   its own.
