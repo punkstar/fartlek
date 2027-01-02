@@ -83,6 +83,12 @@ pub struct AddArgs {
     #[arg(long, conflicts_with_all = ["account", "gui", "replace"])]
     linux: bool,
 
+    /// What the jobs of a Linux runner are built for. `x64` is for Intel: macOS translates its programs, so
+    /// jobs take longer, most of all those that start many programs. It cannot be changed later. Without
+    /// this it is `arm64`.
+    #[arg(long, value_name = "ARCH", value_parser = ["arm64", "x64"], help_heading = "For Linux runners")]
+    arch: Option<String>,
+
     #[command(flatten)]
     machine: MachineArgs,
 
@@ -147,11 +153,11 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     };
     let named = name.as_ref().map(expanded).transpose()?;
 
-    if !args.linux && !args.machine.is_empty() {
+    if !args.linux && (args.arch.is_some() || !args.machine.is_empty()) {
         return Err(Failure {
             exit: Exit::WrongCommandLine,
             what,
-            why: "`--cpus`, `--memory`, `--disk` and `--time-limit` are for a Linux runner's machines"
+            why: "`--arch`, `--cpus`, `--memory`, `--disk` and `--time-limit` are for a Linux runner's machines"
                 .to_owned(),
             next: "Add `--linux`, or leave them out.".to_owned(),
         });
@@ -312,6 +318,12 @@ async fn add_linux(
     settings: RunnerSettings,
     named: Option<(Vec<RunnerName>, Option<PoolName>)>,
 ) -> Result<(), Failure> {
+    let arch = args.arch.as_deref().map(runner::Arch::parse).transpose();
+    let arch = arch.map_err(|invalid| Failure::invalid(what, invalid))?;
+    let arch = arch.unwrap_or_default();
+    if let Some(warning) = arch.warning() {
+        output.warn(warning);
+    }
     let runners = runners::list(client).await?;
     let (names, pool) = match named {
         Some(named) => named,
@@ -337,6 +349,7 @@ async fn add_linux(
             group: group.as_ref().map(ToString::to_string).unwrap_or_default(),
             pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
             linux: true,
+            arch: api_arch(Some(arch)).into(),
             ..Default::default()
         },
         settings,
@@ -358,7 +371,8 @@ async fn add_linux(
                 format!("make a hidden user for the Linux machines of `{name}` alone"),
                 format!("let them register with {}", place(&target, group.as_ref())),
                 format!(
-                    "give each job a new machine with {}",
+                    "give each job a new machine for {} with {}",
+                    arch.name(),
                     machines::in_words(machine, client)
                 ),
             ];
@@ -417,12 +431,7 @@ pub async fn begin(
             pool: text(identity.pool().map(ToString::to_string)),
             gui: identity.gui(),
             linux: identity.linux(),
-            arch: match identity.arch() {
-                None => Arch::Unspecified,
-                Some(runner::Arch::Arm64) => Arch::Arm64,
-                Some(runner::Arch::X64) => Arch::X64,
-            }
-            .into(),
+            arch: api_arch(identity.arch()).into(),
         },
         settings: api_settings(settings),
         replace: false,
@@ -438,6 +447,14 @@ fn api_target(target: &Target) -> ApiTarget {
             Target::Repository(repository) => Kind::Repository(repository.to_string()),
             Target::Organisation(organisation) => Kind::Organisation(organisation.to_string()),
         }),
+    }
+}
+
+fn api_arch(arch: Option<runner::Arch>) -> Arch {
+    match arch {
+        None => Arch::Unspecified,
+        Some(runner::Arch::Arm64) => Arch::Arm64,
+        Some(runner::Arch::X64) => Arch::X64,
     }
 }
 
@@ -598,6 +615,7 @@ pub async fn start_one(
             target: Some(api_target(&target)),
             account: new.account.clone(),
             linux: new.linux.is_some(),
+            arch: api_arch(new.linux.map(|_| new.arch)).into(),
             pool: new.pool.clone().unwrap_or_default(),
             gui: new.gui,
             ..Default::default()

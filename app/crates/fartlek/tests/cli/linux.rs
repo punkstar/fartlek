@@ -59,7 +59,7 @@ async fn lnx_1_lnx_2_a_linux_runner_is_added_used_and_removed() {
     })
     .await;
     let page = succeeds(&daemon, &["status", "scan"]).stdout;
-    let has = "in a new Linux machine with 4 cores, 4GB of memory, a disk of 60GB and 6h for a job";
+    let has = "in a new Linux machine for arm64 with 4 cores, 4GB of memory, a disk of 60GB and 6h for a job";
     assert!(page.contains(has), "{page}");
 
     succeeds(&daemon, &["restart", "scan"]);
@@ -213,6 +213,47 @@ fn lnx_1_lnx_4_cfg_40_linux_runners_in_the_file() {
     std::fs::write(&file, exported).unwrap();
     let plan = succeeds(&daemon, &["plan", "--file", path, "--prune"]);
     assert!(plan.stdout.contains("nothing to change"), "{plan}");
+}
+
+#[test]
+fn lnx_60_lnx_66_a_linux_runner_can_be_for_x64() {
+    let daemon = SimulatedDaemon::start();
+    let add = [&ADD[..], &["--arch=x64"]].concat();
+    for more in [&["--dry-run"][..], &[]] {
+        let added = succeeds(&daemon, &[&add[..], more].concat());
+        assert!(added.stderr.contains("take longer than on Arm"), "{added}");
+    }
+    let other = succeeds(&daemon, &["add", APP, "--linux", "--name=other"]);
+    assert!(!other.stderr.contains("longer"), "{other}");
+    assert_eq!(status(&daemon, "scan")["arch"], "x64");
+    assert_eq!(status(&daemon, "other")["arch"], "arm64");
+    let page = succeeds(&daemon, &["status", "scan"]).stdout;
+    assert!(page.contains("in a new Linux machine for x64"), "{page}");
+    let list = succeeds(&daemon, &["ls"]).stdout;
+    assert_eq!(list.matches("(x64)").count(), 1, "{list}");
+
+    // It comes back as it is, and never changes in place.
+    let exported = succeeds(&daemon, &["export"]).stdout;
+    assert_eq!(exported.matches("arch = \"x64\"").count(), 1, "{exported}");
+    let file = daemon.dir().join("fartlek.toml");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, &exported).unwrap();
+    let plan = succeeds(&daemon, &["plan", "--file", path, "--prune"]);
+    assert!(plan.stdout.contains("nothing to change"), "{plan}");
+    std::fs::write(&file, exported.replace("arch = \"x64\"\n", "")).unwrap();
+    let plan = daemon.run(&["plan", "--file", path]);
+    assert!(plan.stdout.contains("for arm64 instead of x64"), "{plan}");
+}
+
+#[test]
+fn lnx_60_what_a_runner_is_for_is_refused_without_linux_or_if_nobody_knows_it() {
+    let daemon = SimulatedDaemon::start();
+    let refused_for = |args: &[&str], why: &str| {
+        let shown = refused(&daemon, args);
+        assert!(shown.stderr.contains(why), "{shown}");
+    };
+    refused_for(&["add", APP, "--arch=x64"], "Add `--linux`");
+    refused_for(&[&ADD[..], &["--arch=intel"]].concat(), "x64");
 }
 
 /// Asks the page that the command serves, as a browser would, and follows where it leads. Returns every

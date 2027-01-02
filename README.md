@@ -201,7 +201,7 @@ side by side. `fartlek doctor` says what is missing.
 `fartlek add --linux` makes a runner whose jobs run in Linux. Each job gets a small virtual
 machine of its own, made by macOS. When the job ends, the machine and its disk are deleted,
 and the next job starts from a clean one. Docker works in it, also for `container:` and
-`services:`. It is Ubuntu for Arm, so programs for Intel processors do not run.
+`services:`. It is Ubuntu for Arm, like the Mac. For Intel, see [x64 jobs](#run-x64-jobs).
 
 ### Connect GitHub
 
@@ -249,13 +249,40 @@ and `fartlek set scan --memory 6GB` changes it later, from the next machine on. 
 many Linux runners as you like: those that run a job get at most half of the Mac's memory
 together, and the jobs of the others wait on GitHub until there is room.
 
+### Run x64 jobs
+
+Some jobs need an Intel processor. `--arch x64` makes a runner for them:
+
+```sh
+fartlek add <owner>/<repository> --linux --arch x64 --name intel
+```
+
+In the workflow, use its label:
+
+```yaml
+runs-on: [self-hosted, linux, x64]
+```
+
+Everything in such a job is for Intel: GitHub's runner, what `apt-get` installs, and the images that
+Docker gets. macOS translates it, so a job takes longer than on Arm. In a first test, Node took twice as
+long and Perl six times. Starting many small programs is by far the slowest part, so a large
+`configure` script or a shell script with thousands of commands can take a hundred times as long. Use
+`arm64` for every job that can.
+
+It needs macOS 27 or later, or Rosetta, which `softwareupdate --install-rosetta` installs. The first
+runner for x64 waits until Fartlek has downloaded its image. A runner is for `arm64` or `x64`, and
+that never changes. A job that only says `[self-hosted, linux]` can land on either.
+
+### Limits of a job
+
 Two of GitHub's own limits matter for a long job. It ends after 6 hours unless the workflow sets
 `timeout-minutes`, and its `GITHUB_TOKEN` works for 24 hours at most.
 
 ### What a job can and cannot do
 
-A job can be root in its machine. It has no directory of the Mac, and it can connect to public
-internet addresses only: not to the Mac, and not to your local network.
+A job can be root in its machine. It has no directory of the Mac, except that a job for x64 can read
+the one that holds Apple's translator. It can connect to public internet addresses only: not to the
+Mac, and not to your local network.
 
 Some things are not promised:
 

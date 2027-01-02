@@ -6,8 +6,8 @@ use fartlek_api::accounts::v1::{Account, AccountKind};
 use fartlek_core::account::AccountName;
 use fartlek_core::finding::accounts::warn_of_sharing;
 use fartlek_core::runner::{
-    Mac, Machine, RunnerName, check_desktop, check_free, default_name, default_pool_name, expand,
-    parse_size, size_in_words, warn_of_one_desktop,
+    Arch, Mac, Machine, RunnerName, check_desktop, check_free, default_name, default_pool_name,
+    expand, parse_size, size_in_words, warn_of_one_desktop,
 };
 use fartlek_core::{Invalid, Target, exact_duration, parse_duration};
 use ratatui::buffer::Buffer;
@@ -33,6 +33,8 @@ pub struct Form {
     linux: bool,
     /// Whether the person has chosen that. Until then it follows from what this Mac can have.
     has_own_kind: bool,
+    /// What the jobs of a Linux runner are built for.
+    arch: Arch,
     name: Field,
     /// Whether the person has written the name. Until then it follows from the others.
     has_own_name: bool,
@@ -55,6 +57,7 @@ pub struct Form {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     Kind,
+    Arch,
     Name,
     Account,
     Desktop,
@@ -79,6 +82,7 @@ const ON_THE_MAC: &[(Part, &str)] = &[
 /// The same for a Linux runner (TUI-45).
 const ON_LINUX: &[(Part, &str)] = &[
     (Part::Kind, "Runs on"),
+    (Part::Arch, "Processor"),
     (Part::Name, "Name"),
     (Part::Cores, "Cores"),
     (Part::Memory, "Memory"),
@@ -136,14 +140,14 @@ const KEYS: &[Binding<Action>] = &[
         action: Action::More,
         shown: "→",
         hint: "",
-        help: "choose Linux or this Mac, the next account, a desktop or none, or one runner more",
+        help: "choose Linux or this Mac, a processor, the next account, a desktop or none, or one runner more",
     },
     Binding {
         on: &[Key::of(KeyCode::Left)],
         action: Action::Less,
         shown: "←",
         hint: "",
-        help: "choose Linux or this Mac, the account before, a desktop or none, or one runner less",
+        help: "choose Linux or this Mac, a processor, the account before, a desktop or none, or one runner less",
     },
     Binding {
         on: &[Key::of(KeyCode::Esc)],
@@ -167,6 +171,7 @@ impl Form {
             at: Part::Kind,
             linux: false,
             has_own_kind: false,
+            arch: Arch::default(),
             name: Field::default(),
             has_own_name: false,
             account: String::new(),
@@ -280,7 +285,7 @@ impl Form {
     /// The one that is typed into, unless the line is one to choose on.
     fn field(&mut self) -> Option<&mut Field> {
         Some(match self.at {
-            Part::Kind | Part::Account | Part::Desktop => return None,
+            Part::Kind | Part::Arch | Part::Account | Part::Desktop => return None,
             Part::Name => &mut self.name,
             Part::Cores => &mut self.cores,
             Part::Memory => &mut self.memory,
@@ -340,6 +345,12 @@ impl Form {
                 }
             }
             Part::Desktop => self.gui = !self.gui,
+            Part::Arch => {
+                self.arch = match self.arch {
+                    Arch::Arm64 => Arch::X64,
+                    Arch::X64 => Arch::Arm64,
+                }
+            }
             Part::Count => {
                 let count = self.count().unwrap_or(1);
                 let count = match by {
@@ -397,6 +408,11 @@ impl Form {
                 },
                 gui: self.gui && !self.linux,
                 linux,
+                arch: if self.linux {
+                    self.arch
+                } else {
+                    Arch::default()
+                },
                 labels: labels.clone(),
             };
             (name.to_string(), vec![Deed::Add(new)])
@@ -410,10 +426,15 @@ impl Form {
     /// Why there can be no runner of the kind that is chosen, or none with this desktop.
     fn cannot_be(&self, cx: Context) -> Option<String> {
         if self.linux {
-            let Trouble { why, next, .. } = self.checked.no_linux.as_ref()?;
-            return Some(format!(
-                "It cannot be a Linux runner, because {why}. {next}"
-            ));
+            if let Some(Trouble { why, next, .. }) = &self.checked.no_linux {
+                return Some(format!(
+                    "It cannot be a Linux runner, because {why}. {next}"
+                ));
+            }
+            let info = cx.machine.info.as_ref();
+            let has_translator = info.is_some_and(|info| info.has_translator);
+            let Invalid { why, next, .. } = self.arch.check_on(has_translator).err()?;
+            return Some(format!("It cannot be for x64, because {why}. {next}"));
         }
         if ready(cx).is_empty() {
             return Some(
@@ -550,7 +571,11 @@ impl Form {
         let (name, target) = (self.name.text().trim(), &self.checked.target);
         let mut command = format!("fartlek add {target} ");
         if self.linux {
-            command += &format!("--linux --name {name}");
+            command += "--linux ";
+            if self.arch != Arch::default() {
+                command += &format!("--arch {} ", self.arch.name());
+            }
+            command += &format!("--name {name}");
             for (option, field) in [
                 ("cpus", &self.cores),
                 ("memory", &self.memory),
@@ -597,8 +622,12 @@ impl Form {
         notes.extend(wrapped(&format!("`{command}`"), width));
         if self.linux {
             notes.push(Line::default());
+            if let Some(warning) = self.arch.warning() {
+                let symbol = Span::styled(theme::NEEDS_SOMEONE_SYMBOL, theme::NEEDS_SOMEONE);
+                notes.extend(marked(symbol, warning, width));
+            }
             let text = "Each job gets a new Linux machine, which is deleted after it. Whether a runner is \
-                        one for Linux cannot be changed later.";
+                        one for Linux, and for which processor, cannot be changed later.";
             notes.extend(wrapped(text, width));
             return notes;
         }
@@ -649,6 +678,23 @@ impl Form {
                         false => ("this Mac", "a new Linux machine for each job"),
                     };
                     choice(value, Some(other.to_owned()), is_here, field, frame);
+                }
+                Part::Arch => {
+                    let name = |arch| match arch {
+                        Arch::Arm64 => "arm64, like this Mac",
+                        Arch::X64 => "x64, for Intel, which is slower",
+                    };
+                    let other = match self.arch {
+                        Arch::Arm64 => Arch::X64,
+                        Arch::X64 => Arch::Arm64,
+                    };
+                    choice(
+                        name(self.arch),
+                        Some(name(other).to_owned()),
+                        is_here,
+                        field,
+                        frame,
+                    );
                 }
                 Part::Cores => typed(&self.cores, by_itself(cx, part), is_here, field, frame),
                 Part::Memory => typed(&self.memory, by_itself(cx, part), is_here, field, frame),

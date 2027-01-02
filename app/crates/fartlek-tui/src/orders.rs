@@ -91,6 +91,8 @@ pub struct NewRunner {
     pub gui: bool,
     /// What its machines may use, if it is a Linux runner. It has no account then.
     pub linux: Option<fartlek_core::runner::Machine>,
+    /// What its jobs are built for. Only a Linux runner can have another than the Mac's.
+    pub arch: fartlek_core::runner::Arch,
     pub labels: Vec<String>,
 }
 

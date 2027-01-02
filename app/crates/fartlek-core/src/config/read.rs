@@ -11,7 +11,8 @@ use super::{Account, File, Metrics, OFF, Runner, User, VERSION};
 use crate::account::{AccountName, SearchPath, UserName};
 use crate::metrics::{Listen, USUAL};
 use crate::runner::{
-    EnvName, GroupName, Identity, Label, Machine, Run, RunnerName, Settings, expand, parse_size,
+    Arch, EnvName, GroupName, Identity, Label, Machine, Run, RunnerName, Settings, expand,
+    parse_size,
 };
 use crate::storage::StorageRoot;
 use crate::{Invalid, Organisation, Repository, Target, looks_like_token, parse_duration};
@@ -383,6 +384,7 @@ impl Reader {
                 "group",
                 "gui",
                 "linux",
+                "arch",
                 "cpus",
                 "memory",
                 "disk",
@@ -405,6 +407,7 @@ impl Reader {
         }
         let target = self.target(part);
         let linux = self.linux(part);
+        let arch = self.arch(part, linux);
         let account = match linux {
             true => self.no_account(part),
             false => self
@@ -434,7 +437,8 @@ impl Reader {
             let (target, group, pool) = (target.clone(), group.clone(), pool.clone());
             let identity = match account.clone() {
                 Some(account) => Identity::new(name, target, account, group, pool),
-                None => Identity::new_linux(name, target, group, pool),
+                None => Identity::new_linux(name, target, group, pool)
+                    .and_then(|linux| linux.for_arch(arch)),
             };
             let identity = self.checked(at.clone(), identity)?;
             Some(Runner {
@@ -549,6 +553,21 @@ impl Reader {
         const EXPECTED: &str = "Write `linux = true` for a runner whose jobs each get a Linux machine, and \
                                 leave it out for any other.";
         self.is_true(part, "linux", EXPECTED).is_some()
+    }
+
+    /// What a Linux runner's jobs are built for (LNX-60).
+    fn arch(&mut self, part: &Part, linux: bool) -> Arch {
+        if !linux && let Some((name, _)) = part.table.get_key_value("arch") {
+            self.problem(
+                name.span(),
+                "`arch` is for a Linux runner",
+                "Write `linux = true` too, or leave it out.",
+            );
+            return Arch::default();
+        }
+        let arch = self.text(part, "arch");
+        let arch = arch.and_then(|(text, at)| self.checked(at, Arch::parse(text)));
+        arch.unwrap_or_default()
     }
 
     /// Where it says `true` for this.

@@ -20,6 +20,7 @@ fn machine(text: &str) -> Machine {
     };
     let root = file.storage_root.clone();
     Machine {
+        has_translator: true,
         mac: Mac {
             cores: 12,
             memory: 24 * GIB,
@@ -229,5 +230,19 @@ fn lnx_1_lnx_3_linux_runners_come_back_with_what_was_asked_for() {
         entry,
         "name = \"scan\"\nrepo = \"acme/web\"\nlinux = true\ncpus = 2\nmemory = \"2GB\"\n\
          disk = \"100GB\"\ntime-limit = \"1h30m\"\ncount = 3\n"
+    );
+}
+
+#[test]
+fn lnx_60_a_linux_runner_comes_back_with_what_it_is_for() {
+    let text = exported(&machine(
+        "version = 1\n[[runners]]\nname = \"scan\"\nrepo = \"acme/web\"\nlinux = true\narch = \"x64\"\n\
+         count = 2\n[[runners]]\nname = \"web\"\nrepo = \"acme/web\"\nlinux = true\n",
+    ));
+    let (_, entries) = text.split_once("[[runners]]\n").unwrap();
+    assert_eq!(
+        entries,
+        "name = \"scan\"\nrepo = \"acme/web\"\nlinux = true\narch = \"x64\"\ncount = 2\n\n\
+         [[runners]]\nname = \"web\"\nrepo = \"acme/web\"\nlinux = true\n"
     );
 }
