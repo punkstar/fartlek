@@ -63,5 +63,5 @@ full, a small build took 3.28 seconds in place of 2.57.
 
 | Open | Where |
 |---|---|
-| A day (1) | `after-restart`, a day later |
+| Longer than a day (1). On 2 January the machine's process had run for 24 hours and 31 minutes ([S-5](../S-5/findings.md)) | In use |
 | Developer ID (6) | The first item that builds this |

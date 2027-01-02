@@ -1,6 +1,6 @@
 # S-5 Linux jobs that run as x64
 
-**Needs:** an administrator on the Mac mini, and about 10 minutes · **Blocks:** x64 in the `linux` spec
+**Needs:** an administrator on the Mac mini, and about 10 minutes · **Blocks:** nothing any more ([findings](S-5/findings.md))
 
 ## Why
 
