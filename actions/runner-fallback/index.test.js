@@ -137,6 +137,73 @@ describe('checkRunner', () => {
     });
   });
 
+  // GitHub lists a Fartlek runner registered as self-hosted, linux, arm64 with the label
+  // ARM64, and runs-on matches labels in any case, so the action has to as well.
+  it('should match labels in any case', async () => {
+    mockGetJson.mockResolvedValue({
+      statusCode: 200,
+      result: {
+        runners: [
+          {
+            status: 'online',
+            busy: false,
+            labels: [
+              { name: 'self-hosted' },
+              { name: 'linux' },
+              { name: 'ARM64' },
+            ],
+          },
+        ],
+      },
+    });
+
+    const result = await checkRunner({
+      token: 'fake-token',
+      apiPath: 'repos/fake-owner/fake-repo/actions/runners',
+      primaryRunnerLabels: ['self-hosted', 'Linux', 'arm64'],
+      fallbackRunner: 'ubuntu-latest',
+      primariesRequired: 1,
+    });
+
+    expect(result).toEqual({
+      useRunner: '["self-hosted","Linux","arm64"]',
+      primaryIsOnline: true,
+      sufficientPrimaries: true,
+    });
+  });
+
+  it('should still fall back when a label is missing in every case', async () => {
+    mockGetJson.mockResolvedValue({
+      statusCode: 200,
+      result: {
+        runners: [
+          {
+            status: 'online',
+            busy: false,
+            labels: [
+              { name: 'self-hosted' },
+              { name: 'linux' },
+              { name: 'X64' },
+            ],
+          },
+        ],
+      },
+    });
+
+    const result = await checkRunner({
+      token: 'fake-token',
+      apiPath: 'repos/fake-owner/fake-repo/actions/runners',
+      primaryRunnerLabels: ['self-hosted', 'linux', 'arm64'],
+      fallbackRunner: 'ubuntu-latest',
+    });
+
+    expect(result).toEqual({
+      useRunner: '["ubuntu-latest"]',
+      primaryIsOnline: false,
+      sufficientPrimaries: false,
+    });
+  });
+
   describe('alternative api handling', () => {
     it('should query organization runners if organization is provided', async () => {
       mockGetJson.mockResolvedValue({
