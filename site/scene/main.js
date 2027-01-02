@@ -108,14 +108,8 @@ function begin() {
     const clock = calm.matches ? length : section.clock;
     const p = progress(clock);
     const { turn, tilt, at, story } = shots[name];
-    let { fit } = shots[name];
+    const { fit } = shots[name];
     look.set(...at);
-    // On a small phone the header needs its room too, so the track stands lower.
-    if (first && !wide) {
-      const small = part(-height, -360, -290);
-      look.y += small * 0.8;
-      fit *= 1 + small * 0.15;
-    }
     const round = mix(turn[0], turn[1], p);
     const room = wide ? (width * 0.56) / height : width / height;
     const far = fit / Math.tan((camera.fov * Math.PI) / 360) / Math.min(1.12, room);
@@ -129,7 +123,9 @@ function begin() {
       spot.set(x, y + tall, z).applyMatrix4(group.matrixWorld).project(camera);
       const sx = (spot.x * 0.5 + 0.5) * width;
       const sy = (0.5 - spot.y * 0.5) * height;
-      return smooth((first ? part(sy, 80, 104) : 1) * (wide ? part(sx, width * 0.45, width * 0.49) : 1));
+      const size = smooth((first ? part(sy, wide ? 80 : 50, wide ? 104 : 90) : 1) * (wide ? part(sx, width * 0.45, width * 0.49) : 1));
+      // A tree that would be tiny is only a speck.
+      return size < 0.5 ? 0 : size;
     };
 
     scene.background = colours[theme].ground;
