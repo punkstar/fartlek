@@ -1510,6 +1510,7 @@ built one on top of the other.
 - **Depends on:** P-41, F-107. **Verify:** anywhere; once in Umami, by Nick.
 - **Done when:** the rule has a test; `npm run check` in `site/` passes; and a browser loaded the
   page and refused nothing that it needs.
+- **PR:** #288
 
 ---
 
