@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const kinds = { ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".html": "text/html" };
-const moments = { track: 0.3, machines: 0.36, walls: 0.5, rooms: 0.5, token: 0.62, setup: 0.9, hills: 0.75, end: 0.4 };
+const names = ["track", "machines", "walls", "rooms", "token", "setup", "hills", "end"];
 
 const server = createServer(({ url }, answer) => {
   const file = here(`dist${url === "/" ? "/index.html" : url}`);
@@ -27,22 +27,18 @@ await new Promise((ready) => server.once("listening", ready));
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: { width: 800, height: 1500 }, deviceScaleFactor: 1.5 });
 await page.goto(`http://127.0.0.1:${server.address().port}/`);
-await page.evaluate(async () => {
-  document.querySelector(".stage").style.height = "600px";
-  document.querySelector(".bar").hidden = true;
+await page.evaluate(() => document.fonts.ready);
+await page.evaluate(() => {
   document.querySelector(".bar").style.display = "none";
-  await document.fonts.ready;
+  for (const box of document.querySelectorAll(".scene")) box.style.height = "600px";
 });
-await page.waitForTimeout(500);
 mkdirSync(here("pages/scene"), { recursive: true });
-for (const [name, moment] of Object.entries(moments)) {
-  await page.evaluate(([name, moment]) => {
-    const box = document.querySelector(`[data-scene="${name}"]`).getBoundingClientRect();
-    scrollTo(0, scrollY + box.top + box.height * moment * 0.97 - 600);
-  }, [name, moment]);
-  await page.waitForTimeout(150);
-  await page.evaluate(() => document.documentElement.scene.at(7));
-  await page.locator(".stage").screenshot({ path: here(`pages/scene/${name}.jpg`), type: "jpeg", quality: 80 });
+for (const name of names) {
+  const box = page.locator(`[data-scene="${name}"] .scene`);
+  await box.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  await page.evaluate((name) => document.documentElement.scene.at(name), name);
+  await box.screenshot({ path: here(`pages/scene/${name}.jpg`), type: "jpeg", quality: 80 });
 }
 await browser.close();
 server.close();

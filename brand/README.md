@@ -150,8 +150,8 @@ serves it lacks some of them.
 - **Corners are 4 px** (`--radius`), and **one corner bends** (`--bend`, 40 px): the top left,
   as in the mark. It belongs to the terminal picture and to the favicon. If everything bends,
   nothing does.
-- No shadows and no gradients. Things stand apart by colour or by a line. Only the scene has
-  light and shadow, because it has depth.
+- No shadows and no gradients. Things stand apart by colour or by a line. Only the scenes have
+  light and shadow, because they have depth.
 - **Large pieces of track** may leave the edge of a pink field, in spruce, with the white line
   across them. One in a picture, cut from the mark and never redrawn.
 
@@ -161,10 +161,13 @@ Only work in progress moves, as in the terminal (TUI-12). A spinner may turn and
 count. Pages do not slide, fade or bounce into place. Everything stands still for someone who
 asked for less motion.
 
-In the scene, work is what moves: a job on its way, a credential handed over, a machine that is
-made and deleted. **The reader sets the pace**, as in a fartlek: it runs as fast as the page is
-scrolled, slows to a walk, and comes to rest within five seconds. So it needs no button. For
-less motion it stands still, one picture for each chapter.
+In a scene, work is what moves: a job on its way, a credential handed over, a machine that is
+made and deleted. **It is an interval**, as in a fartlek: it starts when somebody gets to it, goes
+for less than five seconds, slows down and rests. So it needs no button. For less motion it
+stands still.
+
+**Scrolling belongs to the reader.** Nothing is pinned to the window, nothing snaps into place,
+and nothing moves with the scrollbar.
 
 ## Pictures
 
@@ -174,13 +177,14 @@ any page. Show runners that need somebody too: a screen where all is well sells 
 
 No stock photographs, and no illustrations of clouds, rockets or servers.
 
-### The scene
+### The scenes
 
-The site's front page goes through one small world, seen from above, as a model on a table.
+Each section of the site's front page has a scene: a part of one small world, seen from above, as
+a model on a table.
 
 - **Solid, matt and rounded.** Simple bodies in the brand's colours, one sun, soft shadows. No
   textures, no gloss, no glow. Glass is only for a wall that can be seen through.
-- **The ground is the page.** It has the colour of the chapter's theme and no edge, so the words
+- **The ground is the page.** It has the colour of the section's theme and no edge, so the words
   and the scene stand on the same thing.
 - **The track is the line.** Jobs run in lanes, spruce with a white line across, that lie side
   by side and bend together.
@@ -192,8 +196,8 @@ The site's front page goes through one small world, seen from above, as a model 
   smaller than `--text-small`, also on a phone.
 - **States** keep their colour, and their symbol and word wherever one is named. Amber still
   means that a person is needed.
-- **One thing each.** A chapter that needs a legend is two chapters.
-- **Good when it stops.** Any moment that it can come to rest at is a picture that is complete.
+- **One thing each.** A scene that needs a legend is two scenes.
+- **Good when it stops.** The picture that it ends on is complete, and says it all.
 
 ## Voice
 

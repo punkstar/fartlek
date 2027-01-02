@@ -1455,6 +1455,20 @@ built one on top of the other.
   looked at on a phone's width and a wide screen, moving, still, and without JavaScript.
 - **PR:** #259
 
+### P-37 Ordinary scrolling
+- **Goal:** Nick looked at the scene on 2027-01-02: "I love it. I hate scroll jacking though." So
+  the scenes stay, each in a section of its own, and the page scrolls as any other. SITE-11,
+  SITE-13 to SITE-17, what [`brand/`](../brand/README.md) says about motion, and the item below.
+- **PR:** #260
+
+### F-105 A scene in each section
+- **Goal:** The front page looks as it did, and scrolling is the reader's own again.
+- **Rules:** SITE-10, SITE-11, SITE-13 to SITE-17.
+- **Depends on:** P-37, F-104. **Verify:** anywhere; once on an iPhone.
+- **Done when:** each rule has a test; `npm run check` in `site/` passes; and every section was
+  looked at on a phone's width and a wide screen, moving, still, and without JavaScript.
+- **PR:** #261
+
 ---
 
 ## M10 Linux runners on the Mac
