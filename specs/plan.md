@@ -1484,6 +1484,19 @@ built one on top of the other.
   changed was looked at on a phone's width and a wide screen.
 - **PR:** #268
 
+### P-40 A list of contents, and a terminal that lives
+- **Goal:** Nick asked on 2027-01-02 for "a table of contents or something as we're scrolling down
+  the site", and for the terminal interface to be "living and animated", in the window of a
+  terminal app. Nick agreed to the names of the parts and their order. SITE-16, SITE-19, SITE-20,
+  and the item below.
+
+### F-107 The contents and the living terminal
+- **Goal:** Somebody sees where they are on the front page, and can try the terminal interface there.
+- **Rules:** SITE-10 to SITE-12, SITE-16, SITE-19, SITE-20.
+- **Depends on:** P-40, F-106. **Verify:** anywhere; once on an iPhone.
+- **Done when:** each rule has a test; `npm run check` in `site/` passes; and both were looked at on
+  a phone's width and a wide screen, and used with the keyboard and by touch.
+
 ---
 
 ## M10 Linux runners on the Mac
