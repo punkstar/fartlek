@@ -10,8 +10,11 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fartlek_core::runner::{Blocked, GroupName, Mac, Machine, MachineLimits, Runner, RunnerName};
+use fartlek_core::runner::{
+    Arch, Blocked, GroupName, Mac, Machine, MachineLimits, Runner, RunnerName,
+};
 use fartlek_core::{Invalid, Target};
+use fartlek_github::Releases;
 use fartlek_platform::Platform;
 use rustix::fs::OFlags;
 
@@ -53,6 +56,17 @@ struct Inner {
 struct Real {
     keeper: keeper::Place,
     images: Images,
+    /// Those for x64.
+    images_x64: Images,
+}
+
+impl Real {
+    fn images(&self, arch: Arch) -> &Images {
+        match arch {
+            Arch::Arm64 => &self.images,
+            Arch::X64 => &self.images_x64,
+        }
+    }
 }
 
 impl Linux {
@@ -61,21 +75,30 @@ impl Linux {
         platform: Platform,
         hub: Hub,
         storage: Storage,
-        real: Option<(keeper::Place, Images)>,
+        real: Option<(keeper::Place, Releases)>,
         services: PathBuf,
     ) -> Self {
+        let real = real.map(|(keeper, releases)| {
+            let releases = Arc::new(releases);
+            let images = |arch| Images::new(arch, releases.clone(), storage.clone());
+            Real {
+                keeper,
+                images: images(Arch::Arm64),
+                images_x64: images(Arch::X64),
+            }
+        });
         Self(Arc::new(Inner {
             platform,
             hub,
             storage,
-            real: real.map(|(keeper, images)| Real { keeper, images }),
+            real,
             services,
         }))
     }
 
     /// What machines start from. `None` on a pretend machine.
-    pub fn images(&self) -> Option<&Images> {
-        self.0.real.as_ref().map(|real| &real.images)
+    pub fn images(&self, arch: Arch) -> Option<&Images> {
+        self.0.real.as_ref().map(|real| real.images(arch))
     }
 
     /// Whether this is a pretend machine.
@@ -84,19 +107,31 @@ impl Linux {
     }
 
     /// Fetches newer images for as long as the daemon runs, if a GitHub App is connected (LNX-42).
-    /// Without one nobody wants Linux runners here.
+    /// Without one nobody wants Linux runners here. The image for x64 is got only for a runner that needs
+    /// it (LNX-65).
     pub fn keep_looking(&self, operations: &Operations) {
         let this = self.clone();
         operations.now_and_every(LOOK_EVERY, move || {
             let this = this.clone();
             async move {
-                if let Some(real) = &this.0.real
-                    && real.keeper.is_connected()
-                {
-                    real.images.look().await;
+                let Some(real) = &this.0.real else { return };
+                if !real.keeper.is_connected() {
+                    return;
                 }
+                let x64 = async {
+                    if this.needs_x64() {
+                        real.images_x64.look().await;
+                    }
+                };
+                tokio::join!(real.images.look(), x64);
             }
         });
+    }
+
+    fn needs_x64(&self) -> bool {
+        let runners = self.0.hub.runners();
+        let mut archs = runners.iter().map(|runner| runner.identity().arch());
+        archs.any(|arch| arch == Some(Arch::X64))
     }
 
     /// Lets machines wait for a job only while there is memory for one, for as long as the daemon runs
@@ -151,6 +186,25 @@ impl Linux {
         }
     }
 
+    /// Whether programs for Intel can run in a machine. It can change while the daemon runs.
+    pub fn has_translator(&self) -> fartlek_platform::Result<bool> {
+        self.0.platform.machines.has_translator()
+    }
+
+    /// Makes sure that macOS has what a runner for this needs (LNX-64).
+    pub fn check_translator(&self, arch: Option<Arch>) -> Result<(), Problem> {
+        if arch != Some(Arch::X64) || self.has_translator()? {
+            return Ok(());
+        }
+        Err(Problem::NotReady {
+            why: "this Mac has no translator for programs that are for Intel, which a runner for x64 needs"
+                .to_owned(),
+            next: "Run `softwareupdate --install-rosetta`, or update to macOS 27 or later, which always \
+                   has it. Then run this again."
+                .to_owned(),
+        })
+    }
+
     fn mac(&self) -> fartlek_platform::Result<Mac> {
         let hardware = &self.0.platform.hardware;
         Ok(Mac {
@@ -184,6 +238,7 @@ impl Linux {
             group: identity.group().map(GroupName::to_string),
             mark: runner.mark().to_string(),
             labels: labels.map(ToString::to_string).collect(),
+            x64: identity.arch() == Some(Arch::X64),
         };
         real.keeper.allow(uid, &registered)
     }
@@ -204,15 +259,17 @@ impl Linux {
         let limits = self.limits(runner);
         let limits = limits
             .ok_or("the memory and the number of processors of this Mac could not be read")?;
+        let arch = runner.identity().arch().unwrap_or_default();
         let plan = Plan {
             cpus: limits.cpus,
             memory: limits.memory,
             disk: limits.disk,
             time_limit: limits.time_limit.as_secs(),
-            images: real.images.dir(),
+            images: real.images(arch).dir(),
             keeper: real.keeper.socket(),
             work: self.0.storage.root().runner(runner.name()),
             waiting: self.waiting(runner.name()),
+            x64: arch == Arch::X64,
         };
         let path = self.plan(runner.name());
         let text = serde_json::to_vec(&plan).map_err(|error| error.to_string())?;
@@ -267,6 +324,7 @@ fn read_waiting(path: &Path) -> io::Result<Option<(Blocked, String)>> {
         Waiting::NoSpace(_) => Blocked::NoSpace,
         Waiting::ImageMissing(_) => Blocked::ImageMissing,
         Waiting::NoMemory(_) => Blocked::NoMemory,
+        Waiting::NoTranslator(_) => Blocked::NoTranslator,
     };
     let why = waiting.why().chars().filter(|c| !c.is_control());
     Ok(Some((by, why.take(LONGEST_WHY).collect())))

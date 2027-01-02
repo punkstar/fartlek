@@ -160,6 +160,7 @@ fn blocked(reason: BlockedReason) -> &'static str {
         BlockedReason::NoSpace => "needs more free space",
         BlockedReason::ImageMissing => "waits for the Linux image",
         BlockedReason::NoMemory => "waits for other Linux jobs",
+        BlockedReason::NoTranslator => "waits for the Intel translator",
         BlockedReason::Unspecified => "",
     }
 }

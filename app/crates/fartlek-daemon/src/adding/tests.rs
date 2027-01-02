@@ -18,7 +18,6 @@ use tokio::net::UnixListener;
 use super::*;
 use crate::adding_linux::LinuxAdder;
 use crate::hub::{Change, Hub};
-use crate::images::Images;
 use crate::keeper;
 use crate::linux::Linux;
 use crate::managed::ManagedAccounts;
@@ -133,7 +132,7 @@ impl Machine {
             platform.clone(),
             hub.clone(),
             storage.clone(),
-            Some((keeper, Images::new(releases(), storage.clone()))),
+            Some((keeper, releases())),
             self.dir.path().join("services"),
         );
         let services = Services::new(

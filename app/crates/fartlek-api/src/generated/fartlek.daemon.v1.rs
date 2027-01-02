@@ -479,6 +479,9 @@ pub struct GetInfoResponse {
     /// How much memory it has, in bytes. Zero if the daemon does not say.
     #[prost(uint64, tag = "7")]
     pub memory: u64,
+    /// Whether its Linux machines can run programs for Intel, which a runner for x64 needs.
+    #[prost(bool, tag = "8")]
+    pub has_translator: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

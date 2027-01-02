@@ -22,6 +22,41 @@ const LEAST_TIME: Duration = Duration::from_secs(60);
 const MOST_TIME: Duration = Duration::from_secs(5 * 24 * 60 * 60);
 const DEFAULT_TIME: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// What the jobs of a Linux runner are built for (LNX-60).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Arch {
+    /// What the Mac itself is.
+    #[default]
+    Arm64,
+    /// Intel. macOS translates it, so it needs a translator and is slower (LNX-63, LNX-66).
+    X64,
+}
+
+impl Arch {
+    pub const ALL: [Self; 2] = [Self::Arm64, Self::X64];
+
+    /// Its name for people, for GitHub's labels and in the store. It never changes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Arm64 => "arm64",
+            Self::X64 => "x64",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|arch| arch.name() == name)
+    }
+
+    /// Reads what a person wrote.
+    pub fn parse(text: &str) -> Result<Self, Invalid> {
+        Self::from_name(text).ok_or_else(|| Invalid {
+            field: "arch",
+            why: format!("{text:?} is not something that a Linux runner can be for"),
+            next: "Write `arm64` or `x64`.".to_owned(),
+        })
+    }
+}
+
 /// What a person wants the machines of a Linux runner to have. What they did not say is `None`, and
 /// depends on the Mac (LNX-3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -200,6 +235,8 @@ pub fn own_account(name: &RunnerName) -> Result<AccountName, Invalid> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Target;
+    use crate::runner::Identity;
 
     const MAC: Mac = Mac {
         cores: 12,
@@ -354,6 +391,27 @@ mod tests {
             "8é",
         ] {
             assert!(parse_size("memory", text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn lnx_60_only_a_linux_runner_can_be_for_x64_and_it_is_for_arm64_unless_it_says_so() {
+        let name = RunnerName::parse("scan").unwrap();
+        let target = Target::parse("pretend-person/app").unwrap();
+        let linux = Identity::new_linux(name.clone(), target.clone(), None, None).unwrap();
+        assert_eq!(linux.arch(), Some(Arch::Arm64));
+        let x64 = linux.for_arch(Arch::X64).unwrap();
+        assert_eq!(x64.arch(), Some(Arch::X64));
+
+        let account = AccountName::parse("ci").unwrap();
+        let other = Identity::new(name, target, account, None, None).unwrap();
+        assert_eq!(other.arch(), None);
+        for arch in Arch::ALL {
+            assert_eq!(other.clone().for_arch(arch).unwrap_err().field, "arch");
+            assert_eq!(Arch::parse(arch.name()), Ok(arch));
+        }
+        for text in ["", "X64", "amd64", "intel"] {
+            assert_eq!(Arch::parse(text).unwrap_err().field, "arch", "{text}");
         }
     }
 

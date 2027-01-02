@@ -4,14 +4,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{About, Finding, Report};
 use crate::name::some_of;
-use crate::runner::RunnerName;
+use crate::runner::{Arch, RunnerName};
 
 /// A new image is made each week (LNX-40), so an older one than this has missed a few.
 const OLD: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 #[derive(Clone, Debug)]
 pub struct Facts<'a> {
-    /// The Linux runners. Without one, nobody needs an image.
+    /// Which of the two images it is about (LNX-65).
+    pub arch: Arch,
+    /// The Linux runners for that. Without one, nobody needs an image.
     pub runners: Vec<&'a RunnerName>,
     /// The version of the image that the next machine starts from. Without one they are blocked, and
     /// that is said there.
@@ -44,7 +46,11 @@ pub fn judge(facts: &Facts<'_>) -> Report {
             .map(|name| About::Runner((*name).clone()))
             .collect(),
         what: format!(
-            "The image that Linux machines start from is {} days old.",
+            "The image that Linux machines {}start from is {} days old.",
+            match facts.arch {
+                Arch::Arm64 => "",
+                Arch::X64 => "for x64 ",
+            },
             age.as_secs() / (24 * 60 * 60)
         ),
         why: format!(
@@ -113,6 +119,7 @@ mod tests {
         let scan = RunnerName::parse("scan").unwrap();
         let built = built_at(20_270_101_143_000).unwrap();
         let facts = |days: u64| Facts {
+            arch: Arch::Arm64,
             runners: vec![&scan],
             image: Some(20_270_101_143_000),
             trouble: None,
@@ -123,6 +130,13 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert!(found[0].what.contains("31 days old"), "{found:?}");
         assert!(found[0].next.contains("found none"), "{found:?}");
+
+        let arch = Arch::X64;
+        let found = judge(&Facts { arch, ..facts(31) }).findings;
+        assert!(
+            found[0].what.contains("machines for x64 start"),
+            "{found:?}"
+        );
 
         let trouble = Some("github.com did not answer".to_owned());
         let found = judge(&Facts {

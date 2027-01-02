@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::Invalid;
 use crate::account::AccountName;
 use crate::name::some_of;
-use crate::runner::RunnerName;
+use crate::runner::{Arch, RunnerName};
 
 /// The file that says which storage root a directory is.
 const MARKER: &str = ".fartlek-storage";
@@ -84,9 +84,13 @@ impl StorageRoot {
         self.cache().join("runner")
     }
 
-    /// The images that Linux machines start from, each in a directory that its version names.
-    pub fn images(&self) -> PathBuf {
-        self.cache().join("linux")
+    /// The images that Linux machines start from, each in a directory that its version names. Those for
+    /// x64 have a place of their own (LNX-65).
+    pub fn images(&self, arch: Arch) -> PathBuf {
+        self.cache().join(match arch {
+            Arch::Arm64 => "linux",
+            Arch::X64 => "linux-x64",
+        })
     }
 
     pub fn logs(&self) -> PathBuf {
@@ -220,7 +224,7 @@ mod tests {
     fn lnx_43_the_images_are_where_the_spec_says() {
         let spec = include_str!("../../../../../specs/linux/spec.md");
         let root = StorageRoot::parse("/data").unwrap();
-        let images = root.images().join("<version>");
+        let images = root.images(Arch::Arm64).join("<version>");
         let images = images.strip_prefix("/data").unwrap().to_str().unwrap();
         assert!(spec.contains(&format!("`{images}/`")), "{images}");
     }

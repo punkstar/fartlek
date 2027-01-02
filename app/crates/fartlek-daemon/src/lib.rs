@@ -77,7 +77,6 @@ use api::Api;
 use files::Lock;
 use findings::Findings;
 use hub::Hub;
-use images::Images;
 use linux::Linux;
 use log_files::LogFiles;
 use managed::ManagedAccounts;
@@ -242,7 +241,7 @@ impl Daemon {
                 let releases =
                     releases.map_err(|error| Error::failed("prepare to ask GitHub", error))?;
                 let keeper = keeper::Place::new(&paths.state_dir);
-                Some((keeper, Images::new(releases, storage.clone())))
+                Some((keeper, releases))
             }
         };
         let packages = Packages::new(releases, machine, storage.clone());
@@ -443,6 +442,7 @@ impl Daemon {
                 started_at,
                 processor_cores,
                 memory,
+                linux: linux.clone(),
                 findings,
                 hub: operations.hub().clone(),
             }))

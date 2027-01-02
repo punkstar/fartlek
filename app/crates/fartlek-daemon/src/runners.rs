@@ -14,8 +14,8 @@ use fartlek_core::account::{Account, AccountName, UserStatus};
 use fartlek_core::operation::{Failure, Operation, Reason, RequestedBy};
 use fartlek_core::runner::log::LATEST;
 use fartlek_core::runner::{
-    Blocked, EnvChange, Failed, GroupName, Identity, Job, Machine, Mark, Mode, Output, PoolName,
-    Run, Runner, RunnerName, Settings, State, drain_limit,
+    Arch, Blocked, EnvChange, Failed, GroupName, Identity, Job, Machine, Mark, Mode, Output,
+    PoolName, Run, Runner, RunnerName, Settings, State, drain_limit,
 };
 use fartlek_core::{Host, Invalid, Organisation, Repository, Secret, Target, parse_token};
 use fartlek_store::{Heard, RunnerAdded, Store};
@@ -926,12 +926,19 @@ pub fn identity(identity: &api::RunnerIdentity) -> Result<Identity, Invalid> {
     let group = group.transpose()?;
     let pool = given(&identity.pool).map(|pool| PoolName::parse(&pool));
     let pool = pool.transpose()?;
+    let arch = match identity.arch() {
+        api::Arch::Unspecified => None,
+        api::Arch::Arm64 => Some(Arch::Arm64),
+        api::Arch::X64 => Some(Arch::X64),
+    };
     if !identity.linux {
         let account = AccountName::parse(&identity.account)?;
         let made = Identity::new(name, target, account, group, pool)?;
-        return Ok(made.with_gui(identity.gui));
+        let made = made.with_gui(identity.gui);
+        return arch.map_or(Ok(made.clone()), |arch| made.for_arch(arch));
     }
     let made = Identity::new_linux(name, target, group, pool)?;
+    let made = made.for_arch(arch.unwrap_or_default())?;
     if identity.gui {
         return Err(Invalid {
             field: "gui",
@@ -1028,6 +1035,12 @@ pub fn to_api(runner: &Runner) -> api::Runner {
             pool: text(identity.pool().map(PoolName::as_str)),
             gui: identity.gui(),
             linux: identity.linux(),
+            arch: match identity.arch() {
+                None => api::Arch::Unspecified,
+                Some(Arch::Arm64) => api::Arch::Arm64,
+                Some(Arch::X64) => api::Arch::X64,
+            }
+            .into(),
         }),
         settings: Some(api::RunnerSettings {
             labels: labels.map(ToString::to_string).collect(),
@@ -1077,6 +1090,7 @@ fn status(runner: &Runner) -> api::RunnerStatus {
                 Blocked::NoSpace => api::BlockedReason::NoSpace,
                 Blocked::ImageMissing => api::BlockedReason::ImageMissing,
                 Blocked::NoMemory => api::BlockedReason::NoMemory,
+                Blocked::NoTranslator => api::BlockedReason::NoTranslator,
             };
             api::RunnerState::Blocked
         }
@@ -1191,6 +1205,35 @@ mod tests {
         let _operation = claims.take(&web, Some(7)).unwrap();
         let busy = runners.check_env(&claims, "web").await;
         assert!(matches!(busy, Err(Problem::Busy(Some(7)))));
+    }
+
+    #[test]
+    fn lnx_60_the_api_says_what_a_linux_runner_is_for() {
+        let wanted = |linux, arch: api::Arch| api::RunnerIdentity {
+            name: "scan".to_owned(),
+            target: Some(api::Target {
+                host: "github.com".to_owned(),
+                kind: Some(Kind::Repository("acme/web".to_owned())),
+            }),
+            account: if linux {
+                String::new()
+            } else {
+                "ci".to_owned()
+            },
+            linux,
+            arch: arch.into(),
+            ..Default::default()
+        };
+        use api::Arch::{Arm64, Unspecified, X64};
+        for (asked, told) in [(Unspecified, Arm64), (Arm64, Arm64), (X64, X64)] {
+            let made = identity(&wanted(true, asked)).unwrap();
+            let settings = Settings::new([], [], Run::Running).unwrap();
+            let now = std::time::SystemTime::now();
+            let runner = Runner::new(made, Mark::new(1), settings, State::Stopped, now, 0);
+            assert_eq!(to_api(&runner).identity.unwrap().arch(), told);
+        }
+        assert!(identity(&wanted(false, Unspecified)).is_ok());
+        assert_eq!(identity(&wanted(false, X64)).unwrap_err().field, "arch");
     }
 
     /// A value for every state and reason, which `status` maps by hand.

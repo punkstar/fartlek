@@ -22,6 +22,7 @@ use fartlek_core::finding::storage::Answer;
 use fartlek_core::finding::{
     About, Finding, Home, Mode, Note, Report, Unchecked, linux, metrics, runners, storage,
 };
+use fartlek_core::runner::Arch;
 use fartlek_platform::Accounts;
 
 use crate::accounts::rights;
@@ -104,17 +105,23 @@ impl Findings {
 
     /// LNX-45.
     fn linux(&self) -> Report {
-        let Some(images) = self.linux.images() else {
-            return Report::default();
-        };
-        let runners = self.hub.runners();
-        let runners = runners.iter().filter(|runner| runner.identity().linux());
-        linux::judge(&linux::Facts {
-            runners: runners.map(|runner| runner.name()).collect(),
-            image: images.current(),
-            trouble: images.trouble(),
-            now: SystemTime::now(),
-        })
+        let all = self.hub.runners();
+        let mut report = Report::default();
+        for arch in Arch::ALL {
+            let Some(images) = self.linux.images(arch) else {
+                continue;
+            };
+            let runners = all.iter();
+            let runners = runners.filter(|runner| runner.identity().arch() == Some(arch));
+            report.add(linux::judge(&linux::Facts {
+                arch,
+                runners: runners.map(|runner| runner.name()).collect(),
+                image: images.current(),
+                trouble: images.trouble(),
+                now: SystemTime::now(),
+            }));
+        }
+        report
     }
 
     /// GUI-7 and GUI-8. The machine is asked only if there is a runner that needs it.

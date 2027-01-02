@@ -40,6 +40,7 @@ pub enum Waiting {
     NoSpace(String),
     ImageMissing(String),
     NoMemory(String),
+    NoTranslator(String),
 }
 
 impl Waiting {
@@ -48,7 +49,8 @@ impl Waiting {
             Self::RegistrationUnavailable(why)
             | Self::NoSpace(why)
             | Self::ImageMissing(why)
-            | Self::NoMemory(why) => why,
+            | Self::NoMemory(why)
+            | Self::NoTranslator(why) => why,
         }
     }
 }
@@ -56,6 +58,9 @@ impl Waiting {
 /// Completes "because …".
 pub(super) const NO_MEMORY: &str =
     "the jobs of other Linux runners use the memory that there is for them";
+
+/// Completes "because …".
+const NO_TRANSLATOR: &str = "this Mac has no translator for programs that are for Intel";
 
 /// What the key keeper answers to whoever connects to it.
 #[derive(Serialize, Deserialize)]
@@ -111,6 +116,15 @@ pub(super) async fn prepare(
     env: &BTreeMap<String, String>,
     limits: &Limits,
 ) -> Result<Order, Waiting> {
+    if plan.x64 {
+        let translator = machines.has_translator();
+        let why = match translator {
+            Ok(true) => None,
+            Ok(false) => Some(NO_TRANSLATOR.to_owned()),
+            Err(error) => Some(error.to_string().trim_end_matches('.').to_owned()),
+        };
+        why.map_or(Ok(()), |why| Err(Waiting::NoTranslator(why)))?;
+    }
     let image = image(&plan.images).map_err(|error| {
         Waiting::ImageMissing(format!("there is no image for it to start from: {error}"))
     })?;
@@ -125,8 +139,7 @@ pub(super) async fn prepare(
     write_settings(&settings, &registration, env)
         .map_err(|error| Waiting::NoSpace(format!("{settings:?} cannot be written: {error}")))?;
     Ok(Order {
-        // Every runner is for `arm64` until F-142.
-        translator: false,
+        translator: plan.x64,
         kernel: image.join(KERNEL),
         initrd: image.join(INITRD),
         cpus: plan.cpus,

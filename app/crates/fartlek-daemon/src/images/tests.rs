@@ -13,6 +13,7 @@ use super::*;
 
 /// What is published, before a test changes it.
 struct Published {
+    arch: Arch,
     key: Ed25519KeyPair,
     image: serde_json::Value,
     packed: Vec<u8>,
@@ -20,6 +21,10 @@ struct Published {
 
 /// An image whose disk has a hole in it, as real ones do.
 fn published(version: u64) -> Published {
+    published_for(Arch::Arm64, version)
+}
+
+fn published_for(arch: Arch, version: u64) -> Published {
     let mut disk = vec![0; 3 * PIECE + 5];
     disk[0] = 1;
     disk[3 * PIECE] = 2;
@@ -32,9 +37,10 @@ fn published(version: u64) -> Published {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     Published {
+        arch,
         key: Ed25519KeyPair::generate().expect("a key"),
         image: json!({
-            "what": WHAT,
+            "what": what(arch),
             "version": version,
             "size": packed.len(),
             "sha256": sha256,
@@ -62,9 +68,9 @@ impl Published {
     }
 
     fn publish(&self, github: &FakeGitHub) {
-        let name = format!("linux-{}.zst", self.image["version"]);
-        github.publish_linux_image(&name, self.packed.clone());
-        github.publish_linux_image(NEWEST, self.description());
+        let version = self.image["version"].as_u64().expect("a number");
+        github.publish_linux_image(&packed(self.arch, version), self.packed.clone());
+        github.publish_linux_image(newest(self.arch), self.description());
     }
 }
 
@@ -76,6 +82,11 @@ struct Machine {
 
 /// A machine that believes this key.
 async fn machine(key: &str) -> Machine {
+    machine_for(Arch::Arm64, key).await
+}
+
+/// The same, with the images for this.
+async fn machine_for(arch: Arch, key: &str) -> Machine {
     let dir = tempfile::tempdir().expect("a directory");
     let socket = dir.path().join("github.sock");
     let github = FakeGitHub::default();
@@ -86,7 +97,7 @@ async fn machine(key: &str) -> Machine {
     let root = dir.path().join("data");
     let storage = Storage::open(&store, &platform.volumes, &root).await;
     let releases = Releases::fake(&socket).expect("the fake GitHub");
-    let images = Images::signed_with(releases, storage.expect("its storage"), key);
+    let images = Images::signed_with(arch, Arc::new(releases), storage.expect("its storage"), key);
     Machine {
         _dir: dir,
         github,
@@ -208,7 +219,9 @@ async fn lnx_41_only_what_fartlek_signed_is_used() {
     good.publish(&machine.github);
     let changed = String::from_utf8(good.description()).expect("text");
     let changed = changed.replace("2.339.0", "2.340.0");
-    machine.github.publish_linux_image(NEWEST, changed.into());
+    machine
+        .github
+        .publish_linux_image(newest(Arch::Arm64), changed.into());
     none(machine.look().await, "not signed by Fartlek");
 
     // Another image under the same name.
@@ -220,6 +233,31 @@ async fn lnx_41_only_what_fartlek_signed_is_used() {
 
     good.publish(&machine.github);
     assert_eq!(machine.look().await, None);
+}
+
+#[tokio::test]
+async fn lnx_65_neither_image_is_taken_for_the_other() {
+    for (arch, other) in [(Arch::Arm64, Arch::X64), (Arch::X64, Arch::Arm64)] {
+        let mut wrong = published_for(other, 1);
+        let machine = machine_for(arch, &wrong.public()).await;
+        wrong.publish(&machine.github);
+        // There is nothing by the name that it asks for.
+        assert!(machine.look().await.is_some());
+        // And if somebody puts it there, it says itself what it is.
+        wrong.arch = arch;
+        wrong.publish(&machine.github);
+        let why = machine.look().await.expect("it is refused");
+        assert!(why.contains("something else"), "{why}");
+        assert_eq!(machine.images.current(), None);
+
+        wrong.image["what"] = json!(what(arch));
+        wrong.publish(&machine.github);
+        assert_eq!(machine.look().await, None);
+        assert_eq!(machine.images.current(), Some(1));
+    }
+    assert_eq!(newest(Arch::X64), "image-x64.json");
+    assert_eq!(packed(Arch::X64, 7), "linux-x64-7.zst");
+    assert_eq!(packed(Arch::Arm64, 7), "linux-7.zst");
 }
 
 #[tokio::test]

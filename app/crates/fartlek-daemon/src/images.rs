@@ -11,6 +11,8 @@
 //!   20270101143000/     kernel, initrd, disk
 //!   .unpacking-…        not finished
 //! ```
+//!
+//! For x64 there are a second pair of files and a second directory like these (LNX-65).
 
 use std::fs::{self, File, Permissions};
 use std::io::{self, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
@@ -23,6 +25,7 @@ use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use fartlek_core::package::Sha256;
+use fartlek_core::runner::Arch;
 use fartlek_github::{DownloadError, Limits, Releases};
 use ruzstd::decoding::StreamingDecoder;
 use serde::Deserialize;
@@ -40,8 +43,30 @@ mod tests;
 const SIGNED_WITH: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPWOuANay5sZI9/WFh/PIFcUCGIElN2JWjkXytAv8Ezf";
 
-const WHAT: &str = "fartlek-linux-image";
-const NEWEST: &str = "image.json";
+/// What the signed part says that an image is, so that neither is ever taken for the other (LNX-65).
+fn what(arch: Arch) -> &'static str {
+    match arch {
+        Arch::Arm64 => "fartlek-linux-image",
+        Arch::X64 => "fartlek-linux-image-x64",
+    }
+}
+
+/// The file that says which one is the newest.
+fn newest(arch: Arch) -> &'static str {
+    match arch {
+        Arch::Arm64 => "image.json",
+        Arch::X64 => "image-x64.json",
+    }
+}
+
+/// The image's own file.
+fn packed(arch: Arch, version: u64) -> String {
+    match arch {
+        Arch::Arm64 => format!("linux-{version}.zst"),
+        Arch::X64 => format!("linux-x64-{version}.zst"),
+    }
+}
+
 pub(crate) const CURRENT: &str = "current";
 pub(crate) const FILES: [&str; 3] = ["kernel", "initrd", "disk"];
 pub(crate) const UNPACKING: &str = ".unpacking-";
@@ -81,12 +106,13 @@ struct Signed {
     signature: String,
 }
 
-/// The images on this machine, and where newer ones come from. Clones are the same ones.
+/// The images on this machine for one kind of job, and where newer ones come from. Clones are the same ones.
 #[derive(Clone)]
 pub struct Images(Arc<Inner>);
 
 struct Inner {
-    releases: Releases,
+    arch: Arch,
+    releases: Arc<Releases>,
     storage: Storage,
     signed_with: String,
     next: tokio::sync::Mutex<Option<Instant>>,
@@ -94,12 +120,13 @@ struct Inner {
 }
 
 impl Images {
-    pub fn new(releases: Releases, storage: Storage) -> Self {
-        Self::signed_with(releases, storage, SIGNED_WITH)
+    pub fn new(arch: Arch, releases: Arc<Releases>, storage: Storage) -> Self {
+        Self::signed_with(arch, releases, storage, SIGNED_WITH)
     }
 
-    fn signed_with(releases: Releases, storage: Storage, key: &str) -> Self {
+    fn signed_with(arch: Arch, releases: Arc<Releases>, storage: Storage, key: &str) -> Self {
         Self(Arc::new(Inner {
+            arch,
             releases,
             storage,
             signed_with: key.to_owned(),
@@ -110,7 +137,7 @@ impl Images {
 
     /// Where the images are.
     pub fn dir(&self) -> PathBuf {
-        self.0.storage.root().images()
+        self.0.storage.root().images(self.0.arch)
     }
 
     /// Which image the next machine starts from.
@@ -156,11 +183,12 @@ impl Images {
     async fn get(&self) -> Result<(), String> {
         let root = self.0.storage.prepare();
         let root = root.map_err(|error| part(&error))?;
-        let dir = root.images();
+        let dir = root.images(self.0.arch);
         own_directory(&dir, DIR_MODE).map_err(|error| part(&error))?;
-        let signed = self.download(&dir, NEWEST, 64 * 1024).await?;
+        let arch = self.0.arch;
+        let signed = self.download(&dir, newest(arch), 64 * 1024).await?;
         let signed = fs::read(signed.path()).map_err(|error| part(&error))?;
-        let image = verified(&signed, &self.0.signed_with)?;
+        let image = verified(arch, &signed, &self.0.signed_with)?;
         if let Some(current) = current(&dir)
             && image.version <= current
         {
@@ -168,10 +196,11 @@ impl Images {
         }
         tracing::info!(
             version = image.version,
+            arch = arch.name(),
             bytes = image.size,
             "Downloading a Linux image."
         );
-        let name = format!("linux-{}.zst", image.version);
+        let name = packed(arch, image.version);
         let packed = self.download(&dir, &name, image.size).await?;
         let found = checksum_of(packed.path()).await;
         let found = found.map_err(|error| part(&error))?;
@@ -182,7 +211,7 @@ impl Images {
         let unpacking = tokio::task::spawn_blocking(move || keep(&dir, packed.path(), &image));
         let unpacked = unpacking.await.unwrap_or_else(|error| Err(error.into()));
         unpacked.map_err(|error| format!("it could not be unpacked: {}", part(&error)))?;
-        tracing::info!(version, "There is a new Linux image.");
+        tracing::info!(version, arch = arch.name(), "There is a new Linux image.");
         Ok(())
     }
 
@@ -224,7 +253,7 @@ fn public_key(line: &str) -> Option<[u8; 32]> {
 }
 
 /// What is signed, if it is signed with this key (LNX-41).
-fn verified(signed: &[u8], key: &str) -> Result<Image, String> {
+fn verified(arch: Arch, signed: &[u8], key: &str) -> Result<Image, String> {
     let key = public_key(key).ok_or("this version of Fartlek has no key to check images with")?;
     let signed: Signed =
         serde_json::from_slice(signed).map_err(|_| "what GitHub has is no image's description")?;
@@ -239,7 +268,7 @@ fn verified(signed: &[u8], key: &str) -> Result<Image, String> {
         .files
         .iter()
         .try_fold(0_u64, |sum, size| sum.checked_add(*size));
-    if image.what != WHAT
+    if image.what != what(arch)
         || image.size > LARGEST
         || unpacked.is_none_or(|unpacked| unpacked > LARGEST_UNPACKED)
     {

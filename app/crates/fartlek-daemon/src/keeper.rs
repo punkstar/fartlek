@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use fartlek_core::runner::{GroupName, KEEPER, Label, Mark, RunnerName};
+use fartlek_core::runner::{Arch, GroupName, KEEPER, Label, Mark, RunnerName};
 use fartlek_core::{Host, Target};
 use fartlek_github::{App, AppKey, NoRegistration, Wanted};
 use fartlek_platform::ProcessIds;
@@ -168,6 +168,10 @@ pub struct Registered {
     pub group: Option<String>,
     pub mark: String,
     pub labels: Vec<String>,
+    /// Whether its jobs are for x64. It is written only if they are, so that a keeper of an earlier
+    /// version can go on to read all others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub x64: bool,
 }
 
 /// GitHub does not tell capital letters apart in an account's name.
@@ -458,6 +462,10 @@ impl Serving {
             group: group.as_ref().map_or("", GroupName::as_str),
             name: &name,
             mark: &mark,
+            arch: match runner.x64 {
+                true => Arch::X64,
+                false => Arch::Arm64,
+            },
             labels: &runner.labels,
         };
         let registration = self.app(&target)?.register(&wanted).await;

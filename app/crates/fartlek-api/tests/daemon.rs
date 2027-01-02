@@ -60,6 +60,7 @@ async fn dmn_30_get_info_is_answered_over_grpc() {
         }),
         processor_cores: 8,
         memory: 24 << 30,
+        has_translator: true,
     };
     let mut client = DaemonServiceClient::new(DaemonServiceServer::new(Daemon(info.clone())));
 

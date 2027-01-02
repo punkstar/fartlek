@@ -58,6 +58,10 @@ pub struct Plan {
     /// A file of the runner's user, in a directory of root's, that says why there is no machine. It is
     /// empty while there is one.
     pub waiting: PathBuf,
+    /// Whether its jobs are for x64, for which the machine is given the translator (LNX-63). It is written
+    /// only if they are, so that a service of an earlier version can go on to read all others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub x64: bool,
 }
 
 /// How long things may take.
