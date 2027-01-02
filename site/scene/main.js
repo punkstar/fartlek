@@ -7,6 +7,7 @@ import { AmbientLight, DirectionalLight, Mesh, PCFShadowMap, PerspectiveCamera, 
 import { clamp, colours, mix, part, smooth } from "./kit.js";
 import { length, passed, progress } from "./play.js";
 import { Track } from "./track.js";
+import { Xcode } from "./xcode.js";
 import { Machines } from "./machines.js";
 import { Walls } from "./walls.js";
 import { Rooms } from "./rooms.js";
@@ -21,6 +22,7 @@ const wideScreen = matchMedia("(min-width: 70rem)");
 // which part of its story the scene tells, from the first number to the second.
 const shots = {
   track: { turn: [0.58, 0.44], tilt: 0.62, at: [1.6, 0.2, 0.6], fit: 6.3, story: [0, 1] },
+  xcode: { turn: [-0.34, -0.06], tilt: 0.5, at: [0.75, 1.1, 0], fit: 4.95, story: [0, 1] },
   machines: { turn: [0.4, 0.05], tilt: 0.42, at: [-0.5, 1.55, 0], fit: 4.5, story: [0.315, 0.64] },
   walls: { turn: [0.55, 0.25], tilt: 0.5, at: [0, 1.35, 0], fit: 5.8, story: [0, 1] },
   rooms: { turn: [0.16, -0.08], tilt: 0.88, at: [0, 0.3, 0.1], fit: 5.4, story: [0, 0.8] },
@@ -52,7 +54,7 @@ function begin() {
   ground.receiveShadow = true;
   scene.add(sun, ambient, ground);
 
-  const made = { track: new Track(), machines: new Machines(), walls: new Walls(), rooms: new Rooms(), setup: new Setup(), hills: new Hills() };
+  const made = { track: new Track(), xcode: new Xcode(), machines: new Machines(), walls: new Walls(), rooms: new Rooms(), setup: new Setup(), hills: new Hills() };
   const groups = Object.values(made);
   made.token = made.rooms;
   made.end = made.track;
