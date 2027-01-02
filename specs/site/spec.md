@@ -69,8 +69,10 @@ stay for, and clear enough that a glance is enough, on a page that scrolls as an
 
 ## How it behaves
 
-- **SITE-9** It loads nothing from anybody else: no fonts, no scripts, no analytics. It sets
-  no cookies. A visitor's browser is told to refuse anything of the kind.
+- **SITE-9** It counts visits with Umami at `t.nickjones.app`, which is Nick's own. It loads that one
+  script from there, and the script sends the counts there. Nothing else comes from another
+  address: no fonts, no other scripts, no analytics of another company. It sets no cookies. A
+  visitor's browser is told to refuse anything else of the kind.
 - **SITE-10** Everything can be read and every link works without JavaScript.
 - **SITE-11** It can be used with a keyboard and with a screen reader, on a phone and on a
   wide screen. A section of the front page has a ground of its own, pink, light or dark, and
@@ -82,7 +84,7 @@ stay for, and clear enough that a glance is enough, on a page that scrolls as an
 
 - Documentation beyond the first runner. The README has it, and a second copy would go out
   of date.
-- A blog, a newsletter, and counting visitors.
+- A blog and a newsletter.
 
 ## To be checked
 
