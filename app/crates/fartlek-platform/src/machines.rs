@@ -25,6 +25,9 @@ pub struct MachineSpec {
     /// One end of a pair of datagram sockets. Every frame of the guest's goes in there.
     pub network: OwnedFd,
     pub network_address: [u8; 6],
+    /// Whether it is given this Mac's translator for Intel programs, as a shared directory that is tagged
+    /// `translator`. There is nothing else in that directory (LNX-63).
+    pub translator: bool,
     /// What the guest prints goes in there. Nothing is ever read from it.
     pub console: OwnedFd,
 }
@@ -43,6 +46,9 @@ pub trait Machines: Send + Sync {
     /// belongs to this process's user and nobody else can read it. It takes up space only as it
     /// comes to differ from the image, where the two are on one volume that can do that.
     async fn clone_disk(&self, image: &Path, to: &Path, size: u64) -> Result<()>;
+
+    /// Whether this Mac can let a Linux machine run programs for Intel (LNX-64).
+    fn has_translator(&self) -> Result<bool>;
 }
 
 /// Every IPv4 address that this machine has now, on any interface.

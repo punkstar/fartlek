@@ -26,6 +26,9 @@ pub(super) struct Order {
     pub memory: u64,
     pub disk: PathBuf,
     pub settings: PathBuf,
+    /// Whether the machine is for x64, and so is given the translator (LNX-63).
+    #[serde(default)]
+    pub translator: bool,
 }
 
 /// The guest's first disk is its whole system. Its kernel says only what is wrong, so that the console
@@ -100,6 +103,7 @@ async fn both(platform: &Platform, order: Order) -> io::Result<()> {
         settings: order.settings,
         network: guest.into_std()?.into(),
         network_address: GUEST_MAC,
+        translator: order.translator,
         console: io::stdout().as_fd().try_clone_to_owned()?,
     };
     let gateway = serve(ours, Internet::new(own_addresses), |refused| {

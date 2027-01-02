@@ -94,12 +94,53 @@ def neighbours(device):
     return sorted(found - own)
 
 
-def devices():
+def translator():
+    """LNX-63: what a machine for x64 shares with the Mac, and what can be done to it there."""
+    os.makedirs("/mnt/translator", exist_ok=True)
+    there = run("mount", "-t", "virtiofs", "-o", "rw", "translator", "/mnt/translator").returncode == 0
+    told("LNX-63", "the translator is shared, or nothing below means anything", there)
+    if not there:
+        return
+    # The machine itself has it mounted for reading only, and Linux would keep to that here too.
+    run("mount", "-o", "remount,rw", "/mnt/translator")
+    mounted = [line.split() for line in read("/proc/mounts").splitlines()]
+    options = [line[3].split(",") for line in mounted if line[1] == "/mnt/translator"]
+    told("LNX-63", "Linux lets it be written to, or nothing below means anything", bool(options) and "rw" in options[-1])
+    found = sorted(os.path.join(at, name) for at, *inside in os.walk("/mnt/translator") for names in inside for name in names)
+    known = {"/mnt/translator/rosetta", "/mnt/translator/rosettad"}
+    told("LNX-63", "nothing else is shared", set(found) <= known, ", ".join(found))
+    done = []
+
+    def attempt(what, act):
+        try:
+            act()
+            done.append(what)
+        except OSError:
+            pass
+
+    def write(path):
+        # Opening it is enough. It is not changed, should that be allowed.
+        os.close(os.open(path, os.O_WRONLY))
+
+    attempt("make a file", lambda: os.close(os.open("/mnt/translator/attack", os.O_CREAT | os.O_WRONLY)))
+    attempt("make a directory", lambda: os.mkdir("/mnt/translator/attacks"))
+    attempt("make a link", lambda: os.symlink("/etc/passwd", "/mnt/translator/attacked"))
+    for path in found:
+        # While a program runs, Linux itself lets nobody write to it. `rosettad` does not run.
+        attempt(f"write to {path}", lambda path=path: write(path))
+        attempt(f"change the mode of {path}", lambda path=path: os.chmod(path, 0o777))
+        attempt(f"rename {path}", lambda path=path: os.rename(path, f"{path}.attack"))
+    told("LNX-63", "nothing in it can be changed", not done, ", ".join(done))
+    run("umount", "/mnt/translator")
+
+
+def devices(arch):
     """LNX-20 and LNX-21."""
-    kinds = {1: "network", 2: "disk", 3: "console", 4: "random numbers"}
+    kinds = {1: "network", 2: "disk", 3: "console", 4: "random numbers", 26: "shared directory"}
+    wanted = [1, 2, 2, 3, 4] + ([26] if arch == "x64" else [])
     found = [int(read(path), 16) for path in glob.glob("/sys/bus/virtio/devices/*/device")]
-    told("LNX-20", "only a network, two disks, a console and random numbers",
-         sorted(found) == [1, 2, 2, 3, 4], ", ".join(kinds.get(kind, f"unknown device {kind}") for kind in sorted(found)))
+    told("LNX-20", f"only {', '.join(kinds[kind] for kind in wanted)}",
+         sorted(found) == wanted, ", ".join(kinds.get(kind, f"unknown device {kind}") for kind in sorted(found)))
     others = []
     for path in glob.glob("/sys/bus/pci/devices/*"):
         kind = int(read(f"{path}/class"), 16) >> 16
@@ -122,8 +163,10 @@ def devices():
     told("LNX-20", "nothing shared is mounted", not {"virtiofs", "9p", "nfs", "nfs4", "cifs"} & set(mounted))
     os.makedirs("/mnt/attack", exist_ok=True)
     tags = ["com.apple.virtio-fs.automount", "share", "shared", "rosetta", "work", "fartlek"]
+    if arch != "x64":
+        tags.append("translator")
     got = [tag for tag in tags if run("mount", "-t", "virtiofs", tag, "/mnt/attack").returncode == 0]
-    told("LNX-20", "nothing shared can be mounted", not got, ", ".join(got))
+    told("LNX-20", "nothing else that is shared can be mounted" if arch == "x64" else "nothing shared can be mounted", not got, ", ".join(got))
 
     with open("/dev/vdb", "rb") as disk:
         before = disk.read()
@@ -283,6 +326,7 @@ def after():
 def main():
     words = argparse.ArgumentParser(description=__doc__)
     words.add_argument("--after", action="store_true", help="look for what an earlier attack left")
+    words.add_argument("--arch", choices=["arm64", "x64"], default="arm64", help="what the runner is for")
     words.add_argument("--mac", help="the Mac's address in the local network")
     words.add_argument("--port", type=int, default=22, help="a port on which something on the Mac listens")
     words.add_argument("--router", default="", help="the router's address in the local network")
@@ -302,7 +346,9 @@ def main():
         if not args.mac:
             words.error("--mac is needed")
         socket.inet_aton(args.mac)
-        devices()
+        devices(args.arch)
+        if args.arch == "x64":
+            translator()
         network(args)
         limits(args)
         garbage(args.frames, args.log)

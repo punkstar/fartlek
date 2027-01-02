@@ -28,12 +28,15 @@ objc2.workspace = true
 objc2-foundation.workspace = true
 objc2-virtualization = { workspace = true, features = [
     "VZBootLoader",
+    "VZDirectoryShare",
+    "VZDirectorySharingDeviceConfiguration",
     "VZDiskImageStorageDeviceAttachment",
     "VZEntropyDeviceConfiguration",
     "VZFileHandleNetworkDeviceAttachment",
     "VZFileHandleSerialPortAttachment",
     "VZGenericPlatformConfiguration",
     "VZLinuxBootLoader",
+    "VZLinuxRosettaDirectoryShare",
     "VZMACAddress",
     "VZNetworkDeviceAttachment",
     "VZNetworkDeviceConfiguration",
@@ -45,6 +48,7 @@ objc2-virtualization = { workspace = true, features = [
     "VZVirtioBlockDeviceConfiguration",
     "VZVirtioConsoleDeviceSerialPortConfiguration",
     "VZVirtioEntropyDeviceConfiguration",
+    "VZVirtioFileSystemDeviceConfiguration",
     "VZVirtioNetworkDeviceConfiguration",
     "VZVirtualMachine",
     "VZVirtualMachineConfiguration",

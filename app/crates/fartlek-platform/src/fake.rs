@@ -85,6 +85,8 @@ struct Machine {
     kind: MachineKind,
     cores: u32,
     memory: u64,
+    /// Whether its Linux machines can run programs for Intel.
+    translator: bool,
     users: BTreeMap<String, User>,
     /// The ids of those who are signed in at a desktop.
     signed_in: BTreeSet<u32>,
@@ -150,6 +152,7 @@ impl Default for Machine {
             kind: MachineKind::MacArm64,
             cores: 8,
             memory: 24 << 30,
+            translator: true,
             users: BTreeMap::new(),
             signed_in: BTreeSet::new(),
             asks_before_ui_tests: Some(false),
@@ -299,6 +302,7 @@ pub enum Call {
     Memory,
     RunMachine,
     CloneDisk,
+    HasTranslator,
     SignedIn,
     AsksBeforeUiTests,
     AfterARestart,
@@ -385,6 +389,11 @@ impl FakePlatform {
     /// Gives it another amount of memory, in bytes.
     pub fn set_memory(&self, memory: u64) {
         self.machine().memory = memory;
+    }
+
+    /// Takes the translator for Intel programs away from it, or gives it one.
+    pub fn set_translator(&self, there: bool) {
+        self.machine().translator = there;
     }
 
     /// Adds an ordinary user, with no special rights and an id of its own. Its home is
@@ -982,11 +991,16 @@ impl Hardware for FakePlatform {
 #[async_trait]
 impl Machines for FakePlatform {
     async fn run(&self, machine: MachineSpec) -> Result<()> {
-        self.now(Call::RunMachine, |_| ())?;
+        let has_translator = self.now(Call::RunMachine, |machine| machine.translator)?;
         let failed = |error: std::io::Error| Error::Failed {
             what: "run a Linux machine".to_owned(),
             why: error.to_string(),
         };
+        if machine.translator && !has_translator {
+            return Err(failed(std::io::Error::other(
+                "the translator for Intel programs is missing",
+            )));
+        }
         let mut console = fs::File::from(machine.console);
         std::io::Write::write_all(&mut console, b"2027-01-01 00:00:00Z: Listening for Jobs\n")
             .map_err(failed)
@@ -996,6 +1010,10 @@ impl Machines for FakePlatform {
         self.now(Call::CloneDisk, |_| ())?;
         crate::machines::copy_disk(image, to, size)
             .map_err(|error| crate::machines::not_cloned(to, &error))
+    }
+
+    fn has_translator(&self) -> Result<bool> {
+        self.now(Call::HasTranslator, |machine| machine.translator)
     }
 }
 

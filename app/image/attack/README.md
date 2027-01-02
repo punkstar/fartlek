@@ -1,7 +1,7 @@
 # The attack on a Linux machine
 
 Tries, from inside a job, to break each thing that [the spec](../../../specs/linux/spec.md) promises about Linux
-runners (LNX-11, LNX-20 to LNX-27). Every line says `held` or `BROKEN`, and one broken promise fails the job. It
+runners (LNX-11, LNX-20 to LNX-27, and LNX-63 for x64). Every line says `held` or `BROKEN`, and one broken promise fails the job. It
 only asks and knocks: it has no exploit in it, and it changes nothing outside its own machine.
 
 `../test.sh` runs the same attack in an emulator whenever the image changes. That leaves out Apple's part, so

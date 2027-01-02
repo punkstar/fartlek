@@ -125,6 +125,8 @@ pub(super) async fn prepare(
     write_settings(&settings, &registration, env)
         .map_err(|error| Waiting::NoSpace(format!("{settings:?} cannot be written: {error}")))?;
     Ok(Order {
+        // Every runner is for `arm64` until F-142.
+        translator: false,
         kernel: image.join(KERNEL),
         initrd: image.join(INITRD),
         cpus: plan.cpus,

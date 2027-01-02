@@ -173,6 +173,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
                     settings: "/settings".into(),
                     network: network.into(),
                     network_address: [2; 6],
+                    translator: true,
                     console: guest.into(),
                 })
                 .await?;
@@ -181,6 +182,7 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
             assert!(printed.ends_with("Listening for Jobs\n"), "{printed}");
             Ok(())
         }
+        Call::HasTranslator => platform.machines.has_translator().map(drop),
         Call::CloneDisk => {
             let image = dir.path().join("image");
             fs::write(&image, "linux").expect("an image");
@@ -191,9 +193,10 @@ async fn make(call: Call, dir: &TempDir, fake: &FakePlatform) -> Result<()> {
     }
 }
 
-const EVERY_CALL: [Call; 36] = [
+const EVERY_CALL: [Call; 37] = [
     Call::RunMachine,
     Call::CloneDisk,
+    Call::HasTranslator,
     Call::Paths,
     Call::MachineKind,
     Call::Cores,
@@ -1090,4 +1093,40 @@ async fn gui_10_gui_11_a_service_in_a_session_comes_and_goes_with_it() {
         ServiceState::Stopped
     );
     assert_eq!(supervisor.inspect(&web).await, Ok(running));
+}
+
+#[tokio::test]
+async fn lnx_63_lnx_64_a_machine_gets_the_translator_only_where_there_is_one() {
+    let (dir, fake) = machine();
+    let run = async |translator| {
+        let (_console, guest) = std::io::pipe().expect("a pipe");
+        let (network, _gateway) = std::io::pipe().expect("a pipe");
+        let machine = MachineSpec {
+            kernel: dir.path().join("kernel"),
+            initrd: dir.path().join("initrd"),
+            command_line: String::new(),
+            cpus: 1,
+            memory: 1 << 30,
+            disk: dir.path().join("disk"),
+            settings: dir.path().join("settings"),
+            network: network.into(),
+            network_address: [2; 6],
+            translator,
+            console: guest.into(),
+        };
+        fake.platform().machines.run(machine).await
+    };
+    assert_eq!(fake.platform().machines.has_translator(), Ok(true));
+    assert_eq!(run(true).await, Ok(()));
+
+    fake.set_translator(false);
+    assert_eq!(fake.platform().machines.has_translator(), Ok(false));
+    assert!(
+        run(true)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("translator")
+    );
+    assert_eq!(run(false).await, Ok(()));
 }
