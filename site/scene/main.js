@@ -1,8 +1,11 @@
-// One scene that runs through the whole page. Where you are on the page says what it shows, and how
-// fast you scroll says how fast it runs. When you stop, it comes to rest (SITE-16).
-import { AmbientLight, Color, DirectionalLight, Mesh, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, ShadowMaterial, Vector3, WebGLRenderer } from "three";
+// Each section of the page has a scene of its own. It plays once when somebody gets to it, and then
+// stands still (SITE-16). The page scrolls as any page does: nothing here listens to the scrolling.
+//
+// A browser allows only a few WebGL canvases, so there is one, out of sight, and each section has a
+// copy of its picture. The copy is part of the page and moves with it.
+import { AmbientLight, DirectionalLight, Mesh, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, ShadowMaterial, Vector3, WebGLRenderer } from "three";
 import { clamp, colours, mix, part, smooth } from "./kit.js";
-import { faster, slower } from "./pace.js";
+import { length, passed, progress } from "./play.js";
 import { Track } from "./track.js";
 import { Machines } from "./machines.js";
 import { Walls } from "./walls.js";
@@ -11,29 +14,29 @@ import { Setup } from "./setup.js";
 import { Hills } from "./hills.js";
 
 const root = document.documentElement;
-const stage = document.querySelector(".stage");
-const canvas = stage.querySelector("canvas");
-const words = stage.querySelector(".marks");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const wideScreen = matchMedia("(min-width: 70rem)");
 
-// Where the camera stands: how far round, how high, what it looks at, and how much has to fit.
+// Where the camera stands: how far round, how high, what it looks at, and how much has to fit. And
+// which part of its story the scene tells, from the first number to the second.
 const shots = {
-  track: { turn: [0.5, 0.36], tilt: 0.62, at: [1.6, 0.2, 0.6], fit: 6.3 },
-  machines: { turn: [0.5, -0.25], tilt: 0.42, at: [-0.5, 1.55, 0], fit: 4.5 },
-  walls: { turn: [0.55, 0.15], tilt: 0.5, at: [0, 1.35, 0], fit: 5.4 },
-  rooms: { turn: [0.16, -0.12], tilt: 0.88, at: [0, 0.3, 0.1], fit: 5.4 },
-  token: { turn: [-0.12, 0.28], tilt: 0.62, at: [0, 0.9, -1.1], fit: 6.0 },
-  setup: { turn: [-0.55, 0.3], tilt: 0.6, at: [0.5, 0.7, 0.1], fit: 4.5 },
-  hills: { turn: [0.62, 0.3], tilt: 0.55, at: [-0.2, 0.9, 0], fit: 7.1 },
-  end: { turn: [0.9, 1.25], tilt: 0.45, at: [2.2, 0.2, 1.2], fit: 6.8 },
+  track: { turn: [0.58, 0.44], tilt: 0.62, at: [1.6, 0.2, 0.6], fit: 6.3, story: [0, 1] },
+  machines: { turn: [0.4, 0.05], tilt: 0.42, at: [-0.5, 1.55, 0], fit: 4.5, story: [0.315, 0.64] },
+  walls: { turn: [0.55, 0.25], tilt: 0.5, at: [0, 1.35, 0], fit: 5.8, story: [0, 1] },
+  rooms: { turn: [0.16, -0.08], tilt: 0.88, at: [0, 0.3, 0.1], fit: 5.4, story: [0, 0.8] },
+  token: { turn: [-0.08, 0.2], tilt: 0.62, at: [0, 0.9, -1.1], fit: 6.0, story: [1.14, 1.86] },
+  setup: { turn: [-0.45, 0.1], tilt: 0.6, at: [0.5, 0.7, 0.1], fit: 4.5, story: [0.2, 5] },
+  hills: { turn: [0.58, 0.36], tilt: 0.55, at: [-0.2, 0.9, 0], fit: 7.1, story: [0.3, 0.8] },
+  end: { turn: [0.95, 1.15], tilt: 0.45, at: [2.2, 0.2, 1.2], fit: 6.8, story: [0, 1] },
 };
 
 function begin() {
+  const canvas = document.createElement("canvas");
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
+  renderer.setScissorTest(true);
   const scene = new Scene();
-  scene.background = new Color();
   const camera = new PerspectiveCamera(24, 1, 1, 120);
   const sun = new DirectionalLight(0xffffff, 2.1);
   sun.position.set(-7, 14, 8);
@@ -49,202 +52,176 @@ function begin() {
   ground.receiveShadow = true;
   scene.add(sun, ambient, ground);
 
-  const track = new Track();
-  const made = { track, machines: new Machines(), walls: new Walls(), rooms: new Rooms(), setup: new Setup(), hills: new Hills() };
+  const made = { track: new Track(), machines: new Machines(), walls: new Walls(), rooms: new Rooms(), setup: new Setup(), hills: new Hills() };
+  const groups = Object.values(made);
   made.token = made.rooms;
-  made.end = track;
-  const groups = [...new Set(Object.values(made))];
+  made.end = made.track;
   scene.add(...groups);
-  for (const group of groups) for (const mark of group.marks) {
-    mark.element = document.createElement("span");
-    mark.element.textContent = mark.text;
-    mark.element.className = `mark ${mark.kind}`;
-    words.append(mark.element);
-  }
 
-  const chapters = [...document.querySelectorAll("[data-scene]")].map((element) => ({
-    element, name: element.dataset.scene, steps: [...element.querySelectorAll(".steps li")],
-  }));
+  const sections = [...document.querySelectorAll("[data-scene]")].map((element, i) => {
+    const { scene: name, theme } = element.dataset;
+    const box = document.createElement("div");
+    box.className = "scene";
+    box.setAttribute("aria-hidden", "true");
+    const picture = document.createElement("canvas");
+    const middle = document.createElement("i");
+    box.append(picture, middle);
+    const group = made[name];
+    const marks = group.marks.map((mark) => {
+      const label = document.createElement("span");
+      label.textContent = mark.text;
+      label.className = `mark ${mark.kind}`;
+      box.append(label);
+      return { ...mark, label };
+    });
+    element.prepend(box);
+    return { name, theme, box, picture, middle, group, marks, first: i === 0, right: element.classList.contains("right"), clock: 0, near: false, playing: false };
+  });
 
-  let width, height, wide, top;
-  const measure = () => {
-    width = stage.clientWidth;
-    height = stage.clientHeight;
-    wide = getComputedStyle(stage).getPropertyValue("--wide").trim() === "1";
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    // On a wide screen the words are on the left, so the scene stands to the right of the middle.
-    if (wide) camera.setViewOffset(width, height, -width * 0.21, 0, width, height);
-    else camera.clearViewOffset();
-    camera.updateProjectionMatrix();
-    top = scrollY;
-    for (const chapter of chapters) {
-      const box = chapter.element.getBoundingClientRect();
-      chapter.from = box.top + top;
-      chapter.to = box.bottom + top;
-      chapter.marks = chapter.steps.map((step) => {
-        const at = step.getBoundingClientRect();
-        return (at.top + at.bottom) / 2 + top;
-      });
-    }
-  };
-
-  let time = 7;
-  let pace = 1;
-  let shown = null;
   const eye = new Vector3();
   const look = new Vector3();
   const spot = new Vector3();
+  let largest = [0, 0];
 
-  // No tree stands behind words: 1 where there is room, and 0 behind the header and the text.
-  const clear = (x, y, z, tall, group) => {
-    spot.set(x, y + tall, z).applyMatrix4(group.matrixWorld).project(camera);
-    const sx = (spot.x * 0.5 + 0.5) * width;
-    const sy = (0.5 - spot.y * 0.5) * height;
-    return smooth(part(sy, wide ? 76 : 84, wide ? 104 : 104) * (wide ? part(sx, width * 0.45, width * 0.49) : 1));
-  };
-
-  function draw() {
-    // The line across the screen at which a chapter is being read. On a phone it is the lower edge
-    // of the scene, so the scene takes the colour of the words just as they arrive below it.
-    const view = innerHeight;
-    const line = scrollY + (wide ? view * 0.5 : height);
-    let now = chapters.findIndex(({ to }) => line < to);
-    if (now < 0) now = chapters.length - 1;
-    const chapter = chapters[now];
-    // For less motion the camera stands still, and each chapter is one picture.
-    const still = calm.matches;
-    const p = still ? 0.62 : clamp((line - chapter.from) / (chapter.to - chapter.from));
-    // One chapter gives way to the next while the edge between them goes by.
-    const reach = view * (wide ? 0.2 : 0.13);
-    const before = now > 0 && !still ? part(line - chapter.from, 0, reach) : 1;
-    const after = now < chapters.length - 1 && !still ? part(chapter.to - line, 0, reach) : 1;
-    const here = smooth(Math.min(before, after));
-    const other = before < 1 ? chapters[now - 1] : after < 1 ? chapters[now + 1] : null;
-    const half = 0.5 + 0.5 * Math.min(before, after);
-
-    const ground = (name) => colours[name].ground;
-    scene.background.copy(ground(chapter.element.dataset.theme));
-    if (other) scene.background.lerp(ground(other.element.dataset.theme), 1 - smooth(wide ? half : 0.5 + part(half, 0.5, 0.62) / 2));
-    const night = chapter.element.dataset.theme === "dark";
-    ambient.intensity = night ? 1.5 : 1.75;
-
-    const group = made[chapter.name];
-    const same = other && made[other.name] === group;
-    const size = same ? 1 : Math.max(0.001, here);
-    for (const each of groups) each.visible = each === group;
-    group.scale.setScalar(size);
-    group.position.y = same ? 0 : (1 - size) * -1.5;
-
-    track.ending = chapter.name === "end";
-    let beat = p;
-    if (chapter.name === "token") beat = 1 + p;
-    if (chapter.name === "setup") {
-      beat = 0;
-      const read = wide ? line : scrollY + mix(height, view, 0.32);
-      chapter.marks.forEach((mark, i) => {
-        const from = i ? (chapter.marks[i - 1] + mark) / 2 : mark - 200;
-        const to = i < chapter.marks.length - 1 ? (mark + chapter.marks[i + 1]) / 2 : mark + 200;
-        if (read >= from) beat = i + clamp((read - from) / (to - from));
-      });
+  function draw(section) {
+    const { name, theme, box, picture, group, marks, first, right } = section;
+    const width = box.clientWidth;
+    const height = box.clientHeight;
+    if (!section.near || !width) return;
+    const wide = wideScreen.matches;
+    const ratio = Math.min(devicePixelRatio, 2);
+    if (width > largest[0] || height > largest[1] || ratio !== renderer.getPixelRatio()) {
+      largest = [Math.max(width, largest[0]), Math.max(height, largest[1])];
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(...largest, false);
     }
+    renderer.setViewport(0, 0, width, height);
+    renderer.setScissor(0, 0, width, height);
 
-    // The camera goes round slowly as the page goes by.
-    const pose = (name, x) => {
-      const { turn, tilt, at, fit } = shots[name];
-      return [mix(turn[0], turn[1], x), tilt, ...at, fit];
-    };
-    let shot = pose(chapter.name, p);
-    if (same) {
-      const there = pose(other.name, before < 1 ? 1 : 0);
-      shot = shot.map((value, i) => mix(there[i], value, smooth(half)));
-    }
+    // On a wide screen the words are on one side, so the scene stands towards the other.
+    camera.aspect = width / height;
+    if (wide) camera.setViewOffset(width, height, width * (right ? 0.21 : -0.21), 0, width, height);
+    else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+
+    // For less motion it is the picture at the end.
+    const clock = calm.matches ? length : section.clock;
+    const p = progress(clock);
+    const { turn, tilt, at, story } = shots[name];
+    let { fit } = shots[name];
+    look.set(...at);
     // On a small phone the header needs its room too, so the track stands lower.
-    if (chapter.name === "track" && !wide) {
+    if (first && !wide) {
       const small = part(-height, -360, -290);
-      shot[3] += small * 0.8;
-      shot[5] *= 1 + small * 0.15;
+      look.y += small * 0.8;
+      fit *= 1 + small * 0.15;
     }
-    const [turn, tilt, x, y, z, fit] = shot;
+    const round = mix(turn[0], turn[1], p);
     const room = wide ? (width * 0.56) / height : width / height;
-    const far = fit / Math.tan((camera.fov * Math.PI) / 360) / Math.min(1.12, room) + (same ? 0 : (1 - here) * 9);
-    look.set(x, y, z);
-    eye.set(Math.sin(turn) * Math.cos(tilt), Math.sin(tilt), Math.cos(turn) * Math.cos(tilt)).multiplyScalar(far).add(look);
+    const far = fit / Math.tan((camera.fov * Math.PI) / 360) / Math.min(1.12, room);
+    eye.set(Math.sin(round) * Math.cos(tilt), Math.sin(tilt), Math.cos(round) * Math.cos(tilt)).multiplyScalar(far).add(look);
     camera.position.copy(eye);
     camera.lookAt(look);
     camera.updateMatrixWorld();
+
+    // No tree stands behind words: 1 where there is room, and 0 behind the header and the text.
+    const clear = (x, y, z, tall) => {
+      spot.set(x, y + tall, z).applyMatrix4(group.matrixWorld).project(camera);
+      const sx = (spot.x * 0.5 + 0.5) * width;
+      const sy = (0.5 - spot.y * 0.5) * height;
+      return smooth((first ? part(sy, 80, 104) : 1) * (wide ? part(sx, width * 0.45, width * 0.49) : 1));
+    };
+
+    scene.background = colours[theme].ground;
+    ambient.intensity = theme === "dark" ? 1.5 : 1.75;
+    for (const each of groups) each.visible = each === group;
+    made.track.ending = name === "end";
     group.updateMatrixWorld();
-    group.update(time, beat, clear);
+    group.update(7 + passed(clock), mix(story[0], story[1], p), clear);
     renderer.render(scene, camera);
 
-    if (shown !== chapter.element.dataset.theme) {
-      shown = chapter.element.dataset.theme;
-      words.dataset.theme = shown;
-    }
-    for (const each of groups) for (const mark of each.marks) {
-      const seen = each === group ? mark.when() * (same ? 1 : part(here, 0.7, 1)) : 0;
-      mark.element.style.opacity = seen;
+    const [w, h] = [Math.round(width * ratio), Math.round(height * ratio)];
+    if (picture.width !== w || picture.height !== h) Object.assign(picture, { width: w, height: h });
+    picture.getContext("2d", { alpha: false }).drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
+
+    for (const mark of marks) {
+      const seen = mark.when();
+      mark.label.style.opacity = seen;
       if (!seen) continue;
       spot.set(...mark.at()).applyMatrix4(group.matrixWorld).project(camera);
-      const w = (mark.width ??= mark.element.offsetWidth);
-      const sx = clamp((spot.x * 0.5 + 0.5) * width, w / 2 + 8, width - w / 2 - 8);
-      mark.element.style.transform = `translate(${sx - w / 2}px, ${(0.5 - spot.y * 0.5) * height - 14}px)`;
+      const wideness = (mark.width ??= mark.label.offsetWidth);
+      const sx = clamp((spot.x * 0.5 + 0.5) * width, wideness / 2 + 8, width - wideness / 2 - 8);
+      mark.label.style.transform = `translate(${sx - wideness / 2}px, ${(0.5 - spot.y * 0.5) * height - 14}px)`;
     }
   }
 
   let running = false;
   let last = 0;
-  let lastScroll = scrollY;
-  let stageSeen = true;
-  const frame = (at) => {
-    const dt = Math.min(0.05, (at - last) / 1000);
-    last = at;
-    const moved = Math.abs(scrollY - lastScroll);
-    lastScroll = scrollY;
-    // Scrolling fast makes it run fast. It is at rest within five seconds.
-    if (moved && !calm.matches) pace = faster(pace, moved);
-    pace = slower(pace, dt);
-    time += dt * Math.min(pace, 1) ** 0.8 * Math.max(1, pace);
-    draw();
-    running = stageSeen && pace > 0 && !calm.matches;
+  const frame = (now) => {
+    const went = Math.min(0.25, (now - last) / 1000);
+    last = now;
+    for (const section of sections) {
+      if (!section.playing) continue;
+      section.clock = Math.min(length, section.clock + went);
+      draw(section);
+      section.playing = section.clock < length;
+    }
+    running = sections.some(({ playing }) => playing);
     if (running) requestAnimationFrame(frame);
   };
-  const wake = () => {
-    if (calm.matches) return requestAnimationFrame(draw);
-    if (running || !stageSeen) return;
+  const play = (section) => {
+    if (calm.matches || section.clock > 0) return;
+    section.playing = true;
+    if (running) return;
     running = true;
     last = performance.now();
     requestAnimationFrame(frame);
   };
-  const again = () => {
-    for (const group of groups) for (const mark of group.marks) mark.width = undefined;
-    measure();
-    draw();
-  };
-  addEventListener("scroll", () => {
-    pace = Math.max(pace, 0.02);
-    wake();
-  }, { passive: true });
-  addEventListener("pointermove", ({ pointerType }) => {
-    if (pointerType === "mouse") { pace = Math.max(pace, 1); wake(); }
-  }, { passive: true });
-  new ResizeObserver(again).observe(document.body);
-  new ResizeObserver(again).observe(stage);
-  new IntersectionObserver(([{ isIntersecting }]) => {
-    stageSeen = isIntersecting;
-    if (stageSeen) wake();
-  }).observe(stage);
-  document.fonts.ready.then(again);
-  // A phone may take the picture away while another app is in front.
-  canvas.addEventListener("webglcontextrestored", () => requestAnimationFrame(draw));
 
+  const find = (target) => sections.find(({ box, middle }) => box === target || middle === target);
+  // A little before it can be seen, its first picture is there. Far away, it keeps no picture, which
+  // would take memory, and it is ready to play again.
+  const nearby = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const section = find(target);
+      section.near = isIntersecting;
+      if (isIntersecting) draw(section);
+      else Object.assign(section, { clock: 0, playing: false }), (section.picture.width = 0);
+    }
+  }, { rootMargin: "50% 0px" });
+  // It plays once its middle is well inside the window.
+  const arrived = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) if (isIntersecting) play(find(target));
+  }, { rootMargin: "-10% 0px -20%" });
+
+  const again = () => {
+    for (const section of sections) {
+      for (const mark of section.marks) mark.width = undefined;
+      draw(section);
+    }
+  };
   root.classList.add("alive");
-  measure();
-  draw();
-  wake();
-  // For the pictures that stand in for the scene, and for looking at one moment of it
-  root.scene = { at(t) { time = t; pace = 0; draw(); } };
+  const sizes = new ResizeObserver((entries) => {
+    for (const { target } of entries) draw(find(target));
+  });
+  for (const { box, middle } of sections) {
+    nearby.observe(box);
+    arrived.observe(middle);
+    sizes.observe(box);
+  }
+  document.fonts.ready.then(again);
+  calm.addEventListener("change", again);
+  // A phone may take the picture away while another app is in front.
+  canvas.addEventListener("webglcontextrestored", () => requestAnimationFrame(again));
+
+  // For the pictures that stand in for the scenes, and for looking at one moment of one
+  root.scene = {
+    at(name, seconds = length) {
+      const section = sections.find((each) => each.name === name);
+      Object.assign(section, { clock: seconds, playing: false, near: true });
+      draw(section);
+    },
+  };
 }
 
 // Without WebGL, the pictures in the page stay.
@@ -252,5 +229,6 @@ try {
   begin();
 } catch (error) {
   root.classList.remove("alive");
-  console.warn("The scene is not shown:", error.message);
+  for (const box of document.querySelectorAll(".scene")) box.remove();
+  console.warn("The scenes are not shown:", error.message);
 }

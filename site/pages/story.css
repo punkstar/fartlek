@@ -1,18 +1,28 @@
-/* The story: words that scroll, and behind or above them one scene that stays. "alive" is set by
-   scene/main.js once the scene is drawn. Without it, a picture stands in each chapter (SITE-14). */
+/* The front page: sections, each with its words and its scene. They scroll as on any page, and
+   nothing is pinned (SITE-16). "alive" is set by scene/main.js once it can draw. Without it, a
+   picture stands where the scene would (SITE-14), in the same room, so nothing jumps. */
 
 .story { position: relative; }
-.stage { display: none; --wide: 0; }
-.chapter { background: var(--ground); color: var(--ink); }
-.words { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); max-width: 42rem; margin-inline: auto; padding: var(--space-4) var(--space-3) var(--space-6); }
+.chapter { position: relative; background: var(--ground); color: var(--ink); }
+.words { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); max-width: 42rem; margin-inline: auto; padding: var(--space-3) var(--space-3) var(--space-6); }
 .words .note { margin: 0; }
 /* A long command goes on to a second line, so nobody has to look for the rest of it. */
 .words .ft-command code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .words .ft-command code span { white-space: nowrap; }
-.poster { display: block; width: 100%; max-width: 75rem; height: auto; margin-inline: auto; }
 
-.story .bar { position: absolute; inset: 0 0 auto; z-index: 3; padding: var(--space-3); color: var(--ink); }
-.chapter:first-child { padding-top: 4.5rem; }
+.story .bar { position: absolute; inset: 0 0 auto; z-index: 1; padding: var(--space-3); color: var(--ink); }
+
+.scene, .poster { display: block; width: 100%; height: min(88vw, 32rem); }
+.poster { object-fit: cover; }
+.scene { position: relative; overflow: hidden; pointer-events: none; }
+.scene canvas { display: block; width: 100%; height: 100%; }
+.scene i { position: absolute; top: 45%; height: 10%; width: 100%; }
+/* The picture's words are still there for a screen reader. */
+.alive .poster { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.mark { position: absolute; top: 0; left: 0; white-space: nowrap; opacity: 0; padding-inline: 8px; border-radius: 2px; background: var(--ground); font: 650 var(--text-small) / 28px var(--font-text); }
+.mark.name, .mark.busy, .mark.idle, .mark.blocked { background: var(--spruce); color: var(--birch); font: 600 var(--text-small) / 28px var(--font-mono); }
+.mark.pink { background: var(--pink); color: var(--spruce); }
 
 .steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding: 0; list-style: none; counter-reset: step; }
 .steps li { counter-increment: step; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
@@ -21,41 +31,20 @@
 .steps .ft-command { margin-top: var(--space-1); }
 .reasons { display: grid; gap: var(--space-3); }
 
-/* On a phone the scene stays at the top, and the words go by below it. */
-.alive .poster { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.alive .stage { position: sticky; top: 0; z-index: 2; display: block; height: 46vh; height: 46svh; overflow: hidden; }
-.alive .chapter { position: relative; }
-.alive .chapter:first-child { padding-top: 0; }
-.alive .words { padding-block: var(--space-4) var(--space-6); }
-/* A link goes past the edge between two chapters, to where the scene is complete. */
-.alive .story [id] { scroll-margin-top: calc(30svh + var(--space-4)); }
-.stage canvas { display: block; width: 100%; height: 100%; }
-
-.marks { position: absolute; inset: 0; color: var(--ink); pointer-events: none; }
-.mark { position: absolute; top: 0; left: 0; white-space: nowrap; opacity: 0; padding-inline: 8px; border-radius: 2px; background: var(--ground); font: 650 var(--text-small) / 28px var(--font-text); }
-.mark.name, .mark.busy, .mark.idle, .mark.blocked { background: var(--spruce); color: var(--birch); font: 600 var(--text-small) / 28px var(--font-mono); }
-.mark.pink { background: var(--pink); color: var(--spruce); }
-
-/* On a wide screen the scene fills the window, and the words stand on its left. */
 @media (max-width: 69.99rem) {
   .mark.lane { display: none; }
-  /* The words of a short chapter stay below the scene while it plays. */
-  .alive .chapter { min-height: 135vh; min-height: 135svh; }
-  .alive .chapter:first-child { min-height: 0; }
-  .alive .words { position: sticky; top: 46vh; top: 46svh; }
-  .alive [data-scene="setup"] .words { position: static; padding-top: 16vh; padding-top: 16svh; }
-  .alive .story #install { scroll-margin-top: calc(46svh + var(--space-4)); }
+  /* A link to a section shows its scene as well as its heading. */
+  .story [id] { scroll-margin-top: min(88vw, 32rem); }
 }
+/* On a wide screen the scene fills the section, and the words stand on one side of it. */
 @media (min-width: 70rem) {
-  .stage { --wide: 1; }
-  .alive .stage { z-index: 0; height: 100vh; }
-  .alive .chapters { position: relative; z-index: 1; margin-top: -100vh; }
-  .alive .chapter { background: none; min-height: 200vh; padding-block: 50vh; padding-inline: max(var(--space-4), calc((100vw - var(--page)) / 2)); }
-  .alive .words { width: 40%; max-width: 36rem; min-width: 26rem; margin: 0; padding: 0; position: sticky; top: 26vh; }
-  .alive [data-scene="setup"] .words { position: static; }
-  .alive .chapter:first-child .words { position: static; align-content: center; height: 100vh; }
-  .alive .chapter:first-child { min-height: 150vh; padding-block: 0 50vh; }
-  .alive .story [id], .alive .story #install { scroll-margin-top: 30vh; }
-  .alive .chapter:first-child h1 { font-size: clamp(3rem, 5.6vw, 5.5rem); }
+  .chapter { display: grid; align-items: center; min-height: min(100vh, 60rem); padding: var(--space-5) max(var(--space-4), calc((100vw - var(--page)) / 2)); }
+  .words { width: 40%; max-width: 36rem; margin: 0; padding: 0; }
+  .right .words { margin-left: auto; }
+  .scene { position: absolute; inset: 0; height: auto; }
+  .poster { position: absolute; top: 50%; right: 0; width: 56%; height: auto; transform: translateY(-50%); }
+  .right .poster { right: auto; left: 0; }
+  .chapter:first-of-type h1 { font-size: clamp(3rem, 5.6vw, 5.5rem); }
+  .story [id] { scroll-margin-top: 20vh; }
   .story .bar { padding-inline: max(var(--space-4), calc((100vw - var(--page)) / 2)); }
 }

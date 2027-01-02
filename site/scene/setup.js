@@ -34,7 +34,7 @@ export class Setup extends Chapter {
     this.lamp = new Crowd(new RoundedBoxGeometry(1.45, 0.12, 0.7, 3, 0.05), matt(0xffffff), 1, false);
     this.pieces[3].add(this.lamp);
     this.lane = new Chapter();
-    const points = [[-4.9, 0.9], [-0.2, 0.9]];
+    const points = [[-3.5, 0.9], [-0.2, 0.9]];
     this.lane.add(strip(points, 0.8, ink, 0.0));
     this.ramp = this.lane.children[0];
     this.ramp.position.y = top + 0.03;
@@ -68,7 +68,7 @@ export class Setup extends Chapter {
     const run = clamp((p - 4.45) / 0.4);
     this.busy = run >= 1;
     this.job.visible = run > 0 && run < 1;
-    this.job.position.set(mix(-4.6, 1, run), 0.82 + Math.abs(Math.sin(run * 17)) * 0.16, 0.9);
+    this.job.position.set(mix(-3.2, 1, run), 0.82 + Math.abs(Math.sin(run * 17)) * 0.16, 0.9);
     this.lamp.put(0, 1.8, 1.09, 0.9, 1);
     this.lamp.paint(0, colours.dark[this.busy ? "state-busy" : "state-idle"]);
   }
