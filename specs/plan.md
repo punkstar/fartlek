@@ -1623,6 +1623,7 @@ in this order. F-117 comes after it.
 - **Goal:** A runner knows what it is for, gets the image and the labels for it, and says when it cannot run, also in simulation.
 - **Rules:** LNX-5, LNX-60, LNX-64, LNX-65.
 - **Depends on:** F-141. **Verify:** anywhere.
+- **PR:** #273
 - **Done when:** the runners that a Mac has already are for `arm64` after an upgrade, with nothing to do; and the image for x64 is
   fetched only while a runner needs it.
 
