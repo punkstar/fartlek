@@ -4,7 +4,7 @@ How Fartlek looks and sounds wherever a person meets it: the site, the README, a
 note, a talk. The terminal interface has [a spec of its own](../specs/tui/spec.md), and
 this guide follows it.
 
-![Many runners. One Mac.](logo/social.png)
+![Stop renting Macs.](logo/social.png)
 
 ## The idea
 
@@ -118,13 +118,13 @@ that end at the same place:
 
 ```html
 <h1 class="ft-hero">
-  <span class="narrow">Many runners.</span>
-  <span class="wide">One Mac.</span>
+  <span class="narrow">Stop renting</span>
+  <span class="wide">Macs.</span>
 </h1>
 ```
 
 ```css
-.narrow { --width: 60%; --size: 1.58em; }
+.narrow { --width: 60%; --size: 1.21em; }
 .wide { --width: 150%; }
 ```
 
@@ -218,9 +218,10 @@ Fartlek talks like a good training partner: brief, calm, and honest about the hi
 
 Lines to use:
 
-- **Headline:** Many runners. One Mac.
-- **In a sentence:** Fartlek sets up GitHub Actions runners on a Mac, keeps them running, and
-  shows them in your terminal.
+- **Headline:** Stop renting Macs. The line below it says what Fartlek does, because the headline does
+  not: GitHub Actions, on a Mac you own, for macOS and Linux jobs.
+- **In a sentence:** Fartlek turns a Mac you own into your GitHub Actions CI, for macOS jobs and
+  Linux jobs. Runners pick themselves up after a crash or a restart.
 - **About the name:** Fartlek is Swedish for speed play.
 
 "GitHub", "GitHub Actions" and "Mac" are other companies' names. Use them to say what Fartlek

@@ -1,6 +1,6 @@
 # Fartlek
 
-![Many runners. One Mac. GitHub Actions runners on your own Mac, run from your terminal.](brand/logo/social.png)
+![Stop renting Macs. GitHub Actions on a Mac you own, for macOS and Linux jobs.](brand/logo/social.png)
 
 **Turn a Mac into a set of GitHub Actions runners with three commands, and watch them work
 from your terminal.**

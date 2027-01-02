@@ -24,7 +24,7 @@ const commands = [...front.matchAll(/<div class="ft-command">\s*<code>(.*?)<\/co
 test("site_1 the first screen says what it is and how to install it, with a button that copies", () => {
   const first = front.slice(front.indexOf("<main"), front.indexOf("</section>"));
   assert.match(first, /<h1/);
-  assert.match(first, /GitHub Actions runners on a Mac/);
+  assert.match(first, /turns a Mac you own into your GitHub Actions CI/);
   assert.match(first, /<code>brew install punkstar\/tap\/fartlek<\/code>\s*<button type="button" hidden>Copy</);
 });
 
