@@ -207,7 +207,8 @@ The documentation says all of this plainly.
 
 - That a machine lasts for days. Seen so far: the process of one that did nothing, for a day (S-5).
 - That a whole job for x64 works, with real actions, `docker build` and `container:`, and with nobody signed in (C-9).
-- That nothing in the machine can write into the translator while it is not in use (LNX-63). S-5 tried it only while it was (F-141).
+- That nothing in the machine can write into the translator while it is not in use (LNX-63). S-5 tried it only while it was. The attack
+  tries both (F-141), and C-9 runs it on the mini.
 - What GitHub does with a job that arrives in the moment in which a machine is stopped because it waited
   for a day (LNX-14).
 
