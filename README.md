@@ -127,6 +127,7 @@ are the ones you will use most:
 | `fartlek set <name>` | Change what the machines of a Linux runner get |
 | `fartlek rm <name>` | Remove a runner from the machine and from GitHub |
 | `fartlek doctor` | Check everything, and say how to fix what is wrong |
+| `fartlek doctor accept` | Say that a warning about an account is fine, so that it needs nobody any more |
 
 Commands that remove or replace something ask first. `--dry-run` shows what a command
 would change, and `--json` prints results for a script. Homebrew installs completion for

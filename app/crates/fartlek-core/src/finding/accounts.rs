@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use super::acceptance::Acceptable;
 use super::storage::Answer;
 use super::{About, Finding, Home, Mode, Report, Unchecked};
 use crate::account::{Account, AccountName, Rights, UserName, excess_rights};
@@ -143,6 +144,7 @@ impl<'a> Facts<'a> {
                 .to_owned(),
             next,
             command,
+            accept: None,
         }
     }
 
@@ -223,7 +225,10 @@ fn home_elsewhere(home: &AccountHome<'_>, runners: &[&Runner], report: &mut Repo
         .collect();
     match &home.is_on_storage_volume {
         Ok(true) => {}
-        Ok(false) => report.findings.push(Finding {
+        Ok(false) => {
+            let home_now = home.path.to_string_lossy().into_owned();
+            let accept = Acceptable::new("ACC-28", name, [home_now]);
+            report.findings.push(Finding {
             rule: "ACC-28",
             about,
             what: is_elsewhere(user.as_str(), &home.path),
@@ -235,12 +240,15 @@ fn home_elsewhere(home: &AccountHome<'_>, runners: &[&Runner], report: &mut Repo
             next: format!(
                 "If they need not run as `{user}`, remove these runners with `fartlek rm {}`, and add \
                  them again with an account that `fartlek account create <name>` makes. Its home is in \
-                 the storage root.{} Otherwise, see to it that the other disk has room.",
+                 the storage root.{} Otherwise, see to it that the other disk has room. {}",
                 names.join(" "),
-                without_desktop(runners)
+                without_desktop(runners),
+                accept.sentence()
             ),
             command: None,
-        }),
+            accept: Some(accept),
+        })
+        }
         Err(why) => report.unchecked.push(Unchecked {
             rules: vec!["ACC-28"],
             about,
@@ -289,6 +297,7 @@ fn rights_of(account: &Account, rights: Rights, runners: &[&Runner]) -> Option<F
             or_another_user(runners)
         ),
         command: None,
+        accept: None,
     })
 }
 
@@ -309,6 +318,7 @@ fn open_home(home: &Home, report: &mut Report) {
                 why: "So can every job, whichever account it runs as.".to_owned(),
                 next: format!("As `{user}`, run `{command}`, which closes it to everybody else."),
                 command: Some(command),
+                accept: None,
             });
         }
         Mode::Is(_) | Mode::Absent => {}
@@ -329,7 +339,12 @@ fn shared(account: &Account, runners: &[&Runner]) -> Option<Finding> {
             targets.push(target);
         }
     }
-    (targets.len() > 1).then(|| Finding {
+    if targets.len() < 2 {
+        return None;
+    }
+    let covers = targets.iter().map(|target| target.to_ascii_lowercase());
+    let accept = Acceptable::new("ACC-44", &account.name, covers);
+    Some(Finding {
         rule: "ACC-44",
         about: account_and_runners(&account.name, runners),
         what: format!(
@@ -345,10 +360,12 @@ fn shared(account: &Account, runners: &[&Runner]) -> Option<Finding> {
         next: format!(
             "Give each target an account of its own. `fartlek account create <name>` makes one. To \
              move a runner there, remove it with `fartlek rm <name>`, then run `fartlek add \
-             <target> --account <account>`.{}",
-            or_another_user(runners)
+             <target> --account <account>`.{} {}",
+            or_another_user(runners),
+            accept.sentence()
         ),
         command: None,
+        accept: Some(accept),
     })
 }
 
@@ -427,6 +444,7 @@ fn strange_directory(runner: &Runner, user: &UserName, uid: u32) -> Option<Findi
             .to_owned(),
         next,
         command: Some(command),
+        accept: None,
     })
 }
 

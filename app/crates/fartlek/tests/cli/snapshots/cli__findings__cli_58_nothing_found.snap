@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: "daemon.run(&[\"doctor\", \"accept\", \"acc-44\", \"ci\"])"
+---
+$ fartlek doctor accept acc-44 ci
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not accept acc-44 for the account `ci`, because there is no such finding about that account now.
+  Run `fartlek doctor` to see what there is.

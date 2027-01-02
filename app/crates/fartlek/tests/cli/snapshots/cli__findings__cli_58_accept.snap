@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: daemon.run(&accept)
+---
+$ fartlek doctor accept ACC-44 ci
+exit code 0
+--- standard output
+ACC-44 is accepted: The account `ci` is shared by runners for 2 targets: `pretend-person/app` and `pretend-org/website`. It needs nobody, until there is more to it than that. To take that back, run `fartlek doctor accept ACC-44 ci --undo`.
+--- standard error: nothing

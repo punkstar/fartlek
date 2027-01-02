@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use fartlek_api::API_VERSION;
 use fartlek_api::daemon::v1 as api;
 use fartlek_api::daemon::v1::daemon_service_server::DaemonService;
+use fartlek_core::finding::acceptance::Acceptable;
 use fartlek_core::operation::{
     Failure, Operation, OperationState, Reason, RequestedBy, Step, StepState, SubjectKind,
 };
@@ -26,7 +27,7 @@ pub struct Api {
     pub processor_cores: u32,
     pub memory: u64,
     pub hub: Hub,
-    pub findings: Findings,
+    pub findings: Arc<Findings>,
 }
 
 #[tonic::async_trait]
@@ -98,6 +99,68 @@ impl DaemonService for Api {
     ) -> Result<Response<api::ListFindingsResponse>, Status> {
         let report = self.findings.look().await;
         Ok(Response::new(findings::to_api(report)))
+    }
+
+    async fn accept_finding(
+        &self,
+        request: Request<api::AcceptFindingRequest>,
+    ) -> Result<Response<api::AcceptFindingResponse>, Status> {
+        let requested_by = requested_by(&request);
+        let api::AcceptFindingRequest {
+            acceptable,
+            dry_run,
+        } = request.into_inner();
+        let findings = self.findings.clone();
+        let accepted = accounts::to_the_end(async move {
+            let by = requested_by?;
+            let seen = acceptable.unwrap_or_default();
+            let seen = Acceptable::parse(&seen.rule, &seen.account, seen.covers)?;
+            let changed = findings.accept(&seen, by.clone(), dry_run).await?;
+            if changed && !dry_run {
+                tracing::info!(
+                    uid = by.uid,
+                    user = by.name,
+                    rule = seen.rule(),
+                    account = %seen.account(),
+                    "A finding was accepted."
+                );
+            }
+            Ok(changed)
+        });
+        let changed = accepted.await;
+        let changed = changed.map_err(|problem| problem.status("accept the finding"))?;
+        Ok(Response::new(api::AcceptFindingResponse { changed }))
+    }
+
+    async fn take_back_acceptance(
+        &self,
+        request: Request<api::TakeBackAcceptanceRequest>,
+    ) -> Result<Response<api::TakeBackAcceptanceResponse>, Status> {
+        let requested_by = requested_by(&request);
+        let api::TakeBackAcceptanceRequest {
+            rule,
+            account,
+            dry_run,
+        } = request.into_inner();
+        let findings = self.findings.clone();
+        let taken_back = accounts::to_the_end(async move {
+            let by = requested_by?;
+            let changed = findings.take_back(&rule, &account, dry_run).await?;
+            if changed && !dry_run {
+                tracing::info!(
+                    uid = by.uid,
+                    user = by.name,
+                    rule,
+                    account,
+                    "A finding is not accepted any more."
+                );
+            }
+            Ok(changed)
+        });
+        let changed = taken_back.await;
+        let changed =
+            changed.map_err(|problem| problem.status("take back that it was accepted"))?;
+        Ok(Response::new(api::TakeBackAcceptanceResponse { changed }))
     }
 
     type WatchStream = Messages<api::WatchResponse>;

@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: daemon.run(&undo)
+---
+$ fartlek doctor accept ACC-44 ci --undo
+exit code 0
+--- standard output
+ACC-44 was not accepted for the account `ci`. Nothing was changed.
+--- standard error: nothing
