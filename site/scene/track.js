@@ -75,8 +75,8 @@ export class Track extends Chapter {
       for (let j = 0; j < 3; j++) this.crowns.paint(i * 3 + j, colour);
     });
 
-    this.mark("Jobs from GitHub", [3.6, 0.2, -5.6], { kind: "title", when: () => (this.ending ? 0 : 1) });
-    this.mark("Your Mac", [door + 2.3, 2.0, 1.2], { kind: "title" });
+    this.mark("Jobs from GitHub", [3.6, 0.2, -6.9], { kind: "title", when: () => (this.ending ? 0 : 1) });
+    this.mark("Your Mac", [door + 2.3, 2.1, 0.5], { kind: "title" });
     lanes.forEach(({ name, r }) => this.mark(name, [door + 2.3, 1.62, r], { kind: "name lane", when: () => (this.ending ? 0 : 1) }));
   }
 

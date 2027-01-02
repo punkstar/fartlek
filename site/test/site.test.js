@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { rest, slower } from "../scene/pace.js";
+import { length, passed, progress } from "../scene/play.js";
 import { HtmlValidate, FileSystemConfigLoader } from "html-validate";
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
@@ -87,9 +87,9 @@ test("site_9 it loads nothing from anybody else", () => {
 test("site_10 what needs JavaScript is not there without it", () => {
   for (const [, , button] of commands) assert.match(button, /^<button type="button" hidden>/);
   assert.equal([...front.matchAll(/<button/g)].length, commands.length);
-  // The pictures give way to the scene only when the scene says that it is there.
-  for (const [rule] of css.replace(/\/\*.*?\*\//gs, "").matchAll(/[^{}]*\.(?:poster|stage) \{[^}]*\}/g)) {
-    if (/clip-path|sticky/.test(rule)) assert.match(rule, /\.alive/);
+  // The pictures give way to the scenes only when the script says that it can draw them.
+  for (const [rule] of css.replace(/\/\*.*?\*\//gs, "").matchAll(/[^{}]*\.poster \{[^}]*\}/g)) {
+    if (/clip-path/.test(rule)) assert.match(rule, /\.alive/);
   }
 });
 
@@ -148,7 +148,7 @@ test("site_12 the site has no colours or fonts of its own", () => {
   assert.doesNotMatch(front + lost, /style="/);
 });
 
-const chapters = [...front.matchAll(/<section class="chapter" data-scene="(\w+)" data-theme="\w+"[^>]*>(.*?)<\/section>/gs)];
+const chapters = [...front.matchAll(/<section class="chapter(?: right)?" data-scene="(\w+)" data-theme="\w+"[^>]*>(.*?)<\/section>/gs)];
 
 test("site_13 each thing that a glance should explain has its chapter", () => {
   const names = chapters.map(([, name]) => name);
@@ -157,12 +157,12 @@ test("site_13 each thing that a glance should explain has its chapter", () => {
   for (const name of names) assert.match(shots, new RegExp(`^  ${name}: `, "m"));
 });
 
-test("site_14 each chapter has a picture that says in words what it shows, and the scene is hidden", () => {
+test("site_14 each chapter has a picture that says in words what it shows, and its scene is hidden", () => {
   for (const [, name, inside] of chapters) {
     const [, label] = inside.match(new RegExp(`<img class="poster" src="/scene/${name}\\.jpg" alt="([^"]+)"`));
     assert.ok(label.length > 40, `${name}: ${label}`);
   }
-  assert.match(front, /<div class="stage" aria-hidden="true">/);
+  assert.match(read("../scene/main.js"), /box\.setAttribute\("aria-hidden", "true"\)/);
 });
 
 test("site_15 what is not promised is said beside the isolation, with the way to the rest", () => {
@@ -176,35 +176,31 @@ test("site_15 what is not promised is said beside the isolation, with the way to
   assert.ok(headings.includes(heading));
 });
 
-test("site_16 the scene keeps pace with the reader, and is at rest within five seconds", () => {
-  const { least, slowing, easing, fastest } = rest;
-  // The same sums as in a frame, at sixty and at ten frames a second
-  for (const dt of [1 / 60, 0.05]) {
-    let pace = fastest;
-    let seconds = 0;
-    while (pace > least) {
-      pace = slower(pace, dt);
-      seconds += dt;
-    }
-    assert.ok(seconds < 5, `${seconds.toFixed(2)} s at ${dt}`);
-  }
-  assert.ok(slowing > 0 && easing > 0);
-  const script = read("../scene/main.js");
-  assert.match(script, /prefers-reduced-motion: reduce/);
-  assert.match(script, /IntersectionObserver/);
-  assert.doesNotMatch(css, /animation|transition/);
+test("site_16 a scene plays once, for less than five seconds, and the page scrolls as any page", () => {
+  assert.ok(length < 5);
+  assert.equal(progress(0), 0);
+  assert.ok(Math.abs(progress(length) - 1) < 1e-9);
+  // After that it stands still.
+  assert.equal(progress(60), progress(length));
+  assert.equal(passed(60), passed(length));
+  for (let at = 0.1; at <= length; at += 0.1) assert.ok(progress(at) > progress(at - 0.1));
+  const scripts = readdirSync(path("../scene")).map((name) => read(`../scene/${name}`)).join("") + read("../pages/copy.js");
+  assert.match(scripts, /prefers-reduced-motion: reduce/);
+  assert.match(scripts, /IntersectionObserver/);
+  assert.doesNotMatch(scripts, /scrollY|scrollTo|scrollBy|"(scroll|wheel|touch\w+)"|preventDefault/);
+  assert.doesNotMatch(css.replace(/\/\*.*?\*\//gs, ""), /sticky|fixed|scroll-snap|scroll-behavior|overscroll|animation|transition/);
 });
 
-test("site_17 the words are there before the scene, and the scene does not cover them", () => {
-  // A module runs after the page was read, and the scene is not shown until it says so.
+test("site_17 the words are there before the scenes, and no scene covers them", () => {
+  // A module runs after the page was read.
   assert.match(front, /<script src="\/scene\.js" type="module"><\/script>/);
-  assert.match(css, /^\.stage \{ display: none;/m);
-  const wide = css.slice(css.indexOf("@media (min-width: 70rem)"));
-  assert.match(wide, /\.stage \{ z-index: 0;/);
-  assert.match(wide, /\.chapters \{ position: relative; z-index: 1;/);
-  // On a phone the words stop at the lower edge of the scene.
-  assert.match(css, /\.stage \{ position: sticky; [^}]*height: 46svh;/);
-  assert.match(css, /\.words \{ position: sticky; [^}]*top: 46svh;/);
+  // On a wide screen the scene fills the section, and the words come after it and are positioned,
+  // so they are in front. On a phone the scene takes its own room above them.
+  assert.match(css, /^\.words \{ position: relative;/m);
+  assert.match(read("../scene/main.js"), /element\.prepend\(box\)/);
+  const [narrow, wide] = css.split("@media (min-width: 70rem)");
+  assert.match(narrow, /^\.scene \{ position: relative; overflow: hidden; pointer-events: none; \}/m);
+  assert.match(wide, /\.scene \{ position: absolute; inset: 0;/);
 });
 
 // The rest is asked of Cloudflare's own server, running here.
