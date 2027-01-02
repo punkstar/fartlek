@@ -147,7 +147,7 @@ fn tui_10_every_state_has_a_symbol_a_word_and_a_colour() {
     let reasons = (0..).map_while(|number| FailedReason::try_from(number).ok());
     runners.extend(reasons.map(|reason| failed(&format!("f{}", reason as i32), reason)));
     // One for each: the two that a newer daemon could send without a reason we know as well.
-    assert_eq!(runners.len(), 9 + 8 + 6);
+    assert_eq!(runners.len(), 9 + 9 + 6);
     assert_snapshot!(both(|screen| screen.connect(runners.clone())));
 }
 
