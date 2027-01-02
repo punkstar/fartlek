@@ -43,18 +43,35 @@ else cat > "$work/run.sh" << 'GUEST'
 #!/bin/bash
 # Every program here is translated by a translator that is itself emulated, so this tries less.
 set -o pipefail
-check() { if timeout 400 "${@:2}" > /tmp/check 2>&1; then echo "ok: $1, after $SECONDS seconds"; else echo "FAILED ($?): $1, after $SECONDS seconds"; tail -5 /tmp/check; fi; }
+check() { if timeout 1200 "${@:2}" > /tmp/check 2>&1; then echo "ok: $1, after $SECONDS seconds"; else echo "FAILED ($?): $1, after $SECONDS seconds"; tail -5 /tmp/check; fi; }
+# Docker's own command is a Go program, and those for Intel do not run in QEMU on Arm (QEMU's issues 2560 and
+# 4083). So this asks Docker itself, over the same socket. The command is tried on a real Mac (C-9).
+asks() { curl -sS --fail-with-body --unix-socket /run/docker.sock -H 'Content-Type: application/json' "$@"; }
+# in_container <platform> <command…>: what it prints there, with the job's files in /job.
+in_container() {
+  local id
+  asks -X POST "http://docker/images/create?fromImage=alpine&tag=latest&platform=$1" || return
+  id="$(jq -n '{Image: "alpine", Cmd: $ARGS.positional, Tty: true, HostConfig: {Binds: ["/opt/runner:/job"]}}' --args -- "${@:2}" \
+    | asks -X POST "http://docker/containers/create?platform=$1" -d @- | jq -re .Id)" || return
+  asks -X POST "http://docker/containers/$id/start" && asks -X POST "http://docker/containers/$id/wait" \
+    && asks "http://docker/containers/$id/logs?stdout=1&stderr=1" | tr -d '\r'
+}
+export -f asks in_container
 check "it is for Intel" test "$(uname -m)" = x86_64
 check "its packages are for Intel" test "$(dpkg --print-architecture)" = amd64
 check "it runs as the runner's user" test "$(id -un)" = runner
 check "it has its registration" test "$ACTIONS_RUNNER_INPUT_JITCONFIG" = cmVnaXN0cmF0aW9u
 check "its jobs have the person's variables" grep -qx A=1 /opt/runner/.env
 check "it can become root" sudo true
-check "a package is installed" bash -c 'sudo apt-get update -q && sudo apt-get install -q -y hello && file -L /usr/bin/hello | grep x86-64'
-check "docker runs a container for Intel" bash -c 'docker run --rm alpine uname -m | grep -x x86_64'
+# Only the list that the package is in, because to read all of them takes too long in here.
+echo 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu noble main' > /tmp/one.list
+check "a package is installed" bash -c 'set -e; one="-o Dir::Etc::sourcelist=/tmp/one.list -o Dir::Etc::sourceparts=- -o Acquire::Languages=none"
+  sudo apt-get $one update -q; sudo apt-get $one install -q -y hello; file -L /usr/bin/hello | grep x86-64'
+check "docker is told that containers are for Intel" test "$DOCKER_DEFAULT_PLATFORM" = linux/amd64
+check "docker runs a container for Intel" bash -c 'in_container linux/amd64 uname -m | grep -x x86_64'
 echo workspace > /opt/runner/seen
-check "a container has the job's files" bash -c 'docker run --rm -v /opt/runner:/job alpine cat /job/seen | grep -x workspace'
-check "a container for Arm is there when asked for" bash -c 'docker run --rm --platform linux/arm64 alpine uname -m | grep -x aarch64'
+check "a container has the job's files" bash -c 'in_container linux/amd64 cat /job/seen | grep -x workspace'
+check "a container for Arm is there when asked for" bash -c 'in_container linux/arm64 uname -m | grep -x aarch64'
 echo "all was tried"
 GUEST
 fi
@@ -97,7 +114,7 @@ fi
 # The words that the kernel gets from Fartlek, out of its source.
 words="$(tr -d '\n' < "$(dirname "$0")/../crates/fartlek-daemon/src/machine/one.rs" | sed -E 's/.*COMMAND_LINE: &str = "([^"]*)".*/\1/; s/\\ +//g')"
 echo "The kernel gets: $words"
-timeout "$([ "$arch" = x64 ] && echo 1800 || echo 900)" qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -accel kvm -accel tcg,thread=multi \
+timeout "$([ "$arch" = x64 ] && echo 2700 || echo 900)" qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -accel kvm -accel tcg,thread=multi \
   -smp 4 -m 4096 -nodefaults -no-reboot -display none \
   -kernel "$image/kernel" -initrd "$image/initrd" -append "$words" \
   -chardev stdio,id=console -device virtio-serial-pci -device virtconsole,chardev=console \
