@@ -20,6 +20,8 @@
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/story.css">
   <script src="/copy.js" defer></script>
+  <script src="/contents.js" defer></script>
+  <script src="/terminal.js" type="module"></script>
   <script src="/scene.js" type="module"></script>
 </head>
 <body>
@@ -51,6 +53,17 @@
           <p class="note">For Macs with Apple silicon. Free and open source. Releases are alphas for now.</p>
         </div>
       </section>
+      <nav class="contents" data-theme="dark" aria-label="On this page">
+        <ul>
+          <li><a href="#mac">Mac jobs</a></li>
+          <li><a href="#linux">Linux jobs</a></li>
+          <li><a href="#terminal">Terminal</a></li>
+          <li><a href="#isolation">Isolation</a></li>
+          <li><a href="#install">Setup</a></li>
+          <li><a href="#alone">Self-healing</a></li>
+          <li><a href="#observe">Monitoring</a></li>
+        </ul>
+      </nav>
       <section class="chapter right" data-scene="xcode" data-theme="light" aria-labelledby="mac">
         <img class="poster" src="/scene/xcode.jpg" alt="On top of a Mac, a hammer has beaten a block into an app. Copies of it stand on the screens of an iPhone, an iPad and a Mac, and on each the tests have passed." width="1200" height="900" loading="lazy">
         <div class="words">
@@ -69,19 +82,11 @@
           <p class="note">UI tests of Mac apps need <a class="ft-link" href="https://github.com/punkstar/fartlek#run-ui-tests-of-mac-apps">a user of their own that stays signed in</a>.</p>
         </div>
       </section>
-      <section class="chapter" data-scene="rooms" data-theme="light" aria-labelledby="security">
-        <img class="poster" src="/scene/rooms.jpg" alt="The Mac as a house with three rooms. You and your key are in one, the daemon is in another, and the jobs run about in the room between, which has no door." width="1200" height="900" loading="lazy">
-        <div class="words">
-          <h2 id="security" class="ft-title">Mac jobs don’t run as you</h2>
-          <p>They run as a user of their own, which Fartlek creates: hidden, unable to sign in, and with no administrator’s rights. They cannot talk to the daemon, or read its files.</p>
-          <p class="note">A job can do whatever its user can, so add only repositories whose contributors you trust. Runners that share a user can reach each other. Give them one each to keep them apart.</p>
-        </div>
-      </section>
-      <section class="chapter right" data-scene="machines" data-theme="dark" aria-labelledby="isolation">
+      <section class="chapter" data-scene="machines" data-theme="dark" aria-labelledby="linux">
         <img class="poster" src="/scene/machines.jpg" alt="Blocks fly out of a signed image and build a second machine beside it. A job drops in, works and fills the disk. Then the machine flies apart, and the next one is built." width="1200" height="900" loading="lazy">
         <div class="words">
           <p class="system">Linux jobs</p>
-          <h2 id="isolation" class="ft-title">Every Linux job gets a fresh machine</h2>
+          <h2 id="linux" class="ft-title">Every Linux job gets a fresh machine</h2>
           <p>The same Mac runs Linux jobs too. Each gets a virtual machine of its own, cloned from a signed image. Docker works in it. When the job ends, the machine and its disk are deleted.</p>
           <p>The next job starts from a clean one. There is nothing left to find.</p>
           <div class="ft-command">
@@ -91,13 +96,38 @@
           <p class="note">It is Ubuntu for Arm, so programs for Intel processors do not run.</p>
         </div>
       </section>
-      <section class="chapter" data-scene="walls" data-theme="dark" aria-labelledby="walls">
+      <section class="field" data-theme="light" aria-labelledby="terminal">
+        <div class="page shown">
+          <h2 id="terminal" class="ft-title">All of it in your terminal</h2>
+          <p>Run <code>fartlek</code>. The runners that need you are at the top, and <code>fartlek doctor</code> says what to do about them.</p>
+          <div class="ft-window" data-theme="window">
+            <div class="ft-window-bar" aria-hidden="true">
+              <i></i><i></i><i></i>
+              <svg viewBox="0 0 18 14" width="18" height="14"><path d="M1 1h16v12H1zM6.500 1v12"/></svg>
+              <span>&gt;_ <b>fartlek</b> ~</span>
+              <svg viewBox="0 0 40 14" width="40" height="14"><path d="M1 1h14v12H1zM8 1v12M25 1h14v12H25zM25 7h14"/></svg>
+            </div>
+            <!-- What it shows comes from terminal/program.js when the site is built. The names are made up. -->
+            <pre id="living" class="ft-terminal" tabindex="0" role="region" aria-label="Fartlek’s terminal interface, with made-up runners"></pre>
+          </div>
+          <p id="living-note" class="note" hidden>This one is yours to try: tap a runner, and tap it again to open it. Or click it and use the keys at the bottom. The runners are made up.</p>
+        </div>
+      </section>
+      <section class="chapter right" data-scene="walls" data-theme="dark" aria-labelledby="isolation">
         <img class="poster" src="/scene/walls.jpg" alt="A job in a glass machine throws out sparks. They bounce off every wall, behind which are your files, your Mac, your network and other runners. One stream leaves through the roof, to the internet." width="1200" height="900" loading="lazy">
         <div class="words">
-          <h2 id="walls" class="ft-title">Root inside, and nowhere to go</h2>
+          <h2 id="isolation" class="ft-title">Root inside, and nowhere to go</h2>
           <p>A job can be root in its machine, and still reaches no file of yours, not the Mac, not your network and no other runner. Only the public internet is open.</p>
           <p>We wrote <a class="ft-link" href="https://github.com/punkstar/fartlek/tree/main/app/image/attack">an attack</a> that tries each way out. <a class="ft-link" href="https://github.com/punkstar/fartlek/blob/main/specs/evidence/C-7.md">It got nowhere</a> on a real Mac.</p>
           <p class="note">Not promised: that a job keeps its secrets to itself, because it can send them to the internet, or that Apple’s virtualization has no flaw. <a class="ft-link" href="https://github.com/punkstar/fartlek#what-a-job-can-and-cannot-do">All the limits</a>. Linux runners are for private repositories.</p>
+        </div>
+      </section>
+      <section class="chapter" data-scene="rooms" data-theme="light" aria-labelledby="security">
+        <img class="poster" src="/scene/rooms.jpg" alt="The Mac as a house with three rooms. You and your key are in one, the daemon is in another, and the jobs run about in the room between, which has no door." width="1200" height="900" loading="lazy">
+        <div class="words">
+          <h2 id="security" class="ft-title">Mac jobs don’t run as you</h2>
+          <p>They run as a user of their own, which Fartlek creates: hidden, unable to sign in, and with no administrator’s rights. They cannot talk to the daemon, or read its files.</p>
+          <p class="note">A job can do whatever its user can, so add only repositories whose contributors you trust. Runners that share a user can reach each other. Give them one each to keep them apart.</p>
         </div>
       </section>
       <section class="chapter right" data-scene="token" data-theme="light" aria-labelledby="token">
@@ -158,6 +188,17 @@
           <p><a class="ft-link" href="https://github.com/punkstar/fartlek#readme">The README</a> has the rest: organisations, external disks, UI tests, a file that describes the whole machine, and how to take everything away again.</p>
         </div>
       </section>
+      <section class="chapter" data-scene="end" data-theme="pink" aria-labelledby="alone">
+        <img class="poster" src="/scene/end.jpg" alt="The track, the forest and the Mac again, from the other side. The jobs are still running." width="1200" height="900" loading="lazy">
+        <div class="words">
+          <h2 id="alone" class="ft-title">Set up once, then left alone</h2>
+          <dl class="reasons">
+            <div><dt>It crashes</dt><dd>The runner starts again by itself. The job it had is lost.</dd></div>
+            <div><dt>The Mac restarts</dt><dd>Runners start with it, before anybody signs in. With FileVault on, somebody has to unlock the Mac first.</dd></div>
+            <div><dt>The disk is unplugged</dt><dd>Builds can live on an external disk. Runners wait while it is away, and carry on when it is back.</dd></div>
+          </dl>
+        </div>
+      </section>
       <section class="chapter right" data-scene="hills" data-theme="dark" aria-labelledby="observe">
         <img class="poster" src="/scene/hills.jpg" alt="A landscape of bars: each row is a runner, and each bar a job, as high as the job was long. One row turns amber and stands out. It is mac-app, which is blocked." width="1200" height="900" loading="lazy">
         <div class="words">
@@ -171,35 +212,10 @@
           <p class="note">The metrics are off until you turn them on. Only programs on the same machine can read them, unless you say otherwise.</p>
         </div>
       </section>
-      <section class="chapter" data-scene="end" data-theme="pink" aria-labelledby="alone">
-        <img class="poster" src="/scene/end.jpg" alt="The track, the forest and the Mac again, from the other side. The jobs are still running." width="1200" height="900" loading="lazy">
-        <div class="words">
-          <h2 id="alone" class="ft-title">Set up once, then left alone</h2>
-          <dl class="reasons">
-            <div><dt>It crashes</dt><dd>The runner starts again by itself. The job it had is lost.</dd></div>
-            <div><dt>The Mac restarts</dt><dd>Runners start with it, before anybody signs in. With FileVault on, somebody has to unlock the Mac first.</dd></div>
-            <div><dt>The disk is unplugged</dt><dd>Builds can live on an external disk. Runners wait while it is away, and carry on when it is back.</dd></div>
-          </dl>
-        </div>
-      </section>
     </main>
   </div>
 
-  <section class="page shown" aria-labelledby="picture">
-    <h2 id="picture" class="ft-title">All of it in your terminal</h2>
-    <p>Run <code>fartlek</code>. The runners that need you are at the top, and <code>fartlek doctor</code> says what to do about them.</p>
-    <!-- What `fartlek` draws in simulation. The names are made up. -->
-    <pre class="ft-terminal" data-theme="dark" tabindex="0" role="region" aria-label="What fartlek draws"> fartlek · a pretend machine     daemon <span class="ft-idle">● running</span> · storage <span class="ft-idle">●</span> 412 GB free · github <span class="ft-idle">●</span> pretend-person
-<span class="ft-quiet">────────────────────────────────────────────────────────────────────────────────────────────────────
-    STATE        NAME ↓     TARGET              ACCOUNT        JOB                           FOR</span>
-  <span class="ft-failed">✗ failed</span>       api        acme/api            ci             lost its registration         3h
-  <span class="ft-blocked">▲ blocked</span>      mac-app    acme/mac-app        desktop (gui)  needs a desktop session       6m
-  <span class="ft-idle">● idle</span>         demo-1     pretend-person/app  ci             —                             5s
-  <span class="ft-idle">● idle</span>         demo-2     pretend-person/app  ci             —                             5s
-  <span class="ft-busy">◆ busy</span>         ios-app-1  acme/ios-app        ci             build-and-test / ios          12m
-  <span class="ft-idle">● idle</span>         ios-app-2  acme/ios-app        ci             —                             41m
-  <span class="ft-stopped">○ stopped</span>      shared     example-org (org)   ci             —                             1d
-  <span class="ft-idle">● idle</span>         web        acme/web            ci             —                             2h</pre>
+  <section class="page shown" aria-label="Install">
     <div class="closing">
       <div class="ft-command">
             <code>brew install punkstar/tap/fartlek</code>
