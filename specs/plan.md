@@ -1592,6 +1592,14 @@ in this order. F-117 comes after it.
 - **Rules:** LNX-50 to LNX-54.
 - **Depends on:** C-7. **Verify:** anywhere; then Mac mini.
 
+### P-38 Linux jobs that run as x64
+- **Goal:** Nick asked for it on 2027-01-02: "I want x64 jobs for Linux really." This is the spike below and the
+  design that it tests. The rules, the change to LNX-20 and the items come after its findings.
+
+### S-5 Linux jobs that run as x64
+- [The spike](spikes/S-5-x64-linux-jobs.md). **Verify:** Mac mini.
+- **Blocks:** x64 in [linux/spec.md](linux/spec.md), where "Intel Linux programs" is out of scope until then.
+
 ---
 
 ## The fallback action

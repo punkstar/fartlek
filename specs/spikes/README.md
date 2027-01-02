@@ -1,8 +1,8 @@
 # Spikes
 
 A spike is a short experiment on a real Mac that answers questions the specs cannot answer
-from a desk. The first three decide how the macOS half of Fartlek is built, and the fourth
-whether it can run Linux jobs. Each runs before the work that depends on it.
+from a desk. The first three decide how the macOS half of Fartlek is built, and the others
+which Linux jobs it can run. Each runs before the work that depends on it.
 
 | Spike | Question | Decides |
 |---|---|---|
@@ -10,6 +10,7 @@ whether it can run Linux jobs. Each runs before the work that depends on it.
 | [S-2](S-2-storage-and-privacy.md) | Can a service use an external volume, and what must be granted? | `storage`, `release` |
 | [S-3](S-3-desktop-session.md) | How does a runner get a desktop session? | `gui` |
 | [S-4](S-4-linux-machines.md) | Can a service run Linux virtual machines? | `linux` |
+| [S-5](S-5-x64-linux-jobs.md) | Can whole Linux jobs run as x64? | `linux` |
 
 ## Rules for running one
 
