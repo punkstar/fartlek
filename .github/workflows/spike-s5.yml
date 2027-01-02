@@ -20,6 +20,8 @@ jobs:
         with:
           persist-credentials: false
       - run: ./spike.sh prepare
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: ls -l build build/extra/files; tar -tf build/initrd | grep -E '^(init|files/.*)$'
       - run: echo yes | sudo ./spike.sh run
       - run: cat results/run.txt; ! ls -d /private/var/fartlek-spike-x64; ! dscl . -read /Users/_fartlek-spike-x64

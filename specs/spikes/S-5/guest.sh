@@ -32,14 +32,6 @@ mount -t virtiofs translator /translator || { say "FAILED: nothing is shared"; f
 say "shared: $(find /translator -printf '%P %M %U:%G %s, ')"
 say "mounted as: $(grep /translator /proc/mounts)"
 
-# What a job, which can become root in its machine, can do to what is shared.
-mount -o remount,rw /translator
-for change in 'touch /translator/new' 'mkdir /translator/new' 'ln -s /etc/passwd /translator/new' \
-  'rm /translator/rosetta' 'mv /translator/rosetta /translator/new' 'chmod 777 /translator/rosetta' \
-  'dd if=/dev/zero of=/translator/rosetta bs=1 count=1 conv=notrunc status=none'; do
-  if $change 2>/tmp/why; then say "share: FAILED, this was allowed: $change"; else say "share: refused: $change ($(sed 's/.*: //' /tmp/why))"; fi
-done
-
 mount -t binfmt_misc binfmt /proc/sys/fs/binfmt_misc
 # The numbers are Apple's. O, C, F and P are its credentials, fix-binary and preserve.
 # shellcheck disable=SC2028
@@ -76,5 +68,14 @@ for side in arm x64; do
   # shellcheck disable=SC2016
   try "$side: a loop in Perl" inside $side perl -e 'my %h; $h{$_ % 9973} += $_ for 1 .. 2e7; print $h{1}'
   try "$side: packing 200 MB" inside $side bash -c 'head -c 200M /dev/zero | tr "\0" "a" | gzip -6 | wc -c'
+done
+
+# What a job, which can become root in its machine, can do to what is shared. It comes
+# last, because nothing could be translated after a change that macOS allowed.
+mount -o remount,rw /translator
+for change in 'touch /translator/new' 'mkdir /translator/new' 'ln -s /etc/passwd /translator/new' \
+  'rm /translator/rosetta' 'mv /translator/rosetta /translator/new' 'chmod 777 /translator/rosetta' \
+  'dd if=/dev/zero of=/translator/rosetta bs=1 count=1 conv=notrunc status=none'; do
+  if $change 2>/tmp/why; then say "share: FAILED, this was allowed: $change"; else say "share: refused: $change ($(sed 's/.*: //' /tmp/why))"; fi
 done
 finish

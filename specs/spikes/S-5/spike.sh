@@ -49,7 +49,7 @@ guest() {
   fetch $base/ubuntu-base-24.04.5-base-arm64.tar.gz extra/files/arm.tar.gz a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2
   fetch $base/ubuntu-base-24.04.5-base-amd64.tar.gz extra/files/x64.tar.gz e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86
   if [ -z "${RUNNERS_ARE_THERE:-}" ]; then
-    release="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest)" || stop "GitHub did not say what its newest runner is."
+    release="$(curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} https://api.github.com/repos/actions/runner/releases/latest)" || stop "GitHub did not say what its newest runner is."
     version="$(jq -r '.tag_name | ltrimstr("v")' <<<"$release")"
     for side in arm x64; do
       arch=$side; [ $side = x64 ] || arch=arm64
