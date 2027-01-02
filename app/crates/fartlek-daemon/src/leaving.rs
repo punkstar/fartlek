@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use fartlek_core::account::AccountName;
 use fartlek_core::package::{MachineKind, RunnerVersion};
-use fartlek_core::runner::RunnerName;
+use fartlek_core::runner::{Arch, RunnerName};
 use fartlek_core::storage::{Marker, StorageRecord, StorageRoot};
 use fartlek_platform::{Paths, ProcessIds};
 pub use fartlek_store::Recorded;
@@ -343,7 +343,9 @@ impl Walk<'_> {
                 }
             }
             Place::OfOthers => None,
-            Place::Cache if path == root.images() => Some(Own::Dir(Place::Images)),
+            Place::Cache if Arch::ALL.iter().any(|arch| path == root.images(*arch)) => {
+                Some(Own::Dir(Place::Images))
+            }
             Place::Cache => (path == root.packages()).then_some(Own::Dir(Place::Packages)),
             // It may be a file or a directory. The latter goes when a daemon looks next.
             Place::Images if name == images::CURRENT || name.starts_with(images::UNPACKING) => {

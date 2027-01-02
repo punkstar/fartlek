@@ -51,6 +51,9 @@ pub struct RunnerIdentity {
     /// Such a runner has no desktop.
     #[prost(bool, tag = "7")]
     pub linux: bool,
+    /// What the jobs of a Linux runner are built for. Left out, it is ARM64. Only a Linux runner has one.
+    #[prost(enumeration = "Arch", tag = "8")]
+    pub arch: i32,
 }
 /// What a runner is registered with.
 #[allow(clippy::all)]
@@ -158,6 +161,39 @@ pub struct WayOut {
     /// The command alone, such as "fartlek start ios-app".
     #[prost(string, tag = "2")]
     pub command: ::prost::alloc::string::String,
+}
+/// What a job is built for.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum Arch {
+    Unspecified = 0,
+    /// The same as the Mac.
+    Arm64 = 1,
+    /// Intel, which macOS translates.
+    X64 = 2,
+}
+impl Arch {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "ARCH_UNSPECIFIED",
+            Self::Arm64 => "ARCH_ARM64",
+            Self::X64 => "ARCH_X64",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ARCH_UNSPECIFIED" => Some(Self::Unspecified),
+            "ARCH_ARM64" => Some(Self::Arm64),
+            "ARCH_X64" => Some(Self::X64),
+            _ => None,
+        }
+    }
 }
 /// Whether a runner should be running.
 #[allow(clippy::all)]
@@ -313,6 +349,8 @@ pub enum BlockedReason {
     ImageMissing = 6,
     /// The jobs of other Linux runners use the memory that there is for them. Its own jobs wait on GitHub.
     NoMemory = 7,
+    /// This Mac has no translator for the programs of a Linux runner for x64.
+    NoTranslator = 8,
 }
 impl BlockedReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -329,6 +367,7 @@ impl BlockedReason {
             Self::NoSpace => "BLOCKED_REASON_NO_SPACE",
             Self::ImageMissing => "BLOCKED_REASON_IMAGE_MISSING",
             Self::NoMemory => "BLOCKED_REASON_NO_MEMORY",
+            Self::NoTranslator => "BLOCKED_REASON_NO_TRANSLATOR",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -344,6 +383,7 @@ impl BlockedReason {
             "BLOCKED_REASON_NO_SPACE" => Some(Self::NoSpace),
             "BLOCKED_REASON_IMAGE_MISSING" => Some(Self::ImageMissing),
             "BLOCKED_REASON_NO_MEMORY" => Some(Self::NoMemory),
+            "BLOCKED_REASON_NO_TRANSLATOR" => Some(Self::NoTranslator),
             _ => None,
         }
     }

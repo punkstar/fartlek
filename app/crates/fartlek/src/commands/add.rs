@@ -6,7 +6,7 @@ use clap::Args;
 use fartlek_api::runners::v1::runners_service_client::RunnersServiceClient;
 use fartlek_api::runners::v1::target::Kind;
 use fartlek_api::runners::v1::{
-    CreateRunnerRequest, Run, RunnerIdentity, RunnerSettings, Secret, Target as ApiTarget,
+    Arch, CreateRunnerRequest, Run, RunnerIdentity, RunnerSettings, Secret, Target as ApiTarget,
 };
 use fartlek_core::account::AccountName;
 use fartlek_core::finding::accounts::warn_of_sharing;
@@ -228,6 +228,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
             pool: pool.map(|pool| pool.to_string()).unwrap_or_default(),
             gui: args.gui,
             linux: false,
+            arch: Arch::Unspecified.into(),
         },
         settings,
         replace: args.replace,
@@ -416,6 +417,12 @@ pub async fn begin(
             pool: text(identity.pool().map(ToString::to_string)),
             gui: identity.gui(),
             linux: identity.linux(),
+            arch: match identity.arch() {
+                None => Arch::Unspecified,
+                Some(runner::Arch::Arm64) => Arch::Arm64,
+                Some(runner::Arch::X64) => Arch::X64,
+            }
+            .into(),
         },
         settings: api_settings(settings),
         replace: false,

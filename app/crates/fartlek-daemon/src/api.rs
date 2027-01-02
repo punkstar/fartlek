@@ -17,6 +17,7 @@ use crate::access::Caller;
 use crate::findings::{self, Findings};
 use crate::follow::{Messages, Tell, follow};
 use crate::hub::{Change, Hub};
+use crate::linux::Linux;
 use crate::problem::Problem;
 use crate::{accounts, runners, storage};
 
@@ -26,6 +27,7 @@ pub struct Api {
     pub started_at: SystemTime,
     pub processor_cores: u32,
     pub memory: u64,
+    pub linux: Linux,
     pub hub: Hub,
     pub findings: Arc<Findings>,
 }
@@ -48,6 +50,8 @@ impl DaemonService for Api {
             started_at: Some(self.started_at.into()),
             processor_cores: self.processor_cores,
             memory: self.memory,
+            // It can come and go. One that nobody can find is none.
+            has_translator: self.linux.has_translator().unwrap_or(false),
         }))
     }
 

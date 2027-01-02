@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+use fartlek_platform::Machines;
+use fartlek_platform::fake::FakePlatform;
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixListener;
@@ -39,6 +41,8 @@ const LIMITS: Limits = Limits {
 struct Bench {
     dir: TempDir,
     registrations: Arc<AtomicUsize>,
+    machines: Arc<dyn Machines>,
+    x64: bool,
 }
 
 impl Bench {
@@ -68,7 +72,12 @@ impl Bench {
                 caller.write_all(answer).await.expect("a caller");
             }
         });
-        Self { dir, registrations }
+        Self {
+            dir,
+            registrations,
+            machines: fartlek_platform::native().machines,
+            x64: false,
+        }
     }
 
     /// Answers whoever wants to leave GitHub with `answers` in turn, and notes each time in `asked`. There is
@@ -105,6 +114,7 @@ impl Bench {
             keeper: self.path("keeper"),
             work: self.path("work"),
             waiting: self.path("waiting"),
+            x64: self.x64,
         }
     }
 
@@ -127,7 +137,7 @@ impl Bench {
             env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
             limits,
             log: Writer::open(&self.path("log")).expect("a log"),
-            machines: fartlek_platform::native().machines,
+            machines: self.machines.clone(),
             child: vec!["/bin/sh".into(), program.into()],
         };
         let code = tokio::time::timeout(LONG, turns.machines())
@@ -301,6 +311,70 @@ async fn lnx_7_it_waits_for_an_image() {
     }
 }
 
+/// A runner for x64 waits for the translator, and then its machine gets it.
+#[tokio::test]
+async fn lnx_63_lnx_64_only_a_machine_for_x64_needs_the_translator_and_gets_it() {
+    let mut bench = Bench::new(vec![registration()]);
+    let fake = FakePlatform::new(bench.dir.path()).expect("a machine");
+    fake.set_translator(false);
+    bench.machines = fake.platform().machines;
+    let script = twice(&format!("echo \"$order\" >>$all/orders\n{LISTENING}"));
+    assert_eq!(bench.run(LIMITS, &script).await, 1);
+    let orders = bench.lines("orders");
+    assert!(orders[0].contains("\"translator\":false"), "{orders:?}");
+
+    bench.x64 = true;
+    let before = bench.registrations.load(Ordering::SeqCst);
+    let waiting = waits(&bench, LIMITS).await;
+    assert!(matches!(waiting, Waiting::NoTranslator(_)), "{waiting:?}");
+    assert_eq!(bench.registrations.load(Ordering::SeqCst), before);
+
+    fake.set_translator(true);
+    fs::remove_file(bench.path("turns")).expect("it was there");
+    fs::remove_file(bench.path("orders")).expect("it was there");
+    assert_eq!(bench.run(LIMITS, &script).await, 1);
+    let orders = bench.lines("orders");
+    assert!(orders[0].contains("\"translator\":true"), "{orders:?}");
+}
+
+/// The services and the key keeper of an earlier version go on after an upgrade, and refuse what they do
+/// not know.
+#[test]
+fn lnx_60_what_is_written_for_arm64_is_as_it_was_before_there_was_x64() {
+    let bench_plan = |x64| Plan {
+        cpus: 1,
+        memory: 1,
+        disk: 1,
+        time_limit: 1,
+        images: "/i".into(),
+        keeper: "/k".into(),
+        work: "/w".into(),
+        waiting: "/f".into(),
+        x64,
+    };
+    let registered = |x64| crate::keeper::Registered {
+        name: "scan".to_owned(),
+        target: "pretend-person/app".to_owned(),
+        group: None,
+        mark: String::new(),
+        labels: vec![],
+        x64,
+    };
+    for x64 in [false, true] {
+        let plan = serde_json::to_string(&bench_plan(x64)).unwrap();
+        let runner = serde_json::to_string(&registered(x64)).unwrap();
+        for text in [&plan, &runner] {
+            assert_eq!(text.contains("x64"), x64, "{text}");
+        }
+        assert_eq!(
+            serde_json::from_str::<Plan>(&plan).unwrap(),
+            bench_plan(x64)
+        );
+        let read: crate::keeper::Registered = serde_json::from_str(&runner).unwrap();
+        assert_eq!(read, registered(x64));
+    }
+}
+
 /// While others use the memory it registers nothing, and it goes on when they have ended.
 #[tokio::test]
 async fn lnx_8_without_memory_there_is_no_machine_until_there_is() {
@@ -365,6 +439,7 @@ fn lnx_3_what_a_person_sets_is_in_the_plan() {
         keeper: Path::new("/k").into(),
         work: Path::new("/w").into(),
         waiting: Path::new("/w/waiting").into(),
+        x64: false,
     });
     assert_eq!(limits.to_work, Duration::from_secs(7200));
 }

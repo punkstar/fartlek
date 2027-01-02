@@ -38,7 +38,7 @@ pub use env_change::EnvChange;
 pub use environment::{LISTED_IN, default_path, environment, service_environment};
 pub use gui::{check_desktop, warn_of_one_desktop};
 pub use heard::{Hearing, JOBS_KEPT_FOR, Job, JobEnded, JobResult, Lost, News, Output};
-pub use linux::{GIB, Mac, Machine, MachineLimits, own_account, parse_size, size_in_words};
+pub use linux::{Arch, GIB, Mac, Machine, MachineLimits, own_account, parse_size, size_in_words};
 pub use mark::Mark;
 pub use pool::{AT_ONCE, check_free, expand};
 pub use removing::{Mode, Refused as RemovalRefused};
@@ -219,7 +219,8 @@ pub struct Identity {
     group: Option<GroupName>,
     pool: Option<PoolName>,
     gui: bool,
-    linux: bool,
+    /// What its jobs are built for, if they run in Linux machines.
+    linux: Option<Arch>,
 }
 
 impl Identity {
@@ -241,7 +242,7 @@ impl Identity {
             group,
             pool,
             gui: false,
-            linux: false,
+            linux: None,
         })
     }
 
@@ -255,8 +256,23 @@ impl Identity {
     ) -> Result<Self, Invalid> {
         let account = linux::own_account(&name)?;
         Ok(Self {
-            linux: true,
+            linux: Some(Arch::Arm64),
             ..Self::new(name, target, account, group, pool)?
+        })
+    }
+
+    /// The same Linux runner, for jobs that are built for this (LNX-60).
+    pub fn for_arch(self, arch: Arch) -> Result<Self, Invalid> {
+        if self.linux.is_none() {
+            return Err(Invalid {
+                field: "arch",
+                why: format!("`{}` is no Linux runner", self.name),
+                next: "Leave it out, or make it a Linux runner.".to_owned(),
+            });
+        }
+        Ok(Self {
+            linux: Some(arch),
+            ..self
         })
     }
 
@@ -292,6 +308,11 @@ impl Identity {
 
     /// Whether its jobs run in Linux machines.
     pub fn linux(&self) -> bool {
+        self.linux.is_some()
+    }
+
+    /// What its jobs are built for. `None` if they do not run in Linux machines.
+    pub fn arch(&self) -> Option<Arch> {
         self.linux
     }
 }

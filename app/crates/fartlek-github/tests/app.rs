@@ -4,7 +4,7 @@ use aws_lc_rs::encoding::AsDer;
 use aws_lc_rs::rsa::{KeyPair, KeySize};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use fartlek_core::runner::Mark;
+use fartlek_core::runner::{Arch, Mark};
 use fartlek_core::{Organisation, Repository, Target};
 use fartlek_github::fake::{Call, FakeGitHub, Fault, PRETEND_APP, PRETEND_LOGIN, code_for};
 use fartlek_github::{Anybody, App, AppKey, Error, GitHub, Kind, NoRegistration, Wanted, is_code};
@@ -41,11 +41,21 @@ fn mark() -> Mark {
 }
 
 async fn register(app: &App, target: &Target, group: &str) -> Result<String, NoRegistration> {
+    register_for(Arch::Arm64, app, target, group).await
+}
+
+async fn register_for(
+    arch: Arch,
+    app: &App,
+    target: &Target,
+    group: &str,
+) -> Result<String, NoRegistration> {
     let wanted = Wanted {
         target,
         group,
         name: "scan-0a1b2c3d",
         mark: &mark(),
+        arch,
         labels: &["deep".to_owned()],
     };
     let registration = app.register(&wanted).await?;
@@ -90,23 +100,26 @@ async fn gh_20_an_apps_calls_say_which_api_and_which_program() {
 
 #[tokio::test]
 async fn lnx_5_it_has_the_labels_and_the_mark() {
-    let (dir, _fake, app) = served();
-    let target = repository("pretend-person/app");
-    register(&app, &target, "").await.expect("a registration");
-    let github = GitHub::fake(&dir.path().join("github.sock")).expect("a client");
-    let runners = github.runners(&target).await.expect("the runners");
-    let custom = runners[0].labels.iter().filter(|label| label.custom);
-    let labels: Vec<_> = custom.map(|label| label.name.as_str()).collect();
-    assert_eq!(
-        labels,
-        [
-            "self-hosted",
-            "linux",
-            "arm64",
-            "fartlek-0123456789abcdef",
-            "deep"
-        ]
-    );
+    for (arch, label) in [(Arch::Arm64, "arm64"), (Arch::X64, "x64")] {
+        let (dir, _fake, app) = served();
+        let target = repository("pretend-person/app");
+        let registered = register_for(arch, &app, &target, "").await;
+        registered.expect("a registration");
+        let github = GitHub::fake(&dir.path().join("github.sock")).expect("a client");
+        let runners = github.runners(&target).await.expect("the runners");
+        let custom = runners[0].labels.iter().filter(|label| label.custom);
+        let labels: Vec<_> = custom.map(|label| label.name.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "self-hosted",
+                "linux",
+                label,
+                "fartlek-0123456789abcdef",
+                "deep"
+            ]
+        );
+    }
 }
 
 #[tokio::test]

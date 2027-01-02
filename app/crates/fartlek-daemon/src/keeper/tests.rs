@@ -22,6 +22,7 @@ fn runner() -> Registered {
         group: None,
         mark: "fartlek-0123456789abcdef".to_owned(),
         labels: vec!["deep".to_owned()],
+        x64: false,
     }
 }
 

@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use fartlek_core::account::{Account, AccountName};
 use fartlek_core::operation::Operation;
 use fartlek_core::runner::{
-    GroupName, Identity, JobResult, Machine, Mark, Output, PoolName, Run, Runner, RunnerName,
+    Arch, GroupName, Identity, JobResult, Machine, Mark, Output, PoolName, Run, Runner, RunnerName,
     Settings, State,
 };
 use fartlek_core::{Host, Organisation, Repository, Target};
@@ -191,8 +191,9 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
     let state = runner.state();
     let added = t.execute(
         "INSERT INTO runners (name, host, target_kind, target, account, runner_group, pool, run,
-                              state, reason, why, job, since, registrations, mark, gui, linux)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                              state, reason, why, job, since, registrations, mark, gui, linux,
+                              arch)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT (name) DO NOTHING",
         params![
             identity.name().as_str(),
@@ -212,6 +213,7 @@ fn insert(t: &Transaction<'_>, runner: &Runner) -> rusqlite::Result<bool> {
             runner.mark().as_str(),
             identity.gui(),
             identity.linux(),
+            identity.arch().unwrap_or_default().name(),
         ],
     )?;
     Ok(added > 0)
@@ -278,7 +280,7 @@ fn all(t: &Transaction<'_>) -> rusqlite::Result<Vec<Runner>> {
                 reason, why, job, since, registrations,
                 (SELECT seen FROM runner_output WHERE runner = runners.name), on_github, mark, uid,
                 unsure_since, storage_losses, gui, linux, machine_cpus, machine_memory,
-                machine_disk, machine_time_limit
+                machine_disk, machine_time_limit, arch
          FROM runners ORDER BY name",
     )?
     .query_map([], |row| {
@@ -311,7 +313,11 @@ fn read(row: &Row<'_>, labels: &[String], env: &[(String, String)]) -> rusqlite:
     let group = group.map_err(|error| wrong(5, &error))?;
     let pool = pool.map_err(|error| wrong(6, &error))?;
     let identity = match row.get(21)? {
-        true => Identity::new_linux(name, target, group, pool),
+        true => {
+            let arch = text(26)?;
+            let arch = Arch::from_name(&arch).ok_or_else(|| unknown(26, &arch))?;
+            Identity::new_linux(name, target, group, pool).and_then(|made| made.for_arch(arch))
+        }
         false => Identity::new(name, target, account.clone(), group, pool),
     };
     let identity = identity.map_err(|error| wrong(5, &error))?;
@@ -782,6 +788,27 @@ mod tests {
             .map(|runner| runner.identity().gui())
             .collect();
         assert_eq!(gui, [false, true]);
+    }
+
+    #[tokio::test]
+    async fn lnx_60_dmn_71_a_linux_runner_from_before_there_was_x64_is_for_arm64() {
+        let dir = TempDir::new().unwrap();
+        let before = &crate::schema::MIGRATIONS[..16];
+        let store = Store::open_with(dir.path(), before).await.unwrap();
+        let insert = store.write("insert it", move |t| {
+            t.execute("INSERT INTO accounts (name, kind, user) VALUES ('linux-a', 'managed', 'x')", [])?;
+            t.execute(
+                "INSERT INTO runners (name, host, target_kind, target, account, run, state, since,
+                                      registrations, mark, linux)
+                 VALUES ('a', 'github.com', 'repository', 'acme/web', 'linux-a', 'running', 'idle', 0,
+                         0, 'fartlek-0123456789abcdef', 1)",
+                [],
+            )
+        });
+        insert.await.unwrap();
+        drop(store);
+        let runners = self::store(&dir).await.runners().await.unwrap();
+        assert_eq!(runners[0].identity().arch(), Some(Arch::Arm64));
     }
 
     #[tokio::test]

@@ -50,6 +50,20 @@ message RunnerIdentity {
   // Whether each of its jobs runs in a Linux virtual machine of its own, which is deleted after it.
   // Such a runner has no desktop.
   bool linux = 7;
+
+  // What the jobs of a Linux runner are built for. Left out, it is ARM64. Only a Linux runner has one.
+  Arch arch = 8;
+}
+
+// What a job is built for.
+enum Arch {
+  ARCH_UNSPECIFIED = 0;
+
+  // The same as the Mac.
+  ARCH_ARM64 = 1;
+
+  // Intel, which macOS translates.
+  ARCH_X64 = 2;
 }
 
 // What a runner is registered with.
@@ -212,6 +226,9 @@ enum BlockedReason {
 
   // The jobs of other Linux runners use the memory that there is for them. Its own jobs wait on GitHub.
   BLOCKED_REASON_NO_MEMORY = 7;
+
+  // This Mac has no translator for the programs of a Linux runner for x64.
+  BLOCKED_REASON_NO_TRANSLATOR = 8;
 }
 
 // What failed.

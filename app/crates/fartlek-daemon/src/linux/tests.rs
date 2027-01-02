@@ -205,6 +205,74 @@ async fn lnx_3_its_machines_get_what_was_asked_for_and_the_rest_by_the_mac() {
     assert!(daemon.scan().identity().linux());
 }
 
+fn x64_runner(name: &str) -> Runner {
+    let runner = linux_runner(name, Run::Running, Default::default());
+    let identity = runner.identity().clone().for_arch(Arch::X64).unwrap();
+    let (mark, settings) = (runner.mark().clone(), runner.settings.clone());
+    Runner::new(
+        identity,
+        mark,
+        settings,
+        State::Installing,
+        SystemTime::now(),
+        0,
+    )
+}
+
+#[tokio::test]
+async fn lnx_60_lnx_65_a_runner_for_x64_is_one_from_its_image_to_its_labels() {
+    let (machine, daemon) = with_scan().await;
+    let linux = &daemon.linux_adder.linux;
+    assert!(!linux.needs_x64(), "nobody fetches what no runner needs");
+    daemon.add_linux(x64_runner("intel")).await.unwrap();
+    assert!(linux.needs_x64());
+
+    let of = |name: &str| {
+        let plan = fs::read(machine.at(&format!("services/{name}.machine"))).unwrap();
+        let plan: Plan = serde_json::from_slice(&plan).unwrap();
+        let uid = daemon.operations.hub().runner(name).unwrap().uid.unwrap();
+        let registered = fs::read(machine.at(&format!("linux/runners/{uid}.json"))).unwrap();
+        let registered: Registered = serde_json::from_slice(&registered).unwrap();
+        (plan.images, plan.x64, registered.x64)
+    };
+    let images = |name| machine.at("data/cache").join(name);
+    assert_eq!(of("scan"), (images("linux"), false, false));
+    assert_eq!(of("intel"), (images("linux-x64"), true, true));
+
+    // It survives the daemon.
+    daemon.die().await;
+    let daemon = machine.daemon().await;
+    let arch = |name| {
+        daemon
+            .operations
+            .hub()
+            .runner(name)
+            .unwrap()
+            .identity()
+            .arch()
+    };
+    assert_eq!(arch("intel"), Some(Arch::X64));
+    assert_eq!(arch("scan"), Some(Arch::Arm64));
+}
+
+#[tokio::test]
+async fn lnx_64_without_a_translator_a_runner_for_x64_is_refused_and_no_other() {
+    let (machine, daemon) = with_scan().await;
+    machine.fake.set_translator(false);
+    let runner = x64_runner("intel");
+    let checked = daemon.linux_adder.check(&daemon.operations, &runner).await;
+    for refused in [checked.err(), daemon.add_linux(runner).await.err()] {
+        let Some(Problem::NotReady { why, next }) = refused else {
+            panic!("{refused:?}");
+        };
+        assert!(why.contains("no translator"), "{why}");
+        assert!(next.contains("softwareupdate --install-rosetta"), "{next}");
+    }
+    assert!(daemon.operations.hub().runner("intel").is_none());
+    let other = linux_runner("other", Run::Stopped, Default::default());
+    assert!(daemon.add_linux(other).await.is_ok());
+}
+
 #[tokio::test]
 async fn lnx_4_any_number_can_be_added_and_none_gets_more_than_half() {
     let (_machine, daemon) = with_scan().await;
@@ -431,6 +499,11 @@ async fn lnx_35_a_runner_without_a_machine_is_blocked_and_says_why() {
             r#"{"reason":"no-memory","why":"others work"}"#,
             Blocked::NoMemory,
             "others work",
+        ),
+        (
+            r#"{"reason":"no-translator","why":"it is gone"}"#,
+            Blocked::NoTranslator,
+            "it is gone",
         ),
     ] {
         fs::write(&file, text).unwrap();

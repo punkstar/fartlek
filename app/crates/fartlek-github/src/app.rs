@@ -10,7 +10,7 @@ use aws_lc_rs::rsa::KeyPair;
 use aws_lc_rs::signature::RSA_PKCS1_SHA256;
 use base64::Engine;
 use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
-use fartlek_core::runner::Mark;
+use fartlek_core::runner::{Arch, Mark};
 use fartlek_core::{Host, Organisation, Secret, Target};
 use reqwest::Method;
 use serde::Deserialize;
@@ -27,7 +27,9 @@ const EARLIER: Duration = Duration::from_secs(60);
 const LASTS: Duration = Duration::from_secs(8 * 60);
 
 /// The labels that every Linux runner has. GitHub adds none by itself to such a registration (LNX-5).
-pub const LINUX_LABELS: [&str; 3] = ["self-hosted", "linux", "arm64"];
+pub fn linux_labels(arch: Arch) -> [&'static str; 3] {
+    ["self-hosted", "linux", arch.name()]
+}
 
 /// An App's private key. It is never shown, and there is no way to get it out again.
 pub struct AppKey(KeyPair);
@@ -212,6 +214,7 @@ pub struct Wanted<'a> {
     /// What GitHub will list it as.
     pub name: &'a str,
     pub mark: &'a Mark,
+    pub arch: Arch,
     /// The ones that a person chose.
     pub labels: &'a [String],
 }
@@ -275,7 +278,7 @@ impl App {
     ) -> std::result::Result<Secret, NoRegistration> {
         let wire = self.with(self.token(wanted.target).await?)?;
         let group = self.may_serve(&wire, wanted).await?;
-        let own = LINUX_LABELS.map(str::to_owned);
+        let own = linux_labels(wanted.arch).map(str::to_owned);
         let labels: Vec<_> = own
             .into_iter()
             .chain([wanted.mark.to_string()])

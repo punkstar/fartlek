@@ -47,6 +47,8 @@ pub enum Blocked {
     ImageMissing,
     /// The jobs of other Linux runners use the memory that there is for them (LNX-8).
     NoMemory,
+    /// macOS has no translator for the programs of a runner for x64 (LNX-64).
+    NoTranslator,
 }
 
 /// What failed.
@@ -101,7 +103,7 @@ pub struct WayOut {
 const MISSED: &str = "Part of what it printed was missed, so it may be running a job.";
 
 impl Blocked {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::StorageUnavailable,
         Self::AccountMissing,
         Self::SessionRequired,
@@ -109,6 +111,7 @@ impl Blocked {
         Self::NoSpace,
         Self::ImageMissing,
         Self::NoMemory,
+        Self::NoTranslator,
     ];
 
     /// Whether its service goes on meanwhile and tries again by itself, as that of a Linux runner
@@ -116,9 +119,11 @@ impl Blocked {
     pub fn goes_on(self) -> bool {
         match self {
             Self::StorageUnavailable | Self::AccountMissing | Self::SessionRequired => false,
-            Self::RegistrationUnavailable | Self::NoSpace | Self::ImageMissing | Self::NoMemory => {
-                true
-            }
+            Self::RegistrationUnavailable
+            | Self::NoSpace
+            | Self::ImageMissing
+            | Self::NoMemory
+            | Self::NoTranslator => true,
         }
     }
 
@@ -132,6 +137,7 @@ impl Blocked {
             Self::NoSpace => "no-space",
             Self::ImageMissing => "image-missing",
             Self::NoMemory => "no-memory",
+            Self::NoTranslator => "no-translator",
         }
     }
 
@@ -147,6 +153,7 @@ impl Blocked {
             Self::NoMemory => {
                 "the jobs of other Linux runners use the memory that there is for them"
             }
+            Self::NoTranslator => "this Mac has no translator for programs that are for Intel",
         }
     }
 
@@ -173,6 +180,10 @@ impl Blocked {
             Self::NoMemory => {
                 "It starts by itself when enough of those jobs have ended. Its own jobs wait on GitHub \
                  until then."
+            }
+            Self::NoTranslator => {
+                "It starts by itself when there is one. To get it, run `softwareupdate \
+                 --install-rosetta`, or update to macOS 27 or later, which always has it."
             }
         }
     }

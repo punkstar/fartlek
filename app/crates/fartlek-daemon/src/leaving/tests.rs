@@ -2,7 +2,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 
 use fartlek_core::Target;
 use fartlek_core::account::{Account, AccountKind, AccountName, UserName};
-use fartlek_core::runner::{Identity, Mark, Run, Runner, RunnerName, Settings, State};
+use fartlek_core::runner::{Arch, Identity, Mark, Run, Runner, RunnerName, Settings, State};
 use fartlek_platform::fake::FakePlatform;
 use fartlek_store::Store;
 use std::time::SystemTime;
@@ -44,11 +44,13 @@ async fn machine_with(chosen: Option<&str>) -> Machine {
     let packages = storage.root().packages();
     crate::files::own_directory(&packages.join(VERSION), 0o755).unwrap();
     fs::write(packages.join(VERSION).join(PACKAGE), "package").unwrap();
-    let images = storage.root().images();
-    crate::files::own_directory(&images, 0o755).unwrap();
-    crate::files::own_directory(&images.join("20270101000000"), 0o755).unwrap();
-    fs::write(images.join("20270101000000/disk"), "disk").unwrap();
-    fs::write(images.join("current"), "20270101000000").unwrap();
+    for arch in Arch::ALL {
+        let images = storage.root().images(arch);
+        crate::files::own_directory(&images, 0o755).unwrap();
+        crate::files::own_directory(&images.join("20270101000000"), 0o755).unwrap();
+        fs::write(images.join("20270101000000/disk"), "disk").unwrap();
+        fs::write(images.join("current"), "20270101000000").unwrap();
+    }
     // What an interruption leaves.
     fs::write(packages.join(".download-1"), "pack").unwrap();
     fs::write(storage.root().path().join(".fartlek-1"), "Fart").unwrap();

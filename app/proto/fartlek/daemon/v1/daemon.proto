@@ -67,6 +67,9 @@ message GetInfoResponse {
 
   // How much memory it has, in bytes. Zero if the daemon does not say.
   uint64 memory = 7;
+
+  // Whether its Linux machines can run programs for Intel, which a runner for x64 needs.
+  bool has_translator = 8;
 }
 
 // An operating system Fartlek runs on.
