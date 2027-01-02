@@ -16,18 +16,22 @@ use std::{fs, io};
 use fartlek_api::daemon::v1 as api;
 use fartlek_api::daemon::v1::about::Kind;
 use fartlek_core::account::AccountName;
+use fartlek_core::finding::acceptance::{Acceptable, Acceptance, Accepted, acceptable_rule};
 use fartlek_core::finding::accounts::{AccountHome, Facts, UserFound, judge};
 use fartlek_core::finding::desktops::{self, Desktop};
 use fartlek_core::finding::storage::Answer;
 use fartlek_core::finding::{
     About, Finding, Home, Mode, Note, Report, Unchecked, linux, metrics, runners, storage,
 };
+use fartlek_core::operation::RequestedBy;
 use fartlek_platform::Accounts;
+use fartlek_store::Store;
 
 use crate::accounts::rights;
 use crate::hub::Hub;
 use crate::linux::Linux;
 use crate::metrics::Metrics;
+use crate::problem::Problem;
 use crate::storage::Checks;
 
 /// How long the system gets to say what a directory is. One that is on another machine may never
@@ -41,6 +45,7 @@ pub struct Findings {
     hub: Hub,
     linux: Linux,
     metrics: Metrics,
+    store: Store,
 }
 
 impl Findings {
@@ -50,6 +55,7 @@ impl Findings {
         storage: Checks,
         linux: Linux,
         metrics: Metrics,
+        store: Store,
     ) -> Self {
         Self {
             storage,
@@ -57,6 +63,7 @@ impl Findings {
             hub,
             linux,
             metrics,
+            store,
         }
     }
 
@@ -68,7 +75,64 @@ impl Findings {
         report.add(self.desktops().await);
         report.add(self.linux());
         report.add(metrics::judge(self.metrics.facts()));
+        match self.store.accepted().await {
+            Ok(accepted) => report.set_aside(&accepted),
+            // Then they need somebody again, which is better than to hide one.
+            Err(error) => tracing::error!("{error}"),
+        }
         report
+    }
+
+    /// Accepts what somebody saw (ACC-48 to ACC-50). Returns whether it was not accepted before.
+    pub async fn accept(
+        &self,
+        seen: &Acceptable,
+        by: RequestedBy,
+        dry_run: bool,
+    ) -> Result<bool, Problem> {
+        if self.hub.account(seen.account()).is_none() {
+            return Err(Problem::NoSuchAccount);
+        }
+        let report = self.accounts().await;
+        let mut now = report.findings.into_iter().filter_map(|found| found.accept);
+        let now = now.find(|now| now.is_like(seen));
+        let now = now.ok_or(Problem::NoSuchFinding)?;
+        if !seen.includes(&now) {
+            return Err(Problem::FindingChanged);
+        }
+        let known = self.store.accepted().await?;
+        if known.iter().any(|accepted| accepted.of.includes(&now)) {
+            return Ok(false);
+        }
+        let acceptance = Acceptance {
+            of: now,
+            by,
+            at: SystemTime::now(),
+        };
+        if !dry_run && !self.store.accept(&acceptance).await? {
+            return Err(Problem::NoSuchAccount);
+        }
+        Ok(true)
+    }
+
+    /// Takes back that it was accepted. Returns whether it was.
+    pub async fn take_back(
+        &self,
+        rule: &str,
+        account: &str,
+        dry_run: bool,
+    ) -> Result<bool, Problem> {
+        let rule = acceptable_rule(rule)?;
+        let account = AccountName::parse(account)?;
+        if self.hub.account(&account).is_none() {
+            return Err(Problem::NoSuchAccount);
+        }
+        if dry_run {
+            let known = self.store.accepted().await?;
+            let mut known = known.iter().map(|accepted| &accepted.of);
+            return Ok(known.any(|of| of.rule() == rule && *of.account() == account));
+        }
+        Ok(self.store.take_back_acceptance(rule, &account).await?)
     }
 
     /// RUN-5, RUN-46 and RUN-82.
@@ -162,9 +226,8 @@ impl Findings {
                         .to_owned(),
                 };
                 Report {
-                    findings: vec![],
                     unchecked: vec![unchecked],
-                    notes: vec![],
+                    ..Report::default()
                 }
             }
         }
@@ -312,6 +375,19 @@ pub fn to_api(report: Report) -> api::ListFindingsResponse {
         why: finding.why,
         next: finding.next,
         command: finding.command.unwrap_or_default(),
+        acceptable: finding.accept.map(|accept| api::Acceptable {
+            rule: accept.rule().to_owned(),
+            account: accept.account().to_string(),
+            covers: accept.covers().iter().cloned().collect(),
+        }),
+    };
+    let accepted = |accepted: Accepted| api::AcceptedFinding {
+        finding: Some(finding(accepted.finding)),
+        accepted_by: Some(api::RequestedBy {
+            uid: accepted.by.uid,
+            name: accepted.by.name,
+        }),
+        accepted_at: Some(accepted.at.into()),
     };
     let unchecked = |unchecked: Unchecked| api::Unchecked {
         rules: unchecked.rules.into_iter().map(str::to_owned).collect(),
@@ -324,6 +400,7 @@ pub fn to_api(report: Report) -> api::ListFindingsResponse {
         text: note.text,
     };
     api::ListFindingsResponse {
+        accepted: report.accepted.into_iter().map(accepted).collect(),
         notes: report.notes.into_iter().map(note).collect(),
         findings: report.findings.into_iter().map(finding).collect(),
         unchecked: report.unchecked.into_iter().map(unchecked).collect(),

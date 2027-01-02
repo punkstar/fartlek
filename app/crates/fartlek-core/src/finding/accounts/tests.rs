@@ -421,7 +421,10 @@ fn acc_28_acc_47_a_desktop_is_no_way_to_another_disk() {
     );
     // The home of another user would be on that disk too.
     assert!(!several.contains(ADOPT), "{several}");
-    assert!(several.ends_with("the other disk has room."), "{several}");
+    assert!(
+        several.contains("see to it that the other disk has room."),
+        "{several}"
+    );
     assert!(!next(&[idle("web", "acme/mac", "ci")]).contains("desktop"));
 }
 

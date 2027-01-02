@@ -1782,6 +1782,7 @@ MVP. The items are built one on top of the other.
 - **Depends on:** F-150. **Verify:** anywhere.
 - **Done when:** each rule has a test; what was accepted is so after a restart of the daemon; and a
   client and a daemon of which one is older still work together (DMN-61).
+- **PR:** #280
 
 ### F-152 Accepting a warning in the TUI
 - **Goal:** The same from the doctor's page.

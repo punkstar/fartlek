@@ -73,6 +73,7 @@ pub fn judge(facts: &Facts<'_>) -> Report {
                  lets any program there start UI automation without an administrator agreeing."
             ),
             command: Some(STOP_ASKING.to_owned()),
+            accept: None,
         }),
         Ok(_) => {}
         Err(why) => unknown("GUI-8", why),

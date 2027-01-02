@@ -19,6 +19,7 @@ pub fn judge(facts: Facts) -> Report {
                    address with `fartlek metrics on --listen <address:port>`, or run `fartlek metrics off`."
                 .to_owned(),
             command: None,
+            accept: None,
         });
     }
     report
