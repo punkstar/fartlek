@@ -18,10 +18,7 @@ use rustix::process::Signal;
 use serde_json::Value;
 use tonic::{Request, Response, Status};
 
-use crate::config::{directory, file};
-use crate::harness::{
-    ScriptedDaemon, Shown, SimulatedDaemon, UnsimulatedDaemon, fartlek, give_order,
-};
+use crate::harness::{ScriptedDaemon, Shown, SimulatedDaemon, fartlek, give_order};
 use crate::running::{add_web, wait_until};
 
 const ANY_PORT: [&str; 4] = ["metrics", "on", "--listen", "127.0.0.1:0"];
@@ -367,8 +364,12 @@ fn met_30_met_31_the_dashboard_and_the_alerts_ask_for_what_is_on_the_page() {
 }
 
 /// A real machine can be reached by others, so a file that says so is asked about (MET-3).
+#[cfg(target_os = "linux")]
 #[test]
 fn met_3_met_6_applying_a_file_asks_before_others_can_read() {
+    use crate::config::{directory, file};
+    use crate::harness::UnsimulatedDaemon;
+
     let daemon = SimulatedDaemon::start_with_account();
     let real = UnsimulatedDaemon::in_front_of(&daemon);
     let text = file("[metrics]\nlisten = \"192.0.2.7:10062\"\n");
