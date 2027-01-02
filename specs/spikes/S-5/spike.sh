@@ -112,7 +112,8 @@ PLIST
   record run.txt launchctl bootstrap system $file
   local n seen=0 now
   for ((n = 0; n < 600; n++)); do
-    now=$(wc -l <$root/home/console.txt 2>/dev/null) || now=0
+    [ -f $root/home/console.txt ] || { sleep 1; continue; }
+    now=$(wc -l <$root/home/console.txt)
     [ "$now" -le "$seen" ] || sed -n "$((seen + 1)),$((now))p" $root/home/console.txt
     seen=$((now))
     [ $n != 20 ] || record run.txt sh -c "ps -axo user,pid,ppid,rss,etime,comm | grep -E '^USER|[V]irtualization|fartlek-spike'"

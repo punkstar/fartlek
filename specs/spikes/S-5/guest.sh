@@ -8,10 +8,12 @@ exec >/dev/hvc0 2>&1 </dev/null
 say() { echo "guest: $*"; }
 finish() { say "done"; sleep 1; echo o >/proc/sysrq-trigger; sleep 60; }
 ms() { echo $((${EPOCHREALTIME/./} / 1000)); }
-# try <what it is> <command…>: whether it ended well, how long it took, and the end of what it printed.
+# try <what it is> <arm or x64> <command…>: runs it there as a job's user would, and says whether
+# it ended well, how long it took, and the end of what it printed.
 try() {
-  local what="$1" from status out; shift
-  from=$(ms); out=$(timeout 90 "$@" 2>&1); status=$?
+  local what="$1" side="$2" from status out; shift 2
+  from=$(ms); out=$(timeout 90 chroot --userspec=1001:1001 "/$side" \
+    env HOME=/tmp DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$@" 2>&1); status=$?
   [ $status = 0 ] && status=ok || status="FAILED ($status)"
   say "$status: $what, $(($(ms) - from)) ms: $(tail -n 3 <<<"$out" | tr '\n' ' ' | cut -c 1-300)"
 }
@@ -48,11 +50,10 @@ for side in x64 arm; do
 done
 rm -r /files
 
-inside() { local side="$1"; shift; chroot --userspec=1001:1001 "/$side" env HOME=/tmp DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$@"; }
-try "what processor a job sees" inside x64 uname -m
-try "which packages it gets" inside x64 dpkg --print-architecture
+try "what processor a job sees" x64 uname -m
+try "which packages it gets" x64 dpkg --print-architecture
 install -m 4755 /x64/usr/bin/id /x64/usr/bin/root-id
-try "a program that becomes root, as sudo does" inside x64 sh -c 'root-id | grep euid=0'
+try "a program that becomes root, as sudo does" x64 sh -c 'root-id | grep euid=0'
 # shellcheck disable=SC2012
 node=$(cd /x64/runner/externals && ls -d node[0-9][0-9] | tail -n 1)
 # shellcheck disable=SC2016
@@ -61,13 +62,13 @@ work='const c = require("crypto"), { execSync } = require("child_process");
   const h = c.createHash("sha256"); const b = Buffer.alloc(1 << 20); for (let i = 0; i < 500; i++) h.update(b);
   console.log(process.arch, n, h.digest("hex").slice(0, 8), execSync("uname -m").toString().trim())'
 for side in arm x64; do
-  try "$side: GitHub's runner says its version" inside $side /runner/bin/Runner.Listener --version
-  try "$side: and again" inside $side /runner/bin/Runner.Listener --version
-  try "$side: $node, which actions are written for" inside $side "/runner/externals/$node/bin/node" -e "$work"
-  try "$side: 500 short programs" inside $side bash -c 'for _ in {1..500}; do /usr/bin/true; done'
+  try "$side: GitHub's runner says its version" $side /runner/bin/Runner.Listener --version
+  try "$side: and again" $side /runner/bin/Runner.Listener --version
+  try "$side: $node, which actions are written for" $side "/runner/externals/$node/bin/node" -e "$work"
+  try "$side: 500 short programs" $side bash -c 'for _ in {1..500}; do /usr/bin/true; done'
   # shellcheck disable=SC2016
-  try "$side: a loop in Perl" inside $side perl -e 'my %h; $h{$_ % 9973} += $_ for 1 .. 2e7; print $h{1}'
-  try "$side: packing 200 MB" inside $side bash -c 'head -c 200M /dev/zero | tr "\0" "a" | gzip -6 | wc -c'
+  try "$side: a loop in Perl" $side perl -e 'my %h; $h{$_ % 9973} += $_ for 1 .. 2e7; print $h{1}'
+  try "$side: packing 200 MB" $side bash -c 'head -c 200M /dev/zero | tr "\0" "a" | gzip -6 | wc -c'
 done
 
 # What a job, which can become root in its machine, can do to what is shared. It comes
