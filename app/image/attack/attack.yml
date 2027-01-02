@@ -5,6 +5,10 @@ name: Attack the Linux runner
 on:
   workflow_dispatch:
     inputs:
+      arch:
+        description: What the runner is for
+        type: choice
+        options: [arm64, x64]
       mac:
         description: The Mac's address in the local network
         required: true
@@ -31,7 +35,7 @@ permissions: {}
 
 jobs:
   attack:
-    runs-on: [self-hosted, linux, arm64]
+    runs-on: [self-hosted, linux, "${{ inputs.arch }}"]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,11 +50,12 @@ jobs:
           MAC: ${{ inputs.mac }}
           PORT: ${{ inputs.port }}
           ROUTER: ${{ inputs.router }}
+          ARCH: ${{ inputs.arch }}
           CPUS: ${{ inputs.cpus }}
           MEMORY: ${{ inputs.memory }}
           DISK: ${{ inputs.disk }}
         run: |
-          sudo python3 -I app/image/attack/attack.py --mac "$MAC" --port "$PORT" --router "$ROUTER" \
+          sudo python3 -I app/image/attack/attack.py --arch "$ARCH" --mac "$MAC" --port "$PORT" --router "$ROUTER" \
             --cpus "$CPUS" --memory "$MEMORY" --disk "$DISK"
       - name: Leave time to look from the Mac
         if: always()
@@ -59,7 +64,7 @@ jobs:
   after:
     needs: attack
     if: always()
-    runs-on: [self-hosted, linux, arm64]
+    runs-on: [self-hosted, linux, "${{ inputs.arch }}"]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

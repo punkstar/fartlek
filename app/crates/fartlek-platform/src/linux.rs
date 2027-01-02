@@ -111,6 +111,10 @@ impl Machines for Linux {
         crate::machines::copy_disk(image, to, size)
             .map_err(|error| crate::machines::not_cloned(to, &error))
     }
+
+    fn has_translator(&self) -> Result<bool> {
+        Ok(false)
+    }
 }
 
 #[async_trait]

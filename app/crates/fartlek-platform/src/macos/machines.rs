@@ -15,12 +15,17 @@ use objc2_foundation::{
     NSArray, NSError, NSFileHandle, NSObject, NSObjectProtocol, NSString, NSURL,
 };
 use objc2_virtualization::{
-    VZDiskImageCachingMode, VZDiskImageStorageDeviceAttachment, VZDiskImageSynchronizationMode,
+    VZDirectorySharingDeviceConfiguration, VZDiskImageCachingMode,
+    VZDiskImageStorageDeviceAttachment, VZDiskImageSynchronizationMode,
     VZFileHandleNetworkDeviceAttachment, VZFileHandleSerialPortAttachment,
     VZGenericPlatformConfiguration, VZLinuxBootLoader, VZMACAddress,
     VZVirtioBlockDeviceConfiguration, VZVirtioConsoleDeviceSerialPortConfiguration,
     VZVirtioEntropyDeviceConfiguration, VZVirtioNetworkDeviceConfiguration, VZVirtualMachine,
     VZVirtualMachineConfiguration, VZVirtualMachineDelegate,
+};
+#[cfg(target_arch = "aarch64")]
+use objc2_virtualization::{
+    VZLinuxRosettaAvailability, VZLinuxRosettaDirectoryShare, VZVirtioFileSystemDeviceConfiguration,
 };
 use tokio::sync::oneshot;
 
@@ -125,6 +130,7 @@ fn configuration(
     let kernel = url(&machine.kernel)?;
     let initrd = url(&machine.initrd)?;
     let disks = [disk(&machine.disk, false)?, disk(&machine.settings, true)?];
+    let translator = machine.translator.then(translator).transpose()?;
     let cpus = usize::try_from(machine.cpus).map_err(|error| error.to_string())?;
     // SAFETY: every object is of the class that the method takes, and made in the way that the
     // framework's documentation says. None of it is shared with another thread.
@@ -169,6 +175,9 @@ fn configuration(
         configuration.setStorageDevices(&NSArray::from_retained_slice(
             &disks.map(Retained::into_super),
         ));
+        if let Some(translator) = translator {
+            configuration.setDirectorySharingDevices(&NSArray::from_retained_slice(&[translator]));
+        }
         configuration
             .validateWithError()
             .map_err(|error| told(&error))?;
@@ -235,6 +244,55 @@ impl Machines for MacOs {
     async fn clone_disk(&self, image: &Path, to: &Path, size: u64) -> Result<()> {
         clone(image, to, size).map_err(|error| not_cloned(to, &error))
     }
+
+    fn has_translator(&self) -> Result<bool> {
+        Ok(has_translator())
+    }
+}
+
+/// By this name the guest finds the directory with the translator.
+#[cfg(target_arch = "aarch64")]
+const TRANSLATOR: &str = "translator";
+
+/// macOS 27 and later always have it. Before that it comes with Rosetta.
+#[cfg(target_arch = "aarch64")]
+fn has_translator() -> bool {
+    // SAFETY: it only reads what there is.
+    let found = unsafe { VZLinuxRosettaDirectoryShare::availability() };
+    found == VZLinuxRosettaAvailability::Installed
+}
+
+/// A Mac with an Intel processor starts no machines for Arm.
+#[cfg(not(target_arch = "aarch64"))]
+fn has_translator() -> bool {
+    false
+}
+
+/// The one directory that a machine can share with this Mac (LNX-63).
+#[cfg(target_arch = "aarch64")]
+fn translator() -> std::result::Result<Retained<VZDirectorySharingDeviceConfiguration>, String> {
+    // SAFETY: all that is passed is valid, and the directory is one that macOS chooses.
+    unsafe {
+        let share =
+            VZLinuxRosettaDirectoryShare::initWithError(VZLinuxRosettaDirectoryShare::alloc())
+                .map_err(|error| {
+                    format!(
+                        "the translator for Intel programs is missing: {}",
+                        told(&error)
+                    )
+                })?;
+        let device = VZVirtioFileSystemDeviceConfiguration::initWithTag(
+            VZVirtioFileSystemDeviceConfiguration::alloc(),
+            &NSString::from_str(TRANSLATOR),
+        );
+        device.setShare(Some(&share));
+        Ok(Retained::into_super(device))
+    }
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+fn translator() -> std::result::Result<Retained<VZDirectorySharingDeviceConfiguration>, String> {
+    Err("this Mac has no translator for Intel programs".to_owned())
 }
 
 fn clone(image: &Path, to: &Path, size: u64) -> io::Result<()> {
@@ -250,4 +308,15 @@ fn clone(image: &Path, to: &Path, size: u64) -> io::Result<()> {
     // It has the image's mode, which lets nobody write.
     std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o600))?;
     grow(&std::fs::OpenOptions::new().write(true).open(to)?, size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{has_translator, translator};
+
+    #[test]
+    fn lnx_64_what_is_said_about_the_translator_is_true() {
+        // Not every Mac has one, so this compares two answers of macOS.
+        assert_eq!(translator().is_ok(), has_translator());
+    }
 }

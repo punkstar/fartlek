@@ -1644,6 +1644,7 @@ in this order. F-117 comes after it.
 - **Goal:** The platform seam can say whether there is a translator and give it to a machine, and the attack tries to change it.
 - **Rules:** LNX-20, LNX-63, and LNX-64 for what the platform says.
 - **Depends on:** F-140. **Verify:** anywhere for what is not Apple's; Mac mini for the machine.
+- **PR:** #272
 - **Done when:** the fake platform has it too; a machine for `arm64` is given no directory; the attack also writes into the
   translator while nothing uses it; and the translator's own store was measured on the mini, and is on if it helps.
 
