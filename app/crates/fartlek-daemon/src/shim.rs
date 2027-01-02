@@ -170,11 +170,7 @@ async fn run_to_the_end(
         }
         tokio::select! {
             ended = Child::wait(&mut child) => {
-                let mut left = LAST_WORDS;
-                while left > 0 && let Some(length) = read(&mut printed, &mut buffer) {
-                    log.take(&buffer[..length], SystemTime::now());
-                    left = left.saturating_sub(length);
-                }
+                drain(&mut printed, &mut buffer, log);
                 log.finish(SystemTime::now());
                 return ended;
             }
@@ -242,6 +238,17 @@ fn read(printed: &mut Option<Receiver>, buffer: &mut [u8]) -> Option<usize> {
     }
 }
 
+/// Writes down what the runner printed before it ended.
+fn drain(printed: &mut Option<Receiver>, buffer: &mut [u8], log: &mut Writer) {
+    let mut left = LAST_WORDS;
+    while left > 0
+        && let Some(length) = read(printed, buffer)
+    {
+        log.take(&buffer[..length], SystemTime::now());
+        left = left.saturating_sub(length);
+    }
+}
+
 /// The same code. A process that a signal ended has none, and gets the one that shells give it.
 fn exit_code(ended: ExitStatus) -> u8 {
     let code = ended.code().or(ended.signal().map(|signal| 128 + signal));
@@ -251,7 +258,36 @@ fn exit_code(ended: ExitStatus) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::io::Write;
+
+    use fartlek_core::runner::log::file_names;
+
     use super::*;
+
+    /// Nothing is awaited between the printing and the reading, so Tokio cannot have heard of it. That
+    /// is how it can be on a Mac when the runner has ended.
+    #[tokio::test]
+    async fn run_70_the_last_words_are_written_down_before_tokio_has_heard_of_them() {
+        let dir = tempfile::tempdir().unwrap();
+        for file in file_names() {
+            fs::write(dir.path().join(file), "").unwrap();
+        }
+        let mut log = Writer::open(dir.path()).unwrap();
+        let (printed, mut prints) = io::pipe().unwrap();
+        let printed = Receiver::from_owned_fd(OwnedFd::from(printed)).unwrap();
+        // It stays open, as when a job left something behind. Nobody waits for that.
+        prints
+            .write_all(b"Exiting...\nExiting runner...\n")
+            .unwrap();
+        // So small that one read does not get it all.
+        drain(&mut Some(printed), &mut [0; 8], &mut log);
+        log.finish(SystemTime::now());
+        let logged = file_names().map(|file| fs::read_to_string(dir.path().join(file)).unwrap());
+        let logged: String = logged.collect();
+        assert!(logged.contains("Exiting...\n"), "{logged}");
+        assert!(logged.ends_with("Exiting runner...\n"), "{logged}");
+    }
 
     #[test]
     fn run_31_it_refuses_to_be_root() {
