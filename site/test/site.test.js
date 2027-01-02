@@ -195,6 +195,18 @@ test("site_16 the scene keeps pace with the reader, and is at rest within five s
   assert.doesNotMatch(css, /animation|transition/);
 });
 
+test("site_17 the words are there before the scene, and the scene does not cover them", () => {
+  // A module runs after the page was read, and the scene is not shown until it says so.
+  assert.match(front, /<script src="\/scene\.js" type="module"><\/script>/);
+  assert.match(css, /^\.stage \{ display: none;/m);
+  const wide = css.slice(css.indexOf("@media (min-width: 70rem)"));
+  assert.match(wide, /\.stage \{ z-index: 0;/);
+  assert.match(wide, /\.chapters \{ position: relative; z-index: 1;/);
+  // On a phone the words stop at the lower edge of the scene.
+  assert.match(css, /\.stage \{ position: sticky; [^}]*height: 46svh;/);
+  assert.match(css, /\.words \{ position: sticky; [^}]*top: 46svh;/);
+});
+
 // The rest is asked of Cloudflare's own server, running here.
 let server;
 let origin;
