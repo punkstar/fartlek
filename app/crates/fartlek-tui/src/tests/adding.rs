@@ -558,10 +558,19 @@ fn tui_44_what_there_is_no_room_for_is_said_to_be_there() {
 
 /// The form on a Mac with 12 cores and 24 GB, at its first line.
 fn on_a_mac(screen: &mut Screen, accounts: &[&str], no_linux: Option<Trouble>) {
+    on_a_mac_with(true, screen, accounts, no_linux);
+}
+
+fn on_a_mac_with(
+    has_translator: bool,
+    screen: &mut Screen,
+    accounts: &[&str],
+    no_linux: Option<Trouble>,
+) {
     let mac = GetInfoResponse {
         processor_cores: 12,
         memory: 24 << 30,
-        has_translator: true,
+        has_translator,
         ..Default::default()
     };
     screen.connect_to(mac, vec![]);
@@ -654,13 +663,7 @@ fn tui_45_lnx_60_lnx_66_a_linux_runner_for_x64_is_there_to_choose() {
 #[test]
 fn tui_45_lnx_64_without_a_translator_the_form_says_how_to_get_one() {
     let mut screen = Screen::new(80, 30);
-    on_a_mac(&mut screen, &["ci"], None);
-    let info = GetInfoResponse {
-        processor_cores: 12,
-        memory: 24 << 30,
-        ..Default::default()
-    };
-    screen.connect_to(info, vec![]);
+    on_a_mac_with(false, &mut screen, &["ci"], None);
     screen.press("right tab right");
     let text = screen.text();
     assert!(text.contains("softwareupdate"), "{text}");
@@ -715,10 +718,10 @@ fn tui_45_lnx_7_a_missing_app_is_said_at_once() {
     assert!(!screen.text().contains("no GitHub App"));
     screen.press("right");
     assert_snapshot!(screen.frame());
-    screen.press("tab tab tab tab tab tab tab enter");
+    screen.press("tab tab tab tab tab tab tab tab enter");
     assert_eq!(screen.errands(), []);
     // The other kind can still be added.
-    screen.press("up up up up up up up left down down down down down enter");
+    screen.press("up up up up up up up up left down down down down down enter");
     assert_eq!(screen.errands(), [add("api", None, "ci", &[])]);
     // Without an account there is nothing that it could be, and the Mac is what most people want.
     let mut screen = Screen::new(80, 24);
@@ -750,6 +753,7 @@ fn tui_45_tui_7_every_size_of_the_form_can_be_drawn() {
     screen.press("right");
     for label in [
         "Runs on",
+        "Processor",
         "Name",
         "Cores",
         "Memory",

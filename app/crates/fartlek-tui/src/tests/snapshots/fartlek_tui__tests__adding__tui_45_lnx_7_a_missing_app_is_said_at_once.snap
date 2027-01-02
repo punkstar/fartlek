@@ -10,6 +10,7 @@ expression: screen.frame()
 │  Add a runner for acme/api                                                     │
 │                                                                                │
 │  Runs on     a new Linux machine for each job  ← → this Mac                    │
+│  Processor   arm64, like this Mac                                              │
 │  Name        api                                                               │
 │  Cores       6                                                                 │
 │  Memory      6GB                                                               │
@@ -24,7 +25,6 @@ expression: screen.frame()
 │                                                                                │
 │                                                                                │
 │                                                                                │
-│                                                                                │
 │────────────────────────────────────────────────────────────────────────────────│
 │                                                                                │
 │ Enter next, and on the last line add · Tab next · Esc back                     │
@@ -33,14 +33,15 @@ expression: screen.frame()
  2  dim ‹─…›
  4  bold ‹Add a runner for acme/api›
  6  dim ‹Runs on›  reversed ‹a new Linux machine for each job›  dim ‹  ← → this Mac›
- 7  dim ‹Name›
- 8  dim ‹Cores›  dim ‹6›
- 9  dim ‹Memory›  dim ‹6GB›
-10  dim ‹Disk›  dim ‹60GB›
-11  dim ‹Time limit›  dim ‹1d›
-12  dim ‹Labels›
-13  dim ‹Count›
-15  red ‹✗›
-16  bold ‹`fartlek linux connect acme/api`›
+ 7  dim ‹Processor›
+ 8  dim ‹Name›
+ 9  dim ‹Cores›  dim ‹6›
+10  dim ‹Memory›  dim ‹6GB›
+11  dim ‹Disk›  dim ‹60GB›
+12  dim ‹Time limit›  dim ‹1d›
+13  dim ‹Labels›
+14  dim ‹Count›
+16  red ‹✗›
+17  bold ‹`fartlek linux connect acme/api`›
 22  dim ‹─…›
 24  bold ‹Enter›  dim ‹ · ›  bold ‹Tab›  dim ‹ · ›  bold ‹Esc›
