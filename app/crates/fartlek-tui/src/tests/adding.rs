@@ -460,6 +460,16 @@ fn tui_41_acc_44_an_account_that_is_shared_is_warned_of() {
     assert_eq!(value(&screen, "Account"), "other");
 }
 
+/// The account that it says to make is one that can have a desktop, once that was chosen.
+#[test]
+fn tui_41_acc_47_the_warning_of_a_shared_account_goes_by_the_desktop() {
+    let mut screen = Screen::new(120, 60);
+    form(&mut screen, &[]);
+    assert!(!screen.text().contains("account adopt"));
+    screen.press("tab tab right");
+    assert!(screen.text().contains("account adopt"));
+}
+
 #[test]
 fn tui_44_gui_1_a_desktop_is_there_to_choose() {
     assert_snapshot!(both(|screen| {

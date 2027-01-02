@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 use fartlek_api::accounts::v1::Account;
+use fartlek_api::daemon::v1::Acceptable;
 use fartlek_api::runners::v1::{BlockedReason, FailedReason, RunnerIdentity};
 use fartlek_api::storage::v1::Storage;
 use fartlek_core::finding::storage::LEAST_FREE;
@@ -21,6 +22,17 @@ pub struct Findings {
     pub findings: Vec<Finding>,
     /// What could not be looked at. While there is any, that nothing was found means nothing.
     pub unchecked: Vec<Unchecked>,
+    /// What needs nobody, because somebody accepted it (ACC-49).
+    pub accepted: Vec<Accepted>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Accepted {
+    /// Its `next` says how to take that back.
+    pub finding: Finding,
+    /// The name of the user who did.
+    pub by: String,
+    pub at: Option<SystemTime>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -33,6 +45,8 @@ pub struct Finding {
     pub next: String,
     /// Whether it says that a runner waits for somebody, which the list of runners says too.
     pub is_state_of_runner: bool,
+    /// What the daemon wants to hear from somebody who accepts it. `None` if nobody can (ACC-48).
+    pub acceptable: Option<Acceptable>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -57,6 +71,8 @@ pub struct Checkup {
     turn: u64,
     /// Whether nobody has come back from the last one yet.
     is_out: bool,
+    /// Whether what the last one finds may be old already, because something was accepted since it began.
+    is_late: bool,
 }
 
 /// What the checks are about. A job that begins or ends is none of it.
@@ -140,6 +156,12 @@ impl Checkup {
         }
     }
 
+    /// Somebody accepted something, or took that back. Whoever is looking may have looked before that.
+    pub fn findings_changed(&mut self) {
+        self.is_late = self.is_out;
+        self.look_again();
+    }
+
     /// Begins a checkup if there is a reason for one, and nobody is out.
     pub fn refresh(&mut self, machine: &Machine, now: SystemTime) {
         if self.is_out || self.rests_for(now) > Duration::ZERO {
@@ -170,6 +192,9 @@ impl Checkup {
         if self.wanted() == Some(turn) {
             self.found = Some(found);
             self.is_out = false;
+            if std::mem::take(&mut self.is_late) {
+                self.look_again();
+            }
         }
     }
 

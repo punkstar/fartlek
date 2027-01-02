@@ -1,13 +1,14 @@
 use std::time::Duration;
 
 use fartlek_api::accounts::v1::Account;
+use fartlek_api::daemon::v1::Acceptable;
 use fartlek_api::daemon::v1::watch_response::Event as Said;
 use fartlek_api::runners::v1::{BlockedReason, RunnerState};
 use insta::assert_snapshot;
 
 use crate::checkup::REST;
-use crate::testing::{Screen, both, doing, in_state, named, storage};
-use crate::{Finding, Findings, Message, SignIn, Trouble, Unchecked};
+use crate::testing::{Screen, both, doing, in_state, named, start, storage};
+use crate::{Accepted, Deed, Finding, Findings, Message, SignIn, Trouble, Unchecked};
 
 /// Three things to do, and one that nobody could look at.
 fn found() -> Findings {
@@ -23,6 +24,7 @@ fn found() -> Findings {
                        create <name>`."
                     .to_owned(),
                 is_state_of_runner: false,
+                acceptable: None,
             },
             Finding {
                 rule: "STO-34".to_owned(),
@@ -30,6 +32,7 @@ fn found() -> Findings {
                 why: "A job that finds no room fails.".to_owned(),
                 next: "Make room on that volume.".to_owned(),
                 is_state_of_runner: false,
+                acceptable: None,
             },
             Finding {
                 rule: "RUN-5".to_owned(),
@@ -37,12 +40,14 @@ fn found() -> Findings {
                 why: "It runs no jobs until then.".to_owned(),
                 next: "To remove it, run `fartlek rm web`.".to_owned(),
                 is_state_of_runner: true,
+                acceptable: None,
             },
         ],
         unchecked: vec![Unchecked {
             rules: vec!["STO-32".to_owned(), "STO-35".to_owned()],
             why: "The system did not say what kind of volume this is.".to_owned(),
         }],
+        accepted: vec![],
     }
 }
 
@@ -261,11 +266,13 @@ fn tui_60_a_dashboard_that_looks_well_hides_nothing() {
         Ok(Findings {
             findings: findings.to_vec(),
             unchecked: unchecked.to_vec(),
+            accepted: vec![],
         })
     };
     let Findings {
         findings,
         unchecked,
+        ..
     } = found();
     let trouble = Err(Trouble::default());
     for (found, expected) in [
@@ -305,4 +312,164 @@ fn tui_60_the_count_is_there_at_every_width() {
     screen.press("space space");
     let narrow = "30 runners · 2 selected · 10 need you · D shows them";
     assert_eq!(status(&screen), narrow);
+}
+
+fn acceptable(rule: &str, covers: &str) -> Acceptable {
+    Acceptable {
+        rule: rule.to_owned(),
+        account: "ci".to_owned(),
+        covers: vec![covers.to_owned()],
+    }
+}
+
+/// A shared account that can be accepted, something that cannot, and a home that was accepted.
+fn with_choices() -> Findings {
+    let mut found = found();
+    found.findings.truncate(2);
+    found.findings[0].acceptable = Some(acceptable("ACC-44", "acme/api"));
+    found.unchecked.clear();
+    found.accepted = vec![Accepted {
+        finding: Finding {
+            rule: "ACC-28".to_owned(),
+            what: "The home of `ci` is not on the volume with the storage root.".to_owned(),
+            next: "To take that back, run `fartlek doctor accept ACC-28 ci --undo`.".to_owned(),
+            acceptable: Some(acceptable("ACC-28", "/Users/ci")),
+            ..Finding::default()
+        },
+        by: "nick".to_owned(),
+        at: Some(start() - Duration::from_secs(2 * 86_400)),
+    }];
+    found
+}
+
+fn accepting(screen: &mut Screen, found: Findings) {
+    screen.connect(vec![named("web")]);
+    screen.press("D");
+    screen.find(Ok(found));
+    screen.press("a");
+}
+
+#[test]
+fn tui_61_acc_49_what_was_accepted_is_at_the_end_and_needs_nobody() {
+    let mut screen = Screen::new(80, 30);
+    screen.connect(vec![named("web")]);
+    screen.press("D");
+    screen.find(Ok(with_choices()));
+    assert_snapshot!(screen.frame());
+    assert!(screen.text().contains("2 need you"));
+
+    let mut only_accepted = with_choices();
+    only_accepted.findings.clear();
+    let mut screen = Screen::new(80, 24);
+    screen.connect(vec![named("web")]);
+    screen.find(Ok(only_accepted));
+    assert_eq!(status(&screen), "1 runner");
+    screen.press("D");
+    assert!(screen.text().contains("All is well."));
+    assert!(screen.text().contains("`nick` accepted this 2 days ago."));
+}
+
+#[test]
+fn tui_61_a_lists_what_can_be_accepted_and_what_was() {
+    assert_snapshot!(both(|screen| accepting(screen, with_choices())));
+}
+
+#[test]
+fn tui_61_tui_81_every_key_of_the_list_does_what_it_says() {
+    let mut screen = Screen::new(80, 24);
+    accepting(&mut screen, with_choices());
+    assert!(screen.text().contains("Enter accept"));
+    for (down, up) in [("j", "k"), ("down", "up")] {
+        screen.press(down);
+        assert!(screen.text().contains("Enter take back"));
+        // There is nothing after the last one.
+        screen.press(down);
+        assert!(screen.text().contains("Enter take back"));
+        screen.press(up);
+        assert!(screen.text().contains("Enter accept"));
+    }
+    for leave in ["esc", "n"] {
+        screen.press(leave);
+        assert!(screen.text().contains("▲ needs you · STO-34"));
+        screen.press("a");
+        assert!(screen.text().contains("Which warning is fine"));
+    }
+    assert_eq!(screen.errands(), []);
+
+    screen.press("enter");
+    let accept = Deed::Accept(acceptable("ACC-44", "acme/api"));
+    assert_eq!(screen.errands(), [("ACC-44 for ci".to_owned(), accept)]);
+    assert!(screen.text().contains("Accepting ACC-44 for ci"));
+    screen.finish(1);
+    assert!(screen.text().contains("Accepted ACC-44 for ci."));
+    screen.press("a j enter");
+    let take_back = Deed::TakeBack(acceptable("ACC-28", "/Users/ci"));
+    assert_eq!(screen.errands(), [("ACC-28 for ci".to_owned(), take_back)]);
+    screen.finish(2);
+    assert!(
+        screen
+            .text()
+            .contains("Took back the acceptance of ACC-28 for ci.")
+    );
+}
+
+/// Without that, `a` does nothing, and is not shown.
+#[test]
+fn tui_61_the_key_is_there_only_if_there_is_something_to_accept() {
+    let mut screen = Screen::new(80, 24);
+    accepting(&mut screen, found());
+    assert!(!screen.text().contains("a accept"));
+    assert!(!screen.text().contains("Which warning is fine"));
+    screen.press("esc D");
+    screen.find(Ok(with_choices()));
+    assert!(screen.text().contains("a accept"));
+}
+
+/// Also if somebody was looking already, who may have looked before it was accepted.
+#[test]
+fn tui_61_acc_50_the_doctor_looks_again_after_it() {
+    let mut screen = Screen::new(80, 24);
+    accepting(&mut screen, with_choices());
+    let before = screen.app.wants_checkup();
+    assert_eq!(before, None);
+    screen.press("enter");
+    screen.finish(1);
+    let after = screen.app.wants_checkup();
+    assert!(after.is_some());
+    screen.press("a enter");
+    screen.refuse(
+        2,
+        Trouble {
+            what: "accept ACC-44 for ci".to_owned(),
+            why: "there is more to it now than you saw".to_owned(),
+            next: "Look again.".to_owned(),
+        },
+    );
+    // The rest of it is on the next line.
+    assert!(screen.text().contains("there is more to it now than you"));
+    assert_eq!(screen.app.wants_checkup(), after);
+    screen.find(Ok(with_choices()));
+    assert!(screen.app.wants_checkup() > after);
+    screen.press("esc");
+    assert!(!screen.text().contains("there is more to it"));
+}
+
+/// The list changes under whoever reads it. What they chose stays chosen.
+#[test]
+fn tui_61_the_current_one_stays_current_and_the_page_follows() {
+    let mut screen = Screen::new(60, 15);
+    accepting(&mut screen, with_choices());
+    screen.press("j");
+    assert!(screen.text().contains("accepted · ACC-28 for ci"));
+    let mut fewer = with_choices();
+    fewer.findings.remove(0);
+    for (runner, found, expected) in [
+        ("api", fewer, "Enter take back"),
+        ("docs", Findings::default(), "There is nothing to accept"),
+    ] {
+        screen.wait(REST);
+        screen.hear(Said::Runner(named(runner)));
+        screen.find(Ok(found));
+        assert!(screen.text().contains(expected), "{}", screen.text());
+    }
 }

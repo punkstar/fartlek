@@ -1,0 +1,5 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: "shared.expect(\"a finding\").next"
+---
+Give each target an account of its own. `fartlek account create <name>` makes one. To move a runner there, remove it with `fartlek rm <name>`, then run `fartlek add <target> --account <account>`. An account that Fartlek makes has no desktop, which `app` and `site` have now. UI tests of Mac apps need a desktop. Builds, and tests in the iOS simulator, do not. For a runner that needs one, make another user on this Mac, make that an account with `fartlek account adopt <name> --user <user>`, and add the runner there with `--gui`. That user has to stay signed in too. If it is fine as it is, run `fartlek doctor accept ACC-44 ci`, and this needs nobody any more.

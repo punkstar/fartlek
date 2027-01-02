@@ -1,10 +1,11 @@
 //! What is wrong with the machine, as commands show it.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use fartlek_api::daemon::v1::about::Kind;
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
-use fartlek_api::daemon::v1::{About, ListFindingsRequest};
+use fartlek_api::daemon::v1::{self as api, About, Acceptable, ListFindingsRequest};
+use fartlek_core::finding::acceptance::accepted_by;
 use serde::Serialize;
 use tonic::{Code, Response};
 
@@ -25,6 +26,8 @@ pub struct Findings {
     pub unchecked: Vec<Unchecked>,
     /// What is good to know. With nothing but these, all is well.
     pub notes: Vec<Note>,
+    /// What somebody accepted (ACC-49). With nothing but these, all is well too.
+    pub accepted: Vec<Accepted>,
 }
 
 #[derive(Serialize)]
@@ -38,6 +41,22 @@ pub struct Finding {
     pub next: String,
     /// `null` if it takes several commands, or if something has to be chosen first.
     pub command: Option<String>,
+    /// What the daemon wants to hear from somebody who accepts it. `None` if nobody can.
+    #[serde(skip)]
+    pub acceptable: Option<Acceptable>,
+}
+
+/// A finding that needs nobody. Its `next` and `command` say how to take that back.
+#[derive(Serialize)]
+pub struct Accepted {
+    #[serde(flatten)]
+    pub finding: Finding,
+    /// The name of the user who did.
+    pub accepted_by: String,
+    /// `null` if nobody knows.
+    pub accepted_at: Option<String>,
+    #[serde(skip)]
+    pub at: Option<SystemTime>,
 }
 
 #[derive(Serialize)]
@@ -89,11 +108,31 @@ impl Finding {
             why: why.to_owned(),
             next: next.to_owned(),
             command,
+            acceptable: None,
+        }
+    }
+
+    fn of_api(finding: api::Finding) -> Self {
+        Self {
+            rule: finding.rule,
+            about: things(finding.about),
+            what: finding.what,
+            why: finding.why,
+            next: finding.next,
+            command: Some(finding.command).filter(|command| !command.is_empty()),
+            acceptable: finding.acceptable,
         }
     }
 
     fn sentences(&self) -> String {
         format!("{} {} {}", self.what, self.why, self.next)
+    }
+
+    /// Whether it comes from this rule and is first of all about this account.
+    pub fn is_about(&self, rule: &str, account: &str) -> bool {
+        let first = self.about.first();
+        let name = first.filter(|thing| thing.kind == "account");
+        self.rule == rule && name.and_then(|thing| thing.name.as_deref()) == Some(account)
     }
 
     /// Whether it says that a runner waits for somebody, which `status` says for each runner itself.
@@ -102,11 +141,34 @@ impl Finding {
     }
 }
 
+impl Accepted {
+    fn of_api(accepted: api::AcceptedFinding) -> Self {
+        Self {
+            finding: Finding::of_api(accepted.finding.unwrap_or_default()),
+            accepted_by: accepted.accepted_by.unwrap_or_default().name,
+            accepted_at: accepted.accepted_at.map(|time| time.to_string()),
+            at: accepted
+                .accepted_at
+                .and_then(|time| SystemTime::try_from(time).ok()),
+        }
+    }
+
+    /// Who accepted it, and how long ago, in a sentence.
+    pub fn by_whom(&self, now: SystemTime) -> String {
+        accepted_by(&self.accepted_by, self.at, now)
+    }
+}
+
+fn things(about: Vec<About>) -> Vec<Thing> {
+    about.into_iter().map(Thing::new).collect()
+}
+
 impl Findings {
     pub fn add(&mut self, more: Self) {
         self.findings.extend(more.findings);
         self.unchecked.extend(more.unchecked);
         self.notes.extend(more.notes);
+        self.accepted.extend(more.accepted);
     }
 
     /// Whether all is well. What could not be checked is not known to be.
@@ -178,15 +240,8 @@ pub async fn list(client: &Client) -> Result<Option<Findings>, Failure> {
     let Some(found) = found else {
         return Ok(None);
     };
-    let things = |about: Vec<About>| about.into_iter().map(Thing::new).collect();
-    let findings = found.findings.into_iter().map(|finding| Finding {
-        rule: finding.rule,
-        about: things(finding.about),
-        what: finding.what,
-        why: finding.why,
-        next: finding.next,
-        command: Some(finding.command).filter(|command| !command.is_empty()),
-    });
+    let findings = found.findings.into_iter().map(Finding::of_api);
+    let accepted = found.accepted.into_iter().map(Accepted::of_api);
     let unchecked = found.unchecked.into_iter().map(|unchecked| Unchecked {
         rules: unchecked.rules,
         about: things(unchecked.about),
@@ -198,6 +253,7 @@ pub async fn list(client: &Client) -> Result<Option<Findings>, Failure> {
         text: note.text,
     });
     Ok(Some(Findings {
+        accepted: accepted.collect(),
         notes: notes.collect(),
         findings: findings.collect(),
         unchecked: unchecked.collect(),

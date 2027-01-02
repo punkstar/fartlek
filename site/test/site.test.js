@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { Program, tour } from "../terminal/program.js";
 import { length, passed, progress, settle } from "../scene/play.js";
 import { HtmlValidate, FileSystemConfigLoader } from "html-validate";
 
@@ -24,12 +25,12 @@ const commands = [...front.matchAll(/<div class="ft-command">\s*<code>(.*?)<\/co
 test("site_1 the first screen says what it is and how to install it, with a button that copies", () => {
   const first = front.slice(front.indexOf("<main"), front.indexOf("</section>"));
   assert.match(first, /<h1/);
-  assert.match(first, /GitHub Actions runners on a Mac/);
+  assert.match(first, /turns a Mac you own into your GitHub Actions CI/);
   assert.match(first, /<code>brew install punkstar\/tap\/fartlek<\/code>\s*<button type="button" hidden>Copy</);
 });
 
 test("site_2 the front page shows the terminal, goes to a first job and links to the README", () => {
-  assert.match(front, /<pre class="ft-terminal"/);
+  assert.match(front, /<pre id="living" class="ft-terminal"/);
   const start = front.indexOf('<ol class="steps">');
   const steps = front.slice(start, front.indexOf("</ol>", start));
   assert.deepEqual(
@@ -123,8 +124,8 @@ function contrast(one, other) {
   return (light + 0.05) / (dark + 0.05);
 }
 
-test("site_11 text can be read in light, in dark and on pink", () => {
-  for (const name of ["light", "dark", "pink"]) {
+test("site_11 text can be read in light, in dark, on pink and in the terminal", () => {
+  for (const name of ["light", "dark", "pink", "window"]) {
     const colours = theme(name);
     const states = Object.keys(colours).filter((colour) => colour.startsWith("state-"));
     for (const text of ["ink", "quiet", ...states]) {
@@ -153,9 +154,19 @@ const chapters = [...front.matchAll(/<section class="chapter(?: right)?" data-sc
 
 test("site_13 each thing that a glance should explain has its chapter", () => {
   const names = chapters.map(([, name]) => name);
-  assert.deepEqual(names, ["track", "machines", "walls", "rooms", "token", "setup", "hills", "end"]);
+  assert.deepEqual(names, ["track", "xcode", "machines", "walls", "rooms", "token", "setup", "end", "hills"]);
   const shots = read("../scene/main.js").match(/const shots = \{(.*?)\n\};/s)[1];
   for (const name of names) assert.match(shots, new RegExp(`^  ${name}: `, "m"));
+});
+
+test("site_18 Mac jobs and Linux jobs are both on the first screen, and Mac jobs come first", () => {
+  const first = front.slice(front.indexOf("<main"), front.indexOf("</section>"));
+  assert.match(first, /macOS jobs and Linux jobs/);
+  assert.match(first, /<dt>macOS<\/dt><dd>[^<]*Xcode[^<]*simulator[^<]*UI tests.*<dt>Linux<\/dt><dd>[^<]*Docker/s);
+  const section = (name) => chapters.find(([, scene]) => scene === name)[2];
+  assert.match(section("xcode"), /<code>runs-on: \[self-hosted, macOS\]<\/code>/);
+  assert.match(section("machines"), /<code>runs-on: \[self-hosted, linux, arm64\]<\/code>/);
+  assert.ok(front.indexOf('data-scene="xcode"') < front.indexOf('data-scene="machines"'));
 });
 
 test("site_14 each chapter has a picture that says in words what it shows, and its scene is hidden", () => {
@@ -177,7 +188,7 @@ test("site_14 what is set down in a scene stops at the floor, and stands", () =>
 });
 
 test("site_15 what is not promised is said beside the isolation, with the way to the rest", () => {
-  const isolation = front.slice(front.indexOf('id="walls"'), front.indexOf('id="security"'));
+  const isolation = front.slice(front.indexOf('id="isolation"'), front.indexOf('id="token"'));
   assert.match(isolation, /Not promised:/);
   const [, heading] = isolation.match(/href="https:\/\/github\.com\/punkstar\/fartlek#([\w-]+)">All the limits/);
   const headings = [...read("../../README.md").matchAll(/^#+ (.+)$/gm)].map(([, text]) => text.toLowerCase().replace(/[^\w -]/g, "").replaceAll(" ", "-"));
@@ -195,11 +206,107 @@ test("site_16 a scene plays once, for less than five seconds, and the page scrol
   assert.equal(progress(60), progress(length));
   assert.equal(passed(60), passed(length));
   for (let at = 0.1; at <= length; at += 0.1) assert.ok(progress(at) > progress(at - 0.1));
-  const scripts = readdirSync(path("../scene")).map((name) => read(`../scene/${name}`)).join("") + read("../pages/copy.js");
+  const scripts = readdirSync(path("../scene")).map((name) => read(`../scene/${name}`)).join("") + ["../pages/copy.js", "../pages/contents.js", "../terminal/main.js"].map(read).join("");
   assert.match(scripts, /prefers-reduced-motion: reduce/);
   assert.match(scripts, /IntersectionObserver/);
   assert.doesNotMatch(scripts, /scrollY|scrollTo|scrollBy|"(scroll|wheel|touch\w+)"|preventDefault/);
-  assert.doesNotMatch(css.replace(/\/\*.*?\*\//gs, ""), /sticky|fixed|scroll-snap|scroll-behavior|overscroll|animation|transition/);
+  const rules = css.replace(/\/\*.*?\*\//gs, "");
+  // Only the list of contents stays where it is.
+  assert.equal(rules.match(/sticky/g).length, 1);
+  assert.match(rules, /^\.contents \{ position: sticky; top: 0;/m);
+  assert.doesNotMatch(rules, /fixed|scroll-snap|scroll-behavior|overscroll|animation|transition/);
+});
+
+test("site_19 the list of contents has the parts in the order of the page, and each link goes to one", () => {
+  const list = front.slice(front.indexOf('<nav class="contents"'), front.indexOf("</nav>", front.indexOf('<nav class="contents"')));
+  const links = [...list.matchAll(/<a href="#([\w-]+)">(.*?)<\/a>/g)];
+  assert.deepEqual(links.map((link) => link[2]), ["Mac jobs", "Linux jobs", "Terminal", "Isolation", "Setup", "Self-healing", "Monitoring"]);
+  const places = links.map(([, id]) => front.indexOf(`<h2 id="${id}"`));
+  assert.ok(places.every((place, i) => place > (places[i - 1] ?? front.indexOf(list))), String(places));
+  const script = read("../pages/contents.js");
+  assert.match(script, /aria-current/);
+  // All it scrolls is the list itself, to the side.
+  assert.doesNotMatch(script, /scrollIntoView|scrollTop|\.focus\(/);
+});
+
+const text = (program, columns = 100, rows = 18) => program.draw(columns, rows).cells.map((row) => row.map(([letter]) => letter).join("").trimEnd()).join("\n");
+const until = (program, done) => {
+  for (let i = 0; i < 20000 && !done(); i++) program.step(0.1);
+  assert.ok(done());
+};
+
+test("site_20 the terminal lives: runners take jobs and finish them, and times count", () => {
+  const program = new Program();
+  const web = program.runners.find(({ name }) => name === "web-2");
+  const jobs = web.history.length;
+  assert.match(text(program), /8 runners · 3 busy · 1 needs you/);
+  until(program, () => web.state === "busy");
+  const before = text(program);
+  program.step(1);
+  assert.notEqual(text(program), before);
+  until(program, () => web.history.length > jobs);
+  until(program, () => !/needs you/.test(text(program)));
+  // For an hour every width has a whole header, and the text stays in its window.
+  for (let i = 0; i < 3600; i++) program.step(1);
+  for (const columns of [60, 79, 99, 100, 140]) {
+    for (const key of ["g", "Enter", "2", "3", "Escape"]) {
+      program.press(key);
+      const lines = text(program, columns, 20).split("\n");
+      assert.equal(lines.length, 20);
+      assert.ok(lines[0].startsWith(" fartlek · studio.local"));
+      assert.match(lines[19], /q quit$/);
+      assert.ok(!/undefined|NaN|-\d+[smhd]/.test(lines.join("\n")), lines.join("\n"));
+    }
+  }
+});
+
+test("site_20 somebody can use the terminal, with its keys or by touch, and q stops it", () => {
+  const program = new Program();
+  program.press("j");
+  assert.equal(program.current, "api");
+  text(program);
+  // The third line under the headings is docs; a second tap opens it.
+  program.click(10, 5);
+  assert.equal(program.current, "docs");
+  program.click(10, 5);
+  assert.match(text(program), /docs {2}● idle[\s\S]*Should be/);
+  // Each key at the bottom can be tapped.
+  const { spots } = program;
+  const jobs = spots.find(({ key, y }) => key === "2" && y === 17);
+  program.click(jobs.x, jobs.y);
+  assert.match(text(program), /RESULT {6}JOB/);
+  program.press("Escape");
+  program.press("s");
+  program.step(1.5);
+  assert.equal(program.runners.find(({ name }) => name === "docs").state, "stopped");
+  // A busy one asks first, and waits for its job.
+  program.current = "web-1";
+  program.press("s");
+  assert.match(text(program), /Stop web-1\?[\s\S]*fartlek stop web-1 --now/);
+  program.press("a");
+  until(program, () => program.runners.find(({ name }) => name === "web-1").state === "stopped");
+  program.press("q");
+  const still = text(program);
+  program.step(60);
+  assert.equal(text(program), still);
+  program.press("Enter");
+  assert.match(text(program), /STATE/);
+  assert.equal(program.press("z"), false);
+});
+
+test("site_20 by itself it uses only keys that do something, ends where it began, and can be left", () => {
+  const program = new Program();
+  for (const [wait, key] of tour) {
+    program.step(wait);
+    assert.ok(program.press(key), key);
+  }
+  assert.equal(program.page, "list");
+  const script = read("../terminal/main.js");
+  assert.match(script, /if \(!seen \|\| calm\.matches \|\| document\.hidden\) return;/);
+  assert.doesNotMatch(script, /preventDefault|\.focus\(/);
+  // Without JavaScript the picture is there, and nothing says that it can be used.
+  assert.match(front, /<pre id="living"[^>]*>[\s\S]*?mac-app[\s\S]*?<\/pre>/);
+  assert.match(front, /<p id="living-note" class="note" hidden>/);
 });
 
 test("site_17 the words are there before the scenes, and no scene covers them", () => {

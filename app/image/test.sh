@@ -1,8 +1,8 @@
 #!/bin/bash
 # Starts the image in an emulator, behind the real gateway, with a small program in the place of GitHub's
-# runner. Usage: test.sh <arm64 or x64> <directory of the image> <the gateway's example program>
+# runner. Usage: test.sh <arm64 or x64> <directory of the image> <the gateway's example program> [translator]
 #
-# For x64, QEMU's translator takes the place of the Mac's.
+# For x64, the translator is QEMU's qemu-x86_64, linked statically, in the place of the Mac's.
 set -euo pipefail
 
 arch="$1"
@@ -43,7 +43,7 @@ else cat > "$work/run.sh" << 'GUEST'
 #!/bin/bash
 # Every program here is translated by a translator that is itself emulated, so this tries less.
 set -o pipefail
-check() { if "${@:2}" > /tmp/check 2>&1; then echo "ok: $1, after $SECONDS seconds"; else echo "FAILED: $1"; head -5 /tmp/check; fi; }
+check() { if timeout 400 "${@:2}" > /tmp/check 2>&1; then echo "ok: $1, after $SECONDS seconds"; else echo "FAILED ($?): $1, after $SECONDS seconds"; tail -5 /tmp/check; fi; }
 check "it is for Intel" test "$(uname -m)" = x86_64
 check "its packages are for Intel" test "$(dpkg --print-architecture)" = amd64
 check "it runs as the runner's user" test "$(id -un)" = runner
@@ -84,7 +84,8 @@ serving=$!
 share=()
 if [ "$arch" = x64 ]; then
   mkdir "$work/translator"
-  cp "$(command -v qemu-x86_64-static)" "$work/translator/rosetta"
+  cp "$4" "$work/translator/rosetta"
+  chmod 755 "$work/translator/rosetta"
   sudo /usr/libexec/virtiofsd --socket-path="$work/share" --shared-dir "$work/translator" &
   sharing=$!
   for _ in $(seq 50); do [ -S "$work/share" ] && break; sleep 0.1; done

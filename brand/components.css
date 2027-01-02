@@ -123,3 +123,36 @@
 .ft-failed { color: var(--state-failed); }
 .ft-stopped { color: var(--state-stopped); }
 .ft-quiet { color: var(--quiet); }
+.ft-strong { font-weight: 700; }
+/* The line that the person is on, as a terminal shows it: the other way round */
+.ft-current { background: var(--ink); color: var(--ground); }
+.ft-current.ft-idle { background: var(--state-idle); }
+.ft-current.ft-busy { background: var(--state-busy); }
+.ft-current.ft-blocked { background: var(--state-blocked); }
+.ft-current.ft-failed { background: var(--state-failed); }
+
+/* The window of a terminal app, always with data-theme="window". An .ft-terminal goes in it. */
+.ft-window {
+  overflow: hidden;
+  border: 5px solid var(--raised);
+  border-radius: 14px;
+  outline: 1px solid var(--edge);
+  background: var(--ground);
+  color: var(--ink);
+}
+.ft-window-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 4px;
+  color: var(--quiet);
+  font: 400 var(--text-small) / 1.3 var(--font-text);
+}
+.ft-window-bar i { width: 12px; height: 12px; border-radius: 50%; background: var(--window-close); }
+.ft-window-bar i:nth-of-type(2) { background: var(--window-less); }
+.ft-window-bar i:nth-of-type(3) { background: var(--window-more); }
+.ft-window-bar b { color: var(--ink); font-weight: 650; }
+.ft-window-bar svg { margin-left: 8px; fill: none; stroke: currentcolor; }
+.ft-window-bar svg:last-child { margin-left: auto; }
+/* The line is as high as the letters, so that bars made of blocks have no gaps. */
+.ft-window .ft-terminal { line-height: 1.32; padding: var(--space-1) 6px 10px; border: 0; border-radius: 0; cursor: default; }

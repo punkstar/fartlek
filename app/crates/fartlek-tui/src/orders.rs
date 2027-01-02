@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use fartlek_api::daemon::v1::{Operation, OperationState, StepState};
+use fartlek_api::daemon::v1::{Acceptable, Operation, OperationState, StepState};
 use fartlek_core::Secret;
 use fartlek_core::runner::AT_ONCE;
 use ratatui::text::{Line, Span};
@@ -53,7 +53,18 @@ pub enum Deed {
         org: bool,
         token: Pasted,
     },
+    /// Accepts a finding, as far as it was seen (ACC-50). Like the next one it is not about a runner, and its
+    /// order is called by what [`warning`] says.
+    Accept(Acceptable),
+    TakeBack(Acceptable),
 }
+
+/// What an order is called that is about a warning. No runner and no repository has such a name.
+pub fn warning(about: &Acceptable) -> String {
+    format!("{}{BETWEEN}{}", about.rule, about.account)
+}
+
+const BETWEEN: &str = " for ";
 
 /// A token that somebody pasted. Whoever takes it is the only one who has it.
 #[derive(Clone, Debug)]
@@ -125,6 +136,8 @@ pub enum Act {
     Label,
     Add,
     SaveFallbackToken,
+    Accept,
+    TakeBack,
 }
 
 impl Act {
@@ -139,6 +152,8 @@ impl Act {
             Self::Label => "label",
             Self::Add => "add",
             Self::SaveFallbackToken => "save the token for",
+            Self::Accept => "accept",
+            Self::TakeBack => "take back",
         }
     }
 
@@ -152,6 +167,8 @@ impl Act {
             Self::Label => "Labelling",
             Self::Add => "Adding",
             Self::SaveFallbackToken => "Saving the fallback action's token for",
+            Self::Accept => "Accepting",
+            Self::TakeBack => "Taking back the acceptance of",
         }
     }
 
@@ -165,6 +182,8 @@ impl Act {
             Self::Label => "Labelled",
             Self::Add => "Added",
             Self::SaveFallbackToken => "Saved the fallback action's token for",
+            Self::Accept => "Accepted",
+            Self::TakeBack => "Took back the acceptance of",
         }
     }
 }
@@ -185,6 +204,8 @@ pub enum About<'a> {
     Runners(&'a [String]),
     /// The ones that get a token together.
     Repositories(&'a [String]),
+    /// What was accepted, and what that was taken back of.
+    Warnings,
     Nothing,
 }
 
@@ -195,6 +216,7 @@ impl About<'_> {
             Self::Runner(name) => name == runner,
             Self::Runners(names) => names.iter().any(|name| name == runner),
             Self::Repositories(names) => names.join(", ") == runner,
+            Self::Warnings => runner.contains(BETWEEN),
             Self::Nothing => false,
         }
     }
@@ -353,6 +375,15 @@ impl Orders {
     pub fn is_asking(&self) -> bool {
         let mut work = self.placed.iter().flat_map(|placed| &placed.work);
         work.any(|work| matches!(work.state, State::Asked(_)))
+    }
+
+    /// Whether what the doctor finds is another thing once this errand is done.
+    pub fn changes_findings(&self, errand: u64) -> bool {
+        let mut work = self.placed.iter().flat_map(|placed| &placed.work);
+        work.any(|work| {
+            let is_it = matches!(work.state, State::Asked(number) if number == errand);
+            is_it && matches!(work.deed, Deed::Accept(_) | Deed::TakeBack(_))
+        })
     }
 
     /// An errand came back, with what began or with what went wrong.

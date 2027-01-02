@@ -32,8 +32,10 @@ async function checkRunner({
 
   for (const runner of runners) {
     if (runner.status === "online") {
-      const runnerLabels = runner.labels.map((label) => label.name);
-      if (primaryRunnerLabels.every((label) => runnerLabels.includes(label))) {
+      // GitHub matches runs-on labels in any case, and may list a label in another case than
+      // the runner registered it with (arm64 as ARM64), so compare them the same way.
+      const runnerLabels = runner.labels.map((label) => label.name.toLowerCase());
+      if (primaryRunnerLabels.every((label) => runnerLabels.includes(label.toLowerCase()))) {
         primaryIsOnline = true;
 
         // Is the number of primaries important? If so, keep track of them

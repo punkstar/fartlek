@@ -209,7 +209,7 @@ pub async fn run(output: &Output, socket: Option<&Path>, args: &AddArgs) -> Resu
     let sharing: Vec<_> = sharing
         .map(|runner| (&*runner.name, &*runner.target))
         .collect();
-    if let Some(warning) = warn_of_sharing(&account, &target.to_string(), &sharing) {
+    if let Some(warning) = warn_of_sharing(&account, &target.to_string(), &sharing, args.gui) {
         output.warn(&warning);
     }
     if args.gui {
