@@ -153,7 +153,11 @@ jobs:
 - This README says where the copy comes from, which token is enough, how Fartlek saves it, and how to use the action from here.
 - The original's workflows, Dependabot settings and `CODEOWNERS` are gone, because GitHub reads them only at the top of a repository. Fartlek's own workflow checks the action.
 
-How the action chooses a runner is as it was.
+- It matches labels in any case, as `runs-on` does. The original compared them exactly, and
+  GitHub lists the label `arm64` that a Fartlek runner registers with as `ARM64`, so such a
+  runner was never chosen.
+
+Otherwise the action chooses a runner as it did.
 
 ### Working on it
 

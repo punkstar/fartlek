@@ -3,8 +3,10 @@
 use fartlek_api::daemon::v1::daemon_service_client::DaemonServiceClient;
 use fartlek_api::daemon::v1::daemon_service_server::{DaemonService, DaemonServiceServer};
 use fartlek_api::daemon::v1::{
-    GetInfoRequest, GetInfoResponse, ListFindingsRequest, ListFindingsResponse, Platform,
-    WatchOperationRequest, WatchOperationResponse, WatchRequest, WatchResponse,
+    AcceptFindingRequest, AcceptFindingResponse, GetInfoRequest, GetInfoResponse,
+    ListFindingsRequest, ListFindingsResponse, Platform, TakeBackAcceptanceRequest,
+    TakeBackAcceptanceResponse, WatchOperationRequest, WatchOperationResponse, WatchRequest,
+    WatchResponse,
 };
 use prost_types::Timestamp;
 use tokio_stream::Empty;
@@ -34,6 +36,20 @@ impl DaemonService for Daemon {
         &self,
         _request: Request<ListFindingsRequest>,
     ) -> Result<Response<ListFindingsResponse>, Status> {
+        Err(Status::unimplemented(""))
+    }
+
+    async fn accept_finding(
+        &self,
+        _request: Request<AcceptFindingRequest>,
+    ) -> Result<Response<AcceptFindingResponse>, Status> {
+        Err(Status::unimplemented(""))
+    }
+
+    async fn take_back_acceptance(
+        &self,
+        _request: Request<TakeBackAcceptanceRequest>,
+    ) -> Result<Response<TakeBackAcceptanceResponse>, Status> {
         Err(Status::unimplemented(""))
     }
 

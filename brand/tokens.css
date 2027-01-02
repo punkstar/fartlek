@@ -122,6 +122,28 @@
   --state-stopped: #a3b8b0;
 }
 
+/* The window of a terminal app. Inside it the program has a terminal's own colours, not the brand's. */
+[data-theme="window"] {
+  color-scheme: dark;
+  --ground: #14171c;
+  --raised: #262a30;
+  --ink: #e8ecf2;
+  --quiet: #8f98a3;
+  --line: #3b4149;
+  --edge: #767f8a;
+  --action: #e8ecf2;
+  --on-action: #14171c;
+  --action-hover: #ffffff;
+  --state-idle: #4cc35c;
+  --state-busy: #6cb0ff;
+  --state-blocked: #e0a030;
+  --state-failed: #ff7b72;
+  --state-stopped: #8f98a3;
+  --window-close: #ff5f57;
+  --window-less: #febc2e;
+  --window-more: #28c840;
+}
+
 /* A pink field. Text and buttons on it are spruce in both themes. */
 [data-theme="pink"] {
   color-scheme: light;

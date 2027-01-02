@@ -215,3 +215,131 @@ async fn acc_43_acc_44_cli_10_doctor_shows_what_was_found_and_status_that_there_
     let says = "ACC-43: This could not be checked. Nobody knows who can read the home of `boss`";
     assert!(page.contains(says), "{page}");
 }
+
+/// What the findings about a shared account say is done as it is written, for a runner that needs its desktop
+/// and for one that does not.
+#[tokio::test]
+async fn acc_47_what_a_finding_says_of_a_runner_with_a_desktop_can_be_done() {
+    let daemon = SimulatedDaemon::start_with_account();
+    let succeeds = |args: &[&str]| {
+        let shown = daemon.run(args);
+        assert_eq!(shown.code, 0, "{shown}");
+        shown
+    };
+    for (target, name) in [
+        ("pretend-person/app", "app"),
+        ("pretend-org/website", "site"),
+    ] {
+        let add = ["add", target, "--name", name, "--gui", "--stopped"];
+        if name == "site" {
+            let would = succeeds(&[&add[..], &["--dry-run"]].concat());
+            assert_snapshot!("acc_47_add_warning", would.stderr);
+        }
+        succeeds(&add);
+    }
+    let found = findings(&daemon).await;
+    let shared = found.iter().find(|finding| finding.rule == "ACC-44");
+    assert_snapshot!("acc_47_next", shared.expect("a finding").next);
+    let is_shared = async || {
+        let found = findings(&daemon).await;
+        found.iter().any(|finding| finding.rule == "ACC-44")
+    };
+
+    // It needs no desktop.
+    succeeds(&["rm", "site", "--yes"]);
+    succeeds(&["account", "create", "own"]);
+    let add = ["add", "pretend-org/website", "--name", "site", "--stopped"];
+    let moved = succeeds(&[&add[..], &["--account", "own"]].concat());
+    assert!(!moved.stderr.contains("warning:"), "{moved}");
+    assert!(!is_shared().await);
+
+    // It needs one.
+    succeeds(&["rm", "site", "--yes"]);
+    succeeds(&["account", "adopt", "second", "--user", "desktop"]);
+    succeeds(&[&add[..], &["--account", "second", "--gui"]].concat());
+    assert!(!is_shared().await);
+}
+
+/// From the warning to a machine that is healthy, and back.
+#[tokio::test]
+async fn acc_48_acc_49_acc_50_acc_51_cli_58_a_shared_account_can_be_accepted() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    daemon.set_user("ci", false, false).await;
+    let add = |daemon: &SimulatedDaemon, target: &str, name: &str| {
+        let added = daemon.run(&[
+            "add",
+            target,
+            "--name",
+            name,
+            "--account",
+            "ci",
+            "--stopped",
+        ]);
+        assert_eq!(added.code, 0, "{added}");
+    };
+    let adopted = daemon.run(&["account", "adopt", "ci", "--user", "ci"]);
+    assert_eq!(adopted.code, 0, "{adopted}");
+    add(&daemon, "pretend-person/app", "app");
+    add(&daemon, "pretend-org/website", "site");
+
+    // The warning names the command.
+    let found = findings(&daemon).await;
+    let accept = ["doctor", "accept", "ACC-44", "ci"];
+    let command = format!("`fartlek {}`", accept.join(" "));
+    assert!(found[0].next.contains(&command), "{found:?}");
+    let would = daemon.run(&[&accept[..], &["--dry-run"]].concat());
+    assert_snapshot!("cli_58_dry_run", would);
+    assert_eq!(daemon.run(&["doctor"]).code, 5);
+    assert_snapshot!("cli_58_accept", daemon.run(&accept));
+    assert_snapshot!("cli_58_again", daemon.run(&accept));
+
+    // It is healthy, also for the next daemon, and nothing is hidden.
+    daemon.kill();
+    let daemon = SimulatedDaemon::start_in(dir.path());
+    let shown = daemon.run(&["doctor"]);
+    assert_eq!(shown.code, 0, "{shown}");
+    assert!(shown.stdout.starts_with("All is well with "), "{shown}");
+    let accepted = "\nACC-44, accepted: The account `ci` is shared by runners for 2 targets";
+    assert!(shown.stdout.contains(accepted), "{shown}");
+    let undo = [&accept[..], &["--undo"]].concat();
+    let undo_shown = format!(
+        " ago. To take that back, run `fartlek {}`.\n",
+        undo.join(" ")
+    );
+    assert!(shown.stdout.ends_with(&undo_shown), "{shown}");
+    let status = daemon.run(&["status", "--json"]);
+    let status: Value = serde_json::from_str(&status.stdout).expect("one JSON document");
+    assert_eq!(status["findings"], json!([]));
+    assert_eq!(status["accepted"][0]["rule"], "ACC-44");
+    assert!(status["accepted"][0]["accepted_by"].is_string());
+    assert!(!daemon.run(&["status"]).stdout.contains("needs attention"));
+
+    // Another target is more than was accepted. Without it, all is as it was.
+    add(&daemon, "pretend-org", "all");
+    assert_eq!(findings(&daemon).await[0].rule, "ACC-44");
+    assert_eq!(daemon.run(&["rm", "all", "--yes"]).code, 0);
+    assert_eq!(findings(&daemon).await, []);
+
+    let taken_back = daemon.run(&undo);
+    assert_snapshot!("cli_58_undo", taken_back);
+    assert_eq!(daemon.run(&["doctor"]).code, 5);
+    assert_snapshot!("cli_58_undo_again", daemon.run(&undo));
+}
+
+#[tokio::test]
+async fn acc_48_cli_58_what_cannot_be_accepted_says_why() {
+    let daemon = SimulatedDaemon::start_with_account();
+    assert_snapshot!(
+        "cli_58_other_rule",
+        daemon.run(&["doctor", "accept", "GUI-8", "ci"])
+    );
+    assert_snapshot!(
+        "cli_58_nothing_found",
+        daemon.run(&["doctor", "accept", "acc-44", "ci"])
+    );
+    assert_snapshot!(
+        "cli_58_no_account",
+        daemon.run(&["doctor", "accept", "ACC-44", "cj"])
+    );
+}

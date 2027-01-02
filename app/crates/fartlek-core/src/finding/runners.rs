@@ -92,6 +92,7 @@ fn waits_for_somebody(runner: &Runner, for_so_long: Duration) -> Option<Finding>
         why: why.to_owned(),
         next: way_out.advice,
         command: Some(way_out.command),
+        accept: None,
     })
 }
 
@@ -117,6 +118,7 @@ fn says_nothing_known(runner: &Runner, for_so_long: Duration) -> Option<Finding>
              that."
         ),
         command: Some(logs),
+        accept: None,
     })
 }
 
@@ -139,6 +141,7 @@ fn stranger(path: &Path) -> Finding {
         next: format!("Look at what is in it, and move what you want to keep. {delete}"),
         // Somebody has to look first.
         command: None,
+        accept: None,
     }
 }
 

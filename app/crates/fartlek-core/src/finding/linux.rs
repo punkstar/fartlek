@@ -54,6 +54,7 @@ pub fn judge(facts: &Facts<'_>) -> Report {
         ),
         next,
         command: None,
+        accept: None,
     });
     report
 }

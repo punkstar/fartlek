@@ -63,6 +63,7 @@ async fn cli_53_a_healthy_machine_gets_one_calm_line() {
         "findings": [],
         "unchecked": [],
         "notes": [],
+        "accepted": [],
     });
     assert_eq!(json(&shown), expected);
 }

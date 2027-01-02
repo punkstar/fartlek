@@ -220,6 +220,10 @@ Opened with `a`. A short guided flow.
   finding's state and fix. The dashboard's count of what needs a person includes the
   machine's findings and says that `D` shows them, so that a dashboard that looks well
   never hides one.
+- **TUI-61** `a` in the doctor does what `fartlek doctor accept` does (ACC-48). It opens a list
+  of the warnings that can be accepted and of those that are. `enter` accepts the current one,
+  or takes that back, and the doctor then looks again. What was accepted stands at the end of
+  the doctor's page, without amber (ACC-49). `a` is there only while the list has something in it.
 
 ### Help and the palette
 

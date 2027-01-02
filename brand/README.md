@@ -4,7 +4,7 @@ How Fartlek looks and sounds wherever a person meets it: the site, the README, a
 note, a talk. The terminal interface has [a spec of its own](../specs/tui/spec.md), and
 this guide follows it.
 
-![Many runners. One Mac.](logo/social.png)
+![Stop renting Macs.](logo/social.png)
 
 ## The idea
 
@@ -111,20 +111,20 @@ Text reaches 4.5 : 1 against `--ground` and `--raised`, or against `--action` fo
 | `--text-heading` | 24 px, Hanken Grotesk 650 | A heading inside a section |
 | `--text-lead` | 21 px | The paragraph below the hero |
 | `--text-body` | 17 px | Text, at most `--measure` wide |
-| `--text-small`, `--text-mono` | 15 px | Notes, commands. Nothing is smaller |
+| `--text-small`, `--text-mono` | 15 px | Notes, commands. Nothing is smaller, but for the living terminal on a phone |
 
 **The headline changes pace.** It has two short lines, one narrow and tall, one wide and low,
 that end at the same place:
 
 ```html
 <h1 class="ft-hero">
-  <span class="narrow">Many runners.</span>
-  <span class="wide">One Mac.</span>
+  <span class="narrow">Stop renting</span>
+  <span class="wide">Macs.</span>
 </h1>
 ```
 
 ```css
-.narrow { --width: 60%; --size: 1.58em; }
+.narrow { --width: 60%; --size: 1.21em; }
 .wide { --width: 150%; }
 ```
 
@@ -166,14 +166,20 @@ made and deleted. **It is an interval**, as in a fartlek: it starts when somebod
 for less than five seconds, slows down and rests. So it needs no button. For less motion it
 stands still.
 
-**Scrolling belongs to the reader.** Nothing is pinned to the window, nothing snaps into place,
-and nothing moves with the scrollbar.
+**Scrolling belongs to the reader.** Nothing is pinned to the window but a list of
+contents, nothing snaps into place, and no scene moves with the scrollbar. The list is a lane, and
+the part that the reader is in wears the bib.
 
 ## Pictures
 
 The product is the picture. Show the terminal as text that can be selected, not as a
 screenshot, with names that are plainly made up, such as `acme/ios-app`. It is always dark, on
 any page. Show runners that need somebody too: a screen where all is well sells nothing.
+
+The program can also be shown alive, in an `ft-window`: the window of a terminal app, in the colours
+such an app comes with (`data-theme="window"`), because there the brand stops. It is as wide as
+the program needs, 60 columns, so on a phone its letters are smaller than any others. It belongs to
+whoever taps it, and `q` stops it.
 
 No stock photographs, and no illustrations of clouds, rockets or servers.
 
@@ -218,9 +224,10 @@ Fartlek talks like a good training partner: brief, calm, and honest about the hi
 
 Lines to use:
 
-- **Headline:** Many runners. One Mac.
-- **In a sentence:** Fartlek sets up GitHub Actions runners on a Mac, keeps them running, and
-  shows them in your terminal.
+- **Headline:** Stop renting Macs. The line below it says what Fartlek does, because the headline does
+  not: GitHub Actions, on a Mac you own, for macOS and Linux jobs.
+- **In a sentence:** Fartlek turns a Mac you own into your GitHub Actions CI, for macOS jobs and
+  Linux jobs. Runners pick themselves up after a crash or a restart.
 - **About the name:** Fartlek is Swedish for speed play.
 
 "GitHub", "GitHub Actions" and "Mac" are other companies' names. Use them to say what Fartlek
@@ -244,6 +251,8 @@ colours or sizes of its own. If something is missing, it is added here first.
 <pre class="ft-terminal" data-theme="dark" tabindex="0"
   ><span class="ft-busy">◆ busy</span>     ios-app-1   build-and-test / ios   12m</pre>
 ```
+
+The window of a terminal app is an `ft-window` with an `ft-window-bar` and an `ft-terminal` in it.
 
 - One `ft-button` for each screenful. The rest are `ft-button-second` or links.
 - "Copy" says "Copied" for two seconds after it worked. The words around it do not move.

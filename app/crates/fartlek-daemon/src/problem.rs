@@ -68,6 +68,10 @@ pub enum Problem {
         why: String,
         next: String,
     },
+    /// There is nothing of this kind to accept (ACC-48).
+    NoSuchFinding,
+    /// There is more to a finding than the caller saw (ACC-50).
+    FindingChanged,
     /// A directory of the daemon's own could not be made or used.
     Files(crate::Error),
     Stopping,
@@ -267,6 +271,19 @@ impl Problem {
                 let code = Code::FailedPrecondition;
                 (code, Reason::AddressUnavailable, why, next)
             }
+            Self::NoSuchFinding => (
+                Code::NotFound,
+                Reason::NoSuchFinding,
+                "there is no such finding about that account now".to_owned(),
+                "Run `fartlek doctor` to see what there is.".to_owned(),
+            ),
+            Self::FindingChanged => (
+                Code::FailedPrecondition,
+                Reason::FindingChanged,
+                "there is more to it now than you saw".to_owned(),
+                "Run `fartlek doctor`, which looks again, and accept it if it is still fine."
+                    .to_owned(),
+            ),
             Self::Files(error) => {
                 tracing::error!("{error}");
                 let (why, next) = error.because();
