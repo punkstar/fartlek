@@ -18,15 +18,15 @@
   <link rel="stylesheet" href="/brand/tokens.css">
   <link rel="stylesheet" href="/brand/components.css">
   <link rel="stylesheet" href="/site.css">
-  <link rel="stylesheet" href="/diagrams.css">
+  <link rel="stylesheet" href="/story.css">
   <script src="/copy.js" defer></script>
-  <script src="/diagrams.js" defer></script>
+  <script src="/scene.js" type="module"></script>
 </head>
 <body>
   <a class="skip ft-link" href="#main">Skip to the text</a>
 
-  <div class="field" data-theme="pink">
-    <header class="page bar">
+  <div class="story">
+    <header class="bar" data-theme="pink">
       <a class="home" href="/"><img src="/brand/logo/lockup-on-pink.svg" alt="Fartlek" width="689" height="126"></a>
       <nav aria-label="Main">
         <a class="ft-link" href="#isolation">How it works</a>
@@ -34,130 +34,58 @@
         <a class="ft-link" href="https://github.com/punkstar/fartlek">Source</a>
       </nav>
     </header>
-    <div class="page opening">
-      <div class="pitch">
-        <h1 class="ft-title">Many runners. One&nbsp;Mac.</h1>
-        <p class="lead">Fartlek sets up GitHub Actions runners on a Mac, keeps their jobs apart, and shows them in your terminal.</p>
-        <div>
+    <div class="stage" aria-hidden="true"><canvas></canvas><div class="marks"></div></div>
+    <main id="main" class="chapters">
+      <section class="chapter" data-scene="track" data-theme="pink">
+        <img class="poster" src="/scene/track.jpg" alt="A running track bends through a forest. Jobs from GitHub run round it, each in its lane, into the doors of a Mac. A lamp on the Mac shows for each runner whether it is busy or idle." width="1200" height="900">
+        <div class="words">
+          <h1 class="ft-title">Many runners. One&nbsp;Mac.</h1>
+          <p class="lead">Fartlek sets up GitHub Actions runners on a Mac, keeps their jobs apart, and shows them in your terminal.</p>
           <div class="ft-command">
             <code>brew install punkstar/tap/fartlek</code>
             <button type="button" hidden>Copy</button>
           </div>
           <p class="note">For Macs with Apple silicon. Free and open source. Releases are alphas for now.</p>
         </div>
-      </div>
-      <figure class="diagram bend">
-        <div class="stage" role="img" aria-label="Jobs leave GitHub and run round a bend of track, each in a lane of its own. Each lane ends at a runner on your Mac. The runners are called ios-app, web, scan and api. Some are busy and some are idle.">
-          <svg viewBox="0 0 200 320"><g class="lanes"><path d="M3000 116H160A44 44 0 0 0 160 204H200"/><path d="M3000 82H160A78 78 0 0 0 160 238H200"/><path d="M3000 48H160A112 112 0 0 0 160 272H200"/><path d="M3000 14H160A146 146 0 0 0 160 306H200"/></g><rect class="bib j1" x="-19" y="-7" width="38" height="14" rx="2"/><rect class="bib j2" x="-19" y="-7" width="38" height="14" rx="2"/><rect class="bib j3" x="-19" y="-7" width="38" height="14" rx="2"/><rect class="bib j4" x="-19" y="-7" width="38" height="14" rx="2"/><path class="finish" d="M180 186V324"/></svg>
-          <p class="from">Jobs from GitHub</p>
-          <div class="mac">
-            <p>Your Mac</p>
-            <ul data-theme="dark">
-              <li class="r1"><i></i><span class="swap "><span class="a"><span class="ft-busy">◆ busy</span></span><span class="b" aria-hidden="true"><span class="ft-idle">● idle</span></span></span> <b>ios-app</b> <span class="what">build-and-test</span></li>
-              <li class="r2 rests"><i></i><span class="swap flip"><span class="a"><span class="ft-idle">● idle</span></span><span class="b" aria-hidden="true"><span class="ft-busy">◆ busy</span></span></span> <b>web</b> <span class="what">lint</span></li>
-              <li class="r3"><i></i><span class="swap "><span class="a"><span class="ft-busy">◆ busy</span></span><span class="b" aria-hidden="true"><span class="ft-idle">● idle</span></span></span> <b>scan</b> <span class="what">deep-scan, in Linux</span></li>
-              <li class="r4 rests"><i></i><span class="swap flip"><span class="a"><span class="ft-idle">● idle</span></span><span class="b" aria-hidden="true"><span class="ft-busy">◆ busy</span></span></span> <b>api</b> <span class="what">integration</span></li>
-            </ul>
-          </div>
-        </div>
-        <button class="pause" type="button" hidden>Pause diagrams</button>
-      </figure>
-    </div>
-  </div>
-
-  <main id="main">
-    <section class="band" data-theme="dark" aria-labelledby="isolation">
-      <div class="page split">
+      </section>
+      <section class="chapter" data-scene="machines" data-theme="dark" aria-labelledby="isolation">
+        <img class="poster" src="/scene/machines.jpg" alt="Blocks fly out of a signed image and build a second machine beside it. A job drops in, works and fills the disk. Then the machine flies apart, and the next one is built." width="1200" height="900" loading="lazy">
         <div class="words">
           <h2 id="isolation" class="ft-title">One Linux job, one machine, then it’s gone</h2>
-          <p>Add a runner with <code>--linux</code>, and every job gets a small virtual machine to itself. Nothing is left for the next one to find.</p>
-          <ol class="stops">
-            <li><b>Clone.</b> A clean Ubuntu disk, from a signed image.</li>
-            <li><b>Register.</b> GitHub is told of a runner that is good for one job.</li>
-            <li><b>Run.</b> Your job has the machine, with Docker, and can be root in it.</li>
-            <li><b>Delete.</b> The machine and its disk go, whatever the result.</li>
-          </ol>
+          <p>Every job on a <code>--linux</code> runner gets a virtual machine of its own, cloned from a signed image. Docker works in it. When the job ends, the machine and its disk are deleted.</p>
+          <p>The next job starts from a clean one. There is nothing left to find.</p>
         </div>
-        <figure class="diagram lap">
-          <div class="stage" role="img" aria-label="A track with four stops: clone, register, run and delete. A job goes round it. In the middle is a Linux machine that is made, used and deleted. The next lap has a new one with another name.">
-            <svg viewBox="0 0 600 380"><path class="track" d="M180 40H420A150 150 0 0 1 420 340H180A150 150 0 0 1 180 40Z"/><rect class="bib" x="-22" y="-9" width="44" height="18" rx="2"/><g class="stop s1"><circle cx="180" cy="40" r="24"/><text x="180" y="49">1</text></g><g class="stop s2"><circle cx="420" cy="40" r="24"/><text x="420" y="49">2</text></g><g class="stop s3"><circle cx="420" cy="340" r="24"/><text x="420" y="349">3</text></g><g class="stop s4"><circle cx="180" cy="340" r="24"/><text x="180" y="349">4</text></g></svg>
-            <div class="machine">
-              <p class="names"><span>scan-3f9a1c2e</span><span>scan-b07d54f1</span><span>scan-91ce2a68</span></p>
-              <p class="phases"><span>clean disk</span><span>waiting for a job</span><span class="ft-busy">◆ busy</span><span>deleted</span></p>
-              <p>disk <span class="disk"><i></i></span></p>
-            </div>
-          </div>
-          <button class="pause" type="button" hidden>Pause diagrams</button>
-        </figure>
-      </div>
-      <div class="page split turned">
+      </section>
+      <section class="chapter" data-scene="walls" data-theme="dark" aria-labelledby="walls">
+        <img class="poster" src="/scene/walls.jpg" alt="A job in a glass machine throws out sparks. They bounce off every wall, behind which are your files, your Mac, your network and other runners. One stream leaves through the roof, to the internet." width="1200" height="900" loading="lazy">
         <div class="words">
-          <h2 class="ft-title">Root inside, and nowhere to go</h2>
-          <p>A job’s machine has no directory of your Mac. What it sends passes a gateway that opens connections to public addresses only: not to the Mac, and not to your network.</p>
-          <p>We wrote <a class="ft-link" href="https://github.com/punkstar/fartlek/tree/main/app/image/attack">an attack</a> that runs as root in a job and tries each way out. <a class="ft-link" href="https://github.com/punkstar/fartlek/blob/main/specs/evidence/C-7.md">It got nowhere</a> on a real Mac.</p>
+          <h2 id="walls" class="ft-title">Root inside, and nowhere to go</h2>
+          <p>A job can be root in its machine, and still reaches no file of yours, not the Mac, not your network and no other runner. Only the public internet is open.</p>
+          <p>We wrote <a class="ft-link" href="https://github.com/punkstar/fartlek/tree/main/app/image/attack">an attack</a> that tries each way out. <a class="ft-link" href="https://github.com/punkstar/fartlek/blob/main/specs/evidence/C-7.md">It got nowhere</a> on a real Mac.</p>
           <p class="note">Not promised: that a job keeps its secrets to itself, because it can send them to the internet, or that Apple’s virtualization has no flaw. <a class="ft-link" href="https://github.com/punkstar/fartlek#what-a-job-can-and-cannot-do">All the limits</a>. Linux runners are for private repositories.</p>
         </div>
-        <figure class="diagram walls">
-          <div class="stage" role="img" aria-label="A job in its machine tries five ways out. The ways to your files, the Mac, your local network and other machines end at a wall. Only the way to the public internet is open.">
-            <p class="inside"><b>The job</b> root, in its machine</p>
-            <ul>
-              <li class="shut w1"><span class="lane"><i class="bib"></i></span><span class="mark">✗</span><span class="to"><b>Your files</b> nothing is shared</span></li>
-              <li class="shut w2"><span class="lane"><i class="bib"></i></span><span class="mark">✗</span><span class="to"><b>The Mac</b> refused</span></li>
-              <li class="shut w3"><span class="lane"><i class="bib"></i></span><span class="mark">✗</span><span class="to"><b>Your network</b> refused</span></li>
-              <li class="shut w4"><span class="lane"><i class="bib"></i></span><span class="mark">✗</span><span class="to"><b>Other runners</b> refused</span></li>
-              <li class="open w5"><span class="lane"><i class="bib"></i></span><span class="mark">✓</span><span class="to"><b>The internet</b> public addresses</span></li>
-            </ul>
-          </div>
-          <button class="pause" type="button" hidden>Pause diagrams</button>
-        </figure>
-      </div>
-    </section>
-
-    <section aria-labelledby="security">
-      <div class="page split">
+      </section>
+      <section class="chapter" data-scene="rooms" data-theme="light" aria-labelledby="security">
+        <img class="poster" src="/scene/rooms.jpg" alt="The Mac as a house with three rooms. You and your key are in one, the daemon is in another, and the jobs run about in the room between, which has no door." width="1200" height="900" loading="lazy">
         <div class="words">
           <h2 id="security" class="ft-title">Mac jobs don’t run as you</h2>
           <p>They run as a user of their own, which Fartlek creates: hidden, unable to sign in, and with no administrator’s rights. They cannot talk to the daemon, or read its files.</p>
           <p class="note">A job can do whatever its user can, so add only repositories whose contributors you trust. Runners that share a user can reach each other. Give them one each to keep them apart.</p>
         </div>
-        <figure class="diagram rooms">
-          <div class="stage" role="img" aria-label="Your Mac as three rooms with thick walls between them: you, with your session and your keychain; the user ci, where a job runs to and fro; and root, with Fartlek’s daemon. The job does not leave its room.">
-            <div><b>You</b><span>your session</span><span>your keychain</span></div>
-            <div class="ci"><b>ci</b><span>hidden user</span><span>no password</span><span>not an admin</span><p class="lane"><i class="bib"></i></p></div>
-            <div><b>root</b><span>the daemon</span><span>closed to jobs</span></div>
-          </div>
-          <button class="pause" type="button" hidden>Pause diagrams</button>
-        </figure>
-      </div>
-      <div class="page split turned">
+      </section>
+      <section class="chapter" data-scene="token" data-theme="light" aria-labelledby="token">
+        <img class="poster" src="/scene/token.jpg" alt="A registration token goes from GitHub to your room, over the wall to the daemon, on to the runner’s room and back to GitHub. Your own key stays where it is." width="1200" height="900" loading="lazy">
         <div class="words">
-          <h2 class="ft-title">Your GitHub token stays with you</h2>
-          <ol class="stops">
-            <li>Fartlek, running as you, asks GitHub for a registration token. It lasts an hour.</li>
-            <li>The daemon, which is root, is handed that one. It never sees yours.</li>
-            <li>The runner’s user gets it to register with. Fartlek never writes it down.</li>
-            <li>The runner registers with GitHub, and Fartlek forgets the registration token.</li>
-          </ol>
+          <h2 id="token" class="ft-title">Your GitHub token stays with you</h2>
+          <p>Fartlek, running as you, gets a registration token from GitHub that is good for an hour. Only that one is handed on: to the daemon, which is root, and then to the runner, which registers with it.</p>
+          <p>Fartlek never writes it down. The daemon never sees your own.</p>
           <p class="note">Linux runners need something that can register while you are away. They use <a class="ft-link" href="https://github.com/punkstar/fartlek#connect-github">a GitHub App that only you have</a>, and a small service of its own keeps the key.</p>
         </div>
-        <figure class="diagram token">
-          <div class="stage" role="img" aria-label="A square with you, GitHub, the runner and the daemon at its corners. Your token stays with you. A registration token goes from GitHub to you, to the daemon, to the runner, and back to GitHub.">
-            <div class="loop"></div><i class="bib"></i>
-            <span class="n n1">1</span><span class="n n2">2</span><span class="n n3">3</span><span class="n n4">4</span>
-            <div class="at you"><b>You</b><span class="key">your token</span></div>
-            <div class="at hub"><b>GitHub</b></div>
-            <div class="at root"><b>Daemon</b><span>root</span></div>
-            <div class="at run"><b>Runner</b><span>ci</span></div>
-          </div>
-          <button class="pause" type="button" hidden>Pause diagrams</button>
-        </figure>
-      </div>
-    </section>
-
-    <section class="band" aria-labelledby="install">
-      <div class="page">
-        <h2 id="install" class="ft-title">From nothing to a first job</h2>
-        <div class="setup">
+      </section>
+      <section class="chapter" data-scene="setup" data-theme="light" aria-labelledby="install">
+        <img class="poster" src="/scene/setup.jpg" alt="What the steps make, on top of a Mac: the program, the daemon as a turning wheel, a room for the user ci, a runner in that room, and a lane on which the first job arrives." width="1200" height="900" loading="lazy">
+        <div class="words">
+          <h2 id="install" class="ft-title">From nothing to a first job</h2>
         <ol class="steps">
           <li>
             <h3>Install it</h3>
@@ -186,7 +114,7 @@
             <h3>Add a runner</h3>
             <p>If you are signed in to <code>gh</code>, Fartlek uses that. Only add repositories whose contributors you trust: a job can do whatever its user can.</p>
             <div class="ft-command">
-              <code>fartlek add &lt;owner&gt;/&lt;repository&gt; --account ci --name first</code>
+              <code>fartlek add &lt;owner&gt;/&lt;repository&gt; <span>--account ci</span> <span>--name first</span></code>
               <button type="button" hidden>Copy</button>
             </div>
           </li>
@@ -199,112 +127,59 @@
             </div>
           </li>
         </ol>
-          <figure class="diagram build">
-            <div class="stage" role="img" aria-label="What each step makes. 1: the program on your Mac. 2: the daemon. 3: a user called ci. 4: a runner called first, inside that user. 5: a job from GitHub, which the runner takes.">
-              <div class="box">
-                <b>Your Mac</b>
-                <p class="p1"><em>1</em><span><b>fartlek</b> the program</span></p>
-                <p class="p2"><em>2</em><span><b>Daemon</b> root, starts with the Mac</span></p>
-                <div class="p3">
-                  <p><em>3</em><span><b>ci</b> a user for jobs</span></p>
-                  <p class="p4"><em>4</em><span><b>first</b> <span class="swap "><span class="a"><span class="ft-busy">◆ busy</span></span><span class="b" aria-hidden="true"><span class="ft-idle">● idle</span></span></span></span></p>
-                </div>
-              </div>
-              <p class="lane p5"><em>5</em><i class="bib"></i></p>
-              <p class="box hub p5"><b>GitHub</b> sends a job</p>
-            </div>
-            <button class="pause" type="button" hidden>Pause diagrams</button>
-          </figure>
+          <p><a class="ft-link" href="https://github.com/punkstar/fartlek#readme">The README</a> has the rest: organisations, external disks, UI tests, a file that describes the whole machine, and how to take everything away again.</p>
         </div>
-        <p class="more"><a class="ft-link" href="https://github.com/punkstar/fartlek#readme">The README</a> has the rest: organisations, external disks, UI tests, a file that describes the whole machine, and how to take everything away again.</p>
-      </div>
-    </section>
-
-    <section aria-labelledby="observe">
-      <div class="page">
+      </section>
+      <section class="chapter" data-scene="hills" data-theme="dark" aria-labelledby="observe">
+        <img class="poster" src="/scene/hills.jpg" alt="A landscape of bars: each row is a runner, and each bar a job, as high as the job was long. One row turns amber and stands out. It is mac-app, which is blocked." width="1200" height="900" loading="lazy">
         <div class="words">
           <h2 id="observe" class="ft-title">See which runner needs you</h2>
-          <p>Here somebody signs out, and <code>mac-app</code> loses the desktop that its UI tests need. It goes to the top of your terminal, and Prometheus sees the same at its next look.</p>
+          <p>Every runner, every job, and how long it took. Fartlek keeps the metrics on a page that Prometheus reads, and Grafana draws them.</p>
+          <div class="ft-command">
+            <code>fartlek metrics on</code>
+            <button type="button" hidden>Copy</button>
+          </div>
+          <p>When one runner needs somebody, it should be the only thing you see.</p>
+          <p class="note">The metrics are off until you turn them on. Only programs on the same machine can read them, unless you say otherwise.</p>
         </div>
-        <figure class="diagram observe">
-          <div class="views">
-            <div class="wide">
-              <h3 id="picture">In your terminal</h3>
-              <!-- What `fartlek` draws in simulation. The names are made up. -->
-              <pre class="ft-terminal" data-theme="dark" tabindex="0" role="region" aria-labelledby="picture"> fartlek · a pretend machine     daemon <span class="ft-idle">● running</span> · storage <span class="ft-idle">●</span> 412 GB free · github <span class="ft-idle">●</span> pretend-person
+      </section>
+      <section class="chapter" data-scene="end" data-theme="pink" aria-labelledby="alone">
+        <img class="poster" src="/scene/end.jpg" alt="The track, the forest and the Mac again, from the other side. The jobs are still running." width="1200" height="900" loading="lazy">
+        <div class="words">
+          <h2 id="alone" class="ft-title">Set up once, then left alone</h2>
+          <dl class="reasons">
+            <div><dt>It crashes</dt><dd>The runner starts again by itself. The job it had is lost.</dd></div>
+            <div><dt>The Mac restarts</dt><dd>Runners start with it, before anybody signs in. With FileVault on, somebody has to unlock the Mac first.</dd></div>
+            <div><dt>The disk is unplugged</dt><dd>Builds can live on an external disk. Runners wait while it is away, and carry on when it is back.</dd></div>
+          </dl>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <section class="page shown" aria-labelledby="picture">
+    <h2 id="picture" class="ft-title">All of it in your terminal</h2>
+    <p>Run <code>fartlek</code>. The runners that need you are at the top, and <code>fartlek doctor</code> says what to do about them.</p>
+    <!-- What `fartlek` draws in simulation. The names are made up. -->
+    <pre class="ft-terminal" data-theme="dark" tabindex="0" role="region" aria-label="What fartlek draws"> fartlek · a pretend machine     daemon <span class="ft-idle">● running</span> · storage <span class="ft-idle">●</span> 412 GB free · github <span class="ft-idle">●</span> pretend-person
 <span class="ft-quiet">────────────────────────────────────────────────────────────────────────────────────────────────────
     STATE        NAME ↓     TARGET              ACCOUNT        JOB                           FOR</span>
   <span class="ft-failed">✗ failed</span>       api        acme/api            ci             lost its registration         3h
-<span class="row up">  <span class="swap "><span class="a"><span class="ft-blocked">▲ blocked</span></span><span class="b" aria-hidden="true"><span class="ft-idle">● idle</span>&nbsp;&nbsp;&nbsp;</span></span>      mac-app    acme/mac-app        desktop (gui)  <span class="swap "><span class="a">needs a desktop session</span><span class="b" aria-hidden="true">—</span></span>       <span class="swap "><span class="a">6m</span><span class="b" aria-hidden="true">1m</span></span></span>
-<span class="row down">  <span class="ft-idle">● idle</span>         demo-1     pretend-person/app  ci             —                             5s</span>
-<span class="row down">  <span class="ft-idle">● idle</span>         demo-2     pretend-person/app  ci             —                             5s</span>
-<span class="row down">  <span class="ft-busy">◆ busy</span>         ios-app-1  acme/ios-app        ci             build-and-test / ios          12m</span>
-<span class="row down">  <span class="ft-idle">● idle</span>         ios-app-2  acme/ios-app        ci             —                             41m</span>
+  <span class="ft-blocked">▲ blocked</span>      mac-app    acme/mac-app        desktop (gui)  needs a desktop session       6m
+  <span class="ft-idle">● idle</span>         demo-1     pretend-person/app  ci             —                             5s
+  <span class="ft-idle">● idle</span>         demo-2     pretend-person/app  ci             —                             5s
+  <span class="ft-busy">◆ busy</span>         ios-app-1  acme/ios-app        ci             build-and-test / ios          12m
+  <span class="ft-idle">● idle</span>         ios-app-2  acme/ios-app        ci             —                             41m
   <span class="ft-stopped">○ stopped</span>      shared     example-org (org)   ci             —                             1d
   <span class="ft-idle">● idle</span>         web        acme/web            ci             —                             2h</pre>
-            </div>
-            <div>
-              <h3>On a page for Prometheus</h3>
-              <div class="ft-command">
-                <code>fartlek metrics on</code>
-                <button type="button" hidden>Copy</button>
-              </div>
-              <pre class="ft-terminal numbers" data-theme="dark" tabindex="0" role="region" aria-label="Three lines of the metrics page">fartlek_runner_state{runner="mac-app",state="idle"} <span class="swap "><span class="a">0</span><span class="b" aria-hidden="true">1</span></span>
-fartlek_runner_state{runner="mac-app",state="busy"} <span class="swap "><span class="a">0</span><span class="b" aria-hidden="true">0</span></span>
-fartlek_runner_state{runner="mac-app",state="blocked"} <span class="swap "><span class="a">1</span><span class="b" aria-hidden="true">0</span></span></pre>
-            </div>
-            <div>
-              <h3>And so in Grafana, over time</h3>
-              <div class="chart" role="img" aria-label="Four runners over time. Three stay as they are: api has failed, ios-app-1 is busy and web is idle. mac-app was idle and is now blocked.">
-                <p><b>api</b><svg class="bar-of-time" width="100%" height="32"><rect class="failed" x="0%" width="100%" height="100%"/><text x="0%" dx="8" y="50%">✗ failed</text></svg></p>
-                <p><b>ios-app-1</b><svg class="bar-of-time" width="100%" height="32"><rect class="busy" x="0%" width="100%" height="100%"/><text x="0%" dx="8" y="50%">◆ busy</text></svg></p>
-                <p><b>mac-app</b><svg class="bar-of-time" width="100%" height="32"><rect class="idle" x="0%" width="47%" height="100%"/><text x="0%" dx="8" y="50%">● idle</text><rect class="blocked" x="47%" width="53%" height="100%"/><text x="47%" dx="8" y="50%">▲ blocked</text></svg></p>
-                <p><b>web</b><svg class="bar-of-time" width="100%" height="32"><rect class="idle" x="0%" width="100%" height="100%"/><text x="0%" dx="8" y="50%">● idle</text></svg></p>
-              </div>
-            </div>
-          </div>
-          <button class="pause" type="button" hidden>Pause diagrams</button>
-        </figure>
-        <p class="more"><code>fartlek doctor</code> checks the whole machine, and says what to do about each thing it finds. The metrics are off until you turn them on, and only programs on the same machine can read them, unless you say otherwise.</p>
-      </div>
-    </section>
-
-    <section class="band" aria-labelledby="alone">
-      <div class="page">
-        <h2 id="alone" class="ft-title">Set up once, then left alone</h2>
-        <figure class="diagram strips">
-          <dl>
-            <div>
-              <dt>It crashes</dt>
-              <dd><div class="strip" role="img" aria-label="The runner was busy, failed, and is idle again."><svg class="bar-of-time" width="100%" height="32"><rect class="busy" x="0%" width="40%" height="100%"/><text x="0%" dx="8" y="50%">◆ busy</text><rect class="failed" x="40%" width="14%" height="100%"/><text x="40%" dx="8" y="50%">✗</text><rect class="idle" x="54%" width="46%" height="100%"/><text x="54%" dx="8" y="50%">● idle</text></svg></div>The runner starts again by itself. The job it had is lost.</dd>
-            </div>
-            <div>
-              <dt>The Mac restarts</dt>
-              <dd><div class="strip" role="img" aria-label="The runner was idle, was off while the Mac restarted, and is idle again."><svg class="bar-of-time" width="100%" height="32"><rect class="idle" x="0%" width="32%" height="100%"/><text x="0%" dx="8" y="50%">● idle</text><text class="off" x="32%" dx="8" y="50%">off</text><rect class="idle" x="56%" width="44%" height="100%"/><text x="56%" dx="8" y="50%">● idle</text></svg></div>Runners start with it, before anybody signs in. With FileVault on, somebody has to unlock the Mac first.</dd>
-            </div>
-            <div>
-              <dt>The disk is unplugged</dt>
-              <dd><div class="strip" role="img" aria-label="The runner was idle, was blocked while the disk was away, and is idle again."><svg class="bar-of-time" width="100%" height="32"><rect class="idle" x="0%" width="28%" height="100%"/><text x="0%" dx="8" y="50%">● idle</text><rect class="blocked" x="28%" width="40%" height="100%"/><text x="28%" dx="8" y="50%">▲ blocked</text><rect class="idle" x="68%" width="32%" height="100%"/><text x="68%" dx="8" y="50%">● idle</text></svg></div>Builds can live on an external disk. Runners wait while it is away, and carry on when it is back.</dd>
-            </div>
-          </dl>
-          <button class="pause" type="button" hidden>Pause diagrams</button>
-        </figure>
-      </div>
-    </section>
-  </main>
-
-  <div class="field" data-theme="pink">
-    <div class="page closing">
-      <p class="ft-title">Give your Mac some jobs</p>
-      <div>
-        <div class="ft-command">
+    <div class="closing">
+      <div class="ft-command">
             <code>brew install punkstar/tap/fartlek</code>
             <button type="button" hidden>Copy</button>
           </div>
-        <p class="note">Or <a class="ft-link" href="https://github.com/punkstar/fartlek#try-it-in-simulation">try it in simulation</a>, on a pretend machine that changes nothing on yours.</p>
-      </div>
+      <p class="note">Or <a class="ft-link" href="https://github.com/punkstar/fartlek#try-it-in-simulation">try it in simulation</a>, on a pretend machine that changes nothing on yours.</p>
     </div>
-  </div>
+  </section>
 
   <footer class="page">
     <p>Fartlek is Swedish for speed play. Made by <a class="ft-link" href="https://nickjones.tech/" rel="author">Nick Jones</a>.</p>
