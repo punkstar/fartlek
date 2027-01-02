@@ -1,15 +1,18 @@
 //! What is wrong with the machine, as `fartlek doctor` tells it (TUI-60).
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use fartlek_core::finding::acceptance::accepted_by;
 use ratatui::buffer::Buffer;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 use crate::Trouble;
+use crate::accepting::{self, Accepting};
 use crate::away;
-use crate::checkup::{Finding, Findings, Unchecked};
-use crate::keys::{Key, Shown, action, shown};
+use crate::checkup::{Accepted, Finding, Findings, Unchecked};
+use crate::keys::{Binding, Key, Shown, action, shown};
+use crate::orders::About;
 use crate::prose::{beside, marked, waiting, wrapped};
 use crate::scroll::{KEYS, Scroll};
 use crate::theme;
@@ -18,7 +21,17 @@ use crate::view::{Context, Next, View, page_in};
 #[derive(Default)]
 pub struct Doctor {
     scroll: Scroll,
+    /// Whether there is something to accept, or something that was.
+    has_choices: bool,
 }
+
+const ACCEPT: &[Binding<()>] = &[Binding {
+    on: &[Key::char('a')],
+    action: (),
+    shown: "a",
+    hint: "a accept",
+    help: "accept a warning that is fine as it is, or take that back",
+}];
 
 /// How much what is said about a finding is moved to the right.
 const INDENT: usize = 2;
@@ -37,10 +50,17 @@ impl View for Doctor {
     }
 
     fn keys(&self) -> Vec<Shown> {
-        shown(KEYS)
+        let accept = match self.has_choices {
+            true => shown(ACCEPT),
+            false => vec![],
+        };
+        [accept, shown(KEYS)].concat()
     }
 
     fn press(&mut self, key: Key, cx: Context) -> Next {
+        if self.has_choices && action(ACCEPT, key).is_some() {
+            return Next::Open(Box::new(Accepting::new(cx)));
+        }
         let Some(to) = action(KEYS, key) else {
             return Next::NotMine;
         };
@@ -55,7 +75,12 @@ impl View for Doctor {
     }
 
     fn refresh(&mut self, cx: Context) {
+        self.has_choices = !accepting::choices(cx).is_empty();
         self.go(0, cx);
+    }
+
+    fn about(&self) -> About<'_> {
+        About::Warnings
     }
 
     fn is_checkup(&self) -> bool {
@@ -124,20 +149,18 @@ fn lines(cx: Context, width: usize) -> Vec<Line<'static>> {
             lines.extend(wrapped(next, width));
             lines
         }
-        Some(Ok(found)) => found_lines(found, width),
+        Some(Ok(found)) => found_lines(found, width, cx.now),
     }
 }
 
-fn found_lines(found: &Findings, width: usize) -> Vec<Line<'static>> {
+fn found_lines(found: &Findings, width: usize, now: SystemTime) -> Vec<Line<'static>> {
+    let mut lines = vec![];
     if found.findings.is_empty() && found.unchecked.is_empty() {
         let good = Span::styled(theme::GOOD_SYMBOL, theme::GOOD);
-        return marked(
-            good,
-            "All is well. Nothing on this machine needs you.",
-            width,
-        );
+        let well = "All is well. Nothing on this machine needs you.";
+        lines.extend(marked(good, well, width));
+        lines.push(Line::default());
     }
-    let mut lines = vec![];
     for finding in &found.findings {
         let Finding {
             rule,
@@ -155,6 +178,16 @@ fn found_lines(found: &Findings, width: usize) -> Vec<Line<'static>> {
     for Unchecked { rules, why } in &found.unchecked {
         lines.push(heading("?", "not checked", theme::QUIET, &rules.join(", ")));
         lines.extend(said(why, width));
+        lines.push(Line::default());
+    }
+    for Accepted { finding, by, at } in &found.accepted {
+        let Finding {
+            rule, what, next, ..
+        } = finding;
+        lines.push(heading("·", "accepted", theme::QUIET, rule));
+        lines.extend(said(what, width));
+        let by = accepted_by(by, *at, now);
+        lines.extend(said(&format!("{by} {next}"), width));
         lines.push(Line::default());
     }
     lines.pop();

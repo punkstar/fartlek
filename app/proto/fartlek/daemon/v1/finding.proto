@@ -2,6 +2,9 @@ syntax = "proto3";
 
 package fartlek.daemon.v1;
 
+import "fartlek/daemon/v1/operation.proto";
+import "google/protobuf/timestamp.proto";
+
 // Something about the machine that needs a person's attention. It has no number and no history: it is
 // there for as long as the machine is like this, and gone when that is put right.
 //
@@ -26,6 +29,31 @@ message Finding {
   // The command alone, such as "fartlek repair web". Empty if it takes several, or if the person has
   // to choose something first.
   string command = 6;
+
+  // What AcceptFinding takes from a person who says that this is fine as it is. Not set if it cannot be
+  // accepted.
+  Acceptable acceptable = 7;
+}
+
+// What somebody accepts who accepts a finding: what they saw of it, and no more.
+message Acceptable {
+  // As in Finding.
+  string rule = 1;
+
+  // The account that the finding is about, by Fartlek's name for it.
+  string account = 2;
+
+  // What was seen: the targets that share the account, or its home.
+  repeated string covers = 3;
+}
+
+// A finding that somebody accepted. It needs nobody, until there is more to it than they saw.
+message AcceptedFinding {
+  // Its `next` and `command` say how to take that back.
+  Finding finding = 1;
+
+  RequestedBy accepted_by = 2;
+  google.protobuf.Timestamp accepted_at = 3;
 }
 
 // Something that is good to know about the machine. It is not wrong, and nobody has to do anything.

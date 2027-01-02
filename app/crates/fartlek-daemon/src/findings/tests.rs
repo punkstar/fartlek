@@ -13,7 +13,7 @@ use crate::hub::KnownAccount;
 use crate::removing::tests::machine_with_runner;
 
 impl Machine {
-    pub async fn look(&self, daemon: &Daemon) -> Report {
+    async fn findings(&self, daemon: &Daemon) -> Findings {
         let checks = self.checks(daemon);
         let (users, hub) = (checks.platform.accounts.clone(), checks.hub.clone());
         let metrics = self.metrics(daemon).await;
@@ -23,9 +23,12 @@ impl Machine {
             checks,
             daemon.linux_adder.linux.clone(),
             metrics,
+            daemon.services.listener().runners().store().clone(),
         )
-        .look()
-        .await
+    }
+
+    pub async fn look(&self, daemon: &Daemon) -> Report {
+        self.findings(daemon).await.look().await
     }
 
     /// The rules of what is found, when all could be looked at.
@@ -230,4 +233,52 @@ async fn gui_7_gui_8_the_machine_is_asked_only_for_a_runner_with_a_desktop() {
         "{:?}",
         report.notes
     );
+}
+
+/// Who accepts is told that there is more, and nothing is kept.
+#[tokio::test]
+async fn acc_48_acc_50_only_what_is_found_now_and_was_seen_is_accepted() {
+    let (machine, daemon) = machine_with_runner(Run::Stopped).await;
+    let findings = machine.findings(&daemon).await;
+    let by = RequestedBy {
+        uid: 501,
+        name: "nick".to_owned(),
+    };
+    let seen = |rule, account, covers: &[&str]| {
+        let covers = covers.iter().map(|covers| (*covers).to_owned());
+        Acceptable::parse(rule, account, covers).unwrap()
+    };
+    let accept =
+        async |seen: &Acceptable, dry_run| findings.accept(seen, by.clone(), dry_run).await;
+    let nobody = accept(&seen("ACC-44", "nobody", &[]), false).await;
+    assert!(matches!(nobody, Err(Problem::NoSuchAccount)), "{nobody:?}");
+    let nothing = accept(&seen("ACC-44", "ci", &["acme/web"]), false).await;
+    assert!(
+        matches!(nothing, Err(Problem::NoSuchFinding)),
+        "{nothing:?}"
+    );
+
+    let home = machine.user("ci").home;
+    fs::create_dir_all(&home).unwrap();
+    machine.fake.put_volume(fartlek_core::storage::Volume {
+        id: "2".to_owned(),
+        mounted_at: home.clone(),
+        filesystem: "apfs".to_owned(),
+        is_network: false,
+        ignores_ownership: false,
+    });
+    let home = home.to_str().unwrap();
+    let other = accept(&seen("ACC-28", "ci", &["/elsewhere"]), false).await;
+    assert!(matches!(other, Err(Problem::FindingChanged)), "{other:?}");
+    assert_eq!(machine.rules(&daemon).await, ["ACC-28"]);
+    for (dry_run, changed, left) in [
+        (true, true, &["ACC-28"][..]),
+        (false, true, &[]),
+        (false, false, &[]),
+    ] {
+        let accepted = accept(&seen("ACC-28", "ci", &[home]), dry_run).await;
+        assert_eq!(accepted.unwrap(), changed);
+        assert_eq!(machine.rules(&daemon).await, left);
+    }
+    assert_eq!(machine.look(&daemon).await.accepted[0].by, by);
 }

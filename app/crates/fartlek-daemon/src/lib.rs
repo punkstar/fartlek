@@ -3,6 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use fartlek_api::accounts::v1::accounts_service_server::AccountsServiceServer;
@@ -432,6 +433,7 @@ impl Daemon {
             storage.checks(),
             linux.clone(),
             metrics.clone(),
+            runners.store().clone(),
         );
         let (tell_server, told) = oneshot::channel::<()>();
         // The gate goes around everything: a service added here is behind it too.
@@ -443,7 +445,7 @@ impl Daemon {
                 processor_cores,
                 memory,
                 linux: linux.clone(),
-                findings,
+                findings: Arc::new(findings),
                 hub: operations.hub().clone(),
             }))
             .add_service(AccountsServiceServer::new(accounts::Service {

@@ -6,15 +6,15 @@ use std::path::{Path, PathBuf};
 use fartlek_api::runners::v1::{RestartRunnerRequest, StartRunnerRequest, StopRunnerRequest};
 use fartlek_core::Target;
 use fartlek_tui::{
-    Begun, Checked, Deed, Errand, Finding, Findings, Options, Outside, Reached, SignIn, Targets,
-    TokenPage, Trouble, Unchecked,
+    Accepted, Begun, Checked, Deed, Errand, Finding, Findings, Options, Outside, Reached, SignIn,
+    Targets, TokenPage, Trouble, Unchecked,
 };
 use tonic::Status;
 
 use crate::browser;
 use crate::commands::rm::{How, Remover};
 use crate::commands::running::{restart_one, start_one, stop_one};
-use crate::commands::{add, doctor, fallback, label, repair};
+use crate::commands::{accepting, add, doctor, fallback, label, repair};
 use crate::daemon::{self, Client, Machine};
 use crate::failure::{Exit, Failure};
 use crate::github;
@@ -130,6 +130,18 @@ impl Outside for Program {
                 let set = label::set_one(&self.output, &client, &name, labels).await;
                 return set.map(|()| Begun::Done).map_err(trouble);
             }
+            Deed::Accept(seen) => {
+                let what = format!("accept {name}");
+                let accepted = accepting::accept(&client(daemon), &what, seen, false).await;
+                return accepted.map(|_| Begun::Done).map_err(trouble);
+            }
+            Deed::TakeBack(seen) => {
+                let what = format!("take back that {name} was accepted");
+                let (rule, account) = (&*seen.rule, &*seen.account);
+                let client = client(daemon);
+                let taken = accepting::take_back(&client, &what, rule, account, false);
+                return taken.await.map(|_| Begun::Done).map_err(trouble);
+            }
             Deed::SaveFallbackToken {
                 repositories,
                 org,
@@ -231,18 +243,26 @@ impl Outside for Program {
     async fn check_machine(&self, _daemon: &Reached) -> Result<Findings, Trouble> {
         let found = doctor::look(&self.output, self.socket.as_deref()).await;
         let found = found.map_err(trouble)?;
-        let findings = found.findings.into_iter().map(|finding| Finding {
+        let finding = |finding: crate::findings::Finding| Finding {
             is_state_of_runner: finding.is_state_of_runner(),
             rule: finding.rule,
             what: finding.what,
             why: finding.why,
             next: finding.next,
+            acceptable: finding.acceptable,
+        };
+        let findings = found.findings.into_iter().map(finding);
+        let accepted = found.accepted.into_iter().map(|accepted| Accepted {
+            finding: finding(accepted.finding),
+            by: accepted.accepted_by,
+            at: accepted.at,
         });
         let unchecked = found.unchecked.into_iter().map(|unchecked| Unchecked {
             rules: unchecked.rules,
             why: unchecked.why,
         });
         Ok(Findings {
+            accepted: accepted.collect(),
             findings: findings.collect(),
             unchecked: unchecked.collect(),
         })

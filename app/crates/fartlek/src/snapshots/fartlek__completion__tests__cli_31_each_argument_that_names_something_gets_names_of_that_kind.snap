@@ -32,6 +32,8 @@ daemon run --log-format: nothing
 daemon status --dir: nothing
 daemon uninstall --dir: nothing
 doctor --dir: nothing
+doctor accept account: Accounts
+doctor accept rule: nothing
 env --unset: nothing
 env names: Runners
 fallback token repositories: Targets

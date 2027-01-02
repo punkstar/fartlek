@@ -733,3 +733,29 @@ async fn tui_5_tui_50_what_was_asked_for_is_done_although_the_person_leaves() {
 fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+/// The whole way, and what the command line says of it.
+#[test]
+fn tui_61_acc_48_a_warning_is_accepted_and_that_is_taken_back() {
+    let daemon = SimulatedDaemon::start_with_account();
+    for target in ["pretend-person/app", "pretend-org/website"] {
+        let added = daemon.run(&["add", target, "--stopped"]);
+        assert_eq!(added.code, 0, "{added}");
+    }
+    let window = Window::open(daemon.command(&[]));
+    window.resize(120, 40);
+    window.wait_for("1 needs you");
+    window.type_in("D");
+    window.wait_for("needs you · ACC-44");
+    window.type_in("a");
+    window.wait_for("Which warning is fine as it is?");
+    window.type_in("\r");
+    window.wait_for("accepted · ACC-44");
+    window.wait_for("All is well.");
+    assert_eq!(daemon.run(&["doctor"]).code, 0);
+    window.type_in("a");
+    window.wait_for("Enter take back");
+    window.type_in("\r");
+    window.wait_for("needs you · ACC-44");
+    assert_eq!(daemon.run(&["doctor"]).code, 5);
+}

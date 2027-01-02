@@ -7,13 +7,15 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use clap::Args;
+use clap::{Args, Subcommand};
 use fartlek_core::finding;
 use fartlek_core::runner::KEEPER;
 use fartlek_platform::{DaemonServiceStatus, Error, OperatingSystem};
 use serde::Serialize;
 
+use super::accepting::{self, AcceptArgs};
 use super::auth;
 use super::service::{MachineArgs, Target};
 use crate::daemon::{self, CLIENT_VERSION, Client, Installed, Machine};
@@ -27,12 +29,22 @@ use crate::table::printable;
 const WHAT: &str = "look at this machine";
 
 #[derive(Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct DoctorArgs {
+    #[command(subcommand)]
+    command: Option<DoctorCommand>,
+
     #[command(flatten)]
     machine: MachineArgs,
 
     #[command(flatten)]
     result: ResultArgs,
+}
+
+#[derive(Subcommand)]
+enum DoctorCommand {
+    /// Accept a warning about an account, so that it needs nobody any more.
+    Accept(AcceptArgs),
 }
 
 /// What it prints.
@@ -76,6 +88,9 @@ enum Daemon {
 }
 
 pub async fn run(output: &Output, socket: Option<&Path>, args: &DoctorArgs) -> Result<(), Failure> {
+    if let Some(DoctorCommand::Accept(args)) = &args.command {
+        return accepting::run(output, socket, args).await;
+    }
     let (health, target) = examine(output, socket, &args.machine).await?;
     output.page(&args.result, &health, |_| health.page(&target.machine))?;
     match health.findings.in_short() {
@@ -482,6 +497,14 @@ impl Health {
         }
         let notes = self.findings.notes.iter();
         paragraphs.extend(notes.map(|note| format!("{}: {}", note.rule, note.text)));
+        let now = SystemTime::now();
+        let accepted = self.findings.accepted.iter().map(|accepted| {
+            let Finding {
+                rule, what, next, ..
+            } = &accepted.finding;
+            format!("{rule}, accepted: {what} {} {next}", accepted.by_whom(now))
+        });
+        paragraphs.extend(accepted);
         let lines = paragraphs.iter().map(|text| printable(text) + "\n");
         lines.collect::<Vec<_>>().join("\n")
     }

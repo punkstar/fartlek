@@ -569,6 +569,9 @@ mod tests {
                 let path = path.trim_start();
                 if command.has_subcommands() {
                     check(command, path, seen);
+                }
+                // `doctor` does something by itself too.
+                if command.is_subcommand_required_set() {
                     continue;
                 }
                 let can = command.get_arguments().any(|arg| arg.get_id() == "dry_run");

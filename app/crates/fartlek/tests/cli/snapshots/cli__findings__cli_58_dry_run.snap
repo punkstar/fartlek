@@ -1,0 +1,9 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: would
+---
+$ fartlek doctor accept ACC-44 ci --dry-run
+exit code 0
+--- standard output
+This would accept ACC-44: The account `ci` is shared by runners for 2 targets: `pretend-person/app` and `pretend-org/website`. Nothing was changed.
+--- standard error: nothing

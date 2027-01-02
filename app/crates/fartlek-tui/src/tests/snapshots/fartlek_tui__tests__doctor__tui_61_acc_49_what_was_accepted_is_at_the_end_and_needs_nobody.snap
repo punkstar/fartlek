@@ -1,0 +1,51 @@
+---
+source: crates/fartlek-tui/src/tests/doctor.rs
+expression: screen.frame()
+---
+80×30
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  ▲ needs you · ACC-44                                                          │
+│    The account `ci` has runners of several targets: acme/api and acme/web. A   │
+│    job of one can read and change what the jobs of the others leave behind.    │
+│    Give each target an account of its own. To make one, run `fartlek account   │
+│    create <name>`.                                                             │
+│                                                                                │
+│  ▲ needs you · STO-34                                                          │
+│    There are only 12 GB free where the storage root is. A job that finds no    │
+│    room fails.                                                                 │
+│    Make room on that volume.                                                   │
+│                                                                                │
+│  · accepted · ACC-28                                                           │
+│    The home of `ci` is not on the volume with the storage root.                │
+│    `nick` accepted this 2 days ago. To take that back, run `fartlek doctor     │
+│    accept ACC-28 ci --undo`.                                                   │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│ 2 need you                                                                     │
+│ a accept · j down · k up · ? help · q quit                                     │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  yellow ‹▲ needs you›  bold ‹ · ACC-44›
+ 5  bold ‹`ci`›
+ 7  bold ‹`fartlek account›
+ 8  bold ‹create <name>`›
+10  yellow ‹▲ needs you›  bold ‹ · STO-34›
+15  dim ‹· accepted›  bold ‹ · ACC-28›
+16  bold ‹`ci`›
+17  bold ‹`nick`›  bold ‹`fartlek doctor›
+18  bold ‹accept ACC-28 ci --undo`›
+28  dim ‹─…›
+29  yellow ‹2 need you›
+30  bold ‹a›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

@@ -1,0 +1,10 @@
+---
+source: crates/fartlek/tests/cli/findings.rs
+expression: "daemon.run(&[\"doctor\", \"accept\", \"ACC-44\", \"cj\"])"
+---
+$ fartlek doctor accept ACC-44 cj
+exit code 6
+--- standard output: nothing
+--- standard error
+error: Could not find the account `cj`, because there is no account with that name.
+  Run `fartlek account ls` to see every account.

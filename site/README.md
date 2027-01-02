@@ -8,9 +8,10 @@ files. [The spec](../specs/site/spec.md) says what it does, and
 |---|---|
 | `pages/` | The pages, and where things go on them. Copied as they are |
 | `scene/` | The 3D scenes of the front page, drawn with [three.js](https://threejs.org). `main.js` has the camera and plays them, `play.js` says for how long, and the other files are the scenes |
+| `terminal/` | The living terminal. `program.js` is the terminal interface in small, without a browser, and `main.js` puts it on the page. When the real one changes in `app/crates/fartlek-tui`, change it too |
 | `pages/scene/`, `pictures.js` | A picture of each scene, for browsers that cannot draw it. After a change to `scene/`, make them again with `npm run build && node pictures.js`, which needs Playwright |
 | `pages/_headers` | What Cloudflare tells browsers, such as to load nothing from anybody else |
-| `build.js` | Puts `pages/`, what they need of `brand/`, and `scene/` as one script into `dist/` |
+| `build.js` | Puts `pages/`, what they need of `brand/`, and `scene/` and `terminal/` as a script each into `dist/`. It also draws the first picture of the terminal |
 | `wrangler.jsonc` | The address, and how Cloudflare serves `dist/` |
 
 ## Work on it
@@ -57,8 +58,8 @@ Connecting a Worker that is there already is under its Settings, then Builds. It
 nothing until the next push to `main` that changes a watched path.
 
 **To see a change before it is merged**, open its pull request. Cloudflare builds the branch and
-gives it a preview under `workers.dev`, which anybody with the link can open. Search engines are
-told to leave it alone. A preview changes nothing at `fartlek.nickjones.app`.
+gives it a preview under `workers.dev`. The link is in Cloudflare's comment on the pull request,
+and anybody who has it can open the preview. Search engines are told to leave it alone. A preview changes nothing at `fartlek.nickjones.app`.
 
 **To see that a change was published**, look at its merge commit on GitHub. Cloudflare adds a
 check there for each build, beside the ones from GitHub Actions. A commit that changed `site/`

@@ -128,6 +128,37 @@ An existing account is the way to give jobs a desktop session
   to run `fartlek repair`, which makes the directory anew.
 - **ACC-46** `fartlek doctor` reports two accounts whose users have come to have the same
   user id since they were adopted. ACC-5 looks only when an account is adopted.
+- **ACC-47** What a finding or a warning about accounts says to do can be done. A managed
+  account has no desktop (GUI-3), so nobody is told to move a runner with a desktop to one
+  as it is. For such a runner there are two ways, and both are said. If its jobs need no
+  desktop, it is removed and added again without one, under a managed account. If they do,
+  it goes to an account of its own that stands for another user of this Mac, who has to be
+  signed in too. It is also said which jobs need a desktop: UI tests of Mac apps do, and
+  builds and tests in the iOS simulator do not. Where an account has runners of both kinds,
+  it is said which of them have a desktop.
+
+## Accepting a warning
+
+Sharing an account and a home on another disk can both be what the person wants. They can
+say so once, and are then left alone until it is about something else.
+
+- **ACC-48** A person can accept what ACC-28 or ACC-44 finds about an account. Nothing else
+  can be accepted: every other finding is about something that does not work, or that takes
+  from a runner the separation it was given. What could not be checked cannot be accepted
+  either.
+- **ACC-49** What was accepted needs nobody. `doctor` exits as if it were not there,
+  `status` and the TUI do not count it, and nothing is amber because of it. It is never
+  hidden: `doctor` still shows it, apart from what needs somebody, with who accepted it,
+  when, and how to take that back.
+- **ACC-50** Accepting covers what the person saw and no more. For ACC-44 that is the
+  targets that share the account. For ACC-28 it is the home. When another target joins, or
+  the home is another one, the finding needs somebody again. With fewer targets it stays
+  accepted. If that changed between looking and accepting, nothing is accepted, and the
+  person is told to look again.
+- **ACC-51** The daemon keeps what was accepted, for everybody who manages this machine and
+  across restarts. It is forgotten when it is taken back and when the account is removed.
+  It is not in `fartlek.toml`. `add` and `adopt` warn as before, because they are about
+  something that is new.
 
 Runners that share an account trust each other completely. A job on one can read and
 change the other's directory, can interfere with its processes, and can read the token

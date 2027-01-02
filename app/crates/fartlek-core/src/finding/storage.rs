@@ -81,6 +81,7 @@ impl Check {
             findings,
             unchecked,
             notes: _,
+            accepted: _,
         } = &self.report;
         match (findings.is_empty(), unchecked.is_empty()) {
             (false, _) => Outcome::Failed,
@@ -155,6 +156,7 @@ impl Facts<'_> {
             why,
             next,
             command: None,
+            accept: None,
         }
     }
 
@@ -221,7 +223,7 @@ impl Facts<'_> {
             report: Report {
                 findings: wrong.into_iter().collect(),
                 unchecked: vec![],
-                notes: vec![],
+                ..Report::default()
             },
         }
     }
