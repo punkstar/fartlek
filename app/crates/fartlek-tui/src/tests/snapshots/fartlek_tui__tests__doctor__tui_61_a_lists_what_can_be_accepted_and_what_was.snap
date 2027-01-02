@@ -1,0 +1,97 @@
+---
+source: crates/fartlek-tui/src/tests/doctor.rs
+expression: "both(|screen| accepting(screen, with_choices()))"
+---
+80×24
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek · mini.local     daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│  Which warning is fine as it is?                                               │
+│  One that you accept needs nobody any more, until there is more to it than it  │
+│  says now.                                                                     │
+│                                                                                │
+│  ▲ needs you · ACC-44 for ci                                                   │
+│    The account `ci` has runners of several targets: acme/api and acme/web.     │
+│    `fartlek doctor accept ACC-44 ci`                                           │
+│                                                                                │
+│  · accepted · ACC-28 for ci                                                    │
+│    The home of `ci` is not on the volume with the storage root.                │
+│    `fartlek doctor accept ACC-28 ci --undo`                                    │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│────────────────────────────────────────────────────────────────────────────────│
+│                                                                                │
+│ Enter accept · j down · k up · Esc leave it · ? help · q quit                  │
+└────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Which warning is fine as it is?›
+ 8  yellow ‹▲ needs you›  bold+reversed ‹ACC-44 for ci›
+ 9  bold ‹`ci`›
+10  bold ‹`fartlek doctor accept ACC-44 ci`›
+12  dim ‹· accepted›  bold ‹ACC-28 for ci›
+13  bold ‹`ci`›
+14  bold ‹`fartlek doctor accept ACC-28 ci --undo`›
+22  dim ‹─…›
+24  bold ‹Enter›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›
+
+120×40
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ fartlek 1.0.0 · mini.local                                       daemon ● running · storage ● ready · github ● octocat │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                                                                                        │
+│  Which warning is fine as it is?                                                                                       │
+│  One that you accept needs nobody any more, until there is more to it than it says now.                                │
+│                                                                                                                        │
+│  ▲ needs you · ACC-44 for ci                                                                                           │
+│    The account `ci` has runners of several targets: acme/api and acme/web.                                             │
+│    `fartlek doctor accept ACC-44 ci`                                                                                   │
+│                                                                                                                        │
+│  · accepted · ACC-28 for ci                                                                                            │
+│    The home of `ci` is not on the volume with the storage root.                                                        │
+│    `fartlek doctor accept ACC-28 ci --undo`                                                                            │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                          Enter accept · j down · k up · Esc leave it · ? help · q quit │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1  bold ‹ fartlek›  dim ‹ · mini.local›  green ‹●›  dim ‹ · ›  green ‹●›  dim ‹ · ›  green ‹●›
+ 2  dim ‹─…›
+ 4  bold ‹Which warning is fine as it is?›
+ 7  yellow ‹▲ needs you›  bold+reversed ‹ACC-44 for ci›
+ 8  bold ‹`ci`›
+ 9  bold ‹`fartlek doctor accept ACC-44 ci`›
+11  dim ‹· accepted›  bold ‹ACC-28 for ci›
+12  bold ‹`ci`›
+13  bold ‹`fartlek doctor accept ACC-28 ci --undo`›
+39  dim ‹─…›
+40  bold ‹Enter›  dim ‹ · ›  bold ‹j›  dim ‹ · ›  bold ‹k›  dim ‹ · ›  bold ‹Esc›  dim ‹ · ›  bold ‹?›  dim ‹ · ›  bold ‹q›

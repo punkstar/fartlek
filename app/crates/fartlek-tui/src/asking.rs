@@ -93,6 +93,14 @@ impl Page {
         to.is_some()
     }
 
+    /// Moves as little as is needed to have these lines in the window, and if they are too many, their
+    /// beginning.
+    pub fn show(&mut self, begins: usize, ends: usize, lines: usize, room: usize) {
+        let above = self.scroll.above();
+        let to = above.max(ends.saturating_sub(room)).min(begins);
+        self.scroll.go_by(to as isize - above as isize, lines, room);
+    }
+
     pub fn scroll(&mut self, by: isize, lines: usize, cx: Context) {
         self.scroll.go_by(by, lines, page_in(cx.body).height.into());
     }
