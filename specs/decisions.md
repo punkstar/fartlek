@@ -29,6 +29,7 @@ decision by merging the pull request that adds it.
 | D-021 | A Linux job gets a virtual machine of its own | Accepted 2027-01-01 |
 | D-022 | The action that falls back to GitHub's runners is kept here | Accepted 2027-01-01 |
 | D-023 | Metrics are a page that Prometheus reads | Accepted 2027-01-01 |
+| D-024 | Linux jobs for x64 are translated by macOS | Accepted 2027-01-02 |
 
 A decision is accepted on the day that the pull request which adds it merges, or earlier if Nick
 made it in conversation. The pull request writes "Accepted" and the date, because nothing else
@@ -480,3 +481,22 @@ Consequences:
   for this page, and on the Mac itself unless an address is given. gRPC stays on the socket.
 - The page has no password. Whoever can reach it can read it, jobs on the Mac among them. So
   it holds no repository, no job's name and nothing a job printed.
+
+## D-024 Linux jobs for x64 are translated by macOS
+
+Nick asked on 2027-01-02 for whole Linux jobs that run as x64, on a Mac with an Arm processor. They get
+a machine as in D-021, for Arm, with a second Ubuntu for Intel inside it. GitHub's runner for x64 runs there, and macOS's own
+translator runs its programs. See the [spec](linux/spec.md).
+
+- [Spike S-5](spikes/S-5/findings.md) saw it work on the mini, from two to six times slower than Arm for calculations.
+- macOS gives the translator to a machine only as a shared directory. D-021 promised none. This is the one exception, and
+  only machines for x64 have it.
+- QEMU needs no shared directory. It crashed on Node in an emulator, and Node is what actions are written for.
+- Translating the whole machine, with its services and Docker, would gain nothing and put more at risk.
+- A real Intel processor is faster. That is Fartlek on a Linux server (M8), or GitHub's own runners.
+
+Consequences:
+
+- There are two images to build, try and sign.
+- It rests on a part of macOS that Apple can take away. Apple has said that Rosetta for Mac programs ends with macOS 27, and
+  nothing was found that it promises about Linux. A new macOS is tried before the mini gets it.

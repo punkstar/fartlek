@@ -40,8 +40,8 @@ and does nothing but get those registrations (D-020).
 - **LNX-9** A machine that waits for a job is taken away for LNX-8 only after GitHub has removed its
   registration, which GitHub refuses for one that has a job. So no job is lost. A machine with a job is
   never stopped for memory.
-- **LNX-5** GitHub lists it with the labels `self-hosted`, `linux` and `arm64`, the runner's mark
-  (RUN-26) and the person's own labels.
+- **LNX-5** GitHub lists it with the labels `self-hosted`, `linux` and `arm64`, or `x64` in the place of
+  `arm64` (LNX-60), the runner's mark (RUN-26) and the person's own labels.
 - **LNX-6** A public repository is refused, and so is an organisation whose runner group lets
   public repositories in. The key keeper looks again each time it gets a registration.
 - **LNX-7** Without a GitHub App for the target's owner, `add` at a terminal offers to connect one (LNX-36) and then goes on.
@@ -75,7 +75,8 @@ The job is assumed to be hostile and to be root in its machine. Each of these ha
 to break it from inside ([C-7](../plan.md)).
 
 - **LNX-20** The machine is given two disks, a console, a network, a source of random numbers, and
-  nothing else: no shared directory, no clipboard, no socket to the Mac, no USB, no screen.
+  nothing else: no shared directory, no clipboard, no socket to the Mac, no USB, no screen. A machine for
+  x64 has one directory more (LNX-63).
 - **LNX-21** One of the disks is the clone. The other can only be read and holds the machine's
   settings, the registration among them. The Mac never mounts a disk that a guest has written.
 - **LNX-22** Everything that the guest sends goes to the gateway, which is part of the program that
@@ -146,6 +147,28 @@ to break it from inside ([C-7](../plan.md)).
 - **LNX-44** The guest's clock is set from the Mac's before anything needs it.
 - **LNX-45** `doctor` warns when the image is older than 30 days.
 
+## Jobs for x64
+
+The mini has an Arm processor, and macOS starts Linux machines only for Arm on it. Inside one, macOS can translate
+programs for Intel (D-024). [Spike S-5](../spikes/S-5/findings.md) saw GitHub's runner for x64 work that way. All other
+rules hold for these runners too.
+
+- **LNX-60** `--arch x64` with `--linux`, or `arch = "x64"` in `fartlek.toml`, makes a Linux runner for x64. Without it
+  a runner is for `arm64`. It never changes, like the kind of the runner (LNX-1), and is refused for a runner that is
+  not for Linux.
+- **LNX-61** What a job starts is for Intel, unless it brings something else. GitHub's runner and its actions see `X64`,
+  `uname -m` says `x86_64`, and `apt-get install` installs programs for Intel. Docker gets images for
+  `linux/amd64` unless it is told otherwise, also for `container:` and `services:`.
+- **LNX-62** The machine's kernel, its services and Docker itself are for Arm, so they are not translated.
+- **LNX-63** The machine shares one directory with the Mac. It holds the translator of macOS and nothing else, and nothing
+  in the machine can change it. A machine for `arm64` shares none.
+- **LNX-64** Where macOS has no translator, `add`, `plan` and `apply` refuse such a runner and say how to get it. macOS 27
+  and later always have it. If it is gone later, the runner is `blocked` with the reason `no-translator`.
+- **LNX-65** The image for x64 is one of its own, built, tried, signed and replaced like the other (LNX-40 to
+  LNX-45). Its signed part says what it is for, so neither is ever taken for the other. A Mac
+  fetches it only while it has a runner for x64.
+- **LNX-66** `add`, its form in the TUI and the README say that x64 is slower than Arm, most of all for jobs that start many programs.
+
 ## The sticky cache disk
 
 Comes after the first version.
@@ -170,19 +193,21 @@ Comes after the first version.
 - That a job cannot reach the local network by way of the router's public address, if the router
   forwards ports and answers on that address from inside.
 - Anything about attacks through the processor that machines share with the Mac.
+- That every Intel program runs. Apple says that its translator has no AVX-512, and a job for x64 cannot start services
+  with `systemctl`, because the machine's own are for Arm. `services:` works.
 
 The documentation says all of this plainly.
 
 ## Out of scope for the first version
 
 - The cache disk, and a list of allowed sites.
-- Intel Linux programs. macOS can run them in a machine, but only through a directory that it
-  shares with it.
 - Images of a person's own.
 
 ## To be checked
 
-- That a machine lasts for days. Seen so far: two and a half hours (S-4).
+- That a machine lasts for days. Seen so far: the process of one that did nothing, for a day (S-5).
+- That a whole job for x64 works, with real actions, `docker build` and `container:`, and with nobody signed in (C-9).
+- That nothing in the machine can write into the translator while it is not in use (LNX-63). S-5 tried it only while it was (F-141).
 - What GitHub does with a job that arrives in the moment in which a machine is stopped because it waited
   for a day (LNX-14).
 

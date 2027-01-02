@@ -1592,6 +1592,50 @@ in this order. F-117 comes after it.
 - **Rules:** LNX-50 to LNX-54.
 - **Depends on:** C-7. **Verify:** anywhere; then Mac mini.
 
+### P-38 Linux jobs that run as x64
+- **Goal:** Nick asked for it on 2027-01-02: "I want x64 jobs for Linux really." The spike below, D-024, LNX-60 to
+  LNX-66, and the items after it, which are built as one stack in this order.
+- **PR:** #263
+
+### S-5 Linux jobs that run as x64
+- [The spike](spikes/S-5-x64-linux-jobs.md), with its [findings](spikes/S-5/findings.md). **Verify:** Mac mini.
+- **Result:** GitHub's runner for x64 works, through macOS's translator.
+- **PR:** #263
+
+### F-140 The image for x64
+- **Goal:** An image with a second Ubuntu, for Intel, in which GitHub's runner for x64 runs, and the workflow that
+  builds, tries, signs and publishes it beside the other.
+- **Rules:** LNX-61, LNX-62, LNX-65 for what is published.
+- **Depends on:** P-38. **Verify:** anywhere, in an emulator with QEMU's translator in the place of macOS's.
+- **Done when:** in the emulator a small program in the place of GitHub's runner sees x64, becomes root, installs a
+  package and runs a container for `linux/amd64`; and a Fartlek that knows only the other image still gets that one.
+
+### F-141 The machine for x64
+- **Goal:** The platform seam can say whether there is a translator and give it to a machine, and the attack tries to change it.
+- **Rules:** LNX-20, LNX-63, and LNX-64 for what the platform says.
+- **Depends on:** F-140. **Verify:** anywhere for what is not Apple's; Mac mini for the machine.
+- **Done when:** the fake platform has it too; a machine for `arm64` is given no directory; the attack also writes into the
+  translator while nothing uses it; and the translator's own store was measured on the mini, and is on if it helps.
+
+### F-142 x64 runners in the daemon
+- **Goal:** A runner knows what it is for, gets the image and the labels for it, and says when it cannot run, also in simulation.
+- **Rules:** LNX-5, LNX-60, LNX-64, LNX-65.
+- **Depends on:** F-141. **Verify:** anywhere.
+- **Done when:** the runners that a Mac has already are for `arm64` after an upgrade, with nothing to do; and the image for x64 is
+  fetched only while a runner needs it.
+
+### F-143 x64 runners for a person
+- **Goal:** `add --linux --arch x64`, `fartlek.toml`, `plan`, `apply`, `export`, what `ls`, `status` and `doctor` show, the form in the
+  TUI, and the README, which still says that programs for Intel do not run.
+- **Rules:** LNX-60, LNX-64, LNX-66.
+- **Depends on:** F-142. **Verify:** anywhere.
+
+### C-9 The first x64 jobs
+- **Who:** Nick with Opus. **Verify:** Mac mini.
+- **Depends on:** F-143, in a published alpha.
+- **Done when:** the attack got nowhere in a machine for x64; a real job passed with `actions/checkout`, `setup-node`,
+  `docker build` and `container:`; and one passed after a restart with nobody signed in. Evidence in `specs/evidence/C-9.md`.
+
 ---
 
 ## The fallback action
